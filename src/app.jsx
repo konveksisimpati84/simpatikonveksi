@@ -15276,25 +15276,35 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 c.jenis.forEach(j => {
                     if (!j.ukuran.size) return;
                     const ukList = [...j.ukuran.values()].map(u => {
-                        const cat = u.catat.slice().sort((a, b) => a.tgl.localeCompare(b.tgl) || a.id.localeCompare(b.id));
-                        const akhir = cat[cat.length - 1];
-                        // Kumpulan harga terakhir (bila satu invoice memuat dua harga untuk ukuran sama, ambil yang terbesar qty-nya)
-                        const sama = cat.filter(x => x.tgl === akhir.tgl && x.id === akhir.id);
-                        const harga = sama.reduce((m, x) => x.qty > m.qty ? x : m, sama[0]).harga;
-                        let i = cat.length - 1; while (i >= 0 && cat[i].harga === harga) i--;
+                        // 1 harga per invoice: bila satu invoice memuat beberapa harga untuk jenis & ukuran yang sama
+                        // (mis. beda warna), dipakai harga dengan jumlah pcs terbanyak (seri → harga tertinggi);
+                        // harga lain di invoice itu dicatat sebagai variasi, BUKAN perubahan harga.
+                        const perInv = new Map();
+                        u.catat.forEach(x => {
+                            const k = `${x.tgl}|${x.id}`;
+                            let o = perInv.get(k); if (!o) { o = { tgl: x.tgl, id: x.id, qtyPerHarga: new Map() }; perInv.set(k, o); }
+                            o.qtyPerHarga.set(x.harga, (o.qtyPerHarga.get(x.harga) || 0) + x.qty);
+                        });
+                        const inv = [...perInv.values()].map(o => {
+                            const daftar = [...o.qtyPerHarga.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+                            return { tgl: o.tgl, id: o.id, harga: daftar[0][0], lain: daftar.slice(1).map(d => d[0]).sort((a, b) => a - b) };
+                        }).sort((a, b) => a.tgl.localeCompare(b.tgl) || a.id.localeCompare(b.id));
+                        const akhir = inv[inv.length - 1];
+                        const harga = akhir.harga;
+                        let i = inv.length - 2; while (i >= 0 && inv[i].harga === harga) i--;
                         let lama = null;
                         if (i >= 0) {
-                            const hLama = cat[i].harga; let k = i; while (k >= 0 && cat[k].harga === hLama) k--;
-                            lama = { harga: hLama, dari: cat[k + 1].tgl, sampai: cat[i].tgl, sejak: cat[i + 1].tgl };
+                            const hLama = inv[i].harga; let k = i; while (k >= 0 && inv[k].harga === hLama) k--;
+                            lama = { harga: hLama, dari: inv[k + 1].tgl, sampai: inv[i].tgl, sejak: inv[i + 1].tgl };
                         }
-                        return { key: u.key, label: u.label, rank: plRankUkuran(u.key), harga, lama, n: cat.length };
+                        return { key: u.key, label: u.label, rank: plRankUkuran(u.key), harga, lama, variasi: akhir.lain, n: inv.length };
                     }).sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label));
                     // Gabungkan ukuran berurutan yang harga & riwayatnya sama
                     const baris = [];
                     ukList.forEach(u => {
-                        const sig = `${u.harga}|${u.lama ? `${u.lama.harga}|${u.lama.dari.slice(0, 7)}|${u.lama.sampai.slice(0, 7)}` : ''}`;
+                        const sig = `${u.harga}|${u.lama ? `${u.lama.harga}|${u.lama.dari.slice(0, 7)}|${u.lama.sampai.slice(0, 7)}` : ''}|${u.variasi.join(',')}`;
                         const b = baris[baris.length - 1];
-                        if (b && b.sig === sig) b.ukuran.push(u); else baris.push({ sig, harga: u.harga, lama: u.lama, ukuran: [u] });
+                        if (b && b.sig === sig) b.ukuran.push(u); else baris.push({ sig, harga: u.harga, lama: u.lama, variasi: u.variasi, ukuran: [u] });
                     });
                     baris.forEach(b => {
                         const L = b.ukuran.map(u => u.label);
@@ -15320,7 +15330,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
             const kop = `<div class="kop">${templates?.companyLogo ? `<img src="${e(templates.companyLogo)}" alt="logo">` : ''}<div><div class="nm">${e(templates?.companyName || 'SIMPATI KONVEKSI')}</div><div class="ss">Price list customer</div></div></div>`;
             const halaman = daftar.map(c => `<div class="pg">${kop}<h1>DAFTAR HARGA</h1><div class="per">${e(c.nama)} · per ${e(fmtTglStruk(toLocalDateStr()))}</div>
                 <table><thead><tr><th>Jenis / ukuran</th><th class="r">Harga / pcs</th>${ubah ? '<th>Perubahan</th>' : ''}</tr></thead><tbody>
-                ${c.jenis.map(j => `<tr class="j"><td colspan="${ubah ? 3 : 2}">${e(j.nama)} <span class="t">· terakhir dipesan ${e(plBulan(j.terakhir))}</span></td></tr>${j.baris.map(b => `<tr><td class="u">${e(b.label)}</td><td class="r">${n(b.harga)}</td>${ubah ? `<td class="${b.ubah > 0 ? 'up' : b.ubah < 0 ? 'dn' : ''}">${b.lama ? `${b.ubah > 0 ? '▲' : '▼'} dari ${n(b.lama.harga)} <span class="t">(${e(plBulan(b.lama.sampai))})</span>` : '—'}</td>` : ''}</tr>`).join('')}`).join('')}
+                ${c.jenis.map(j => `<tr class="j"><td colspan="${ubah ? 3 : 2}">${e(j.nama)} <span class="t">· terakhir dipesan ${e(plBulan(j.terakhir))}</span></td></tr>${j.baris.map(b => `<tr><td class="u">${e(b.label)}</td><td class="r">${n(b.harga)}</td>${ubah ? `<td class="${b.ubah > 0 ? 'up' : b.ubah < 0 ? 'dn' : ''}">${b.lama ? `${b.ubah > 0 ? '▲' : '▼'} dari ${n(b.lama.harga)} <span class="t">(${e(plBulan(b.lama.sampai))})</span>` : (b.variasi && b.variasi.length ? '' : '—')}${b.variasi && b.variasi.length ? ` <span class="t">juga ${b.variasi.map(n).join(' / ')}</span>` : ''}</td>` : ''}</tr>`).join('')}`).join('')}
                 </tbody></table><div class="note">Harga per pcs dari pesanan terakhir, sudah termasuk diskon per pcs. Belum termasuk ongkir.</div></div>`).join('');
             return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${e(namaFileCetak('Price List', daftar.length === 1 ? daftar[0].nama : 'Semua Customer'))}</title><style>
                 @page{size:A5 portrait;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;font-size:11.5px;line-height:1.4;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -15362,10 +15372,12 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                     <input type="search" data-pl-cari value={cariInput} onChange={e => { setCariInput(e.target.value); setBatas(30); }} placeholder="🔍 Cari customer atau jenis pesanan…" className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm" />
                     {tampil.length === 0 && <div data-pl-kosong className="text-center text-sm text-gray-400 italic py-8 border border-dashed border-gray-200 rounded-xl">{daftar.length ? 'Tidak ada customer yang cocok.' : 'Belum ada invoice dengan harga.'}</div>}
                     {tampil.slice(0, batas).map(c => {
-                        const terbuka = buka === c.key || (tampil.length === 1);
+                        // Hasil cari tunggal terbuka otomatis, tetapi tetap bisa ditutup
+                        const otomatis = tampil.length === 1;
+                        const terbuka = otomatis ? buka !== `tutup:${c.key}` : buka === c.key;
                         return (
                             <div key={c.key} data-pl-cust={c.nama} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-                                <button type="button" data-pl-cust-kepala onClick={() => setBuka(terbuka && buka === c.key ? null : c.key)} className={`w-full flex items-center gap-3 px-4 py-3 text-left ${terbuka ? 'bg-indigo-50' : 'hover:bg-gray-50'}`}>
+                                <button type="button" data-pl-cust-kepala onClick={() => setBuka(otomatis ? (terbuka ? `tutup:${c.key}` : null) : (terbuka ? null : c.key))} className={`w-full flex items-center gap-3 px-4 py-3 text-left ${terbuka ? 'bg-indigo-50' : 'hover:bg-gray-50'}`}>
                                     <div className="min-w-0 flex-1">
                                         <div className="font-black text-gray-800 break-words">{c.nama}{c.nUbah > 0 && <span data-pl-cust-ubah={c.nUbah} className="ml-1.5 inline-block align-middle whitespace-nowrap text-[11px] font-black rounded-full px-2 py-px bg-amber-50 text-amber-700 border border-amber-200">▲▼ {c.nUbah} harga berubah</span>}</div>
                                         <div className="text-xs text-gray-500">{c.jenis.length} jenis pesanan · {c.nInv} invoice · terakhir {plBulan(c.terakhir)}</div>
@@ -15381,6 +15393,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                                                     <div key={i} data-pl-baris={b.label} data-pl-harga={b.harga} data-pl-ubah={b.ubah} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-3 py-2 border-t border-gray-100 first:border-t-0 tabular-nums">
                                                         <span className="font-bold text-gray-700 break-words">{b.label}</span>
                                                         <span className="font-black text-gray-900 text-base text-right whitespace-nowrap">{rp(b.harga)}</span>
+                                                        {b.variasi && b.variasi.length > 0 && <span data-pl-variasi className="col-span-2 text-[12px] text-slate-500">ⓘ invoice terakhir juga memakai harga {b.variasi.map(v => rp(v)).join(' / ')} (jumlah lebih sedikit)</span>}
                                                         {b.lama && <span className="col-span-2 text-[12.5px]"><b className={b.ubah > 0 ? 'text-amber-700' : 'text-emerald-700'}>{b.ubah > 0 ? '▲ naik' : '▼ turun'} {rp(Math.abs(b.ubah))}</b> <span className="text-gray-400">· dulu {rp(b.lama.harga)} ({plBulan(b.lama.dari) === plBulan(b.lama.sampai) ? plBulan(b.lama.sampai) : `${plBulan(b.lama.dari)} – ${plBulan(b.lama.sampai)}`}) · harga baru sejak {plBulan(b.lama.sejak)}</span></span>}
                                                     </div>
                                                 ))}

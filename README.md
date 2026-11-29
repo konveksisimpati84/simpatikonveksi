@@ -328,6 +328,8 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   tidak dihitung). Bila harga pernah beda: ▲ naik / ▼ turun + harga lama & bulannya. Ukuran berurutan yang harga &
   riwayatnya sama digabung (mis. "S – XL"). Cari customer/jenis, **Salin (WA)** tanpa riwayat, **Cetak** A5 per customer
   atau semua (pilihan dengan/tanpa kolom perubahan).
+  Satu invoice yang memuat beberapa harga untuk jenis & ukuran yang sama (mis. beda warna) dihitung 1 harga
+  (jumlah pcs terbanyak), harga lainnya tampil sebagai keterangan "juga …", bukan perubahan harga.
 - **Sumber dana pembayaran gaji (Laporan Kinerja)**: Riwayat Pembayaran rekap memakai kolom **Sumber dana**
   (`operasionalKaryawanId` → "👤 Dana <nama>", kosong → "🏦 Kas perusahaan") + ringkasan "Dibayar dari"; daftar rekap
   memberi tanda bila ada pembayaran dari dana karyawan. Hanya tampilan.
