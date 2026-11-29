@@ -1901,6 +1901,75 @@
             if (cat && title && title.toLowerCase() !== cat.toLowerCase()) return `${cat} · ${title}`;
             return cat || title || String(e?.note || '').trim() || '-';
         };
+        // ===== Biaya untuk order / instansi (opsional per item) =====
+        // Item biaya boleh diberi orderId (order tertentu) atau instansi (tanpa order tertentu). Hanya penanda untuk laporan
+        // "Biaya per Instansi" — tidak mengubah total biaya, Buku Kas, status bahan order, Daftar Belanja, atau stok.
+        const kunciTautanBiaya = (it) => {
+            const oid = String(it?.orderId || '').trim();
+            if (oid) return `o:${oid}`;
+            const inst = String(it?.instansi || '').trim().replace(/\s+/g, ' ');
+            return inst ? `i:${inst.toLowerCase()}` : '';
+        };
+        // Bagian biaya per tautan, sudah dipotong diskon secara proporsional. faktor = porsi yang dihitung (mis. dibayar/total).
+        const tautanBiaya = (e, faktor = 1) => {
+            if (!e || e.type === 'Uang Masuk') return [];
+            const items = safeArray(e.items).filter(Boolean);
+            const gross = items.reduce((t, it) => t + safeMoney(it.qty) * safeMoney(it.price), 0);
+            if (gross <= 0) return [];
+            const skala = (safeMoney(e.amount) / gross) * faktor;
+            const peta = new Map();
+            items.forEach(it => {
+                const k = kunciTautanBiaya(it);
+                if (!k) return;
+                const x = peta.get(k) || { kunci: k, orderId: String(it.orderId || '').trim(), instansi: String(it.instansi || '').trim().replace(/\s+/g, ' '), nilai: 0 };
+                x.nilai += safeMoney(it.qty) * safeMoney(it.price) * skala;
+                peta.set(k, x);
+            });
+            return [...peta.values()];
+        };
+        // Kotak pilih "Untuk order / instansi" di form Biaya (daftar tampil di bawah kotak, tidak terpotong tabel)
+        const PilihTautanBiaya = ({ orderId = '', instansi = '', orders = [], onPilih, idx = 0 }) => {
+            const [buka, setBuka] = React.useState(false);
+            const [cari, setCari] = React.useState('');
+            const tutupRef = React.useRef(null);
+            const ord = orderId ? safeArray(orders).find(o => String(o.id) === String(orderId)) : null;
+            const label = orderId ? [orderId, ord && ord.type, ord && ord.client].filter(Boolean).join(' · ') : instansi ? `🏫 ${instansi}` : '';
+            const q = cari.trim().toLowerCase();
+            const aktif = safeArray(orders).filter(o => o && !o.isDeleted && o.id);
+            const cocokOrder = (q ? aktif.filter(o => [o.id, o.client, o.type].some(v => String(v || '').toLowerCase().includes(q))) : aktif)
+                .slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 30);
+            const semuaInstansi = [...new Map(aktif.map(o => String(o.client || '').trim().replace(/\s+/g, ' ')).filter(Boolean).map(c => [c.toLowerCase(), c])).values()];
+            const cocokInstansi = (q ? semuaInstansi.filter(c => c.toLowerCase().includes(q)) : []).slice(0, 6);
+            const pilih = (v) => { clearTimeout(tutupRef.current); onPilih(v); setBuka(false); setCari(''); };
+            return (
+                <div data-biaya-tautan={idx}>
+                    <div className="relative">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs pointer-events-none">🔗</span>
+                        <input data-biaya-tautan-in={idx} className={`w-full pl-7 pr-7 py-1.5 border rounded-lg text-xs outline-none focus:ring-1 focus:ring-violet-300 ${label ? 'border-violet-300 bg-violet-50 text-violet-900 font-semibold' : 'border-gray-200 bg-white'}`}
+                            placeholder="Untuk order / instansi (opsional) — ketik nomor order atau nama instansi"
+                            value={buka ? cari : label}
+                            onFocus={() => { clearTimeout(tutupRef.current); setBuka(true); setCari(''); }}
+                            onChange={e => { setCari(e.target.value); setBuka(true); }}
+                            onBlur={() => { tutupRef.current = setTimeout(() => setBuka(false), 180); }} />
+                        {label && !buka && <button type="button" data-biaya-tautan-hapus={idx} onClick={() => pilih({ orderId: '', instansi: '' })} title="Lepas tautan" className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 text-xs font-black">✕</button>}
+                    </div>
+                    {buka && (
+                        <div data-biaya-tautan-daftar={idx} className="mt-1 border border-gray-200 rounded-lg bg-white shadow-sm max-h-56 overflow-y-auto text-xs" onMouseDown={e => e.preventDefault()}>
+                            <div className="px-3 py-2 text-gray-400 hover:bg-gray-50 cursor-pointer" onClick={() => pilih({ orderId: '', instansi: '' })}>— Tidak ditautkan (biaya umum) —</div>
+                            {cocokOrder.map(o => (
+                                <div key={o.id} data-biaya-tautan-order={o.id} className="px-3 py-1.5 border-t border-gray-50 hover:bg-violet-50 cursor-pointer" onClick={() => pilih({ orderId: String(o.id), instansi: '' })}>
+                                    <b className="text-blue-700">{o.id}</b> · {o.type || '-'}<span className="block text-[11px] text-gray-500">{o.client || '-'}{o.date ? ` · ${o.date.split('-').reverse().join('/')}` : ''}</span>
+                                </div>
+                            ))}
+                            {cocokInstansi.map(c => (
+                                <div key={c} data-biaya-tautan-instansi={c} className="px-3 py-1.5 border-t border-gray-50 hover:bg-teal-50 cursor-pointer" onClick={() => pilih({ orderId: '', instansi: c })}>🏫 <b className="text-teal-700">{c}</b> <span className="text-gray-500">(instansi saja, tanpa order tertentu)</span></div>
+                            ))}
+                            {!cocokOrder.length && !cocokInstansi.length && <div className="px-3 py-2 text-gray-400 border-t border-gray-50">Tidak ada order / instansi yang cocok.</div>}
+                        </div>
+                    )}
+                </div>
+            );
+        };
 
         const getInvoiceItems = (invoice) => {
             if (Array.isArray(invoice?.invoiceItems) && invoice.invoiceItems.length > 0) {
@@ -13242,7 +13311,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             );
         };
 
-        const BiayaView = ({ expenses, setExpenses, showToast, templates, kartuKredit, setKartuKredit, transaksiKartu, setTransaksiKartu, employees, danaOperasional, purchaseNotes, rekapKinerja = [], bagiHasilPromosi = [], bukaBiayaDana = null, lihatSelisihKas = true, isAdmin = true }) => {
+        const BiayaView = ({ expenses, setExpenses, showToast, templates, kartuKredit, setKartuKredit, transaksiKartu, setTransaksiKartu, employees, danaOperasional, purchaseNotes, rekapKinerja = [], bagiHasilPromosi = [], bukaBiayaDana = null, lihatSelisihKas = true, isAdmin = true, orders = [] }) => {
             const [biayaSubTab, setBiayaSubTab] = useState('biaya');
             const emptyItem = () => ({ id: genId('BI-'), desc: '', qty: '1', unit: 'pcs', price: '' });
             // payMode/payAmount/payDate/payMethod/payDana: isian pembayaran saat input (tidak ikut disimpan sebagai kolom)
@@ -13277,6 +13346,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 return <span className={`px-2 py-1 text-xs font-semibold rounded-full ${cls}`}>{s}</span>;
             };
             const updateItem = (idx, field, value) => setForm(prev => ({ ...prev, items: prev.items.map((it, i) => i === idx ? { ...it, [field]: value } : it) }));
+            // Tautan item ke order / instansi (opsional); kosong = biaya umum
+            const setTautanItem = (idx, v) => setForm(prev => ({ ...prev, items: prev.items.map((it, i) => { if (i !== idx) return it; const { orderId: _o, instansi: _i, ...sisa } = it; return { ...sisa, ...(v.orderId ? { orderId: v.orderId } : v.instansi ? { instansi: v.instansi } : {}) }; }) }));
             const addItem = () => setForm(prev => ({ ...prev, items: [...prev.items, emptyItem()] }));
             const removeItem = (idx) => { if (form.items.length <= 1) return; setForm(prev => ({ ...prev, items: prev.items.filter((_, i) => i !== idx) })); };
 
@@ -13518,7 +13589,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const paid = payments.reduce((s, p) => s + safeMoney(p.amount), 0);
                 const paymentStatus = formData.type === 'Uang Masuk' ? 'Lunas' : (paid <= 0 ? 'Belum Dibayar' : paid >= amount - 0.01 ? 'Lunas' : 'Dibayar Sebagian');
                 // Foto nota dari form; kode link share lama tetap dipakai saat diedit (link yang sudah dikirim tetap berlaku)
-                const row = { ...formData, amount, grossAmount: gross, discountAmount: discountAmt, items, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), _syncUpdatedAt: now };
+                const row = { ...formData, amount, grossAmount: gross, discountAmount: discountAmt, items, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), ...(existing && existing.sumberPosisi ? { sumberPosisi: true } : {}), _syncUpdatedAt: now };
                 setExpenses(prev => editId ? (prev || []).map(item => String(item.id) === String(editId) ? row : item) : [row, ...(prev || [])]);
                 setForm(emptyForm); setEditId(null);
                 showToast(editId ? "Data biaya diperbarui." : "Data biaya ditambahkan.", "success");
@@ -13779,8 +13850,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 </tr>
                                             </thead>
                                             <tbody>
-                                                {form.items.map((it, idx) => (
-                                                    <tr key={it.id} className="border-t border-gray-100 hover:bg-gray-50 transition-colors">
+                                                {form.items.map((it, idx) => (<React.Fragment key={it.id}>
+                                                    <tr className="border-t border-gray-100 hover:bg-gray-50 transition-colors">
                                                         <td className="px-2 py-1.5"><input className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:ring-1 focus:ring-blue-300 outline-none" placeholder="Uraian item" value={it.desc} onChange={e => updateItem(idx, 'desc', e.target.value)} /></td>
                                                         <td className="px-1 py-1.5"><input type="number" min="0" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm text-center focus:ring-1 focus:ring-blue-300 outline-none" value={it.qty} onChange={e => updateItem(idx, 'qty', e.target.value)} /></td>
                                                         <td className="px-1 py-1.5"><input className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm text-center focus:ring-1 focus:ring-blue-300 outline-none" placeholder="pcs" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)} /></td>
@@ -13788,7 +13859,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <td className="px-3 py-1.5 text-right font-bold text-gray-700 font-variant-numeric tabular-nums">{formatRupiah(safeMoney(it.qty) * safeMoney(it.price))}</td>
                                                         <td className="px-1 py-1.5 text-center"><button type="button" onClick={() => removeItem(idx)} disabled={form.items.length <= 1} className="text-red-300 hover:text-red-500 font-black text-base leading-none disabled:opacity-20 transition-colors">✕</button></td>
                                                     </tr>
-                                                ))}
+                                                    {form.type !== 'Uang Masuk' && <tr><td colSpan="6" className="px-2 pb-2 pt-0"><PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} /></td></tr>}
+                                                </React.Fragment>))}
                                             </tbody>
                                             <tfoot>
                                                 <tr className="border-t-2 border-gray-200 bg-gray-50">
@@ -13822,6 +13894,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <input type="number" min="0" className="w-full px-2 py-2 border border-gray-200 rounded-lg text-sm text-right focus:ring-1 focus:ring-blue-300 outline-none" placeholder="0" value={it.price} onChange={e => updateItem(idx, 'price', e.target.value)} />
                                                     </label>
                                                 </div>
+                                                {form.type !== 'Uang Masuk' && <div className="pl-7"><PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} /></div>}
                                                 <div className="flex justify-between items-center pl-7 text-sm">
                                                     <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wide">Subtotal</span>
                                                     <span className="font-bold text-gray-700 tabular-nums">{formatRupiah(safeMoney(it.qty) * safeMoney(it.price))}</span>
@@ -14024,7 +14097,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     const namaDana = namaDanaBiaya(item);
                                     const adaFoto = !!item.fotoNota || safeArray(item.payments).some(p => p && p.proofImage);
                                     // Tanda tambahan: dana operasional, foto, dan baris rincian yang cocok dengan pencarian
+                                    const tautanItem = tautanBiaya(item);
+                                    const sisaUmum = Math.round(safeMoney(item.amount) - tautanItem.reduce((t, x) => t + x.nilai, 0));
                                     const tandaBaris = (<>
+                                        {tautanItem.map(x => { const o = x.orderId ? safeArray(orders).find(z => String(z.id) === x.orderId) : null; return <span key={x.kunci} data-biaya-tautan-chip={x.orderId || x.instansi} className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-violet-800 bg-violet-50 border border-violet-200 rounded-full px-2 py-0.5">🔗 {x.orderId ? `${x.orderId}${o && o.client ? ` · ${o.client}` : ''}` : `🏫 ${x.instansi}`} · {formatRupiah(Math.round(x.nilai))}</span>; })}
+                                        {tautanItem.length > 0 && sisaUmum > 0 && <span data-biaya-tautan-umum className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-gray-600 bg-white/70 border border-gray-200 rounded-full px-2 py-0.5">Umum · {formatRupiah(sisaUmum)}</span>}
                                         {namaDana.length > 0 && <span data-biaya-dana-badge className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2 py-0.5">💼 Dana ops: {namaDana.join(', ')}</span>}
                                         {adaFoto && <button type="button" data-biaya-foto-pill onClick={() => lihatFotoBiaya(item, item.fotoNota ? 'nota' : 'pay:' + (safeArray(item.payments).find(p => p && p.proofImage) || {}).id)} title="Lihat foto nota / bukti" className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded-full px-2 py-0.5">📷 {item.fotoNota ? 'Nota' : 'Bukti'}</button>}
                                         {kataCari.length > 0 && cocok && !cocok.semua && (
@@ -14194,7 +14271,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                             <thead className="bg-gray-50 text-gray-500"><tr><th className="p-2 text-left">Uraian</th><th className="p-2 text-center">Qty</th><th className="p-2 text-right whitespace-nowrap">Harga</th><th className="p-2 text-right">Subtotal</th></tr></thead>
                                             <tbody>{rincian.map((it, idx) => (
                                                 <tr key={it.id || idx} className="border-t border-gray-100">
-                                                    <td className="p-2 text-gray-800">{it.desc || '-'}</td>
+                                                    <td className="p-2 text-gray-800">{it.desc || '-'}{!isMasuk && kunciTautanBiaya(it) && (() => { const o = it.orderId ? safeArray(orders).find(z => String(z.id) === String(it.orderId)) : null; return <span data-biaya-detail-tautan className="block text-[11px] font-bold text-violet-700">🔗 {it.orderId ? `${it.orderId}${o ? ` · ${[o.type, o.client].filter(Boolean).join(' · ')}` : ''}` : `🏫 ${it.instansi}`}</span>; })()}</td>
                                                     <td className="p-2 text-center whitespace-nowrap">{it.qty} {it.unit}</td>
                                                     <td className="p-2 text-right whitespace-nowrap tabular-nums">{formatRupiah(safeMoney(it.price))}</td>
                                                     <td className="p-2 text-right font-bold whitespace-nowrap tabular-nums">{formatRupiah(safeMoney(it.qty) * safeMoney(it.price))}</td>
@@ -19792,8 +19869,33 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     orderCostMap.set(key, existing);
                 });
             });
+            // Biaya lain = item menu Biaya yang ditautkan ke order / instansi; dihitung bagian yang DIBAYAR pada periode ini
+            // (sama seperti kolom Bahan), potongan harga dibagi proporsional ke tiap item. Biaya tanpa tautan tidak masuk sini.
+            (expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Keluar').forEach(e => {
+                const total = safeMoney(e.amount);
+                if (total <= 0 || !safeArray(e.items).some(it => kunciTautanBiaya(it))) return;
+                const evs = getExpensePaidEvents(e).filter(ev => isInPeriod(ev.date));
+                const dibayar = evs.reduce((t, ev) => t + ev.amount, 0);
+                if (dibayar <= 0) return;
+                const tglBayar = evs.reduce((m, ev) => (String(ev.date || '') > m ? String(ev.date || '') : m), '');
+                tautanBiaya(e, Math.min(1, dibayar / total)).forEach(x => {
+                    const linkedOrder = x.orderId ? safeArray(orders).find(o => String(o.id) === x.orderId) : null;
+                    if (normalizedSearch && ![getExpenseLabel(e), e.party, x.orderId, x.instansi, linkedOrder?.client, linkedOrder?.type].join(' ').toLowerCase().includes(normalizedSearch)) return;
+                    const key = x.orderId || `biaya-inst:${x.instansi.toLowerCase()}`;
+                    const existing = orderCostMap.get(key) || {
+                        orderId: x.orderId || 'Biaya tanpa order',
+                        client: linkedOrder?.client || x.instansi || '-',
+                        type: x.orderId ? (linkedOrder?.type || '-') : '-',
+                        totalPcs: 0, materialCost: 0, wageCost: 0, otherCost: 0,
+                        date: tglBayar, tanpaOrder: false, instansiSaja: !x.orderId
+                    };
+                    existing.otherCost = (existing.otherCost || 0) + x.nilai;
+                    if (!existing.date || new Date(tglBayar || 0) > new Date(existing.date || 0)) existing.date = tglBayar;
+                    orderCostMap.set(key, existing);
+                });
+            });
             const orderCostRows = [...orderCostMap.values()]
-                .map(row => ({ ...row, totalCost: row.materialCost + row.wageCost }))
+                .map(row => { const otherCost = Math.round(row.otherCost || 0); return { ...row, otherCost, totalCost: row.materialCost + otherCost + row.wageCost }; })
                 .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
             // Biaya per Instansi: order dikelompokkan per instansi (nota/pekerjaan tanpa order dikumpulkan tersendiri)
             const instansiRows = (() => {
@@ -19803,9 +19905,9 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     const manual = row.tanpaOrder && !nota;
                     const nama = nota ? 'Nota bahan tanpa order' : manual ? 'Pekerjaan tanpa order' : (String(row.client || '').trim() || 'Tanpa instansi');
                     const key = nota ? '__nota__' : manual ? '__manual__' : `k:${normalizeText(nama)}`;
-                    const g = peta.get(key) || { key, nama, khusus: nota || manual, satuan: nota ? 'nota' : manual ? 'pekerjaan' : 'order', rows: [], materialCost: 0, wageCost: 0, totalCost: 0, date: '' };
+                    const g = peta.get(key) || { key, nama, khusus: nota || manual, satuan: nota ? 'nota' : manual ? 'pekerjaan' : 'order', rows: [], materialCost: 0, otherCost: 0, wageCost: 0, totalCost: 0, date: '' };
                     g.rows.push(row);
-                    g.materialCost += row.materialCost; g.wageCost += row.wageCost; g.totalCost += row.totalCost;
+                    g.materialCost += row.materialCost; g.otherCost += row.otherCost; g.wageCost += row.wageCost; g.totalCost += row.totalCost;
                     if (!g.date || new Date(row.date || 0) > new Date(g.date || 0)) g.date = row.date;
                     peta.set(key, g);
                 });
@@ -19816,8 +19918,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 // Grup khusus (tanpa order) selalu di bawah
                 return [...list.filter(g => !g.khusus).sort(urut), ...list.filter(g => g.khusus).sort(urut)];
             })();
-            const totalBiayaOrder = orderCostRows.reduce((t, r) => ({ bahan: t.bahan + r.materialCost, gaji: t.gaji + r.wageCost, total: t.total + r.totalCost }), { bahan: 0, gaji: 0, total: 0 });
-            const jumlahOrderAsli = orderCostRows.filter(r => !r.tanpaOrder).length;
+            const totalBiayaOrder = orderCostRows.reduce((t, r) => ({ bahan: t.bahan + r.materialCost, lain: t.lain + r.otherCost, gaji: t.gaji + r.wageCost, total: t.total + r.totalCost }), { bahan: 0, lain: 0, gaji: 0, total: 0 });
+            const jumlahOrderAsli = orderCostRows.filter(r => !r.tanpaOrder && !r.instansiSaja).length;
             const jumlahInstansiAsli = instansiRows.filter(g => !g.khusus).length;
 
             const vendorSummary = Object.values(
@@ -19850,6 +19952,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         <td></td>
                         <td colspan="4" class="font-bold">${escapeHtmlText(g.nama)} (${g.rows.length} ${g.satuan})</td>
                         <td class="text-right font-bold">${formatRupiah(g.materialCost)}</td>
+                        <td class="text-right font-bold">${formatRupiah(g.otherCost)}</td>
                         <td class="text-right font-bold">${formatRupiah(g.wageCost)}</td>
                         <td class="text-right font-bold">${formatRupiah(g.totalCost)}</td>
                     </tr>
@@ -19861,6 +19964,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         <td>${escapeHtmlText(row.type)}</td>
                         <td>${formatDate(row.date)}</td>
                         <td class="text-right">${formatRupiah(row.materialCost)}</td>
+                        <td class="text-right">${formatRupiah(row.otherCost)}</td>
                         <td class="text-right">${formatRupiah(row.wageCost)}</td>
                         <td class="text-right font-bold">${formatRupiah(row.totalCost)}</td>
                     </tr>`).join('')}
@@ -19907,10 +20011,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         </div>
                         <table>
                             <thead>
-                                <tr><th>No</th><th>ID Order</th><th>Instansi</th><th>Jenis Produksi</th><th>Tanggal</th><th>Bahan</th><th>Gaji</th><th>Total</th></tr>
+                                <tr><th>No</th><th>ID Order</th><th>Instansi</th><th>Jenis Produksi</th><th>Tanggal</th><th>Bahan</th><th>Biaya lain</th><th>Gaji</th><th>Total</th></tr>
                             </thead>
                             <tbody>
-                                ${rowsHtml || '<tr><td colspan="8" class="text-center">Tidak ada data.</td></tr>'}
+                                ${rowsHtml || '<tr><td colspan="9" class="text-center">Tidak ada data.</td></tr>'}
                             </tbody>
                         </table>
                     </body>
@@ -20727,11 +20831,12 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             <Card>
                                 <div data-biaya-instansi>
                                 <h3 className="text-lg font-bold text-gray-800">Biaya per Instansi</h3>
-                                <p className="text-xs text-gray-500 mt-0.5 mb-3">Bahan = nota bahan yang sudah dibayar · Gaji = upah produksi per order · tekan ▸ untuk melihat rincian per order</p>
-                                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">
+                                <p className="text-xs text-gray-500 mt-0.5 mb-3">Bahan = nota bahan yang sudah dibayar · Biaya lain = item menu Biaya yang ditautkan ke order / instansi (sudah dibayar) · Gaji = upah produksi per order · tekan ▸ untuk melihat rincian per order</p>
+                                <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mb-3">
                                     <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"><div className="text-[11px] text-gray-500">Instansi</div><div data-bi-jml-instansi className="font-black">{jumlahInstansiAsli}</div></div>
                                     <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"><div className="text-[11px] text-gray-500">Order</div><div data-bi-jml-order className="font-black">{jumlahOrderAsli}</div></div>
                                     <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"><div className="text-[11px] text-gray-500">Total Bahan</div><div data-bi-total-bahan className="font-black text-red-600">{formatRupiah(totalBiayaOrder.bahan)}</div></div>
+                                    <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"><div className="text-[11px] text-gray-500">Total Biaya lain</div><div data-bi-total-lain className="font-black text-orange-700">{formatRupiah(totalBiayaOrder.lain)}</div></div>
                                     <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"><div className="text-[11px] text-gray-500">Total Gaji</div><div data-bi-total-gaji className="font-black text-green-700">{formatRupiah(totalBiayaOrder.gaji)}</div></div>
                                 </div>
                                 {instansiRows.length > 0 && (
@@ -20750,6 +20855,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                 <th className="p-3 text-sm font-semibold text-gray-600">Instansi / Order</th>
                                                 <th className="p-3 text-sm font-semibold text-gray-600">Tanggal</th>
                                                 <th className="p-3 text-sm font-semibold text-gray-600 text-right">Bahan</th>
+                                                <th className="p-3 text-sm font-semibold text-gray-600 text-right">Biaya lain</th>
                                                 <th className="p-3 text-sm font-semibold text-gray-600 text-right">Gaji</th>
                                                 <th className="p-3 text-sm font-semibold text-gray-600 text-right">Total</th>
                                             </tr>
@@ -20764,14 +20870,16 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                             <td className="p-3 text-sm"><span className="inline-flex items-center justify-center w-5 h-5 mr-2 rounded bg-indigo-100 text-indigo-800 text-xs font-black">{buka ? '▾' : '▸'}</span><b className={g.khusus ? 'text-gray-600 italic' : 'text-gray-900'}>{g.nama}</b><span className="ml-1.5 text-xs text-gray-500 font-semibold">{g.rows.length} {g.satuan}</span></td>
                                                             <td className="p-3 text-sm text-gray-500">{formatDate(g.date)}</td>
                                                             <td className="p-3 text-sm text-right text-red-600 font-bold">{formatRupiah(g.materialCost)}</td>
+                                                            <td data-bi-lain={Math.round(g.otherCost)} className="p-3 text-sm text-right text-orange-700 font-bold">{formatRupiah(g.otherCost)}</td>
                                                             <td className="p-3 text-sm text-right text-green-700 font-bold">{formatRupiah(g.wageCost)}</td>
                                                             <td className="p-3 text-sm text-right text-blue-700 font-black">{formatRupiah(g.totalCost)}</td>
                                                         </tr>
                                                         {buka && g.rows.map(row => (
                                                             <tr key={g.key + '|' + row.orderId} data-bi-order={row.orderId} className="border-b border-gray-100 bg-slate-50">
-                                                                <td className="p-2.5 pl-11 text-sm"><span className="font-bold text-blue-600">{row.orderId}</span>{row.type && row.type !== '-' ? <span className="text-gray-600"> · {row.type}</span> : null}</td>
+                                                                <td className="p-2.5 pl-11 text-sm"><span className={`font-bold ${row.instansiSaja ? 'text-gray-600 italic' : 'text-blue-600'}`}>{row.orderId}</span>{row.type && row.type !== '-' ? <span className="text-gray-600"> · {row.type}</span> : null}</td>
                                                                 <td className="p-2.5 text-sm text-gray-500">{formatDate(row.date)}</td>
                                                                 <td className="p-2.5 text-sm text-right text-red-600">{formatRupiah(row.materialCost)}</td>
+                                                                <td data-bi-order-lain={Math.round(row.otherCost)} className="p-2.5 text-sm text-right text-orange-700">{formatRupiah(row.otherCost)}</td>
                                                                 <td className="p-2.5 text-sm text-right text-green-700">{formatRupiah(row.wageCost)}</td>
                                                                 <td className="p-2.5 text-sm text-right text-blue-700 font-bold">{formatRupiah(row.totalCost)}</td>
                                                             </tr>
@@ -20780,10 +20888,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                 );
                                             })}
                                             {instansiRows.length > 0 && (
-                                                <tr data-bi-total className="bg-gray-100 font-black"><td className="p-3 text-sm" colSpan="2">Total semua instansi</td><td className="p-3 text-sm text-right text-red-600">{formatRupiah(totalBiayaOrder.bahan)}</td><td className="p-3 text-sm text-right text-green-700">{formatRupiah(totalBiayaOrder.gaji)}</td><td className="p-3 text-sm text-right text-blue-700">{formatRupiah(totalBiayaOrder.total)}</td></tr>
+                                                <tr data-bi-total className="bg-gray-100 font-black"><td className="p-3 text-sm" colSpan="2">Total semua instansi</td><td className="p-3 text-sm text-right text-red-600">{formatRupiah(totalBiayaOrder.bahan)}</td><td className="p-3 text-sm text-right text-orange-700">{formatRupiah(totalBiayaOrder.lain)}</td><td className="p-3 text-sm text-right text-green-700">{formatRupiah(totalBiayaOrder.gaji)}</td><td className="p-3 text-sm text-right text-blue-700">{formatRupiah(totalBiayaOrder.total)}</td></tr>
                                             )}
                                             {instansiRows.length === 0 && (
-                                                <tr><td colSpan="5" className="p-6 text-center text-gray-500 italic">Belum ada data keuangan pada periode ini.</td></tr>
+                                                <tr><td colSpan="6" className="p-6 text-center text-gray-500 italic">Belum ada data keuangan pada periode ini.</td></tr>
                                             )}
                                         </tbody>
                                     </table>
@@ -20799,13 +20907,13 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                         <span className={`font-bold text-sm min-w-0 ${g.khusus ? 'text-gray-600 italic' : 'text-gray-800'}`}>{buka ? '▾' : '▸'} {g.nama}</span>
                                                         <span className="text-sm font-black text-blue-700 shrink-0">{formatRupiah(g.totalCost)}</span>
                                                     </div>
-                                                    <div className="flex flex-wrap gap-x-3 mt-0.5 text-xs"><span className="text-gray-500">{g.rows.length} {g.satuan} · {formatDate(g.date)}</span>{g.materialCost > 0 && <span className="text-red-600 font-bold">Bahan {formatRupiah(g.materialCost)}</span>}{g.wageCost > 0 && <span className="text-green-700 font-bold">Gaji {formatRupiah(g.wageCost)}</span>}</div>
+                                                    <div className="flex flex-wrap gap-x-3 mt-0.5 text-xs"><span className="text-gray-500">{g.rows.length} {g.satuan} · {formatDate(g.date)}</span>{g.materialCost > 0 && <span className="text-red-600 font-bold">Bahan {formatRupiah(g.materialCost)}</span>}{g.otherCost > 0 && <span className="text-orange-700 font-bold">Biaya lain {formatRupiah(g.otherCost)}</span>}{g.wageCost > 0 && <span className="text-green-700 font-bold">Gaji {formatRupiah(g.wageCost)}</span>}</div>
                                                 </button>
                                                 {buka && g.rows.map(row => (
                                                     <div key={row.orderId} className="mt-1.5 ml-1.5 border-l-[3px] border-indigo-200 bg-slate-50 rounded-r-lg px-2.5 py-1.5 text-xs">
                                                         <div className="flex justify-between gap-2"><span className="font-bold text-blue-600 min-w-0 break-all">{row.orderId}</span><b className="text-blue-700 shrink-0">{formatRupiah(row.totalCost)}</b></div>
                                                         <div className="text-gray-500">{row.type && row.type !== '-' ? `${row.type} · ` : ''}{formatDate(row.date)}</div>
-                                                        <div className="flex gap-3">{row.materialCost > 0 && <span className="text-red-600 font-bold">Bahan {formatRupiah(row.materialCost)}</span>}{row.wageCost > 0 && <span className="text-green-700 font-bold">Gaji {formatRupiah(row.wageCost)}</span>}</div>
+                                                        <div className="flex flex-wrap gap-x-3">{row.materialCost > 0 && <span className="text-red-600 font-bold">Bahan {formatRupiah(row.materialCost)}</span>}{row.otherCost > 0 && <span className="text-orange-700 font-bold">Biaya lain {formatRupiah(row.otherCost)}</span>}{row.wageCost > 0 && <span className="text-green-700 font-bold">Gaji {formatRupiah(row.wageCost)}</span>}</div>
                                                     </div>
                                                 ))}
                                             </div>
@@ -39649,7 +39757,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
-                                {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expenses} setExpenses={updateExpenses} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
+                                {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView orders={orders} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expenses} setExpenses={updateExpenses} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
                                     karyawanProps={{ employees, setEmployees: updateEmployees, showToast, templates, gajiSensitif, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi, bukaKasbonReq: danaBukaReq && danaBukaReq.jenis === 'kasbon' ? danaBukaReq : null }}

@@ -322,6 +322,12 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   - Catatan **"Selisih kas"** lama (`sumberPosisi`) di menu Biaya jadi biaya biasa (bisa diedit/dihapus), tetap hanya
     terlihat oleh akun yang punya akses Laporan Keuangan.
   - Data scan absensi tidak lagi diunduh hanya karena akses Laporan Keuangan.
+- **Biaya untuk order / instansi** (menu Biaya, `PilihTautanBiaya`): tiap item biaya keluar boleh diberi `orderId`
+  (order tertentu) atau `instansi` (tanpa order tertentu); kosong = biaya umum. Daftar & rincian Biaya menampilkan tanda
+  🔗. Laporan Keuangan → Detail → **Biaya per Instansi** (layar, HP & cetak) punya kolom **Biaya lain**
+  (`tautanBiaya`): bagian yang dibayar pada periode, potongan harga dibagi proporsional ke tiap item; item instansi saja
+  tampil sebagai baris "Biaya tanpa order" di instansinya. Total biaya, Buku Kas, Laporan L/R, status bahan order,
+  Daftar Belanja & stok tidak berubah. Edit catatan "Selisih kas" tetap menyimpan tanda `sumberPosisi`.
 - **Price List customer** (menu Invoice → tab **Price List**, `PriceListCustomer` / `susunPriceList`, hanya membaca
   invoice): per customer (nama klien / nama di invoice, beda huruf besar/spasi digabung) jenis pesanan dari semua invoice
   digabung, per ukuran harga dari invoice TERBARU (harga/pcs setelah diskon per pcs & diskon %; diskon total & ongkir
