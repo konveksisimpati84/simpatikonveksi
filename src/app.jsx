@@ -13280,7 +13280,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const addItem = () => setForm(prev => ({ ...prev, items: [...prev.items, emptyItem()] }));
             const removeItem = (idx) => { if (form.items.length <= 1) return; setForm(prev => ({ ...prev, items: prev.items.filter((_, i) => i !== idx) })); };
 
-            // Catatan "Selisih kas" dari Posisi Uang hanya terlihat oleh akun yang punya akses Laporan Keuangan
+            // Catatan "Selisih kas" (dulu dibuat dari Cocokkan saldo Posisi Uang) hanya terlihat oleh akun yang punya akses Laporan Keuangan
             const allExpenses = (expenses || []).filter(isVisibleRecord).filter(item => lihatSelisihKas || !item.sumberPosisi);
             const bulanIni = toLocalDateStr().slice(0, 7);
             const bulanLalu = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return toLocalDateStr(d).slice(0, 7); })();
@@ -13525,7 +13525,6 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             };
 
             const startEdit = (item) => {
-                if (item && item.sumberPosisi) { showToast('Catatan selisih kas dari Posisi Uang tidak bisa diedit. Bila salah, hapus (Admin) atau pakai Isi ulang titik mulai di Laporan Keuangan.', 'error'); return; }
                 setEditId(item.id);
                 const hasIt = item.items && item.items.length > 0;
                 const ei = hasIt ? item.items : [{ id: genId('BI-'), desc: item.category || '', qty: '1', unit: '', price: String(safeMoney(item.grossAmount || item.amount)) }];
@@ -13548,7 +13547,6 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             }, [bukaBiayaDana && bukaBiayaDana.t]);
 
             const handleDelete = (id) => {
-                if (!isAdmin && (expenses || []).some(i => String(i.id) === String(id) && i.sumberPosisi)) { showToast('Catatan selisih kas hanya bisa dihapus oleh Admin.', 'error'); return; }
                 const now = new Date().toISOString();
                 setExpenses(prev => (prev || []).map(item => String(item.id) === String(id) ? { ...item, isDeleted: true, deletedAt: now, _syncUpdatedAt: now } : item));
                 showToast("Data biaya dihapus.", "success");
@@ -13578,7 +13576,6 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             };
 
             const deletePayment = (itemId, payId) => {
-                if ((expenses || []).some(i => String(i.id) === String(itemId) && i.sumberPosisi)) { showToast('Pembayaran catatan selisih kas tidak bisa dihapus sendiri. Hapus catatannya (Admin).', 'error'); return; }
                 const now = new Date().toISOString();
                 setExpenses(prev => (prev || []).map(item => {
                     if (String(item.id) !== String(itemId)) return item;
@@ -14045,7 +14042,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                             <div className={`hidden md:flex items-center gap-3 px-4 py-3 border-b border-gray-100 last:border-b-0 border-l-4 ${borderColor} ${rowBg} hover:brightness-[0.97] transition-all`}>
                                                 <div className="w-20 flex-shrink-0 text-xs text-gray-500 font-mono">{item.date}</div>
                                                 <div className="flex-1 min-w-0">
-                                                    <button type="button" onClick={() => openDetail(item)} className="block max-w-full text-left font-bold text-gray-900 text-sm truncate hover:underline">{title}</button>{item.sumberPosisi && <span data-biaya-posisi className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded px-1.5 py-0.5">dari Posisi Uang</span>}{showCat && <span className="inline-block mt-0.5 text-[10px] font-bold text-gray-600 bg-white/70 border border-gray-200 rounded-full px-2 py-0.5">{item.category}</span>}
+                                                    <button type="button" onClick={() => openDetail(item)} className="block max-w-full text-left font-bold text-gray-900 text-sm truncate hover:underline">{title}</button>{item.sumberPosisi && <span data-biaya-posisi className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded px-1.5 py-0.5">selisih kas</span>}{showCat && <span className="inline-block mt-0.5 text-[10px] font-bold text-gray-600 bg-white/70 border border-gray-200 rounded-full px-2 py-0.5">{item.category}</span>}
                                                     <div className="text-xs text-gray-400 truncate">{item.party || <span className="italic">—</span>} {item.note ? `· ${item.note}` : ''}</div>
                                                     {tandaBaris}
                                                 </div>
@@ -14057,10 +14054,10 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 <div className="w-28 text-center hidden lg:block flex-shrink-0">{payStatusBadge(status)}</div>
                                                 <div className="flex gap-1 items-center flex-shrink-0 justify-end">
                                                     <button onClick={() => openDetail(item)} title="Rincian" className="p-1.5 rounded-lg border transition-colors bg-blue-50 hover:bg-blue-100 text-blue-600 border-blue-100"><IconEye /></button>
-                                                    {!item.sumberPosisi && <button onClick={() => startEdit(item)} title="Edit" className="p-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-600 border border-purple-100 transition-colors"><IconEdit /></button>}
+                                                    {<button onClick={() => startEdit(item)} title="Edit" className="p-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-600 border border-purple-100 transition-colors"><IconEdit /></button>}
                                                     <button onClick={() => printReceipt(item)} title="Cetak" className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 transition-colors"><IconPrinter /></button>
                                                     {bisaLinkBiaya(item) && <button type="button" data-biaya-link={item.id} onClick={() => bukaKirimBiaya(item)} title="Link share & kirim WhatsApp" className="px-2 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 transition-colors text-xs font-bold leading-none">🔗</button>}
-                                                    {(isAdmin || !item.sumberPosisi) && <button onClick={() => setDeleteConfirmId(item.id)} title="Hapus" className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 transition-colors"><IconTrash /></button>}
+                                                    {<button onClick={() => setDeleteConfirmId(item.id)} title="Hapus" className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 transition-colors"><IconTrash /></button>}
                                                 </div>
                                             </div>
                                             <div data-hp-kartu="biaya" className={`md:hidden px-4 py-3 border-b border-gray-100 last:border-b-0 border-l-4 ${borderColor} ${rowBg}`}>
@@ -14070,17 +14067,17 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                             <Badge status={item.type} />
                                                             <span className="ml-auto shrink-0">{payStatusBadge(status)}</span>
                                                         </div>
-                                                        <button type="button" onClick={() => openDetail(item)} className="block max-w-full text-left font-bold text-gray-900 text-sm break-words hover:underline">{title}</button>{item.sumberPosisi && <span data-biaya-posisi className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded px-1.5 py-0.5">dari Posisi Uang</span>}{showCat && <span className="inline-block mt-0.5 text-[10px] font-bold text-gray-600 bg-white/70 border border-gray-200 rounded-full px-2 py-0.5">{item.category}</span>}
+                                                        <button type="button" onClick={() => openDetail(item)} className="block max-w-full text-left font-bold text-gray-900 text-sm break-words hover:underline">{title}</button>{item.sumberPosisi && <span data-biaya-posisi className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded px-1.5 py-0.5">selisih kas</span>}{showCat && <span className="inline-block mt-0.5 text-[10px] font-bold text-gray-600 bg-white/70 border border-gray-200 rounded-full px-2 py-0.5">{item.category}</span>}
                                                         <div className="text-xs text-gray-500 break-words">{item.party || <span className="italic">—</span>}{item.note ? ` · ${item.note}` : ''}</div>
                                                         {tandaBaris}
                                                         <div className={`text-sm font-black mt-1 ${isMasuk ? 'text-green-700' : 'text-red-700'}`}>{formatRupiah(item.amount)}{!isMasuk && paid > 0 && <span className="text-[10px] font-normal text-gray-500 ml-1">· Bayar: {formatRupiah(paid)}</span>}</div>
                                                 </div>
                                                 <div data-hp-aksi className={HP_AKSI_BAR}>
                                                     <button onClick={() => openDetail(item)} title="Rincian" className={`${HP_AKSI_BTN} border bg-blue-50 hover:bg-blue-100 text-blue-600 border-blue-200`}><IconEye /> Rincian</button>
-                                                    {!item.sumberPosisi && <button onClick={() => startEdit(item)} title="Edit" className={`${HP_AKSI_BTN} border bg-purple-50 hover:bg-purple-100 text-purple-600 border-purple-200`}><IconEdit /> Edit</button>}
+                                                    {<button onClick={() => startEdit(item)} title="Edit" className={`${HP_AKSI_BTN} border bg-purple-50 hover:bg-purple-100 text-purple-600 border-purple-200`}><IconEdit /> Edit</button>}
                                                     <button onClick={() => printReceipt(item)} title="Cetak" className={`${HP_AKSI_BTN} border bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200`}><IconPrinter /> Cetak</button>
                                                     {bisaLinkBiaya(item) && <button type="button" data-biaya-link-hp={item.id} onClick={() => bukaKirimBiaya(item)} title="Link share & kirim WhatsApp" className={`${HP_AKSI_BTN} border bg-green-50 hover:bg-green-100 text-green-700 border-green-200`}><span className="text-sm leading-none">🔗</span> Link</button>}
-                                                    {(isAdmin || !item.sumberPosisi) && <button onClick={() => setDeleteConfirmId(item.id)} title="Hapus" className={`${HP_AKSI_HAPUS} border bg-red-50 hover:bg-red-100 text-red-600 border-red-200`}><IconTrash /></button>}
+                                                    {<button onClick={() => setDeleteConfirmId(item.id)} title="Hapus" className={`${HP_AKSI_HAPUS} border bg-red-50 hover:bg-red-100 text-red-600 border-red-200`}><IconTrash /></button>}
                                                 </div>
                                             </div>
                                         </React.Fragment>
@@ -14174,7 +14171,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Metode</div><div className="text-gray-800 font-semibold">{item.method || '-'}</div></div>
                                     <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Catatan</div><div className="text-gray-800 break-words">{item.note || '-'}</div></div>
                                 </div>
-                                {!item.sumberPosisi && (
+                                {(
                                     <div data-biaya-foto className="flex items-center gap-2.5 flex-wrap">
                                         {item.fotoNota ? (<>
                                             <button type="button" data-biaya-foto-lihat onClick={() => lihatFotoBiaya(item, 'nota')} title="Lihat foto nota (bisa diperbesar)" className="w-14 h-14 rounded-lg overflow-hidden border border-teal-200 bg-slate-50 shrink-0"><StoredImg src={item.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
@@ -14233,13 +14230,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                             {pay.note && <span className="text-gray-500">{pay.note}</span>}
                                                             <span className="ml-auto flex items-center gap-1.5 shrink-0">
                                                                 {fotoSibuk === 'pay:' + pay.id && <span className="text-gray-500">Memproses…</span>}
-                                                                {!item.sumberPosisi && pay.id != null && (pay.proofImage ? (<>
+                                                                {pay.id != null && (pay.proofImage ? (<>
                                                                     <button type="button" data-biaya-bukti-lihat={pay.id} onClick={() => lihatFotoBiaya(item, 'pay:' + pay.id)} title="Lihat bukti (bisa diperbesar)" className="w-8 h-8 rounded-md overflow-hidden border border-blue-200 bg-white shrink-0"><StoredImg src={pay.proofImage} alt="bukti" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
                                                                     <button type="button" data-biaya-bukti-hapus={pay.id} onClick={() => { if (window.confirm('Hapus foto bukti pembayaran ini?')) simpanBuktiBiaya(item.id, pay.id, ''); }} title="Hapus bukti" className="w-6 h-6 rounded-full text-red-600 hover:bg-red-50 font-black">✕</button>
                                                                 </>) : (
                                                                     <label data-biaya-bukti-tambah={pay.id} title="Lampirkan foto bukti pembayaran ini" className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 Bukti<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'pay:' + pay.id, d => simpanBuktiBiaya(item.id, pay.id, d)); }} /></label>
                                                                 ))}
-                                                                {!item.sumberPosisi && <button type="button" onClick={() => deletePayment(item.id, pay.id)} className="text-red-500 hover:text-red-700 font-bold shrink-0 px-1" title="Hapus pembayaran">✕</button>}
+                                                                {<button type="button" onClick={() => deletePayment(item.id, pay.id)} className="text-red-500 hover:text-red-700 font-bold shrink-0 px-1" title="Hapus pembayaran">✕</button>}
                                                             </span>
                                                         </div>
                                                     ))}
@@ -14276,10 +14273,10 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 )}
                             </div>
                             <div className="px-5 py-3 border-t bg-gray-50 flex flex-wrap justify-end gap-2">
-                                {(isAdmin || !item.sumberPosisi) && <button type="button" onClick={() => { setDeleteConfirmId(item.id); setDetailId(null); }} className="px-3 py-2 rounded-lg text-sm font-bold text-red-600 bg-red-50 border border-red-200 hover:bg-red-100 mr-auto">Hapus</button>}
+                                {<button type="button" onClick={() => { setDeleteConfirmId(item.id); setDetailId(null); }} className="px-3 py-2 rounded-lg text-sm font-bold text-red-600 bg-red-50 border border-red-200 hover:bg-red-100 mr-auto">Hapus</button>}
                                 <button type="button" onClick={() => printReceipt(item)} className="px-3 py-2 rounded-lg text-sm font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100">Cetak Bukti</button>
                                 {bisaLinkBiaya(item) && <button type="button" data-biaya-detail-link onClick={() => bukaKirimBiaya(item)} className="px-3 py-2 rounded-lg text-sm font-bold text-green-700 bg-green-50 border border-green-200 hover:bg-green-100">🔗 Link / WhatsApp</button>}
-                                {!item.sumberPosisi && <button type="button" onClick={() => startEdit(item)} className="px-3 py-2 rounded-lg text-sm font-bold text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100">Edit</button>}
+                                {<button type="button" onClick={() => startEdit(item)} className="px-3 py-2 rounded-lg text-sm font-bold text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100">Edit</button>}
                             </div>
                         </div>
                     </div>
@@ -19227,926 +19224,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             );
         };
 
-        // ===== Posisi Uang: mutasi rekening & tunai (sesudah titik mulai) =====
-        // Metode bayar → akun: Tunai/Cash = tunai; lainnya (Transfer, QRIS, Debit, kosong) = rekening.
-        const akunDariMetode = (m) => /tunai|cash/i.test(String(m || '')) ? 'tunai' : 'rekening';
-        const tglKasPosisi = (d) => { const v = String(d || ''); if (/^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10); const t = new Date(v); return isNaN(t.getTime()) ? '' : toLocalDateStr(t); };
-        // Semua gerakan uang yang menyentuh rekening/tunai kantor. Pembayaran memakai dana operasional karyawan tidak dihitung di sini
-        // (mengurangi dana di karyawan). v > 0 = masuk, v < 0 = keluar. at = waktu dicatat (dari ID), bila diketahui.
-        const kumpulkanMutasiKas = ({ invoices = [], clients = [], expenses = [], purchaseNotes = [], rekapKinerja = [], bagiHasilPromosi = [], driverRekapGaji = [], driverKasbon = [], employees = [], danaOperasional = [], posisi = null }) => {
-            const out = [];
-            const tambah = (key, jenis, ket, tanggal, idWaktu, v, metode) => { if (!v) return; out.push({ key, jenis, ket, tanggal: tglKasPosisi(tanggal), at: waktuDariIdGen(idWaktu), v, akun: akunDariMetode(metode) }); };
-            safeArray(invoices).filter(isVisibleRecord).forEach(inv => {
-                const dp = getInvoiceDpAmount(inv);
-                if (dp > 0) { tambah(`invdp:${inv.id}`, 'DP invoice', `${inv.id} · ${inv.customer || '-'}`, getInvoiceDp(inv).date || inv.date, inv.id, dp, getInvoiceDp(inv).method); const dc = getInvoiceDp(inv).dicatatAt; if (dc && out.length) out[out.length - 1].at = String(dc); }
-                getInvoicePayments(inv).forEach(pay => tambah(`invpay:${inv.id}:${pay.id}`, 'Pembayaran invoice', `${inv.id} · ${inv.customer || '-'}`, pay.date || inv.date, pay.id, safeMoney(pay.amount), pay.method));
-            });
-            safeArray(clients).filter(isVisibleRecord).forEach(c => setoranDpKlien(c).forEach(dp => tambah(`dpklien:${c.id}:${dp.id}`, 'Saldo DP klien', c.name || '-', dp.date, dp.id, safeMoney(dp.amount), dp.method)));
-            safeArray(expenses).filter(isVisibleRecord).forEach(e => {
-                if (e.type === 'Uang Masuk') { tambah(`masuk:${e.id}`, 'Pemasukan', getExpenseLabel(e), e.date, e.id, safeMoney(e.amount), e.method); return; }
-                if (e.type !== 'Uang Keluar') return;
-                const pays = safeArray(e.payments).filter(pay => safeMoney(pay.amount) > 0);
-                pays.filter(pay => !pay.operasionalKaryawanId).forEach(pay => tambah(`biaya:${e.id}:${pay.id}`, 'Biaya', getExpenseLabel(e), pay.date || e.date, pay.id || e.id, -safeMoney(pay.amount), pay.method || e.method));
-                if (!pays.length && !Array.isArray(e.payments) && e.paymentStatus !== 'Belum Dibayar' && e.paymentStatus !== 'Dibayar Sebagian') tambah(`biaya:${e.id}`, 'Biaya', getExpenseLabel(e), e.date, e.id, -safeMoney(e.amount), e.method);
-            });
-            safeArray(purchaseNotes).filter(isVisibleRecord).forEach(n => safeArray(n.payments).filter(pay => safeMoney(pay.amount) > 0 && !pay.operasionalKaryawanId).forEach(pay => tambah(`nota:${n.id}:${pay.id}`, 'Pembelian bahan', n.vendor || '-', pay.date || n.date, pay.id, -safeMoney(pay.amount), pay.method)));
-            safeArray(rekapKinerja).filter(isVisibleRecord).forEach(r => safeArray(r.payments).filter(pay => safeMoney(pay && pay.amount) > 0 && !pay.operasionalKaryawanId).forEach(pay => tambah(`gaji:${r.id}:${pay.id}`, 'Gaji', r.empName || '-', pay.date || r.dateProcessed, pay.id, -safeMoney(pay.amount), pay.method)));
-            safeArray(bagiHasilPromosi).filter(isVisibleRecord).forEach(b => safeArray(b.payments).filter(pay => safeMoney(pay.amount) > 0 && !pay.operasionalKaryawanId).forEach(pay => tambah(`bhp:${b.id}:${pay.id}`, 'Bagi hasil promosi', b.nama || '-', pay.date || b.tanggal, pay.id, -safeMoney(pay.amount), pay.method)));
-            safeArray(driverRekapGaji).filter(isVisibleRecord).forEach(r => safeArray(r.payments).filter(pay => pay && safeMoney(pay.amount) > 0 && !pay.operasionalKaryawanId).forEach(pay => tambah(`gajidrv:${r.id}:${pay.id}`, 'Gaji driver', r.driverName || '-', pay.date || r.tanggalRekap, pay.id, -safeMoney(pay.amount), pay.method)));
-            safeArray(driverKasbon).filter(isVisibleRecord).filter(k => !k.operasionalKaryawanId).forEach(k => tambah(`kasbondrv:${k.id}`, 'Kasbon driver', k.driverName || '-', k.tanggal, k.id, -safeMoney(k.jumlah), k.dari));
-            safeArray(employees).filter(Boolean).forEach(emp => getEmployeeCashAdvances(emp).filter(k => !isKasbonLebihBayar(k) && !k.operasionalKaryawanId).forEach(k => tambah(`kasbon:${emp.id}:${k.id}`, 'Kasbon', emp.name || '-', k.date, k.id, -getCashAdvanceAmount(k), k.dari)));
-            // Dana operasional: transfer ke karyawan keluar dari rekening/tunai; sisa dana yang dikembalikan masuk lagi (bukan uang masuk/keluar Buku Kas)
-            safeArray(danaOperasional).filter(isVisibleRecord).forEach(d => {
-                if ((!d.type || d.type === 'keluar') && safeMoney(d.nominal) > 0) tambah(`dana:${d.id}`, 'Transfer dana operasional', d.karyawanNama || '-', d.tanggal, d.id, -safeMoney(d.nominal), d.dari);
-                if (d.type === 'penyelesaian' && (d.kembali === 'rekening' || d.kembali === 'tunai')) tambah(`danakembali:${d.id}`, 'Sisa dana dikembalikan', d.karyawanNama || '-', d.tanggal, d.id, safeMoney(d.nominal), d.kembali === 'tunai' ? 'Tunai' : 'Transfer');
-            });
-            // Pindah saldo rekening ↔ tunai (dari Cocokkan saldo)
-            safeArray(posisi?.mutasi).filter(m => m && m.jenis === 'pindah').forEach(m => {
-                tambah(`pindah-dari:${m.id}`, 'Pindah saldo', `${m.dari === 'tunai' ? 'Tunai' : 'Rekening'} → ${m.ke === 'tunai' ? 'Tunai' : 'Rekening'}`, m.tanggal, m.id, -safeMoney(m.nominal), m.dari === 'tunai' ? 'Tunai' : 'Transfer');
-                tambah(`pindah-ke:${m.id}`, 'Pindah saldo', `${m.dari === 'tunai' ? 'Tunai' : 'Rekening'} → ${m.ke === 'tunai' ? 'Tunai' : 'Rekening'}`, m.tanggal, m.id, safeMoney(m.nominal), m.ke === 'tunai' ? 'Tunai' : 'Transfer');
-            });
-            return out;
-        };
-        // Dana operasional di tangan karyawan (uang perusahaan) & kekurangan/talangan (perusahaan berhutang ke karyawan)
-        const ringkasDanaKaryawan = (employees, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi) => {
-            const ids = [...new Set(safeArray(danaOperasional).filter(d => d && !d.isDeleted).map(d => String(d.karyawanId)))];
-            return ids.reduce((acc, id) => {
-                const st = getDanaSaldoKaryawan(id, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi);
-                acc.pegang += st.saldo; acc.hutang += st.hutang + st.defisit;
-                return acc;
-            }, { pegang: 0, hutang: 0 });
-        };
-        // Saldo rekening & tunai sekarang = titik mulai + mutasi sesudahnya
-        // kasDari = tanggal saldo kas awal: transaksi sebelum tanggal itu (atau tanpa tanggal) tidak ada di Buku Kas → tidak dihitung juga di sini
-        const hitungSaldoAkun = (posisi, mutasi, kasDari = '') => {
-            const m = posisi?.mulai;
-            if (!m) return null;
-            const sudah = new Set(safeArray(m.sudahTermasuk).map(String));
-            const res = { rekening: safeMoney(m.rekening), tunai: safeMoney(m.tunai), mundur: [], koreksiSudahTermasuk: 0 };
-            const hariIni = toLocalDateStr();
-            mutasi.forEach(e => {
-                if (e.tanggal && e.tanggal > hariIni) return; // bertanggal ke depan: dihitung saat tanggalnya tiba (sama seperti Buku Kas)
-                // Sebelum saldo kas awal: dianggap sudah termasuk saldo awal. Transfer dana operasional & pindah saldo bukan baris Buku Kas → tetap dihitung.
-                if (kasDari && !/^(dana|pindah)/.test(e.key) && (!e.tanggal || e.tanggal < kasDari)) return;
-                const sesudahCatat = !!e.at && e.at > m.at;
-                const sesudahTanggal = !!e.tanggal && e.tanggal > m.tanggal;
-                if (sudah.has(e.key)) { res.koreksiSudahTermasuk += e.v; return; }
-                if (!(sesudahCatat || sesudahTanggal)) return;
-                res[e.akun] += e.v;
-                if (sesudahCatat && e.tanggal && e.tanggal < m.tanggal && !/^pindah/.test(e.key)) res.mundur.push(e);
-            });
-            return res;
-        };
-
-        // ===== Posisi Uang → Untung / Rugi sebenarnya =====
-        // BERDIRI SENDIRI: hanya MEMBACA data & menghitung di tab Posisi Uang. Tidak menyimpan apa pun, tidak dipakai
-        // menu lain, dan tidak mengubah Laba Rugi / Buku Kas / Laporan Kinerja / rekap gaji.
-        // Semua pekerjaan dihitung walau belum dibayar / belum direkap:
-        //  - pendapatan = nilai invoice terbit (+ pemasukan lain), bahan = semua nota (lunas + belum dibayar)
-        //  - upah produksi = pcs order × upah per tahap yang diisi saat input order (tanpa menunggu setoran/rekap)
-        //  - gaji harian & lembur = log gaji harian tersimpan + scan absensi yang belum direkap (rumus "Siap direkap")
-        //  - komisi marketing & bagi hasil direksi = langsung dari invoice; pengeluaran tak tercatat = "Penyesuaian dana"
-        // SALINAN rumus "Siap direkap" (computeAutoAbsensiForEmp di Laporan Kinerja) agar tab ini tidak bergantung
-        // pada menu lain. Bila rumus di Laporan Kinerja diubah, ubah juga salinan ini — uji otomatis membandingkan keduanya.
-        const hitungAbsensiSiapRekapSalinan = (emp, { templates, rawLogsByPinDate, absensiEditByKey, includeGaps = false } = {}) => {
-            const ttm = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m; };
-            const pin = String(emp?.fingerPin || '').trim();
-            if (!pin || !getEmployeeSalaryTypes(emp).includes('Harian')) return { previewLogs: [], warnings: [] };
-            const empAssignment = safeArray(templates?.absensiShiftAssignments).find(a => String(a.pin) === pin);
-            const empPrimaryId = empAssignment ? safeArray(empAssignment.shifts).find(id => id !== 'shift3') : null;
-            const empHasShift3 = empAssignment ? safeArray(empAssignment.shifts).includes('shift3') : false;
-            const empPrimaryShift = empPrimaryId ? safeArray(templates?.absensiShifts).find(s => s.id === empPrimaryId) : null;
-            const empShift3obj = empHasShift3 ? safeArray(templates?.absensiShifts).find(s => s.id === 'shift3') : null;
-            const hasEmpShiftAssignment = !!(empAssignment && safeArray(empAssignment.shifts).length > 0);
-            const jmCfg = empPrimaryShift?.jamMasuk || templates?.absensiJamMasuk || '07:00';
-            const jpCfg = empPrimaryShift?.jamPulang || templates?.absensiJamPulang || '16:30';
-            const lmCfg = templates?.absensiLemburMulai || '18:00';
-            const lsCfg = templates?.absensiLemburSelesai || '21:00';
-            const ttLCfg = templates?.absensiTitikTengahLembur || '';
-            const toleransiMenit = getAbsensiToleransiMenit(templates);
-            const mMasukCfg = ttm(jmCfg), mPulangCfg = ttm(jpCfg);
-            const mLM = ttm(lmCfg), mLS = ttm(lsCfg);
-            // Titik tengah per shift (sama dengan menu Absensi Finger)
-            const mMid = getTitikTengahMenit(empPrimaryShift, templates?.absensiTitikTengah, jmCfg, jpCfg);
-            const standardMenit = (mMasukCfg != null && mPulangCfg != null) ? mPulangCfg - mMasukCfg : 0;
-            const rateKurang = safeMoney(emp.rateKurang) || 0;
-            const rateLebih = safeMoney(emp.rateLebih) || 0;
-            const existingAbsensiLogs = safeArray(emp.dailySalaryLogs).filter(l => !l.isDeleted && l.fromAbsensi && l.absensiDateTo && l.rekapId && String(l.rekapId).trim() !== '');
-            const cutoffDate = existingAbsensiLogs.length > 0 ? existingAbsensiLogs.map(l => l.absensiDateTo).sort().reverse()[0] : null;
-            const today = toLocalDateStr();
-            // Hari sebelum cutoff yang belum pernah direkap (mis. tidak dicentang saat rekap) = "terlewat".
-            // Hanya disertakan bila diminta (modal rekap), tidak dicentang otomatis, dan dilewati jika tanggal itu sudah punya log gaji harian/lembur yang direkap.
-            const rekapedSalaryLogs = safeArray(emp.dailySalaryLogs).filter(l => !l.isDeleted && l.rekapId && String(l.rekapId).trim() !== '');
-            const coveredDayDates = new Set(rekapedSalaryLogs.filter(l => getDailySalaryLogTotal(l).daily > 0 || safeMoney(l.workDays) > 0).map(l => String(l.date)));
-            const coveredOtDates = new Set(rekapedSalaryLogs.filter(l => getDailySalaryLogTotal(l).overtime > 0 || safeMoney(l.overtimeCount) > 0).map(l => String(l.date)));
-            const firstAbsensiRekapDate = existingAbsensiLogs.length > 0 ? existingAbsensiLogs.map(l => l.absensiDateFrom || l.date).filter(Boolean).sort()[0] : null;
-            let startDate;
-            if (cutoffDate && includeGaps && firstAbsensiRekapDate) {
-                startDate = firstAbsensiRekapDate;
-            } else if (cutoffDate) {
-                const d = new Date(cutoffDate); d.setDate(d.getDate() + 1);
-                startDate = toLocalDateStr(d);
-            } else {
-                const allPinDates = [...(rawLogsByPinDate.get(pin) || new Map()).keys()].filter(Boolean).sort();
-                startDate = allPinDates[0] || null;
-            }
-            if (!startDate || startDate > today) return { previewLogs: [], warnings: [] };
-            const dates = [];
-            const cur = new Date(startDate); const end = new Date(today);
-            while (cur <= end) { dates.push(toLocalDateStr(cur)); cur.setDate(cur.getDate() + 1); }
-            const warnings = [];
-            const previewLogs = [];
-            const nowTs = new Date().toISOString();
-            dates.forEach(date => {
-                const isGap = !!(cutoffDate && date <= cutoffDate);
-                const skipDay = isGap && coveredDayDates.has(date);
-                const skipOt = isGap && coveredOtDates.has(date);
-                if (skipDay && skipOt) return;
-                const pinLogsByDate = rawLogsByPinDate.get(pin);
-                const dayLogs = (pinLogsByDate && pinLogsByDate.get(date)) || [];
-                // Untuk shift malam yang melewati tengah malam, ambil scan dari tanggal berikutnya sebagai kandidat pulang
-                const nextDate = (() => { const d = new Date(date); d.setDate(d.getDate() + 1); return toLocalDateStr(d); })();
-                // Hanya scan dari tanggal berikutnya yang terjadi SEBELUM jam masuk normal (cegah scan pagi hari kerja dihitung sebagai jam pulang lembur)
-                const nextDayLogs = ((pinLogsByDate && pinLogsByDate.get(nextDate)) || []).filter(l => (ttm(l.jam) == null || mMasukCfg == null || ttm(l.jam) < mMasukCfg));
-                const override = absensiEditByKey.get(`${date}_${pin}`);
-                // Untuk shift malam: konversi jam dari tanggal berikutnya ke menit > 1440 agar bisa dibandingkan
-                const nextDayLogsShifted = nextDayLogs.map(l => ({ ...l, _shiftedJam: l.jam, _shiftedMinutes: (ttm(l.jam) ?? 0) + 1440 }));
-                const sorted = [...dayLogs].sort((a, b) => a.jam > b.jam ? 1 : -1);
-                const mShift3Masuk = empShift3obj ? ttm(empShift3obj.jamMasuk) : null;
-                const mPrimPulang = ttm(jpCfg);
-                const lembFloorBase = mShift3Masuk !== null ? mShift3Masuk : mLM;
-                // Shift 2 (jamPulang > lemburMulai, mis. 22:30 > 18:00) & tidak ada Shift 3:
-                // zona pulang diperluas sampai tengah malam agar scan lewat jadwal tetap tercatat
-                // Shift 1 (jamPulang ≤ lemburMulai, mis. 16:30 ≤ 18:00): gunakan lemburMulai sebagai batas
-                // Karyawan ber-shift tanpa Shift 3 tidak dihitung lembur: semua scan hari itu = scan kerja
-                // (pulang lewat jam mulai lembur tetap tercatat pulang, lalu mengikuti Akhir Scan shift)
-                const tanpaLembur = hasEmpShiftAssignment && !empHasShift3;
-                const mAktifBoundary = tanpaLembur ? 1440 : (mPrimPulang != null ? Math.max(lembFloorBase, mPrimPulang) : lembFloorBase);
-                const aktif = sorted.filter(e => ttm(e.jam) != null && ttm(e.jam) < mAktifBoundary);
-                let masukZone = mMid != null ? aktif.filter(e => ttm(e.jam) <= mMid) : aktif;
-                let pulangZone = mMid != null ? aktif.filter(e => ttm(e.jam) > mMid) : [];
-                // Konsisten dengan computeDayMetrics: scan tunggal di pulangZone diperlakukan sebagai masuk
-                if (masukZone.length === 0 && pulangZone.length > 0) {
-                    masukZone = [pulangZone[0]];
-                    pulangZone = pulangZone.slice(1);
-                }
-                // Hanya 1 scan sesudah jam lembur & belum ada scan pulang: itu scan pulang (1 scan tidak bisa jadi sesi lembur)
-                const lembAll = sorted.filter(e => ttm(e.jam) != null && ttm(e.jam) >= mAktifBoundary);
-                const shift3LewatMalam = empShift3obj != null && ttm(empShift3obj.jamPulang) != null && ttm(empShift3obj.jamPulang) < mAktifBoundary;
-                const lateAsPulang = (masukZone.length > 0 && pulangZone.length === 0 && lembAll.length === 1 && !shift3LewatMalam && !override?.jamLemburMasuk) ? lembAll[0] : null;
-                const rawMasuk = masukZone.length > 0 ? masukZone[0].jam : null;
-                const rawPulang = pulangZone.length > 0 ? pulangZone[pulangZone.length - 1].jam : (lateAsPulang ? lateAsPulang.jam : null);
-                // Ikuti Batas Scan shift (sama dengan menu Absensi Finger); jam yang diedit manual tidak diubah
-                const jamMasuk = override?.jamMasuk || clampJamKeBatasScan(rawMasuk, empPrimaryShift?.scanMulai, empPrimaryShift?.scanSelesai);
-                const jamPulang = override?.jamPulang || clampJamKeBatasScan(rawPulang, empPrimaryShift?.scanMulai, empPrimaryShift?.scanSelesai);
-                if (!isGap && jamMasuk && !jamPulang) warnings.push({ date, type: 'masuk_tanpa_pulang', jam: jamMasuk });
-                else if (!isGap && !jamMasuk && jamPulang) warnings.push({ date, type: 'pulang_tanpa_masuk', jam: jamPulang });
-                if (jamMasuk && jamPulang && !skipDay) {
-                    let dayAdjAmt = 0; let dayAdjDetails = [];
-                    if (standardMenit > 0 && (rateKurang > 0 || rateLebih > 0)) {
-                        // Selisih bersih dari jam kerja standar shift: datang awal & pulang lebih lama = lebih jam.
-                        // Selisih di bawah toleransi (menu Absensi Finger) tidak dihitung; di atasnya dihitung per menit.
-                        const actualMenit = ttm(jamPulang) - ttm(jamMasuk);
-                        const selisihMenit = hitungLebihKurangMenit(actualMenit - standardMenit, toleransiMenit);
-                        if (selisihMenit !== 0) {
-                            const selisihJam = Math.round(selisihMenit / 60 * 10) / 10;
-                            const amount = selisihMenit > 0 ? Math.round((selisihMenit / 60) * rateLebih) : -Math.round((Math.abs(selisihMenit) / 60) * rateKurang);
-                            if (amount !== 0) { dayAdjAmt = amount; dayAdjDetails = [{ date, selisihMenit, selisihJam, amount }]; }
-                        }
-                    }
-                    const dayAdjFields = {};
-                    if (dayAdjAmt !== 0) dayAdjFields.hourAdjustment = dayAdjAmt;
-                    if (dayAdjDetails.length > 0) dayAdjFields.hourAdjDetails = dayAdjDetails;
-                    previewLogs.push({ _isAutoPreview: true, id: `PREVIEW-DAY-${emp.id}-${date}`, date, note: isGap ? `Hadir ${date} (terlewat)` : `Hadir ${date}`, isGapDate: isGap, fromAbsensi: true, absensiDateFrom: date, absensiDateTo: date, rekapId: '', rekapDate: '', isDeleted: false, createdAt: nowTs, _syncUpdatedAt: nowTs, workDays: 1, dailySalary: safeMoney(emp.dailySalary) || 0, overtimeCount: 0, overtimeRate: 0, ...dayAdjFields });
-                }
-                const shouldCalcLembur = empShift3obj != null ? true : !hasEmpShiftAssignment;
-                const mShift3Pulang = empShift3obj ? ttm(empShift3obj.jamPulang) : null;
-                const mLemburSelesaiRef = mShift3Pulang !== null ? mShift3Pulang : mLS;
-                const effectiveMidLembur = ttLCfg ? ttm(ttLCfg) : (mAktifBoundary != null && mLemburSelesaiRef != null ? (mAktifBoundary + mLemburSelesaiRef) / 2 : null);
-                const lembForLembur = shouldCalcLembur ? lembAll.filter(e => e !== lateAsPulang) : [];
-                const lMasukZone = effectiveMidLembur != null ? lembForLembur.filter(e => ttm(e.jam) <= effectiveMidLembur) : lembForLembur;
-                const lPulangZone = effectiveMidLembur != null ? lembForLembur.filter(e => ttm(e.jam) > effectiveMidLembur) : [];
-                const rawLMasuk = lMasukZone.length > 0 ? lMasukZone[0].jam : null;
-                const rawLPulang = lPulangZone.length > 0 ? lPulangZone[lPulangZone.length - 1].jam : null;
-                // Cross-midnight hanya untuk shift3 yang BENAR-BENAR melewati tengah malam
-                // (jamPulang secara menit < jamMasuk, artinya pulang di hari berikutnya)
-                const isShift3CrossMidnight = empShift3obj != null && mShift3Pulang != null && mShift3Pulang < mAktifBoundary;
-                const crossMidnightPulang = (!rawLPulang && rawLMasuk && nextDayLogsShifted.length > 0 && isShift3CrossMidnight)
-                    ? [...nextDayLogsShifted].sort((a, b) => b._shiftedMinutes - a._shiftedMinutes)[0]
-                    : null;
-                const jlMasuk = override?.jamLemburMasuk || rawLMasuk;
-                const jlPulang = override?.jamLemburPulang || rawLPulang;
-                const mLMasuk = ttm(jlMasuk);
-                // Cap lembur: shift3 sama-hari → max jam 00:00 tengah malam (1440 menit)
-                // shift3 cross-midnight → max jam pulang shift (misal 06:00 = 360+1440)
-                let mLPulang = jlPulang ? ttm(jlPulang) : (crossMidnightPulang ? crossMidnightPulang._shiftedMinutes : null);
-                if (mLPulang != null && empShift3obj != null) {
-                    const cappedPulang = isShift3CrossMidnight ? (mShift3Pulang != null ? mShift3Pulang + 1440 : 1440) : 1440;
-                    mLPulang = Math.min(mLPulang, cappedPulang);
-                }
-                const lemburMenit = (mLMasuk != null && mLPulang != null && mLPulang > mLMasuk) ? mLPulang - mLMasuk : 0;
-                if (shouldCalcLembur && lemburMenit >= 60 && !skipOt) {
-                    const lemburJam = Math.round(lemburMenit / 60 * 10) / 10;
-                    const lemburRate = safeMoney(emp.overtimeRate) || 0;
-                    if (lemburRate === 0 && !isGap) warnings.push({ date, type: 'lembur_rate_kosong', jam: jlMasuk });
-                    previewLogs.push({ _isAutoPreview: true, id: `PREVIEW-OT-${emp.id}-${date}`, date, note: isGap ? `Lembur ${date} (terlewat)` : `Lembur ${date}`, isGapDate: isGap, fromAbsensi: true, absensiDateFrom: date, absensiDateTo: date, rekapId: '', rekapDate: '', isDeleted: false, createdAt: nowTs, _syncUpdatedAt: nowTs, workDays: 0, dailySalary: 0, overtimeCount: lemburJam, overtimeRate: lemburRate });
-                }
-            });
-            if (previewLogs.length === 0 && warnings.length === 0) return { previewLogs: [], warnings: [] };
-            return { previewLogs, warnings, startDate, endDate: today };
-        };
-
-        const urPetaScan = (absensiRawLogs) => {
-            const byPin = new Map();
-            safeArray(absensiRawLogs).forEach(l => {
-                if (!l || l.isDeleted) return;
-                const pinKey = String(l.pin).trim();
-                let byDate = byPin.get(pinKey);
-                if (!byDate) { byDate = new Map(); byPin.set(pinKey, byDate); }
-                const list = byDate.get(l.tanggal);
-                if (list) list.push(l); else byDate.set(l.tanggal, [l]);
-            });
-            return byPin;
-        };
-        const urPetaKoreksi = (absensiEdits) => {
-            const map = new Map();
-            safeArray(absensiEdits).filter(isVisibleRecord).forEach(e => { if (!map.has(e.editKey)) map.set(e.editKey, e); });
-            return map;
-        };
         const UR_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
         const UR_BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-        const urRingkas = (n) => {
-            const v = Math.round(safeMoney(n)); const a = Math.abs(v);
-            const t = a >= 1e9 ? `${(a / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 2 })} M` : a >= 1e6 ? `${(a / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt` : a.toLocaleString('id-ID');
-            return `${v < 0 ? '−' : ''}Rp ${t}`;
-        };
-        // 'YYYY-MM' digeser n bulan (negatif = mundur)
-        const urGeserBulan = (b, n) => { const y = Number(b.slice(0, 4)), m = Number(b.slice(5, 7)) - 1 + n; const yy = y + Math.floor(m / 12), mm = ((m % 12) + 12) % 12; return `${yy}-${String(mm + 1).padStart(2, '0')}`; };
-        const urNamaBulan = (b) => `${UR_BULAN[Number(b.slice(5, 7)) - 1]} ${b.slice(0, 4)}`;
-        const urKosong = () => ({ inv: 0, invBayar: 0, invBelum: 0, nInvBelum: 0, lain: 0, bahan: 0, bahanBelum: 0, nNotaBelum: 0, upah: 0, nOrder: 0, harian: 0, harianBelum: 0, manual: 0, ops: 0, komisi: 0, bhDireksi: 0, bhPromosi: 0, driver: 0, penyesuaian: 0, selisihLama: 0, bhLama: 0, nBhLama: 0, bonus: 0, driverBelum: 0 });
-        // Semua catatan dikumpulkan SEKALI per bulan ('YYYY-MM'); filter tahun/bulan tinggal menjumlahkan.
-        const hitungUntungRugiPosisi = ({ orders, employees, invoices, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi, driverRekapGaji, driverTransactions = [], drivers = [], danaOperasional, templates, absensiRawLogs, absensiEdits, slNominal = 0, slDari = '', slSampai = '', mulaiAt = '' }) => {
-            const per = new Map();
-            const tambah = (tgl, k, v) => {
-                const b = String(tgl || '').slice(0, 7);
-                if (!/^\d{4}-\d{2}$/.test(b) || !v || !isFinite(v)) return;
-                let o = per.get(b); if (!o) { o = urKosong(); per.set(b, o); }
-                o[k] += v;
-            };
-            const invList = safeArray(invoices).filter(isVisibleRecord);
-            const isDireksiEmp = (emp) => getEmployeeDivisions(emp).some(d => d === 'Direktur' || d === 'Komisaris');
-            const empDireksi = safeArray(employees).filter(e => e && isDireksiEmp(e));
-            invList.forEach(inv => {
-                const total = safeMoney(getInvoiceTotals(inv).total);
-                const bayar = Math.min(total, safeMoney(getInvoicePaidTotal(inv)));
-                const belum = Math.max(0, total - bayar);
-                tambah(inv.date, 'inv', total);
-                tambah(inv.date, 'invBayar', bayar);
-                if (belum > 0.5) { tambah(inv.date, 'invBelum', belum); tambah(inv.date, 'nInvBelum', 1); }
-                // Komisi marketing: sama dengan Laporan Kinerja — Direktur/Komisaris tidak menerima komisi (mendapat bagi hasil)
-                if (!empDireksi.some(emp => isInvoiceOfMarketing(inv, emp))) tambah(inv.date, 'komisi', getKomisiInvoiceBerlaku(inv));
-            });
-            safeArray(expenses).filter(isVisibleRecord).forEach(e => {
-                const v = safeMoney(e.amount);
-                // Selisih kas dari "Cocokkan saldo" = pengeluaran/pemasukan yang tidak tercatat → baris Penyesuaian dana
-                if (e.sumberPosisi) tambah(e.date, 'penyesuaian', e.type === 'Uang Masuk' ? -v : v);
-                else if (e.type === 'Uang Masuk') tambah(e.date, 'lain', v);
-                else if (e.type === 'Uang Keluar') tambah(e.date, 'ops', v);
-            });
-            // Dana operasional karyawan yang "tidak kembali" (habis tanpa catatan). Yang dicatat SEBELUM titik mulai sudah
-            // terserap di selisih lama (penyesuaian awal) → tidak dihitung lagi (sama dengan Buku Kas)
-            safeArray(danaOperasional).filter(isVisibleRecord).forEach(d => { if (d.type === 'penyelesaian' && d.kembali === 'tidak' && (!mulaiAt || (waktuDariIdGen(d.id) || '') > mulaiAt)) tambah(d.tanggal, 'penyesuaian', safeMoney(d.nominal)); });
-            safeArray(purchaseNotes).filter(isVisibleRecord).forEach(n => {
-                const debt = noteDebt(n);
-                tambah(n.date, 'bahan', noteTotal(n));
-                if (debt > 0.5) { tambah(n.date, 'bahanBelum', debt); tambah(n.date, 'nNotaBelum', 1); }
-            });
-            safeArray(orders).filter(isVisibleRecord).forEach(o => {
-                const pcs = Object.values(o.sizes || {}).reduce((s, q) => s + (parseInt(q, 10) || 0), 0);
-                const perPcs = getActiveProductionStageIds(o).reduce((s, st) => s + getProductionUnitPrice(o, st), 0);
-                if (pcs > 0 && perPcs > 0) { tambah(o.date, 'upah', pcs * perPcs); tambah(o.date, 'nOrder', 1); }
-            });
-            const rekapIds = new Set(safeArray(rekapKinerja).filter(isVisibleRecord).map(r => String(r.id)));
-            const rawLogsByPinDate = urPetaScan(absensiRawLogs);
-            const absensiEditByKey = urPetaKoreksi(absensiEdits);
-            safeArray(employees).filter(Boolean).forEach(emp => {
-                // Gaji harian & lembur yang sudah tersimpan (sudah direkap = angka rekap; belum direkap ikut dihitung)
-                getEmployeeDailySalaryLogs(emp).forEach(l => {
-                    const v = safeNumber(getDailySalaryLogTotal(l).total);
-                    tambah(l.date, 'harian', v);
-                    if (!l.rekapId || !rekapIds.has(String(l.rekapId))) tambah(l.date, 'harianBelum', v);
-                });
-                getEmployeeManualProductionLogs(emp).forEach(l => tambah(l.date, 'manual', safeMoney(l.qty) * safeMoney(l.unitPrice)));
-                if (emp.isDeleted) return;
-                // Scan absensi yang belum direkap: dihitung tiap hari begitu karyawan scan pulang / selesai lembur
-                const prev = hitungAbsensiSiapRekapSalinan(emp, { templates, rawLogsByPinDate, absensiEditByKey });
-                safeArray(prev.previewLogs).forEach(l => {
-                    const v = safeNumber(getDailySalaryLogTotal(l).total);
-                    tambah(l.date, 'harian', v); tambah(l.date, 'harianBelum', v);
-                });
-            });
-            // Bagi hasil direksi — aturan sama dengan Laporan Kinerja:
-            //  - bulan yang sudah direkap: angka di rekap (dibagi ke bulan bagi hasilnya)
-            //  - bulan berjalan yang belum direkap: dihitung otomatis dari invoice ("Siap direkap")
-            //  - bulan lama yang belum direkap: TIDAK dihitung (di Laporan Kinerja dicentang manual bila memang belum dibayar) → keterangan saja
-            const rekapList = safeArray(rekapKinerja).filter(isVisibleRecord);
-            const bulanRekapBH = (rk) => safeArray(rk.bagiHasilDireksiMonths).length ? safeArray(rk.bagiHasilDireksiMonths) : (rk.bagiHasilDireksiMonth ? [rk.bagiHasilDireksiMonth] : [String(rk.dateProcessed || '').slice(0, 7)].filter(Boolean));
-            const invById = new Map(invList.map(inv => [String(inv.id), inv]));
-            rekapList.filter(rk => safeMoney(rk.bagiHasilDireksiAmount) > 0).forEach(rk => {
-                const jml = safeMoney(rk.bagiHasilDireksiAmount);
-                const invRk = safeArray(rk.bagiHasilDireksiInvoiceIds).map(id => invById.get(String(id))).filter(inv => inv && inv.date);
-                const dasar = invRk.reduce((t, inv) => t + safeMoney(getInvoiceTotals(inv).productionTotal), 0);
-                if (dasar > 0) invRk.forEach(inv => tambah(inv.date, 'bhDireksi', jml * safeMoney(getInvoiceTotals(inv).productionTotal) / dasar));
-                else { const bln = bulanRekapBH(rk); bln.forEach(b => tambah(`${b}-01`, 'bhDireksi', jml / bln.length)); }
-            });
-            const bulanSekarang = toLocalMonthStr();
-            empDireksi.filter(emp => !emp.isDeleted && safeMoney(emp.bagiHasilNilai) > 0).forEach(emp => {
-                const nilai = safeMoney(emp.bagiHasilNilai);
-                const isPersen = emp.bagiHasilTipe !== 'Nominal';
-                const rekapBH = rekapList.filter(rk => String(rk.empId) === String(emp.id) && safeMoney(rk.bagiHasilDireksiAmount) > 0);
-                const direkap = new Set(rekapBH.filter(rk => !isPersen || !Array.isArray(rk.bagiHasilDireksiInvoiceIds)).flatMap(bulanRekapBH));
-                const invDirekap = new Set(isPersen ? rekapBH.flatMap(rk => safeArray(rk.bagiHasilDireksiInvoiceIds).map(String)) : []);
-                const perBulan = {};
-                invList.forEach(inv => {
-                    if (!inv.date) return;
-                    const m = String(inv.date).slice(0, 7);
-                    if (direkap.has(m) || invDirekap.has(String(inv.id))) return;
-                    (perBulan[m] = perBulan[m] || []).push(inv);
-                });
-                Object.entries(perBulan).forEach(([m, list]) => {
-                    if (m > bulanSekarang) return;
-                    const jml = isPersen ? list.reduce((t, inv) => t + Math.round(getInvoiceTotals(inv).productionTotal * nilai / 100), 0) : nilai;
-                    if (m === bulanSekarang) tambah(`${m}-01`, 'bhDireksi', jml);
-                    else tambah(`${m}-01`, 'bhLama', jml);
-                });
-            });
-            per.forEach(o => { o.nBhLama = o.bhLama > 0.5 ? 1 : 0; }); // jumlah BULAN (bukan per orang)
-            safeArray(bagiHasilPromosi).filter(isVisibleRecord).forEach(b => tambah(b.tanggal, 'bhPromosi', calcBagiHasil(b, invList).nominal));
-            safeArray(driverRekapGaji).filter(isVisibleRecord).forEach(r => tambah(r.tanggalRekap, 'driver', drvRekapBruto(r)));
-            // Trip SIJEK yang sudah terkirim tapi belum direkap (sama dengan "belum direkap" di menu SIJEK): ongkir + tips, pada tanggal tripnya
-            const driverAktif = new Set(safeArray(drivers).filter(isVisibleRecord).map(d => d.id));
-            const tripDirekap = new Set(safeArray(driverRekapGaji).filter(isVisibleRecord).flatMap(r => safeArray(r.tripIds)));
-            safeArray(driverTransactions).filter(isVisibleRecord).forEach(t => {
-                if (t.status !== 'Terkirim' || !t.driverId || !driverAktif.has(t.driverId) || tripDirekap.has(t.id)) return;
-                const v = safeMoney(t.ongkir) + tipsTrip(t);
-                tambah(t.date, 'driver', v); tambah(t.date, 'driverBelum', v);
-            });
-            // Bonus karyawan di rekap gaji (THR, insentif, dll) — bagian dari gaji kotor rekap, dihitung pada bulan rekap dibuat
-            safeArray(rekapKinerja).filter(isVisibleRecord).forEach(rk => tambah(rk.dateProcessed, 'bonus', safeMoney(rk.bonusSalary)));
-            // Selisih lama (penyesuaian awal titik mulai) = uang yang tidak pernah tercatat sejak saldo kas awal.
-            // Tanggal pastinya tidak diketahui → dibagi rata per hari dari tanggal saldo kas awal sampai tanggal titik mulai.
-            // Penyesuaian negatif = uang keluar tak tercatat (biaya); positif = uang lebih dari catatan (mengurangi biaya).
-            urBagiRataHarian(slDari, slSampai).forEach(([b, porsi]) => tambah(`${b}-01`, 'selisihLama', porsi * -safeMoney(slNominal)));
-            // Catatan bertanggal asli (untuk "Sejak awal pakai aplikasi": tanggal transaksi pertama & catatan yang jauh lebih awal)
-            const catatan = [];
-            // dibuat = waktu catatan diinput ke aplikasi (dari kode otomatis catatan), bila ada
-            const catat = (tgl, menu, nama, id) => { const t = String(tgl || '').slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(t)) catatan.push({ tgl: t, menu, nama: String(nama || '').trim() || '-', dibuat: waktuDariIdGen(id) }); };
-            safeArray(orders).filter(isVisibleRecord).forEach(o => catat(o.date, 'Order', [o.client, o.type].filter(Boolean).join(' · '), o.id));
-            invList.forEach(inv => catat(inv.date, 'Invoice', inv.customer || inv.id, inv.id));
-            safeArray(purchaseNotes).filter(isVisibleRecord).forEach(n => catat(n.date, 'Pembelian Bahan', normalizeVendorName(n.vendor), n.id));
-            safeArray(expenses).filter(isVisibleRecord).filter(e => !e.sumberPosisi).forEach(e => catat(e.date, 'Biaya', getExpenseLabel(e), e.id));
-            safeArray(driverTransactions).filter(isVisibleRecord).forEach(t => catat(t.date, 'SIJEK', 'Pengiriman', t.id));
-            safeArray(rekapKinerja).filter(isVisibleRecord).forEach(rk => catat(rk.dateProcessed, 'Laporan Kinerja', rk.empName || rk.employeeName || 'Rekap gaji', rk.id));
-            catatan.sort((a, b) => a.tgl.localeCompare(b.tgl));
-            per.catatan = catatan;
-            return per;
-        };
-        // Pembagian rata per hari: [['YYYY-MM', porsi], ...] dengan jumlah porsi = 1 (dari & sampai ikut dihitung)
-        const urBagiRataHarian = (dari, sampai) => {
-            const valid = (t) => /^\d{4}-\d{2}-\d{2}$/.test(String(t || ''));
-            if (!valid(sampai)) return [];
-            const awal = valid(dari) && dari <= sampai ? dari : sampai;
-            const hari = new Map(); let n = 0;
-            const d = new Date(`${awal}T00:00:00`), akhir = new Date(`${sampai}T00:00:00`);
-            while (d <= akhir && n < 40000) { const b = toLocalDateStr(d).slice(0, 7); hari.set(b, (hari.get(b) || 0) + 1); n++; d.setDate(d.getDate() + 1); }
-            return n ? [...hari.entries()].map(([b, h]) => [b, h / n]) : [];
-        };
-        const urTurunan = (o) => {
-            const pendapatan = o.inv + o.lain;
-            const produksi = o.bahan + o.upah + o.harian + o.manual + o.bonus;
-            const usahaTanpaPenyesuaian = o.ops + o.komisi + o.bhDireksi + o.bhPromosi + o.driver;
-            // Uang tidak tercatat (selisih kas Cocokkan saldo, dana karyawan "tidak kembali", selisih lama) TIDAK mengurangi
-            // untung usaha: isinya bisa biaya yang lupa dicatat maupun uang yang diambil pemilik. Ditampilkan terpisah.
-            const tidakTercatat = o.penyesuaian + o.selisihLama;
-            const usaha = usahaTanpaPenyesuaian;
-            return { ...o, pendapatan, produksi, usahaTanpaPenyesuaian, tidakTercatat, usaha, labaKotor: pendapatan - produksi, laba: pendapatan - produksi - usaha };
-        };
-        const urJumlah = (per, cocok) => {
-            const t = urKosong();
-            per.forEach((o, b) => { if (cocok(b)) Object.keys(t).forEach(k => { t[k] += o[k]; }); });
-            return urTurunan(t);
-        };
-
-        // ===== Tanggal mulai pembukuan =====
-        // Data bertanggal SEBELUM tanggal ini = "data lama" (diinput belakangan, pengeluarannya tidak lengkap): tidak dihitung
-        // sebagai pendapatan/biaya di Untung/Rugi; sisa invoice/nota lama menjadi piutang/hutang awal di Neraca ringkas.
-        // Bawaan 1 Mei 2026 (ditetapkan pemilik); Admin bisa mengubah di tab Posisi Uang. '' = tidak memakai tanggal mulai.
-        const MULAI_BUKU_BAWAAN = '2026-05-01';
-        const bacaMulaiBuku = (templates) => {
-            const pb = templates && templates.pembukuan;
-            if (pb && pb.mulai === '') return '';
-            return pb && /^\d{4}-\d{2}-01$/.test(String(pb.mulai || '')) ? pb.mulai : MULAI_BUKU_BAWAAN;
-        };
-        const UntungRugiPosisi = ({ orders, employees, invoices, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi, driverRekapGaji, driverTransactions = [], drivers = [], danaOperasional, templates, absensiRawLogs, absensiEdits, posisiInfo = null, selisihLama = 0, slDari = '', slDariSaldoAwal = false, tglMulai = '', mulaiAt = '', namaPencetak = '', showToast, mulaiBuku = '', hasil = null }) => {
-            // Dihitung SESUDAH halaman tampil (tidak memperlambat saat Laporan Keuangan dibuka). Saat data berubah,
-            // angka lama tetap tampil sampai hitungan baru selesai.
-            const [per, setPer] = React.useState(null);
-            React.useEffect(() => {
-                const id = setTimeout(() => setPer(hitungUntungRugiPosisi({ orders, employees, invoices, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi, driverRekapGaji, driverTransactions, drivers, danaOperasional, templates, absensiRawLogs, absensiEdits, slNominal: selisihLama, slDari, slSampai: tglMulai, mulaiAt })), 60);
-                return () => clearTimeout(id);
-            }, [orders, employees, invoices, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi, driverRekapGaji, driverTransactions, drivers, danaOperasional, templates, absensiRawLogs, absensiEdits, selisihLama, slDari, tglMulai, mulaiAt]);
-            if (!per) return <UntungRugiMemuat />;
-            return <UntungRugiIsi perSemua={per} templates={templates} posisiInfo={posisiInfo} selisihLama={selisihLama} slDari={slDari} slDariSaldoAwal={slDariSaldoAwal} tglMulai={tglMulai} namaPencetak={namaPencetak} showToast={showToast} mulaiBuku={mulaiBuku} hasil={hasil} />;
-        };
-        const UntungRugiMemuat = () => (
-            <div data-ur-memuat className="flex items-center gap-3 text-sm text-gray-500 py-6 justify-center"><IconRefresh spinning={true} /> Menghitung untung / rugi…</div>
-        );
-        const UntungRugiIsi = ({ perSemua, templates, posisiInfo = null, selisihLama = 0, slDari = '', slDariSaldoAwal = false, tglMulai = '', namaPencetak = '', showToast, mulaiBuku = '', hasil = null }) => {
-            const hariIni = toLocalDateStr();
-            const tahunIni = hariIni.slice(0, 4);
-            const bulanIni = hariIni.slice(0, 7);
-            // Tanggal mulai pembukuan: bulan sebelum itu tidak dihitung (kecuali pengguna memilih "Tampilkan data lama")
-            const bulanBuku = /^\d{4}-\d{2}/.test(String(mulaiBuku || '')) ? String(mulaiBuku).slice(0, 7) : '';
-            const [tampilLama, setTampilLama] = React.useState(false);
-            const per = React.useMemo(() => {
-                if (!bulanBuku || tampilLama) return perSemua;
-                const m = new Map([...perSemua.entries()].filter(([b]) => b >= bulanBuku));
-                m.catatan = perSemua.catatan;
-                return m;
-            }, [perSemua, bulanBuku, tampilLama]);
-            // Periode: 'awal' (sejak awal pakai aplikasi — bawaan) · 'thn:YYYY' (setahun) · 'n:3|6|12' (N bulan terakhir, bulan ini ikut)
-            //          · 'satu' (satu bulan) · 'rentang' (dari–sampai, boleh lintas tahun)
-            const [periode, setPeriode] = React.useState('awal');
-            // Bulan awal = awal rangkaian bulan berdata yang terakhir (jeda kosong ≤ 2 bulan masih dianggap bersambung).
-            // Catatan yang jauh lebih awal (mis. salah ketik tahun) tidak menggeser awal periode — diberi tanda untuk diperiksa.
-            const awalPakai = React.useMemo(() => {
-                // Tanggal mulai pembukuan dipakai bila ada
-                if (bulanBuku) {
-                    const cat = safeArray(perSemua.catatan);
-                    const lebih = cat.filter(c => c.tgl.slice(0, 7) < bulanBuku);
-                    const pertama = cat.find(c => c.tgl.slice(0, 7) >= bulanBuku && c.tgl.slice(0, 7) <= bulanIni);
-                    return { bulan: bulanBuku <= bulanIni ? bulanBuku : bulanIni, tglPertama: pertama ? pertama.tgl : '', lebihAwal: lebih, bulanTerawal: lebih.length ? lebih[0].tgl.slice(0, 7) : bulanBuku, dariBuku: true };
-                }
-                const aktif = [...per.keys()].filter(b => /^\d{4}-\d{2}$/.test(b) && b <= bulanIni).sort();
-                if (!aktif.length) return { bulan: bulanIni, tglPertama: '', lebihAwal: [] };
-                // Utama: waktu data PERTAMA KALI DIINPUT ke aplikasi (kode otomatis tiap catatan, tidak bisa diubah).
-                // Transaksi bertanggal sebelum itu (mis. invoice/order lama yang diinput belakangan) tidak ikut "Sejak awal".
-                const catSemua = safeArray(per.catatan);
-                const dibuatList = catSemua.map(c => String(c.dibuat || '').slice(0, 10)).filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t) && t.slice(0, 7) <= bulanIni).sort();
-                if (dibuatList.length) {
-                    const tglInput = dibuatList[0];
-                    const mulaiInput = tglInput.slice(0, 7);
-                    const lebih = catSemua.filter(c => c.tgl.slice(0, 7) < mulaiInput);
-                    return { bulan: mulaiInput, tglInput, tglPertama: '', lebihAwal: lebih, bulanTerawal: lebih.length ? lebih[0].tgl.slice(0, 7) : aktif[0], dariInput: true };
-                }
-                let mulai = aktif[aktif.length - 1];
-                for (let i = aktif.length - 2; i >= 0; i--) {
-                    if (urGeserBulan(aktif[i], 3) < aktif[i + 1]) break; // ≥ 3 bulan kosong di antaranya
-                    mulai = aktif[i];
-                }
-                const cat = safeArray(per.catatan);
-                const pertama = cat.find(c => c.tgl.slice(0, 7) >= mulai && c.tgl.slice(0, 7) <= bulanIni);
-                return { bulan: mulai, tglPertama: pertama ? pertama.tgl : '', lebihAwal: cat.filter(c => c.tgl.slice(0, 7) < mulai), bulanTerawal: aktif[0] };
-            }, [per, perSemua, bulanBuku, bulanIni]);
-            const [bulanSatu, setBulanSatu] = React.useState(bulanIni);
-            const [rDari, setRDari] = React.useState(urGeserBulan(bulanIni, -5));
-            const [rSampai, setRSampai] = React.useState(bulanIni);
-            const [kembaliKe, setKembaliKe] = React.useState(null); // periode sebelum batang grafik diketuk
-            const daftarTahun = React.useMemo(() => [...new Set([tahunIni, ...[...per.keys()].map(b => b.slice(0, 4))])].filter(t => t <= tahunIni).sort().reverse(), [per, tahunIni]);
-            // Pilihan bulan: dari Januari tahun data paling awal (minimal 12 bulan terakhir) sampai bulan ini (terbaru di atas)
-            // → setiap batang grafik & bawaan "Dari" selalu ada di pilihan
-            const daftarBulan = React.useMemo(() => {
-                const awalData = [...per.keys()].filter(b => b <= bulanIni).sort()[0] || bulanIni;
-                const batas = [`${awalData.slice(0, 4)}-01`, urGeserBulan(bulanIni, -11)].sort()[0];
-                const out = []; for (let b = bulanIni; b >= batas && out.length < 240; b = urGeserBulan(b, -1)) out.push(b);
-                return out;
-            }, [per, bulanIni]);
-            const [awal, akhir] = (() => {
-                if (periode === 'awal') return [awalPakai.bulan, bulanIni];
-                if (periode.startsWith('thn:')) { const y = periode.slice(4); return [`${y}-01`, y === tahunIni ? bulanIni : `${y}-12`]; }
-                if (periode.startsWith('n:')) return [urGeserBulan(bulanIni, -(Number(periode.slice(2)) - 1)), bulanIni];
-                if (periode === 'satu') return [bulanSatu, bulanSatu];
-                return rDari <= rSampai ? [rDari, rSampai] : [rSampai, rDari];
-            })();
-            const satuBulan = awal === akhir;
-            const tahun = akhir.slice(0, 4);
-            const awalPeriode = awal;
-            const t = React.useMemo(() => urJumlah(per, b => b >= awal && b <= akhir), [per, awal, akhir]);
-            // Grafik per bulan: semua bulan dalam periode (boleh lintas tahun)
-            const bulanGrafik = React.useMemo(() => {
-                const out = []; for (let b = awal, i = 0; b <= akhir && i < 240; b = urGeserBulan(b, 1), i++) out.push({ b, i, ...urJumlah(per, k => k === b) });
-                return out;
-            }, [per, awal, akhir]);
-            const ingat = React.useMemo(() => {
-                let jml = 0, n = 0, thnAkhir = '';
-                perSemua.forEach((o, b) => { if (b < awalPeriode && o.invBelum > 0) { jml += o.invBelum; n += o.nInvBelum; if (b.slice(0, 4) > thnAkhir) thnAkhir = b.slice(0, 4); } });
-                return { jml, n, thnAkhir };
-            }, [perSemua, awalPeriode]);
-            const bulanAktif = bulanGrafik.filter(b => Math.abs(b.pendapatan) + Math.abs(b.produksi + b.usaha) > 0);
-            const terbaik = bulanAktif.length ? bulanAktif.reduce((a, b) => b.laba > a.laba ? b : a) : null;
-            const nUntung = bulanAktif.filter(b => b.laba >= 0).length;
-            const nRugi = bulanAktif.length - nUntung;
-            const untung = t.laba >= 0;
-            const margin = t.pendapatan > 0 ? t.laba / t.pendapatan * 100 : null;
-            const persen = (v, d = 1) => `${(Math.round(v * 10 ** d) / 10 ** d).toLocaleString('id-ID')}%`;
-            const sdHari = (b) => b === bulanIni ? ` (s.d. ${Number(hariIni.slice(8, 10))})` : ''; // bulan berjalan belum penuh
-            const labelPeriode = periode === 'awal'
-                ? `${awalPakai.dariBuku ? 'Sejak mulai pembukuan' : 'Sejak awal pakai aplikasi'}: ${satuBulan ? `${urNamaBulan(awal)}${sdHari(awal)}` : `${urNamaBulan(awal)} – ${urNamaBulan(akhir)}${sdHari(akhir)}`}`
-                : periode.startsWith('thn:')
-                ? `${tahun}${tahun === tahunIni ? ` (Jan – ${UR_BLN[Number(bulanIni.slice(5, 7)) - 1]} s.d. ${Number(hariIni.slice(8, 10))})` : ''}`
-                : satuBulan ? `${urNamaBulan(awal)}${sdHari(awal)}` : `${urNamaBulan(awal)} – ${urNamaBulan(akhir)}${sdHari(akhir)}`;
-            const rataBulan = !satuBulan && bulanGrafik.length ? t.laba / bulanGrafik.length : null;
-            const kataSebelum = periode.startsWith('thn:') ? 'tahun sebelumnya' : 'sebelum periode ini';
-            const fRp = (n) => formatRupiah(Math.round(n));
-            // Rentang pembagian selisih lama (tanggal saldo kas awal → titik mulai)
-            const slAda = Math.abs(safeMoney(selisihLama)) > 0.5 && /^\d{4}-\d{2}-\d{2}$/.test(String(tglMulai || ''));
-            const slAwal = slAda && /^\d{4}-\d{2}-\d{2}$/.test(String(slDari || '')) && slDari <= tglMulai ? slDari : tglMulai;
-            const slHari = slAda ? Math.round((new Date(`${tglMulai}T00:00:00`) - new Date(`${slAwal}T00:00:00`)) / 864e5) + 1 : 0;
-            const slKeluar = -safeMoney(selisihLama); // positif = uang keluar tak tercatat
-            // Ke mana uang pendapatan
-            const komposisi = [
-                { k: 'Bahan', v: t.bahan, c: '#2a78d6' },
-                { k: 'Upah & gaji karyawan', v: t.upah + t.harian + t.manual + t.bonus, c: '#eb6834' },
-                { k: 'Biaya usaha', v: t.usahaTanpaPenyesuaian, c: '#1baf7a' },
-                ...(t.laba > 0 ? [{ k: 'Untung', v: t.laba, c: '#6250d6' }] : []),
-            ].filter(x => x.v > 0);
-            const dasarKomposisi = Math.max(t.pendapatan, komposisi.reduce((s, x) => s + x.v, 0)) || 1;
-            const per100 = (v) => Math.round(v / (t.pendapatan || 1) * 100000 / 100) * 100;
-            const gantiPeriode = (v) => { setPeriode(v); setKembaliKe(null); };
-            const lihatTahun = (th) => { if (bulanBuku && `${th}-01` < bulanBuku) setTampilLama(true); gantiPeriode(`thn:${th}`); };
-            const dataLamaPerMenu = (list) => Object.entries(safeArray(list).reduce((a, c) => { a[c.menu] = (a[c.menu] || 0) + 1; return a; }, {})).map(([m, n]) => `${m} ${n}`).join(' · ');
-            // Ketuk batang: buka rincian bulan itu; ketuk lagi: kembali ke periode sebelumnya
-            const ketukBulan = (b) => {
-                if (periode === 'satu' && bulanSatu === b && kembaliKe) { setPeriode(kembaliKe); setKembaliKe(null); return; }
-                if (periode !== 'satu') setKembaliKe(periode);
-                setBulanSatu(b); setPeriode('satu');
-            };
-
-            const cetak = () => {
-                const e = escapeHtmlText;
-                const n = (v) => Math.round(v).toLocaleString('id-ID');
-                const nNeg = (v) => v < 0 ? `(${n(-v)})` : n(v);
-                const tglCetak = new Date().toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-                const maxAbs = Math.max(1, ...bulanGrafik.map(b => Math.abs(b.laba)));
-                const tabelBulan = satuBulan ? '' : `<div class="ph">A. Ringkasan per bulan</div><table class="pt"><thead><tr><th>Bulan</th><th>Pendapatan</th><th>Biaya</th><th>Untung / rugi</th><th>Margin</th></tr></thead><tbody>
-                    ${bulanGrafik.map(b => `<tr><td>${urNamaBulan(b.b)}${sdHari(b.b)}</td><td>${n(b.pendapatan)}</td><td>${n(b.produksi + b.usaha)}</td><td class="${b.laba < 0 ? 'neg' : ''}">${nNeg(b.laba)}<span class="mb${b.laba < 0 ? ' neg' : ''}" style="width:${Math.round(Math.abs(b.laba) / maxAbs * 46)}px"></span></td><td class="${b.laba < 0 ? 'neg' : ''}">${b.pendapatan > 0 ? persen(b.laba / b.pendapatan * 100) : '-'}</td></tr>`).join('')}
-                    <tr class="tt"><td>Total</td><td>${n(t.pendapatan)}</td><td>${n(t.produksi + t.usaha)}</td><td>${nNeg(t.laba)}</td><td>${margin == null ? '-' : persen(margin)}</td></tr></tbody></table>`;
-                const baris = (l, v, sub) => `<tr><td${sub ? ' class="sub"' : ''}>${e(l)}</td><td>${nNeg(v)}</td></tr>`;
-                const tot = (l, v) => `<tr class="tt"><td>${e(l)}</td><td>${nNeg(v)}</td></tr>`;
-                const p = posisiInfo;
-                const posisiHtml = `<table class="pt">
-                    ${p ? baris('Rekening bank', p.rekening) + baris('Tunai', p.tunai) + baris('Dana operasional di karyawan', p.dana) + tot('Uang dipegang', p.pegang) : '<tr><td colspan="2">Titik mulai Posisi Uang belum diisi</td></tr>'}
-                    ${baris(`Uang di customer (${t.nInvBelum} invoice)`, t.invBelum)}
-                    ${baris(`Hutang ke vendor bahan (${t.nNotaBelum} nota)`, t.bahanBelum)}
-                    ${p ? baris('Gaji & komisi belum dibayar', p.gajiKomisiBelum) : ''}</table>`;
-                const ingatHtml = ingat.jml > 0.5 ? (bulanBuku && !tampilLama && awalPeriode <= bulanBuku
-                    ? `<br><b>Pengingat:</b> masih ada piutang invoice lama (sebelum mulai pembukuan) Rp ${n(ingat.jml)} (${ingat.n} invoice) — bukan pendapatan periode ini.`
-                    : `<br><b>Pengingat:</b> masih ada tagihan invoice ${kataSebelum} belum dibayar Rp ${n(ingat.jml)} (${ingat.n} invoice) — tidak termasuk laporan ini.`) : '';
-                const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${e(namaFileCetak('Laporan Untung Rugi', labelPeriode))}</title><style>
-                    @page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111;font-size:11.5px;line-height:1.4;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-                    .kop{display:flex;align-items:center;gap:12px;border-bottom:3px double #111;padding-bottom:8px}.kop img{max-height:50px;max-width:110px}
-                    .kop .nm{font-size:17px;font-weight:800;letter-spacing:.03em}.kop .ss{font-size:10.5px;color:#555}.kop .mt{margin-left:auto;text-align:right;font-size:10.5px;color:#555}
-                    h1{text-align:center;font-size:15px;letter-spacing:.06em;margin:14px 0 2px}.per{text-align:center;color:#555;font-size:11px;margin-bottom:12px}
-                    .box{display:grid;grid-template-columns:repeat(4,1fr);border:1.5px solid #111;border-radius:6px;overflow:hidden;margin-bottom:12px}.box div{padding:7px 9px;border-right:1px solid #ccc}.box div:last-child{border-right:0;background:#f1f6f2}
-                    .box .l{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:#555;font-weight:700}.box .v{font-size:13.5px;font-weight:800;margin-top:2px}
-                    .ph{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;margin:12px 0 4px;padding-bottom:3px;border-bottom:1.5px solid #111}
-                    .pt{width:100%;border-collapse:collapse;font-size:11px}.pt th{text-align:left;font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;color:#444;border-bottom:1px solid #111;padding:3px 4px}
-                    .pt th:not(:first-child),.pt td:not(:first-child){text-align:right;white-space:nowrap}.pt td{padding:3px 4px;border-bottom:1px solid #e3e3e3}
-                    .pt tr.tt td{font-weight:800;border-top:1.5px solid #111;border-bottom:0;background:#f4f4f4}.pt td.sub{padding-left:14px;color:#444}.neg{color:#b42318}
-                    .mb{display:inline-block;height:7px;background:#2f7d4f;border-radius:2px;vertical-align:middle;margin-left:6px}.mb.neg{background:#b42318}
-                    .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}.note{margin-top:10px;font-size:10px;color:#444;border:1px dashed #bbb;border-radius:6px;padding:6px 8px}
-                    .ttd{display:flex;justify-content:space-between;margin-top:20px;font-size:11px;page-break-inside:avoid}.ttd div{width:200px;text-align:center}.ttd .g{height:55px}
-                    .foot{margin-top:14px;border-top:1px solid #ccc;padding-top:4px;font-size:9px;color:#777}</style></head><body>
-                    <div class="kop">${templates?.companyLogo ? `<img src="${e(templates.companyLogo)}" alt="logo">` : ''}<div><div class="nm">${e(templates?.companyName || 'SIMPATI KONVEKSI')}</div><div class="ss">Laporan internal — untuk Direktur</div></div><div class="mt">Dicetak: ${e(tglCetak)}${namaPencetak ? `<br>oleh ${e(namaPencetak)}` : ''}</div></div>
-                    <h1>LAPORAN UNTUNG RUGI</h1><div class="per">${e(labelPeriode)}</div>
-                    <div class="box"><div><div class="l">Pendapatan</div><div class="v">Rp ${n(t.pendapatan)}</div></div><div><div class="l">Total biaya</div><div class="v">Rp ${n(t.produksi + t.usaha)}</div></div><div><div class="l">Margin</div><div class="v">${margin == null ? '-' : persen(margin)}</div></div><div><div class="l">${untung ? 'Untung bersih' : 'Rugi bersih'}</div><div class="v${untung ? '' : ' neg'}">Rp ${nNeg(t.laba)}</div></div></div>
-                    ${tabelBulan}
-                    <div class="cols"><div><div class="ph">${satuBulan ? 'A' : 'B'}. Rincian</div><table class="pt">
-                        ${baris('Nilai invoice terbit', t.inv)}${baris('sudah dibayar', t.invBayar, 1)}${baris('belum dibayar', t.invBelum, 1)}${baris('Pemasukan lain', t.lain)}${tot('Pendapatan', t.pendapatan)}
-                        ${baris('Bahan', t.bahan, 1)}${baris('Upah produksi (dari order)', t.upah, 1)}${baris('Gaji harian & lembur', t.harian, 1)}${baris('Pekerjaan manual', t.manual, 1)}${baris('Bonus karyawan', t.bonus, 1)}${tot('Laba kotor', t.labaKotor)}
-                        ${baris('Biaya operasional', t.ops, 1)}${baris('Komisi marketing', t.komisi, 1)}${baris('Bagi hasil direksi', t.bhDireksi, 1)}${baris('Bagi hasil promosi', t.bhPromosi, 1)}${baris('Gaji driver', t.driver, 1)}${tot(untung ? 'Untung bersih' : 'Rugi bersih', t.laba)}${baris('Uang tidak tercatat (di luar untung usaha)', t.penyesuaian)}${slAda ? baris('Selisih sebelum titik mulai (dibagi rata, di luar untung usaha)', t.selisihLama) : ''}
-                    </table></div><div><div class="ph">${satuBulan ? 'B' : 'C'}. Posisi uang per ${e(fmtTglStruk(hariIni))}</div>${posisiHtml}
-                    <div class="note"><b>Catatan:</b> semua pekerjaan dihitung walau belum dibayar / belum direkap. Upah produksi dihitung dari input order; gaji harian dari absensi.${slAda ? ` Selisih sebelum titik mulai (${e(fmtTglStruk(tglMulai))}, ditampilkan terpisah, tidak mengurangi untung) ${slKeluar >= 0 ? 'uang keluar tidak tercatat' : 'uang lebih dari catatan'} Rp ${n(Math.abs(slKeluar))}, dibagi rata per hari sejak ${e(fmtTglStruk(slAwal))}.` : ''} Angka dalam Rupiah.${ingatHtml}</div></div></div>
-                    <div class="ttd"><div>Dibuat oleh,<div class="g"></div>( ____________________ )<br>Admin Keuangan</div><div>Mengetahui,<div class="g"></div>( ____________________ )<br>Direktur</div></div>
-                    <div class="foot">${e(templates?.companyName || 'SIMPATI KONVEKSI')} · Laporan Untung Rugi ${e(labelPeriode)}</div>
-                    <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
-                const w = window.open('', '_blank');
-                if (!w) { if (showToast) showToast('Gagal mencetak. Harap izinkan Pop-up di browser Anda!', 'error'); return; }
-                w.document.open(); w.document.write(html); w.document.close(); w.focus();
-            };
-
-            // Grafik batang per bulan (hijau untung, merah rugi)
-            const grafik = (() => {
-                const W = 560, H = 220, L = 44, R = 8, T = 16, B = 24;
-                const vals = bulanGrafik.map(b => b.laba);
-                const atas = Math.max(0, ...vals), bawah = Math.min(0, ...vals);
-                const langkah = (() => { const r = Math.max(atas - bawah, 1) / 4; const p = 10 ** Math.floor(Math.log10(r)); return [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= r) || r; })();
-                const maks = Math.ceil(atas / langkah) * langkah || langkah, min = Math.floor(bawah / langkah) * langkah;
-                const y = (v) => T + (maks - v) / (maks - min) * (H - T - B);
-                const n = Math.max(1, bulanGrafik.length), bw = (W - L - R) / n;
-                const fsBln = n > 18 ? 8.5 : n > 12 ? 9.5 : 11;
-                const lintasTahun = bulanGrafik.length > 0 && bulanGrafik[0].b.slice(0, 4) !== bulanGrafik[bulanGrafik.length - 1].b.slice(0, 4);
-                const labelBln = (b, i) => `${UR_BLN[Number(b.slice(5, 7)) - 1]}${lintasTahun && (i === 0 || b.slice(5, 7) === '01') ? ` '${b.slice(2, 4)}` : ''}`;
-                const garis = []; for (let v = min; v <= maks + 0.001; v += langkah) garis.push(v);
-                const label = (v) => { const a = Math.abs(v); return (v < 0 ? '−' : '') + (a >= 1e9 ? `${(a / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 1 })}M` : a >= 1e6 ? `${(a / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })}jt` : a >= 1e3 ? `${Math.round(a / 1e3)}rb` : `${Math.round(a)}`); };
-                const terbaikI = terbaik ? terbaik.i : -1;
-                const terburuk = bulanAktif.length ? bulanAktif.reduce((a, b) => b.laba < a.laba ? b : a) : null;
-                return (
-                    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block" role="img" aria-label={`Untung rugi per bulan ${labelPeriode}`}>
-                        {garis.map(v => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke={Math.abs(v) < 0.001 ? '#c3c2b7' : '#e7e6e0'} strokeWidth={Math.abs(v) < 0.001 ? 1.5 : 1} /><text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="10.5" fill="#898781">{label(v)}</text></g>)}
-                        {Array.from({ length: n }, (_, i) => {
-                            const b = bulanGrafik[i]; const cx = L + i * bw + bw / 2; const x = L + i * bw + bw * 0.18, w = bw * 0.64;
-                            const dipilih = false;
-                            if (!b) return null;
-                            const y0 = y(0), y1 = y(b.laba), top = Math.min(y0, y1), h = Math.max(b.laba === 0 ? 0 : 2, Math.abs(y1 - y0));
-                            return (
-                                <g key={b.b} data-ur-bar={b.b} onClick={() => ketukBulan(b.b)} style={{ cursor: 'pointer' }}>
-                                    <title>{`${urNamaBulan(b.b)}${sdHari(b.b)}\nPendapatan ${fRp(b.pendapatan)}\nBiaya ${fRp(b.produksi + b.usaha)}\n${b.laba < 0 ? 'Rugi' : 'Untung'} ${fRp(Math.abs(b.laba))}`}</title>
-                                    <rect x={L + i * bw} y={T} width={bw} height={H - T - B} fill={dipilih ? '#f1f5f9' : 'transparent'} />
-                                    {h > 0 && <rect x={x} y={top} width={w} height={h} rx={Math.min(4, h / 2)} fill={b.laba < 0 ? '#d03b3b' : '#0b8a3a'} />}
-                                    {(i === terbaikI || (terburuk && i === terburuk.i && terburuk.laba < 0)) && <text x={cx} y={b.laba >= 0 ? top - 5 : top + h + 12} textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#101511">{label(b.laba)}</text>}
-                                    <text x={cx} y={H - 6} textAnchor="middle" fontSize={fsBln} fill="#5c655e">{labelBln(b.b, i)}</text>
-                                </g>
-                            );
-                        })}
-                    </svg>
-                );
-            })();
-
-            const Baris = ({ id, label, nilai, ket, tag, warna, sub }) => (
-                <tr data-ur-baris={id} data-ur-nilai={Math.round(nilai)} className="border-b border-gray-100">
-                    <td className={`py-2 pr-2 align-top ${sub ? 'pl-5 text-gray-500 text-[12.5px]' : ''}`}>
-                        {warna && <span className="inline-block w-2 h-2 rounded-sm mr-2 align-middle" style={{ background: warna }}></span>}{label}
-                        {tag && <span className={`inline-block whitespace-nowrap ml-1.5 align-middle text-[10px] font-black rounded px-1.5 py-px ${tag[1]}`}>{tag[0]}</span>}
-                        {ket && <span className="block text-[11.5px] text-gray-400 font-normal">{ket}</span>}
-                    </td>
-                    <td className="py-2 text-right align-top tabular-nums whitespace-nowrap font-semibold">{fRp(nilai)}</td>
-                </tr>
-            );
-            const Grup = ({ teks }) => <tr><td colSpan={2} className="pt-4 pb-1 text-[11px] font-black tracking-widest uppercase text-gray-400">{teks}</td></tr>;
-            const Total = ({ id, label, nilai }) => <tr data-ur-baris={id} data-ur-nilai={Math.round(nilai)} className="border-b-2 border-gray-800"><td className="py-2 font-black">{label}</td><td className="py-2 text-right font-black tabular-nums whitespace-nowrap">{fRp(nilai)}</td></tr>;
-            const ketBelum = (bayar, belum) => <>sudah dibayar {fRp(bayar)} + <b className="text-red-600">belum dibayar {fRp(belum)}</b></>;
-
-            // ===== Hasil usaha sejak mulai pembukuan (tidak ikut pilihan periode di rincian) =====
-            // Uang usaha bersih awal + untung usaha − uang tidak tercatat (± selisih perkiraan) = uang usaha bersih hari ini
-            const tBuku = React.useMemo(() => bulanBuku ? urJumlah(perSemua, b => b >= bulanBuku && b <= bulanIni) : null, [perSemua, bulanBuku, bulanIni]);
-            const hasilBagian = (() => {
-                if (!tBuku) return null;
-                const nBulan = Math.max(1, (Number(bulanIni.slice(0, 4)) - Number(bulanBuku.slice(0, 4))) * 12 + Number(bulanIni.slice(5, 7)) - Number(bulanBuku.slice(5, 7)) + 1);
-                const U = tBuku.laba;
-                const tglBuku = fmtTglStruk(`${bulanBuku}-01`);
-                const siap = !!(hasil && hasil.awal != null && hasil.kini != null && hasil.tt != null);
-                const X = siap ? hasil.tt : 0;
-                const sisa = siap ? Math.round(hasil.kini - (hasil.awal + U - X)) : 0; // selisih perkiraan (upah dari order / belum direkap, dll)
-                const upahGaji = tBuku.upah + tBuku.harian + tBuku.manual + tBuku.bonus + tBuku.driver;
-                const komisiBH = tBuku.komisi + tBuku.bhDireksi + tBuku.bhPromosi;
-                const marginB = tBuku.pendapatan > 0 ? U / tBuku.pendapatan * 100 : null;
-                const segmen = [
-                    { k: 'Bahan', v: tBuku.bahan, c: '#f97316' },
-                    { k: 'Upah & gaji', v: upahGaji, c: '#a855f7' },
-                    { k: 'Operasional', v: tBuku.ops, c: '#64748b' },
-                    { k: 'Komisi & bagi hasil', v: komisiBH, c: '#ec4899' },
-                    ...(U > 0 ? [{ k: 'Untung', v: U, c: '#10b981' }] : []),
-                ].filter(x => x.v > 0);
-                const dasar = Math.max(tBuku.pendapatan, segmen.reduce((x, g) => x + g.v, 0)) || 1;
-                const keLangkah3 = () => { const el = document.querySelector('[data-langkah3]'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-                const Rumus = ({ id, tanda, nama, ket, nilai, gelap }) => (
-                    <div data-hu-rumus={id} data-hu-nilai={Math.round(nilai)} className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2 tabular-nums ${gelap ? 'bg-slate-900 text-white' : 'bg-slate-50'}`}>
-                        <div className="flex items-center gap-2.5 min-w-0">
-                            <span className={`flex-none w-6 h-6 rounded-md grid place-items-center font-black text-sm ${tanda === '+' ? 'bg-emerald-100 text-emerald-700' : tanda === '−' ? 'bg-red-100 text-red-600' : 'bg-slate-200 text-slate-900'}`}>{tanda}</span>
-                            <span className="min-w-0 font-semibold text-[13.5px] leading-snug">{nama}{ket && <span className={`block text-[11.5px] font-normal ${gelap ? 'text-slate-400' : 'text-gray-500'}`}>{ket}</span>}</span>
-                        </div>
-                        <b className="whitespace-nowrap text-[13.5px]">{fRp(nilai)}</b>
-                    </div>
-                );
-                return (
-                    <>
-                        <div data-hu data-hu-siap={siap ? '1' : '0'} className="bg-white border-2 border-emerald-500 rounded-2xl p-4">
-                            <div className="text-[13px] font-black text-emerald-700 tracking-wide uppercase">📈 Hasil usaha sejak {tglBuku}</div>
-                            <div className="mt-2 tabular-nums">
-                                {siap && <div data-hu-awal={Math.round(hasil.awal)} className="flex justify-between items-baseline gap-3 py-1.5 border-b border-dashed border-gray-200">
-                                    <span className="min-w-0 text-[14px] text-gray-800">Uang usaha bersih {tglBuku}<span className="block text-[11.5px] text-gray-500">dihitung otomatis</span></span>
-                                    <b className="whitespace-nowrap text-[15px] text-gray-900">{fRp(hasil.awal)}</b>
-                                </div>}
-                                <div data-hu-untung={Math.round(U)} className="flex justify-between items-baseline gap-3 py-2 border-b border-dashed border-gray-200">
-                                    <span className="min-w-0 text-[15px] font-black text-gray-900">{siap ? '+ ' : ''}{U >= 0 ? 'Untung usaha' : 'Rugi usaha'}<span className="block text-[11.5px] font-normal text-gray-500">nilai invoice − bahan − upah/gaji − biaya{nBulan > 1 ? ` · ± ${urRingkas(U / nBulan)} per bulan` : ''}</span></span>
-                                    <b className={`whitespace-nowrap text-[19px] sm:text-[24px] font-black ${U >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{fRp(U)}</b>
-                                </div>
-                                {siap && <div data-hu-tt={Math.round(X)} className="flex justify-between items-baseline gap-3 py-1.5 text-[12.5px] text-slate-500">
-                                    <span className="min-w-0">{X >= 0 ? '− Uang tidak tercatat' : '+ Uang lebih dari catatan'} · <button type="button" data-hu-lihat onClick={keLangkah3} className="underline">lihat ›</button></span>
-                                    <span className="whitespace-nowrap">{fRp(Math.abs(X))}</span>
-                                </div>}
-                                {siap && Math.abs(sisa) >= 1000 && <div data-hu-perkiraan={sisa} className="flex justify-between items-baseline gap-3 py-1.5 text-[12.5px] text-slate-500">
-                                    <span className="min-w-0">{sisa >= 0 ? '+' : '−'} Selisih perkiraan<span className="block text-[11px]">upah dihitung dari order, gaji belum direkap, dll</span></span>
-                                    <span className="whitespace-nowrap">{fRp(Math.abs(sisa))}</span>
-                                </div>}
-                                {siap ? <div data-hu-kini={Math.round(hasil.kini)} className="mt-1 flex justify-between items-center gap-3 rounded-xl bg-slate-900 text-white px-3 py-2.5">
-                                    <span className="min-w-0 text-[14px]">= Uang usaha bersih hari ini<span className="block text-[11.5px] text-slate-400">uang dipegang + masih di customer − hutang</span></span>
-                                    <b className="whitespace-nowrap text-[18px] sm:text-[22px] font-black">{fRp(hasil.kini)}</b>
-                                </div> : <div data-hu-belum className="mt-2 text-[12.5px] bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-amber-900">⚑ Isi saldo rekening &amp; tunai <b>sekarang</b> (Langkah 2 di bawah) agar uang usaha {tglBuku} dan hari ini bisa dihitung.</div>}
-                            </div>
-                        </div>
-                        <div data-hu-langkah1 className="bg-white border border-gray-200 rounded-2xl p-4">
-                            <div className="flex items-start gap-2.5 mb-3">
-                                <span className="flex-none w-7 h-7 rounded-full grid place-items-center font-black text-white text-sm bg-emerald-600">1</span>
-                                <div className="min-w-0"><div className="font-black text-gray-800">Untung dari pekerjaan</div><div className="text-xs text-gray-500">Semua invoice yang terbit sejak {tglBuku} dikurangi semua biayanya — dihitung walau belum dibayar.</div></div>
-                            </div>
-                            <div className="grid gap-1.5">
-                                <Rumus id="inv" tanda="+" nama="Nilai invoice ke customer" ket={`sudah dibayar ${urRingkas(tBuku.invBayar)} · masih di customer ${urRingkas(tBuku.invBelum)}`} nilai={tBuku.inv} />
-                                {Math.abs(tBuku.lain) > 0.5 && <Rumus id="lain" tanda="+" nama="Pemasukan lain" ket="dari menu Biaya (uang masuk)" nilai={tBuku.lain} />}
-                                <Rumus id="bahan" tanda="−" nama="Pembelian bahan" ket="nota bahan (sudah & belum dibayar)" nilai={tBuku.bahan} />
-                                <Rumus id="upah" tanda="−" nama="Upah & gaji" ket="upah produksi, gaji harian, lembur, bonus, driver" nilai={upahGaji} />
-                                <Rumus id="ops" tanda="−" nama="Biaya operasional" ket="listrik, sewa, bensin, dll" nilai={tBuku.ops} />
-                                <Rumus id="komisi" tanda="−" nama="Komisi & bagi hasil" ket="marketing, direksi, promosi" nilai={komisiBH} />
-                                <Rumus id="untung" tanda="=" nama={U >= 0 ? 'Untung usaha' : 'Rugi usaha'} ket={marginB != null ? `margin ${persen(marginB)}${U > 0 ? ` · dari tiap Rp 100.000 invoice, untung Rp ${per100(U).toLocaleString('id-ID')}` : ''}` : ''} nilai={U} gelap />
-                            </div>
-                            {segmen.length > 0 && <>
-                                <div className="flex h-2.5 rounded-md overflow-hidden bg-gray-100 mt-3" data-hu-bar>{segmen.map(g => <span key={g.k} title={`${g.k} ${fRp(g.v)}`} style={{ width: `${g.v / dasar * 100}%`, background: g.c }}></span>)}</div>
-                                <div className="flex flex-wrap gap-x-3 gap-y-1 mt-1.5 text-[11.5px] text-gray-500">{segmen.map(g => <span key={g.k} className="inline-flex items-center gap-1"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: g.c }}></i>{g.k} {tBuku.pendapatan > 0 ? persen(g.v / tBuku.pendapatan * 100, 0) : ''}</span>)}</div>
-                            </>}
-                        </div>
-                    </>
-                );
-            })();
-            const isiRincian = (
-                <>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <div>
-                            <div className="text-[11px] font-black tracking-widest uppercase text-gray-500">Untung / Rugi sebenarnya</div>
-                            <div className="text-xs text-gray-500">Hanya membaca data · semua pekerjaan dihitung walau belum dibayar / belum direkap</div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 ml-auto">
-                            <select data-ur-periode value={periode} onChange={e => gantiPeriode(e.target.value)} className="border border-gray-300 rounded-full px-3 py-1.5 text-sm font-bold bg-white">
-                                <option value="awal">{awalPakai.dariBuku ? 'Sejak mulai pembukuan' : 'Sejak awal pakai aplikasi'} ({urNamaBulan(awalPakai.bulan)})</option>
-                                {daftarTahun.map(th => <option key={th} value={`thn:${th}`}>{th === tahunIni ? `Tahun ini (${th})` : `Tahun ${th}`}</option>)}
-                                <option value="n:3">3 bulan terakhir</option>
-                                <option value="n:6">6 bulan terakhir</option>
-                                <option value="n:12">12 bulan terakhir</option>
-                                <option value="satu">Satu bulan…</option>
-                                <option value="rentang">Dari bulan … sampai bulan …</option>
-                            </select>
-                            {periode === 'satu' && <select data-ur-satu value={bulanSatu} onChange={e => { setBulanSatu(e.target.value); setKembaliKe(null); }} className="border border-gray-300 rounded-full px-3 py-1.5 text-sm font-bold bg-white">{daftarBulan.map(b => <option key={b} value={b}>{urNamaBulan(b)}</option>)}</select>}
-                            {periode === 'rentang' && <span className="inline-flex flex-wrap items-center gap-1.5"><span className="text-xs font-bold text-gray-500">Dari</span><select data-ur-dari value={rDari} onChange={e => setRDari(e.target.value)} className="border border-gray-300 rounded-full px-3 py-1.5 text-sm font-bold bg-white">{daftarBulan.map(b => <option key={b} value={b}>{urNamaBulan(b)}</option>)}</select><span className="text-xs font-bold text-gray-500">sampai</span><select data-ur-sampai value={rSampai} onChange={e => setRSampai(e.target.value)} className="border border-gray-300 rounded-full px-3 py-1.5 text-sm font-bold bg-white">{daftarBulan.map(b => <option key={b} value={b}>{urNamaBulan(b)}</option>)}</select></span>}
-                            <button type="button" data-ur-cetak onClick={cetak} className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white px-3.5 py-2 text-sm font-black">🖨 Cetak / PDF</button>
-                        </div>
-                    </div>
-                    <div data-ur-label className="text-[12.5px] text-gray-500 -mt-1">Menampilkan: <b className="text-gray-800">{labelPeriode}</b> · {bulanGrafik.length} bulan{periode === 'awal' && awalPakai.tglInput ? <> · data pertama diinput <b data-ur-tgl-input={awalPakai.tglInput} className="text-gray-800">{fmtTglStruk(awalPakai.tglInput)}</b></> : periode === 'awal' && awalPakai.tglPertama ? <> · transaksi pertama <b data-ur-tgl-pertama={awalPakai.tglPertama} className="text-gray-800">{fmtTglStruk(awalPakai.tglPertama)}</b></> : null}</div>
-                    {bulanBuku && !tampilLama && periode === 'awal' && awalPakai.lebihAwal.length > 0 && (
-                        <div data-ur-data-lama={awalPakai.lebihAwal.length} className="text-[12.5px] leading-relaxed bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-700">
-                            📒 Mulai pembukuan <b>{fmtTglStruk(`${bulanBuku}-01`)}</b>. Ada <b>{awalPakai.lebihAwal.length} catatan data lama</b> ({urNamaBulan(awalPakai.bulanTerawal)} – {urNamaBulan(urGeserBulan(bulanBuku, -1))}) — tetap tersimpan, tetapi <b>tidak dihitung</b> sebagai pendapatan / biaya. Sisa invoice lama yang belum lunas menjadi <b>piutang awal</b>, sisa nota lama menjadi <b>hutang awal</b>.
-                            <div data-ur-data-lama-menu className="mt-1 text-slate-500">{dataLamaPerMenu(awalPakai.lebihAwal)}</div>
-                            <button type="button" data-ur-tampil-lama onClick={() => { setTampilLama(true); setRDari(awalPakai.bulanTerawal); setRSampai(bulanIni); gantiPeriode('rentang'); }} className="mt-1 font-black underline">Tampilkan data lama</button>
-                        </div>
-                    )}
-                    {bulanBuku && tampilLama && (
-                        <div data-ur-lama-tampil className="text-[12.5px] leading-relaxed bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-amber-900">
-                            ⚠ Sedang menampilkan <b>data lama</b> (sebelum {fmtTglStruk(`${bulanBuku}-01`)}) — pengeluaran zaman itu tidak lengkap diinput, jadi angka bulan-bulan itu hanya perkiraan.{' '}
-                            <button type="button" data-ur-sembunyi-lama onClick={() => { setTampilLama(false); gantiPeriode('awal'); }} className="font-black underline">Sembunyikan data lama</button>
-                        </div>
-                    )}
-                    {!bulanBuku && periode === 'awal' && awalPakai.lebihAwal.length > 0 && (
-                        <div data-ur-lebih-awal={awalPakai.lebihAwal.length} className="text-[12.5px] leading-relaxed bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-amber-900">
-                            {awalPakai.dariInput
-                                ? <>ⓘ Ada <b>{awalPakai.lebihAwal.length} catatan</b> bertanggal sebelum aplikasi dipakai ({urNamaBulan(awalPakai.bulanTerawal)} – {urNamaBulan(urGeserBulan(awalPakai.bulan, -1))}) — transaksi lama yang diinput belakangan. Tidak ikut "Sejak awal pakai aplikasi".</>
-                                : <>⚠ Ada <b>{awalPakai.lebihAwal.length} catatan</b> bertanggal jauh lebih awal (sejak {urNamaBulan(awalPakai.bulanTerawal)}), tidak ikut "Sejak awal" — mungkin salah ketik tahun, mohon diperiksa:</>}
-                            {awalPakai.lebihAwal.length <= 5
-                                ? <ul className="list-disc pl-5 mt-1">{awalPakai.lebihAwal.map((c, i) => <li key={i} data-ur-lebih-awal-item><b>{c.menu}</b> · {c.nama} · {fmtTglStruk(c.tgl)}</li>)}</ul>
-                                : <div data-ur-lebih-awal-menu className="mt-1">{Object.entries(awalPakai.lebihAwal.reduce((a, c) => { a[c.menu] = (a[c.menu] || 0) + 1; return a; }, {})).map(([m, n]) => `${m} ${n}`).join(' · ')}</div>}
-                            <button type="button" data-ur-sertakan onClick={() => { setRDari(awalPakai.bulanTerawal); setRSampai(bulanIni); gantiPeriode('rentang'); }} className="mt-1 font-black underline">Sertakan sejak {urNamaBulan(awalPakai.bulanTerawal)}</button>
-                        </div>
-                    )}
-
-                    <div data-ur-laba={Math.round(t.laba)} className={`rounded-2xl p-5 text-white grid gap-4 sm:grid-cols-[1fr_auto] items-end ${untung ? 'bg-gradient-to-br from-emerald-950 to-emerald-700' : 'bg-gradient-to-br from-red-950 to-red-700'}`}>
-                        <div className="min-w-0">
-                            <div className="text-xs font-black tracking-widest uppercase opacity-80">{untung ? '✅ Untung bersih' : '⚠ Rugi bersih'} · {labelPeriode}</div>
-                            <div className="text-3xl sm:text-4xl font-black tabular-nums my-1 break-words">{fRp(t.laba)}</div>
-                            <div className="text-sm opacity-85">{rataBulan != null ? <>Rata-rata <b className="tabular-nums">{urRingkas(rataBulan)}</b> per bulan · </> : null}dari pendapatan <b className="tabular-nums">{urRingkas(t.pendapatan)}</b></div>
-                            <div className="flex flex-wrap gap-1.5 mt-2 text-xs font-bold">
-                                {margin != null && <span className="rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5">Margin {persen(margin)}</span>}
-                                {!satuBulan && bulanAktif.length > 0 && <span className="rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5">{nUntung} bulan untung · {nRugi} bulan rugi</span>}
-                                {!satuBulan && terbaik && terbaik.laba > 0 && <span className="rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5">Terbaik: {urNamaBulan(terbaik.b)}</span>}
-                            </div>
-                        </div>
-                        {margin != null && (
-                            <svg viewBox="0 0 100 100" className="hidden sm:block w-24 h-24" aria-label={`Margin ${persen(margin)}`}>
-                                <circle cx="50" cy="50" r="40" fill="none" stroke="rgba(255,255,255,.18)" strokeWidth="12" />
-                                <circle cx="50" cy="50" r="40" fill="none" stroke={untung ? '#7ee2a8' : '#fca5a5'} strokeWidth="12" strokeLinecap="round" strokeDasharray={`${Math.max(0, Math.min(100, Math.abs(margin))) * 2.513} 251.3`} transform="rotate(-90 50 50)" />
-                                <text x="50" y="50" textAnchor="middle" fill="#fff" fontSize="16" fontWeight="800">{persen(margin)}</text>
-                                <text x="50" y="64" textAnchor="middle" fill="rgba(255,255,255,.75)" fontSize="9">margin</text>
-                            </svg>
-                        )}
-                    </div>
-
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-                        {[['Pendapatan', t.pendapatan, 'nilai invoice + pemasukan lain', 'pendapatan'], ['Biaya produksi', t.produksi, 'bahan, upah, gaji harian', 'produksi'], ['Biaya usaha', t.usaha, 'operasional, komisi, dll', 'usaha'], ['Uang dipegang', posisiInfo ? posisiInfo.pegang : null, 'rekening + tunai + dana', 'pegang']].map(([l, v, s, id]) => (
-                            <div key={id} data-ur-kpi={id} className="bg-white border border-gray-200 rounded-2xl px-3.5 py-3 min-w-0">
-                                <div className="text-xs font-bold text-gray-500">{l}</div>
-                                <div className="text-lg sm:text-xl font-black tabular-nums mt-0.5">{v == null ? '—' : urRingkas(v)}</div>
-                                <div className="text-[11.5px] text-gray-400">{v == null ? 'isi titik mulai dulu' : s}</div>
-                            </div>
-                        ))}
-                    </div>
-
-                    <div className="grid gap-3 lg:grid-cols-[1.35fr_1fr] items-start">
-                        <div className="bg-white border border-gray-200 rounded-2xl p-4 min-w-0">
-                            <div className="font-black text-gray-800">Untung / rugi per bulan</div>
-                            <div className="text-xs text-gray-500 mb-2">{labelPeriode} · ketuk batang untuk melihat rincian bulan itu{periode === 'satu' && kembaliKe ? ' (ketuk lagi untuk kembali)' : ''}</div>
-                            <div data-ur-grafik>{grafik}</div>
-                            <div className="flex gap-4 text-xs text-gray-500 mt-1"><span className="inline-flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: '#0b8a3a' }}></i>Untung</span><span className="inline-flex items-center gap-1.5"><i className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: '#d03b3b' }}></i>Rugi</span></div>
-                        </div>
-                        <div data-ur-komposisi className="bg-white border border-gray-200 rounded-2xl p-4 min-w-0">
-                            <div className="font-black text-gray-800">Ke mana uang pendapatan</div>
-                            <div className="text-xs text-gray-500 mb-3">dari total pendapatan {urRingkas(t.pendapatan)}{t.laba < 0 ? ' — biaya melebihi pendapatan' : ''}</div>
-                            <div className="flex h-5 rounded-lg overflow-hidden gap-0.5 bg-white">{komposisi.map(x => <div key={x.k} title={x.k} style={{ width: `${x.v / dasarKomposisi * 100}%`, background: x.c }}></div>)}</div>
-                            <ul className="mt-3 space-y-2">
-                                {komposisi.map(x => (
-                                    <li key={x.k} className="grid grid-cols-[12px_1fr_auto] gap-2 items-center text-[13px]">
-                                        <i className="w-3 h-3 rounded-sm" style={{ background: x.c }}></i><span>{x.k}</span>
-                                        <span className="text-right tabular-nums font-semibold">{urRingkas(x.v)}<small className="block text-[11px] text-gray-400 font-normal">{t.pendapatan > 0 ? persen(x.v / t.pendapatan * 100) : '-'}</small></span>
-                                    </li>
-                                ))}
-                            </ul>
-                            {t.pendapatan > 0 && t.laba > 0 && <div data-ur-per100 className="text-[12.5px] text-gray-500 bg-gray-50 rounded-lg px-2.5 py-2 mt-3 leading-relaxed">Dari setiap <b>Rp 100.000</b> pendapatan, <b className="text-gray-800">Rp {per100(t.laba).toLocaleString('id-ID')}</b> jadi untung.</div>}
-                        </div>
-                    </div>
-
-                    <div className="bg-white border border-gray-200 rounded-2xl p-4">
-                        <div className="font-black text-gray-800">Belum dibayar</div>
-                        <div className="text-xs text-gray-500 mb-3">dari invoice &amp; nota {labelPeriode} · ikut periode</div>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div data-ur-belum-cust={Math.round(t.invBelum)} className="border border-gray-200 rounded-xl p-3.5">
-                                <div className="flex justify-between gap-2 items-baseline"><b className="text-sm">📥 Uang di customer</b><span className="text-xs text-gray-500">{t.nInvBelum} invoice</span></div>
-                                <div className="text-2xl font-black tabular-nums mt-1">{fRp(t.invBelum)}</div>
-                                <div className="text-xs text-gray-500">tagihan invoice {labelPeriode} yang belum dibayar</div>
-                            </div>
-                            <div data-ur-belum-vendor={Math.round(t.bahanBelum)} className="border border-gray-200 rounded-xl p-3.5">
-                                <div className="flex justify-between gap-2 items-baseline"><b className="text-sm">📤 Hutang ke vendor bahan</b><span className="text-xs text-gray-500">{t.nNotaBelum} nota</span></div>
-                                <div className="text-2xl font-black tabular-nums mt-1">{fRp(t.bahanBelum)}</div>
-                                <div className="text-xs text-gray-500">nota bahan {labelPeriode} yang belum kita bayar</div>
-                            </div>
-                        </div>
-                        {ingat.jml > 0.5 && (
-                            <div data-ur-ingat={Math.round(ingat.jml)} className="mt-3 text-[12.5px] leading-relaxed bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-amber-900">
-                                {bulanBuku && !tampilLama && awalPeriode <= bulanBuku
-                                    ? <>ⓘ Masih ada <b>piutang invoice lama {fRp(ingat.jml)}</b> ({ingat.n} invoice sebelum mulai pembukuan) — bukan pendapatan periode ini; bila dibayar, kas bertambah sebagai pelunasan piutang. Tetap ditagih lewat menu Invoice.{' '}</>
-                                    : <>ⓘ Masih ada <b>tagihan invoice {kataSebelum} {fRp(ingat.jml)}</b> ({ingat.n} invoice{ingat.thnAkhir ? `, terakhir tahun ${ingat.thnAkhir}` : ''}) — tidak dijumlahkan di sini.{' '}</>}
-                                <button type="button" data-ur-ingat-lihat onClick={() => lihatTahun(ingat.thnAkhir || tahun)} className="font-black underline">Lihat tahun {ingat.thnAkhir || tahun} ›</button>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="bg-white border border-gray-200 rounded-2xl p-4">
-                        <div className="font-black text-gray-800">Rincian untung / rugi</div>
-                        <div className="text-xs text-gray-500">{labelPeriode} · semua pekerjaan dihitung, walau belum dibayar atau belum direkap</div>
-                        <div className="overflow-x-auto"><table className="w-full text-sm">
-                            <tbody>
-                                <Grup teks="Pendapatan" />
-                                <Baris id="inv" label="Nilai invoice terbit" nilai={t.inv} ket={ketBelum(t.invBayar, t.invBelum)} />
-                                <Baris id="lain" label="Pemasukan lain" nilai={t.lain} />
-                                <Total id="pendapatan" label="Total pendapatan" nilai={t.pendapatan} />
-                                <Grup teks="Biaya produksi" />
-                                <Baris id="bahan" label="Bahan" nilai={t.bahan} warna="#2a78d6" ket={ketBelum(t.bahan - t.bahanBelum, t.bahanBelum)} />
-                                <Baris id="upah" label="Upah produksi" nilai={t.upah} warna="#eb6834" tag={['DARI ORDER', 'bg-blue-100 text-blue-800']} ket={`otomatis dari ${t.nOrder} order (upah sesuai yang diisi saat input order)`} />
-                                <Baris id="harian" label="Gaji harian & lembur" nilai={t.harian} warna="#eb6834" tag={['DARI ABSENSI', 'bg-amber-100 text-amber-800']} ket={`sama dengan "Siap direkap" di Laporan Kinerja${t.harianBelum > 0 ? ` · belum direkap ${fRp(t.harianBelum)}` : ''}`} />
-                                <Baris id="manual" label="Pekerjaan manual" nilai={t.manual} warna="#eb6834" ket="permak, ganti label, dll" />
-                                <Baris id="bonus" label="Bonus karyawan" nilai={t.bonus} warna="#eb6834" ket="bonus di rekap gaji (THR, insentif, dll) · bulan rekap dibuat" />
-                                <Total id="labaKotor" label="Laba kotor" nilai={t.labaKotor} />
-                                <Grup teks="Biaya usaha" />
-                                <Baris id="ops" label="Biaya operasional" nilai={t.ops} warna="#1baf7a" />
-                                <Baris id="komisi" label="Komisi marketing" nilai={t.komisi} warna="#1baf7a" tag={['DARI INVOICE', 'bg-emerald-100 text-emerald-800']} ket="sudah maupun belum direkap · invoice yang marketingnya Direktur/Komisaris tidak dihitung (sama dengan Laporan Kinerja)" />
-                                <Baris id="bhDireksi" label="Bagi hasil direksi" nilai={t.bhDireksi} warna="#1baf7a" tag={['DARI INVOICE', 'bg-emerald-100 text-emerald-800']} ket={<>sudah direkap + bulan berjalan yang belum direkap (sama dengan Laporan Kinerja){t.bhLama > 0.5 && <span data-ur-bh-lama={Math.round(t.bhLama)} className="block text-amber-700 font-semibold">⚠ {t.nBhLama} bulan lama belum direkap ± {fRp(t.bhLama)} — tidak dihitung. Bila memang belum dibayar, rekap di Laporan Kinerja.</span>}</>} />
-                                <Baris id="bhPromosi" label="Bagi hasil promosi" nilai={t.bhPromosi} warna="#1baf7a" />
-                                <Baris id="driver" label="Gaji driver (SIJEK)" nilai={t.driver} warna="#1baf7a" ket={`sudah direkap + trip terkirim yang belum direkap${t.driverBelum > 0.5 ? ` (${fRp(t.driverBelum)})` : ''}`} />
-                                <tr data-ur-baris="laba" data-ur-nilai={Math.round(t.laba)}><td className={`pt-3 text-base font-black ${untung ? 'text-emerald-700' : 'text-red-700'}`}>{untung ? 'Untung bersih' : 'Rugi bersih'}</td><td className={`pt-3 text-right text-base font-black tabular-nums whitespace-nowrap ${untung ? 'text-emerald-700' : 'text-red-700'}`}>{fRp(t.laba)}</td></tr>
-                                <Grup teks="Di luar untung usaha" />
-                                <Baris id="penyesuaian" label="Uang tidak tercatat" nilai={t.penyesuaian} warna="#94a3b8" ket={'Selisih kas (Cocokkan saldo) & dana karyawan "tidak kembali" — bisa biaya yang lupa dicatat atau uang yang diambil pemilik, jadi tidak mengurangi untung usaha'} />
-                                {slAda && <Baris id="selisihLama" label="Selisih sebelum titik mulai" nilai={t.selisihLama} warna="#94a3b8" tag={['DIBAGI RATA', 'bg-slate-100 text-slate-700']} ket={`${slKeluar >= 0 ? 'uang keluar tidak tercatat' : 'uang lebih dari catatan'} ${fRp(Math.abs(slKeluar))} (${fmtTglStruk(slAwal)} – ${fmtTglStruk(tglMulai)}, ${slHari} hari) dibagi rata ≈ ${fRp(Math.abs(slKeluar) / slHari)}/hari`} />}
-                            </tbody>
-                        </table></div>
-                    </div>
-
-                    {slAda && (
-                        <div data-ur-selisih-lama={Math.round(slKeluar)} className="text-[12.5px] leading-relaxed bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-amber-900">
-                            ℹ <b>Cara selisih lama dihitung:</b> saat titik mulai dibuat ({fmtTglStruk(tglMulai)}), aplikasi membandingkan saldo menurut catatan dengan uang nyata. Selisihnya ({slKeluar >= 0 ? 'uang keluar tidak tercatat' : 'uang lebih dari catatan'} <b>{fRp(Math.abs(slKeluar))}</b>) terjadi sejak {slDariSaldoAwal ? <>saldo kas awal <b>{fmtTglStruk(slAwal)}</b></> : <>transaksi pertama <b>{fmtTglStruk(slAwal)}</b> (saldo kas awal belum diisi)</>}. Karena tanggal pastinya tidak diketahui, selisih itu <b>dibagi rata per hari</b> ke setiap bulan dalam rentang tersebut.
-                            {slKeluar > 0 && <> Selisih ini bisa berisi biaya yang lupa dicatat maupun uang yang bukan biaya (diambil pemilik, bagi hasil investor, beli mesin) — karena itu ditampilkan terpisah dan tidak mengurangi untung usaha.</>}
-                            <br />💡 Tekan <b>"Cocokkan saldo"</b> ± seminggu sekali agar selisih berikutnya langsung tercatat di bulan yang benar.
-                        </div>
-                    )}
-                    <div className="text-[12px] text-gray-400 leading-relaxed px-1">⚠ Perkiraan: upah dihitung saat order diinput, pendapatan saat invoice terbit — order yang baru di-invoice bulan berikutnya membuat untung bulan itu terlihat lebih kecil. Per tahun hasilnya seimbang.</div>
-                </>
-            );
-            return (
-                <div data-ur className="space-y-3">
-                    {hasilBagian}
-                    {hasilBagian ? (
-                        <details data-ur-rincian className="bg-white border border-gray-200 rounded-2xl">
-                            <summary className="cursor-pointer select-none px-4 py-3 font-black text-gray-800 text-sm">📊 Untung per bulan, periode lain &amp; rincian lengkap</summary>
-                            <div className="px-3 sm:px-4 pb-4 space-y-3">{isiRincian}</div>
-                        </details>
-                    ) : isiRincian}
-                </div>
-            );
-        };
 
         const LaporanKeuanganView = ({ orders, employees, rekapKinerja, expenses = [], invoices = [], clients = [], templates, setTemplates, showToast, purchaseNotes = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, driverRekapGaji = [], driverKasbon = [], danaOperasional = [], setExpenses = null, absensiRawLogs = [], absensiEdits = [], driverTransactions = [], drivers = [] }) => {
             // Gaji Direksi & Marketing: tanpa akses "Lihat", tetap DIHITUNG di semua total (kas & laba benar),
@@ -20178,8 +19257,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const [employeeFilter, setEmployeeFilter] = useState('Semua');
             const [divisionFilter, setDivisionFilter] = useState('Semua');
             const [cashAdvanceStatusFilter, setCashAdvanceStatusFilter] = useState('Semua');
-            const [activeFinanceTab, setActiveFinanceTab] = useState('posisi-uang');
-            const [posisiDialog, setPosisiDialog] = useState(null); // { jenis: 'mulai'|'cocok', langkah, rekening, tunai }
+            const [activeFinanceTab, setActiveFinanceTab] = useState('dashboard');
             const [saldoForm, setSaldoForm] = useState(null); // { tanggal, nominal } saat mengisi/mengubah saldo kas awal
             const [instansiBuka, setInstansiBuka] = useState(() => new Set()); // Biaya per Instansi: grup yang dibuka
             const [urutInstansi, setUrutInstansi] = useState('terbaru');
@@ -20407,22 +19485,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             // Pendapatan = pembayaran invoice + saldo DP yang dipakai invoice + pemasukan manual.
             // Setoran saldo DP sendiri bukan pendapatan (kewajiban) — hanya masuk Buku Kas.
             const totalPendapatan = totalInvoiceIncome + totalLinkedDpIncome + totalManualIncome;
-            // ===== Posisi Uang: titik mulai (saldo rekening & tunai sebenarnya) =====
-            const posisiUang = templates?.posisiUang && templates.posisiUang.mulai ? templates.posisiUang : null;
-            const mutasiAkun = React.useMemo(() => kumpulkanMutasiKas({ invoices: safeFinanceInvoices, clients, expenses, purchaseNotes, rekapKinerja: safeFinanceRekaps, bagiHasilPromosi, driverRekapGaji, driverKasbon, employees: safeFinanceEmployees, danaOperasional, posisi: posisiUang }), [invoices, clients, expenses, purchaseNotes, rekapKinerja, bagiHasilPromosi, driverRekapGaji, driverKasbon, employees, danaOperasional, posisiUang]);
-            const kasDariPosisi = /^\d{4}-\d{2}-\d{2}$/.test(String(templates?.saldoKasAwal?.tanggal || '')) ? templates.saldoKasAwal.tanggal : '';
-            // Saldo kas awal belum diisi: Buku Kas dimulai dari transaksi kas pertama (dipakai untuk membagi selisih lama di Untung / Rugi)
-            const tglKasPertama = React.useMemo(() => mutasiAkun.reduce((m, e) => (/^\d{4}-\d{2}-\d{2}$/.test(String(e.tanggal || '')) && (!m || e.tanggal < m) ? e.tanggal : m), ''), [mutasiAkun]);
-            const saldoAkun = hitungSaldoAkun(posisiUang, mutasiAkun, kasDariPosisi);
-            // Penyesuaian awal = koreksi saldo sebelum titik mulai (tidak masuk Laba Rugi); dikurangi transaksi lama yang ditandai "sudah termasuk"
-            const penyesuaianAwal = posisiUang ? Math.round(safeMoney(posisiUang.mulai.penyesuaian) - (saldoAkun ? saldoAkun.koreksiSudahTermasuk : 0)) : 0;
-            // Sisa dana operasional yang dinolkan & tidak kembali (dicatat sesudah titik mulai) = uang keluar
-            const danaHilangBaris = posisiUang ? safeArray(danaOperasional).filter(d => d && !d.isDeleted && d.type === 'penyelesaian' && d.kembali === 'tidak' && (waktuDariIdGen(d.id) || '') > posisiUang.mulai.at)
-                .map(d => ({ date: d.tanggal || '-', ref: d.id || '-', sumber: 'Dana operasional dinolkan', ket: `${d.karyawanNama || '-'}${d.keterangan ? ' · ' + d.keterangan : ''}`, nominal: safeMoney(d.nominal), tt: 'Dana karyawan tidak kembali' })) : [];
-            const barisPenyesuaianAwal = posisiUang && penyesuaianAwal !== 0 ? { date: posisiUang.mulai.tanggal, ref: 'Posisi Uang', sumber: 'Penyesuaian awal', ket: `Koreksi saldo sebelum ${posisiUang.mulai.tanggal.split('-').reverse().join('/')} (selisih pencatatan lama)`, nominal: Math.abs(penyesuaianAwal), pen: true } : null;
+            // Sisa dana operasional yang dinolkan & tidak kembali = uang keluar (Buku Kas)
+            const danaHilangBaris = safeArray(danaOperasional).filter(d => d && !d.isDeleted && d.type === 'penyelesaian' && d.kembali === 'tidak')
+                .map(d => ({ date: d.tanggal || '-', ref: d.id || '-', sumber: 'Dana operasional dinolkan', ket: `${d.karyawanNama || '-'}${d.keterangan ? ' · ' + d.keterangan : ''}`, nominal: safeMoney(d.nominal) }));
             const cashInRows = [
                 ...invoiceCashEvents.map(e => ({ date: e.date || '-', ref: e.inv.id || '-', sumber: e.sumber, ket: e.inv.customer || '-', nominal: e.amount })),
-                ...(barisPenyesuaianAwal && penyesuaianAwal > 0 && isInPeriod(barisPenyesuaianAwal.date) ? [barisPenyesuaianAwal] : []),
                 ...clientDpRows.map(dp => ({ date: dp.date || '-', ref: dp.id || '-', sumber: 'Saldo DP Klien', ket: dp.clientName || '-', nominal: safeMoney(dp.amount) })),
                 ...expenseRows.filter(r => r.type === 'Uang Masuk').map(r => ({ date: r.date || '-', ref: r.id || '-', sumber: 'Pemasukan', ket: getExpenseLabel(r), nominal: safeMoney(r.amount) }))
             ].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
@@ -20467,7 +19534,6 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             };
             // Semua kas keluar (pakaiFilterKaryawan=false untuk saldo kas seluruh perusahaan)
             const kasKeluarBaris = (pakaiFilterKaryawan) => [
-                ...(barisPenyesuaianAwal && penyesuaianAwal < 0 ? [barisPenyesuaianAwal] : []),
                 ...danaHilangBaris,
                 ...allUnifiedNotes.flatMap(note => {
                     const base = { ref: note.id || '-', sumber: 'Pembelian Bahan', ket: note.vendor || '-' };
@@ -20478,7 +19544,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 }),
                 ...allWageRows.filter(r => !pakaiFilterKaryawan || passEmpFilters(r)).flatMap(r => getWagePaidEvents(r).map(ev => ({ date: ev.date || '-', ref: r.id || '-', sumber: 'Gaji', ket: r.empName, nominal: ev.amount }))),
                 ...allCashAdvanceRows.filter(r => !r.bukanKasKeluar && (!pakaiFilterKaryawan || passEmpFilters(r))).map(r => ({ date: r.date || '-', ref: r.id || '-', sumber: 'Kasbon', ket: r.empName, nominal: r.amount })),
-                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Keluar').flatMap(e => getExpensePaidEvents(e).map(ev => ({ date: ev.date || '-', ref: e.id || '-', sumber: 'Biaya Operasional', ket: getExpenseLabel(e), nominal: ev.amount, ...(e.sumberPosisi ? { tt: 'Selisih kas (Cocokkan saldo)' } : {}) }))),
+                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Keluar').flatMap(e => getExpensePaidEvents(e).map(ev => ({ date: ev.date || '-', ref: e.id || '-', sumber: 'Biaya Operasional', ket: getExpenseLabel(e), nominal: ev.amount }))),
                 ...safeArray(bagiHasilPromosi).filter(isVisibleRecord).flatMap(b => safeArray(b.payments).map(p => ({ date: p.date || b.tanggal || '-', ref: b.id || '-', sumber: 'Bagi Hasil Promosi', ket: b.nama || '-', nominal: safeMoney(p.amount) }))),
                 // Gaji driver (SIJEK): per tanggal bayar; rekap lama = lunas pada tanggal rekap
                 ...allDriverRekap.filter(() => !pakaiFilterKaryawan || filterDriverAktif).flatMap(r => drvRekapKasKeluar(r).map(ev => ({ date: ev.date || '-', ref: r.id || '-', sumber: 'Gaji Driver', ket: `${r.driverName || '-'}${ev.note ? ' · ' + ev.note : ''}`, nominal: ev.amount }))),
@@ -20503,9 +19569,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const kasSemua = [
                 ...allInvoiceCashEvents.map(e => ({ t: tglKas(e.date), v: e.amount })),
                 ...(clients || []).filter(isVisibleRecord).flatMap(c => safeArray(c.clientDpPayments).filter(isVisibleRecord).map(dp => ({ t: tglKas(dp.date), v: safeMoney(dp.amount) }))),
-                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Masuk').map(e => ({ t: tglKas(e.date), v: safeMoney(e.amount), ...(e.sumberPosisi ? { tt: 'Selisih kas lebih (Cocokkan saldo)' } : {}) })),
-                ...(barisPenyesuaianAwal && penyesuaianAwal > 0 ? [{ t: tglKas(barisPenyesuaianAwal.date), v: penyesuaianAwal, pen: true }] : []),
-                ...kasKeluarBaris(false).filter(r => r.nominal > 0).map(r => ({ t: tglKas(r.date), v: -r.nominal, ...(r.tt ? { tt: r.tt } : {}), ...(r.pen ? { pen: true } : {}) })),
+                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Masuk').map(e => ({ t: tglKas(e.date), v: safeMoney(e.amount) })),
+                ...kasKeluarBaris(false).filter(r => r.nominal > 0).map(r => ({ t: tglKas(r.date), v: -r.nominal })),
             ].filter(r => r.v);
             const kasDari = saldoAwalSet ? saldoAwalSet.tanggal : '';
             // Saldo pada awal tanggal D (sebelum transaksi tanggal D)
@@ -21019,201 +20084,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 else { showToast("Gagal mencetak. Harap izinkan Pop-up di browser Anda!", "error"); }
             };
 
-            // ===== Posisi Uang Hari Ini (per hari ini, tidak memakai filter periode) =====
-            const bolehAturPosisi = authUser?.role === 'Admin';
-            const danaKaryawan = ringkasDanaKaryawan(safeFinanceEmployees, danaOperasional, purchaseNotes, expenses, safeFinanceRekaps, bagiHasilPromosi);
-            const posisiPegang = saldoAkun ? saldoAkun.rekening + saldoAkun.tunai + danaKaryawan.pegang : null;
-            const posisiCustomer = { piutang: totalPiutangInvoice, nInvoice: safeFinanceInvoices.filter(isVisibleRecord).filter(inv => getInvoiceTotals(inv).total - getInvoicePaidTotal(inv) > 0.5).length, kasbon: totalKasbonOutstanding + totalKasbonDriverOutstanding };
-            posisiCustomer.total = posisiCustomer.piutang + posisiCustomer.kasbon;
-            const posisiBayar = {
-                vendor: totalUnpaidPurchase,
-                nNota: allUnifiedNotes.filter(n => noteDebt(n) > 0).length,
-                biaya: (expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Keluar').reduce((t, e) => t + Math.max(0, safeMoney(e.amount) - getExpensePaidEvents(e).reduce((x, ev) => x + ev.amount, 0)), 0),
-                gaji: allWageRows.reduce((t, r) => t + Math.max(0, r.netSalary - getWagePaidEvents(r).reduce((x, ev) => x + ev.amount, 0)), 0) + totalGajiDriverBelumDibayar,
-                komisi: safeFinanceInvoices.filter(isVisibleRecord).filter(inv => !inv.commissionRekapId || deletedRekapIds.has(String(inv.commissionRekapId))).reduce((t, inv) => t + getInvoiceCommission(inv), 0),
-                bagiHasil: safeArray(bagiHasilPromosi).filter(isVisibleRecord).reduce((t, b) => t + Math.max(0, calcBagiHasil(b, safeFinanceInvoices).nominal - safeArray(b.payments).reduce((x, p) => x + safeMoney(p.amount), 0)), 0),
-                talangan: danaKaryawan.hutang,
-                dpTitipan: sisaSaldoDpKewajiban,
-            };
-            posisiBayar.total = posisiBayar.vendor + posisiBayar.biaya + posisiBayar.gaji + posisiBayar.komisi + posisiBayar.bagiHasil + posisiBayar.talangan + posisiBayar.dpTitipan;
-            const posisiBersih = posisiPegang == null ? null : posisiPegang + posisiCustomer.total - posisiBayar.total;
-            // ===== Neraca ringkas: saldo awal (tanggal mulai pembukuan) vs hari ini =====
-            // Saldo awal: rekening + tunai + dana karyawan diisi Admin sekali; piutang & hutang awal dihitung otomatis
-            // dari data lama (sisa per tanggal mulai = nilai − pembayaran SEBELUM tanggal mulai).
-            const mulaiBuku = bacaMulaiBuku(templates);
-            const neracaInfo = (() => {
-                if (activeFinanceTab !== 'posisi-uang' || !mulaiBuku) return null;
-                const D = mulaiBuku;
-                const sblm = (t) => /^\d{4}-\d{2}-\d{2}/.test(String(t || '')) && String(t).slice(0, 10) < D;
-                const jml = (arr, f) => arr.reduce((x, v) => x + safeMoney(f(v)), 0);
-                const invLama = safeFinanceInvoices.filter(isVisibleRecord).filter(inv => sblm(inv.date));
-                const sisaInvAwal = (inv) => {
-                    const dp = getInvoiceDp(inv);
-                    const dpAwal = sblm(dp.date || inv.date) ? safeMoney(dp.amount) : 0;
-                    const bayar = jml(getInvoicePayments(inv).filter(p => sblm(p.date || inv.date)), p => p.amount);
-                    return Math.max(0, safeMoney(getInvoiceTotals(inv).total) - dpAwal - bayar - getInvoiceLinkedDpAmount(inv));
-                };
-                const piutangList = invLama.map(sisaInvAwal).filter(v => v > 0.5);
-                const piutang = piutangList.reduce((x, v) => x + v, 0);
-                const kasbon = jml(allCashAdvanceRows.filter(r => sblm(r.date)), r => r.remaining) + jml(allDriverKasbon.filter(k => sblm(k.tanggal)), k => Math.max(0, safeMoney(k.jumlah) - safeMoney(k.sudahDipotong)));
-                const notaLama = allUnifiedNotes.filter(n => sblm(n.date));
-                const sisaNotaAwal = (n) => {
-                    if (!Array.isArray(n.payments)) return noteDebt(n); // catatan lama tanpa riwayat bayar
-                    return Math.max(0, noteTotal(n) - n.payments.filter(p => p && sblm(p.date || n.date)).reduce((x, p) => x + (parseFloat(p.amount) || 0), 0));
-                };
-                const vendorList = notaLama.map(sisaNotaAwal).filter(v => v > 0.5);
-                const vendor = vendorList.reduce((x, v) => x + v, 0);
-                const biaya = jml((expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Keluar' && sblm(e.date)), e => Math.max(0, safeMoney(e.amount) - getExpensePaidEvents(e).filter(ev => sblm(ev.date)).reduce((x, ev) => x + ev.amount, 0)));
-                const gajiKar = jml(allWageRows.filter(r => sblm(r.date)), r => Math.max(0, r.netSalary - getWagePaidEvents(r).filter(ev => sblm(ev.date)).reduce((x, ev) => x + ev.amount, 0)));
-                const gajiDrv = jml(allDriverRekap.filter(r => sblm(r.tanggalRekap)), r => {
-                    if (drvRekapLama(r)) return 0; // rekap lama = lunas pada tanggal rekap
-                    const bayar = drvRekapBayar(r);
-                    if (drvRekapStatus(r) === 'lunas' && !bayar.some(p => !sblm(p.date || r.tanggalRekap))) return 0;
-                    return Math.max(0, drvRekapNet(r) - bayar.filter(p => sblm(p.date || r.tanggalRekap)).reduce((x, p) => x + safeMoney(p.amount), 0));
-                });
-                const rekapById = new Map(safeFinanceRekaps.map(r => [String(r.id), r]));
-                const komisi = jml(invLama.filter(inv => {
-                    if (!inv.commissionRekapId) return true;
-                    const rk = rekapById.get(String(inv.commissionRekapId));
-                    return !rk || !isVisibleRecord(rk) || !sblm(rk.dateProcessed);
-                }), inv => getInvoiceCommission(inv));
-                const bagiHasil = jml(safeArray(bagiHasilPromosi).filter(isVisibleRecord).filter(b => sblm(b.tanggal)), b => Math.max(0, calcBagiHasil(b, safeFinanceInvoices).nominal - safeArray(b.payments).filter(p => sblm(p.date || b.tanggal)).reduce((x, p) => x + safeMoney(p.amount), 0)));
-                const dpMasuk = jml((clients || []).filter(isVisibleRecord).flatMap(c => safeArray(c.clientDpPayments).filter(isVisibleRecord)).filter(dp => sblm(dp.date)), dp => dp.amount);
-                const dpTitipan = Math.max(0, dpMasuk - jml(invLama, inv => getInvoiceLinkedDpAmount(inv)));
-                const pb = templates?.pembukuan || {};
-                const adaKas = pb.mulai === D && Number.isFinite(Number(pb.rekening)) && Number.isFinite(Number(pb.tunai)) && pb.rekening !== '' && pb.rekening != null && pb.tunai !== '' && pb.tunai != null;
-                const rekening = adaKas ? safeMoney(pb.rekening) : null;
-                const tunai = adaKas ? safeMoney(pb.tunai) : null;
-                const dana = adaKas ? safeMoney(pb.dana) : 0;
-                const kewajiban = { vendor, biaya, gaji: gajiKar + gajiDrv, komisi, bagiHasil, dpTitipan };
-                kewajiban.total = vendor + biaya + gajiKar + gajiDrv + komisi + bagiHasil + dpTitipan;
-                const awal = { tanggal: D, adaKas, rekening, tunai, kas: adaKas ? rekening + tunai : null, dana, piutang, nPiutang: piutangList.length, kasbon, kewajiban, nNota: vendorList.length };
-                awal.harta = adaKas ? awal.kas + dana + piutang + kasbon : null;
-                awal.bersih = adaKas ? awal.harta - kewajiban.total : null;
-                const kini = saldoAkun ? { kas: saldoAkun.rekening + saldoAkun.tunai, dana: danaKaryawan.pegang, piutang: posisiCustomer.piutang, kasbon: posisiCustomer.kasbon, kewajiban: { ...posisiBayar } } : null;
-                if (kini) { kini.harta = kini.kas + kini.dana + kini.piutang + kini.kasbon; kini.bersih = kini.harta - kini.kewajiban.total; }
-                const simpan = bolehAturPosisi ? (isi) => {
-                    const now = new Date().toISOString();
-                    setTemplates(prev => ({ ...(prev || {}), pembukuan: { mulai: isi.mulai, rekening: Math.round(safeMoney(isi.rekening)), tunai: Math.round(safeMoney(isi.tunai)), dana: Math.round(safeMoney(isi.dana)), oleh: authUser?.name || authUser?.username || '-', at: now } }));
-                    showToast('Saldo awal pembukuan disimpan.', 'success');
-                } : null;
-                return { mulai: D, awal, kini, simpan, isian: pb, oleh: pb.oleh || '', at: pb.at || '' };
-            })();
-            // Pengaman: rekening + tunai + dana karyawan (bersih) harus sama dengan saldo Buku Kas
-            const selisihBukuKas = saldoAkun ? Math.round((saldoAkun.rekening + saldoAkun.tunai + danaKaryawan.pegang - danaKaryawan.hutang) - kasHariIni) : 0;
-            // ===== Cocokkan sejak mulai pembukuan (Langkah 3) =====
-            // Uang di tangan pada tanggal mulai DIHITUNG MUNDUR dari uang sekarang (saldo titik mulai + mutasi sesudahnya):
-            //   uang di tangan awal = uang sekarang − (masuk − keluar sejak tanggal mulai).
-            // Penyesuaian awal titik mulai (selisih sebelum saldo pertama diisi) dianggap terjadi SEBELUM tanggal mulai.
-            // Uang tidak tercatat = selisih kas dari Cocokkan saldo + dana karyawan "tidak kembali" sejak tanggal mulai.
-            const cocokInfo = (() => {
-                if (activeFinanceTab !== 'posisi-uang' || !mulaiBuku || !saldoAkun) return null;
-                const D = mulaiBuku > kasDari ? mulaiBuku : kasDari;
-                const dalam = kasSemua.filter(r => r.t >= D && r.t < besok);
-                let masuk = 0, keluar = 0, tt = 0, pen = 0, total = 0;
-                const perTgl = new Map();
-                dalam.forEach(r => {
-                    total += r.v;
-                    if (r.pen) { pen += r.v; return; }
-                    if (r.tt) {
-                        tt -= r.v;
-                        const k = `${r.t}|${r.tt}`;
-                        const x = perTgl.get(k) || { tanggal: r.t, ket: r.tt, nominal: 0 };
-                        x.nominal -= r.v; perTgl.set(k, x);
-                        return;
-                    }
-                    if (r.v > 0) masuk += r.v; else keluar -= r.v;
-                });
-                const nyata = saldoAkun.rekening + saldoAkun.tunai + danaKaryawan.pegang - danaKaryawan.hutang;
-                const awal = nyata - (total - pen);
-                const riwayat = [...perTgl.values()].filter(x => Math.abs(x.nominal) >= 0.5).sort((a, b) => b.tanggal.localeCompare(a.tanggal));
-                return { D, awal: Math.round(awal), masuk: Math.round(masuk), keluar: Math.round(keluar), seharusnya: Math.round(awal + masuk - keluar), nyata: Math.round(nyata), tt: Math.round(tt), riwayat, talangan: danaKaryawan.hutang, tglIsi: posisiUang ? posisiUang.mulai.tanggal : '' };
-            })();
-            // Uang usaha bersih pada tanggal mulai = uang di tangan (dihitung mundur) + piutang & kasbon lama − hutang lama
-            const hasilUsaha = cocokInfo && neracaInfo ? {
-                awal: Math.round(cocokInfo.awal + neracaInfo.awal.piutang + neracaInfo.awal.kasbon - neracaInfo.awal.kewajiban.total),
-                kini: Math.round(posisiBersih),
-                tt: cocokInfo.tt,
-            } : null;
-            const piutangLama = (umurPiutang[3] || {}).nilai || 0;
-            const rpJt = (n) => { const v = Math.round(safeMoney(n)); const a = Math.abs(v); const t = a >= 1e9 ? `${(a / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 2 })} M` : a >= 1e6 ? `${(a / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt` : a.toLocaleString('id-ID'); return `${v < 0 ? '−' : ''}Rp ${t}`; };
-            // Saldo Buku Kas tanpa pengaruh titik mulai (untuk menghitung penyesuaian awal yang baru)
-            const kasTanpaPosisi = kasHariIni - penyesuaianAwal + danaHilangBaris.filter(r => tglKas(r.date) < besok).reduce((t, r) => t + r.nominal, 0);
-            // Catatan "Selisih kas" yang dibuat Cocokkan saldo sejak titik mulai sekarang (bisa dihapus saat isi ulang titik mulai)
-            const selisihSejakMulai = posisiUang ? (expenses || []).filter(isVisibleRecord).filter(e => e.sumberPosisi && (waktuDariIdGen(e.id) || '') > posisiUang.mulai.at && tglKas(e.date) < besok) : [];
-            // Pengaruh menghapusnya ke saldo Buku Kas: biaya dihapus → kas naik; pendapatan dihapus → kas turun
-            const efekHapusSelisih = selisihSejakMulai.reduce((t, e) => t + (e.type === 'Uang Masuk' ? -safeMoney(e.amount) : getExpensePaidEvents(e).reduce((x, ev) => x + ev.amount, 0)), 0);
-            const totalSelisihBiaya = selisihSejakMulai.filter(e => e.type !== 'Uang Masuk').reduce((t, e) => t + safeMoney(e.amount), 0);
-            const totalSelisihPendapatan = selisihSejakMulai.filter(e => e.type === 'Uang Masuk').reduce((t, e) => t + safeMoney(e.amount), 0);
-            const simpanTitikMulai = (rekening, tunai, opsi = {}) => {
-                const now = new Date().toISOString();
-                const ulang = !!(opsi.ulang && posisiUang);
-                const hapus = ulang && opsi.hapusSelisih && selisihSejakMulai.length > 0;
-                if (hapus && !setExpenses) { showToast('Tidak bisa menghapus catatan selisih kas dari sini.', 'error'); return; }
-                const kasDasar = kasTanpaPosisi + (hapus ? efekHapusSelisih : 0);
-                const pen = Math.round(rekening + tunai + danaKaryawan.pegang - danaKaryawan.hutang - kasDasar);
-                const oleh = authUser?.name || authUser?.username || '-';
-                const idHapus = hapus ? new Set(selisihSejakMulai.map(e => String(e.id))) : null;
-                if (hapus) setExpenses(prev => (Array.isArray(prev) ? prev : []).map(e => idHapus.has(String(e.id)) ? { ...e, isDeleted: true, deletedAt: now, dihapusKarena: 'Isi ulang titik mulai', _syncUpdatedAt: now } : e));
-                const catatan = ulang
-                    ? { at: now, jenis: 'ulang', oleh, rekening, tunai, penyesuaian: pen, lama: { tanggal: posisiUang.mulai.tanggal, rekening: posisiUang.mulai.rekening, tunai: posisiUang.mulai.tunai, oleh: posisiUang.mulai.oleh }, hapusSelisih: hapus ? { n: selisihSejakMulai.length, biaya: totalSelisihBiaya, pendapatan: totalSelisihPendapatan, ids: [...idHapus] } : null }
-                    : { at: now, jenis: 'mulai', oleh, rekening, tunai, penyesuaian: pen };
-                setTemplates(prev => ({ ...(prev || {}), posisiUang: { ...(prev?.posisiUang || {}), mulai: { at: now, tanggal: toLocalDateStr(), rekening, tunai, danaBersih: Math.round(danaKaryawan.pegang - danaKaryawan.hutang), bukuKas: Math.round(kasDasar), penyesuaian: pen, sudahTermasuk: [], oleh }, mutasi: [], terakhirCocok: null, riwayat: [catatan, ...safeArray(prev?.posisiUang?.riwayat)].slice(0, 50) } }));
-                setPosisiDialog(null);
-                showToast(ulang ? `Titik mulai diisi ulang${hapus ? ` dan ${selisihSejakMulai.length} catatan selisih kas dihapus` : ''}.` : 'Titik mulai disimpan. Saldo rekening & tunai dihitung dari angka ini.', 'success');
-            };
-            // Cocokkan saldo: pecah selisih jadi pindah saldo rekening↔tunai + sisa (biaya / pendapatan selisih kas)
-            const rencanaCocok = (aktualR, aktualT) => {
-                if (!saldoAkun) return null;
-                let dR = Math.round(aktualR - saldoAkun.rekening), dT = Math.round(aktualT - saldoAkun.tunai);
-                let pindah = null;
-                if (dR < 0 && dT > 0) { const x = Math.min(-dR, dT); pindah = { dari: 'rekening', ke: 'tunai', nominal: x }; dR += x; dT -= x; }
-                else if (dT < 0 && dR > 0) { const x = Math.min(-dT, dR); pindah = { dari: 'tunai', ke: 'rekening', nominal: x }; dT += x; dR -= x; }
-                const sisa = [['rekening', dR], ['tunai', dT]].filter(([, d]) => d !== 0).map(([akun, d]) => ({ akun, nominal: Math.abs(d), jenis: d < 0 ? 'biaya' : 'pendapatan' }));
-                return { selisihR: Math.round(aktualR - saldoAkun.rekening), selisihT: Math.round(aktualT - saldoAkun.tunai), pindah, sisa };
-            };
-            const simpanCocok = (aktualR, aktualT) => {
-                const rc = rencanaCocok(aktualR, aktualT);
-                if (!rc) return;
-                if (rc.sisa.length && !setExpenses) { showToast('Tidak bisa mencatat selisih kas dari sini.', 'error'); return; }
-                const now = new Date().toISOString(); const tgl = toLocalDateStr();
-                const oleh = authUser?.name || authUser?.username || '-';
-                const metode = (akun) => akun === 'tunai' ? 'Tunai' : 'Transfer';
-                const baru = rc.sisa.map(x => {
-                    const id = genId('EXP-');
-                    const item = { id: genId('BI-'), desc: x.jenis === 'biaya' ? 'Selisih kas (tidak tercatat)' : 'Selisih kas lebih', qty: '1', unit: 'kali', price: String(x.nominal) };
-                    const dasar = { date: tgl, category: 'Selisih kas', items: [item], method: metode(x.akun), party: '', note: `Cocokkan saldo ${x.akun === 'tunai' ? 'tunai' : 'rekening'} oleh ${oleh}`, discountType: 'Rp', discountValue: '', amount: x.nominal, grossAmount: x.nominal, discountAmount: 0, id, sumberPosisi: true, _syncUpdatedAt: now };
-                    return x.jenis === 'biaya'
-                        ? { ...dasar, type: 'Uang Keluar', payments: [{ id: genId('BPAY-'), date: tgl, amount: x.nominal, method: metode(x.akun), note: 'Cocokkan saldo', operasionalKaryawanId: '' }], paymentStatus: 'Lunas' }
-                        : { ...dasar, type: 'Uang Masuk', payments: [], paymentStatus: 'Lunas' };
-                });
-                if (baru.length) setExpenses(prev => [...baru, ...(Array.isArray(prev) ? prev : [])]);
-                setTemplates(prev => {
-                    const pu = prev?.posisiUang || {};
-                    const mutasi = rc.pindah ? [...safeArray(pu.mutasi), { id: genId('PND-'), jenis: 'pindah', dari: rc.pindah.dari, ke: rc.pindah.ke, nominal: rc.pindah.nominal, tanggal: tgl, at: now, oleh }] : safeArray(pu.mutasi);
-                    return { ...(prev || {}), posisiUang: { ...pu, mutasi, terakhirCocok: now, riwayat: [{ at: now, jenis: 'cocok', oleh, rekening: aktualR, tunai: aktualT, selisihR: rc.selisihR, selisihT: rc.selisihT }, ...safeArray(pu.riwayat)].slice(0, 50) } };
-                });
-                setPosisiDialog(null);
-                showToast(rc.pindah || rc.sisa.length ? 'Saldo dicocokkan dan selisihnya dicatat.' : 'Saldo sudah cocok.', 'success');
-            };
-            // Data lama (sebelum titik mulai) diubah/dihapus sesudahnya → selisih dengan Buku Kas dimasukkan ke penyesuaian awal (tidak masuk Laba Rugi)
-            const samakanPenyesuaian = () => {
-                const d = Math.round(selisihBukuKas);
-                if (!d || !posisiUang) return;
-                const now = new Date().toISOString(); const oleh = authUser?.name || authUser?.username || '-';
-                setTemplates(prev => {
-                    const pu = prev?.posisiUang; if (!pu?.mulai) return prev;
-                    return { ...prev, posisiUang: { ...pu, mulai: { ...pu.mulai, penyesuaian: Math.round(safeMoney(pu.mulai.penyesuaian) + d) }, riwayat: [{ at: now, jenis: 'samakan', oleh, nominal: d }, ...safeArray(pu.riwayat)].slice(0, 50) } };
-                });
-                showToast(`Selisih ${formatRupiah(Math.abs(d))} dimasukkan ke penyesuaian awal.`, 'success');
-            };
-            const tandaiSudahTermasuk = (key) => setTemplates(prev => {
-                const pu = prev?.posisiUang; if (!pu?.mulai) return prev;
-                return { ...prev, posisiUang: { ...pu, mulai: { ...pu.mulai, sudahTermasuk: [...new Set([...safeArray(pu.mulai.sudahTermasuk), key])] } } };
-            });
-
             const financeTabList = [
-                { id: 'posisi-uang', label: '💼 Posisi Uang' },
                 { id: 'dashboard', label: 'Dashboard' },
                 { id: 'laba-rugi', label: 'Laporan L/R' },
                 { id: 'buku-kas', label: 'Buku Kas' },
@@ -21243,7 +20114,6 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         ))}
                     </div>
 
-                    {activeFinanceTab !== 'posisi-uang' && (
                     <Card>
                         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
                             <div data-keu-periode className="md:col-span-4 flex flex-wrap items-end gap-2">
@@ -21304,235 +20174,6 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             </div>
                         </div>
                     </Card>
-                    )}
-
-                    {/* Tab: Posisi Uang (per hari ini) */}
-                    {activeFinanceTab === 'posisi-uang' && (() => {
-                        const kotakTerang = 'rounded-2xl p-3.5 border min-w-0';
-                        const baris = (label, nilai, extra = {}) => <div {...extra} className={`flex justify-between gap-2 py-1 border-t border-dashed border-black/10 text-[12.5px] ${extra.className || ''}`}><span className="min-w-0">{label}</span><b className="whitespace-nowrap tabular-nums">{nilai}</b></div>;
-                        const persenCukup = posisiPegang != null && posisiBayar.total > 0 ? Math.round(posisiPegang / posisiBayar.total * 100) : null;
-                        const tglBukuTampil = mulaiBuku ? formatDate(mulaiBuku) : '';
-                        const nBulanBuku = mulaiBuku ? Math.max(1, (Number(toLocalDateStr().slice(0, 4)) - Number(mulaiBuku.slice(0, 4))) * 12 + Number(toLocalDateStr().slice(5, 7)) - Number(mulaiBuku.slice(5, 7)) + 1) : 0;
-                        const Langkah = ({ no, warna, judul, ket }) => (
-                            <div className="flex items-start gap-2.5 mb-3">
-                                <span className={`flex-none w-7 h-7 rounded-full grid place-items-center font-black text-white text-sm ${warna}`}>{no}</span>
-                                <div className="min-w-0"><div className="font-black text-gray-800">{judul}</div>{ket && <div className="text-xs text-gray-500">{ket}</div>}</div>
-                            </div>
-                        );
-                        return (<>
-                            <div data-posisi-kepala className="flex flex-wrap items-end justify-between gap-2 mb-3">
-                                <div className="min-w-0">
-                                    <h3 className="text-lg font-black text-gray-800">💼 Posisi Uang</h3>
-                                    <p className="text-xs text-gray-500">{mulaiBuku ? <>Sejak mulai pembukuan <b>{tglBukuTampil}</b> sampai hari ini <b>{formatDate(toLocalDateStr())}</b> · {nBulanBuku} bulan</> : <>per {formatDate(toLocalDateStr())}</>}</p>
-                                </div>
-                                <div className="flex flex-wrap gap-2">
-                                    {saldoAkun && bolehAturPosisi && <button type="button" data-posisi-cocok-buka onClick={() => { if (Math.abs(selisihBukuKas) >= 1) { showToast('Saldo belum cocok dengan Buku Kas. Tekan "Masukkan ke penyesuaian awal" dulu, baru cocokkan saldo.', 'error'); return; } setPosisiDialog({ jenis: 'cocok', rekening: '', tunai: '' }); }} className="rounded-lg bg-teal-700 text-white font-bold text-sm px-3 py-2">⚖ Cocokkan saldo</button>}
-                                    {saldoAkun && bolehAturPosisi && <button type="button" data-posisi-ulang-buka onClick={() => setPosisiDialog({ jenis: 'mulai', ulang: true, langkah: 1, rekening: '', tunai: '', hapusSelisih: true })} className="rounded-lg border border-slate-300 bg-white text-slate-700 font-bold text-sm px-3 py-2">↺ Isi ulang titik mulai</button>}
-                                </div>
-                            </div>
-                            <div className="mb-4">
-                                <UntungRugiPosisi orders={orders} employees={employees} invoices={invoices} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} driverRekapGaji={driverRekapGaji} driverTransactions={driverTransactions} drivers={drivers} danaOperasional={danaOperasional} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits}
-                                    posisiInfo={saldoAkun ? { rekening: saldoAkun.rekening, tunai: saldoAkun.tunai, dana: danaKaryawan.pegang, pegang: posisiPegang, gajiKomisiBelum: posisiBayar.gaji + posisiBayar.komisi } : null}
-                                    mulaiBuku={mulaiBuku} hasil={hasilUsaha}
-                                    selisihLama={posisiUang && !mulaiBuku ? penyesuaianAwal : 0} slDari={kasDariPosisi || tglKasPertama} slDariSaldoAwal={!!kasDariPosisi} tglMulai={posisiUang ? posisiUang.mulai.tanggal : ''} mulaiAt={posisiUang ? posisiUang.mulai.at || '' : ''} namaPencetak={authUser?.name || authUser?.username || ''} showToast={showToast} />
-                            </div>
-                            <div data-posisi-uang className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5">
-                                <Langkah no="2" warna="bg-blue-700" judul="Uangnya ada di mana sekarang?" ket={`Per hari ini, semua data${mulaiBuku ? ` (termasuk invoice lama sebelum ${tglBukuTampil} yang belum lunas)` : ''} · tidak memakai filter tahun/bulan.`} />
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                                    <div data-posisi-pegang className={`${kotakTerang} ${saldoAkun ? 'bg-blue-50 border-blue-200' : 'bg-slate-50 border-slate-200'}`}>
-                                        <div className="text-[13px] font-black text-gray-800">💰 Kita pegang</div>
-                                        <div className={`text-[21px] font-black my-0.5 tabular-nums ${saldoAkun ? 'text-blue-700' : 'text-slate-400'}`}>{saldoAkun ? rpJt(posisiPegang) : '?'}</div>
-                                        {saldoAkun ? <>
-                                            {baris('🏦 Rekening bank', formatRupiah(saldoAkun.rekening), { 'data-posisi-rekening': Math.round(saldoAkun.rekening) })}
-                                            {baris('💵 Tunai di kantor', formatRupiah(saldoAkun.tunai), { 'data-posisi-tunai': Math.round(saldoAkun.tunai) })}
-                                        </> : baris('Isi saldo rekening & tunai sekarang', '')}
-                                        {baris('👷 Dana operasional di karyawan', formatRupiah(danaKaryawan.pegang))}
-                                    </div>
-                                    <div data-posisi-customer className={`${kotakTerang} bg-emerald-50 border-emerald-200`}>
-                                        <div className="text-[13px] font-black text-gray-800">📥 Masih di customer <span className="font-normal text-xs text-gray-500">(akan masuk)</span></div>
-                                        <div className="text-[21px] font-black my-0.5 tabular-nums text-emerald-700">+ {rpJt(posisiCustomer.total)}</div>
-                                        {baris(`Piutang invoice (${posisiCustomer.nInvoice})`, formatRupiah(posisiCustomer.piutang))}
-                                        {baris('Kasbon karyawan & driver', formatRupiah(posisiCustomer.kasbon))}
-                                        {piutangLama > 0 && baris('⚠ di antaranya > 90 hari', formatRupiah(piutangLama), { 'data-posisi-piutang-lama': Math.round(piutangLama), className: 'text-amber-700' })}
-                                    </div>
-                                    <div data-posisi-bayar className={`${kotakTerang} bg-red-50 border-red-200`}>
-                                        <div className="text-[13px] font-black text-gray-800">📤 Harus kita bayar</div>
-                                        <div className="text-[21px] font-black my-0.5 tabular-nums text-red-600">− {rpJt(posisiBayar.total)}</div>
-                                        {baris(`Hutang vendor bahan (${posisiBayar.nNota} nota)`, formatRupiah(posisiBayar.vendor))}
-                                        {posisiBayar.biaya > 0 && baris('Biaya belum dibayar', formatRupiah(posisiBayar.biaya))}
-                                        {baris('Gaji karyawan & driver belum dibayar', formatRupiah(posisiBayar.gaji))}
-                                        {posisiBayar.komisi > 0 && baris('Komisi marketing belum direkap', formatRupiah(posisiBayar.komisi))}
-                                        {posisiBayar.bagiHasil > 0 && baris('Bagi hasil promosi belum dibayar', formatRupiah(posisiBayar.bagiHasil))}
-                                        {posisiBayar.talangan > 0 && baris('Talangan / kekurangan dana karyawan', formatRupiah(posisiBayar.talangan))}
-                                        {baris('DP titipan customer', formatRupiah(posisiBayar.dpTitipan))}
-                                    </div>
-                                </div>
-                                {saldoAkun ? (
-                                    <>
-                                        <div data-posisi-bersih={Math.round(posisiBersih)} className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900 text-white px-4 py-3">
-                                            <div className="min-w-0"><div className="text-xs text-slate-400">Uang usaha bersih hari ini</div><div className="text-[12.5px]">pegang + di customer − harus dibayar · <span className="text-slate-400">belum termasuk stok bahan &amp; mesin</span></div></div>
-                                            <b className="text-2xl tabular-nums">{formatRupiah(Math.round(posisiBersih))}</b>
-                                        </div>
-                                        <div className="mt-2.5 flex flex-wrap gap-2 text-xs font-bold">
-                                            {Math.abs(selisihBukuKas) < 1
-                                                ? <span data-posisi-cek="cocok" className="rounded-full bg-green-100 text-green-800 px-3 py-1">✓ Cocok dengan Buku Kas</span>
-                                                : <span data-posisi-cek={selisihBukuKas} className="rounded-xl bg-amber-100 text-amber-900 px-3 py-1">⚠ Berbeda {formatRupiah(Math.abs(selisihBukuKas))} dengan saldo Buku Kas — biasanya karena data lama (sebelum titik mulai) diubah atau dihapus.{bolehAturPosisi && <button type="button" data-posisi-samakan onClick={samakanPenyesuaian} className="ml-2 rounded-md bg-white border border-amber-300 px-2 py-0.5">Masukkan ke penyesuaian awal</button>}</span>}
-                                            {persenCukup != null && (persenCukup >= 100
-                                                ? <span data-posisi-cukup={persenCukup} className="rounded-full bg-green-100 text-green-800 px-3 py-1">✓ Uang di tangan cukup bayar semua hutang ({persenCukup}%)</span>
-                                                : <span data-posisi-cukup={persenCukup} className="rounded-full bg-red-100 text-red-800 px-3 py-1">⚠ Uang di tangan baru menutup {persenCukup}% hutang</span>)}
-                                            <span className="rounded-full bg-slate-100 text-slate-700 px-3 py-1">Titik mulai {formatDate(posisiUang.mulai.tanggal)} oleh {posisiUang.mulai.oleh || '-'}{posisiUang.terakhirCocok ? ` · dicocokkan ${formatDate(posisiUang.terakhirCocok)}` : ''}</span>
-                                        </div>
-                                        {saldoAkun.mundur.length > 0 && (
-                                            <div data-posisi-mundur={saldoAkun.mundur.length} className="mt-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900">
-                                                ⚠ {saldoAkun.mundur.length} transaksi bertanggal <b>sebelum</b> titik mulai baru dicatat sesudahnya — sudah dihitung di saldo. Bila uangnya sebenarnya sudah termasuk di saldo yang diisi, tekan <b>Sudah termasuk</b>.
-                                                <div className="mt-1 space-y-1">
-                                                    {saldoAkun.mundur.slice(0, 20).map(e => (
-                                                        <div key={e.key} className="flex flex-wrap items-center justify-between gap-2">
-                                                            <span className="min-w-0">{e.tanggal.split('-').reverse().join('/')} · {e.jenis} · {e.ket} · <b>{e.v > 0 ? '+' : '−'}{formatRupiah(Math.abs(e.v))}</b> ({e.akun})</span>
-                                                            {bolehAturPosisi && <button type="button" data-posisi-sudah={e.key} onClick={() => tandaiSudahTermasuk(e.key)} className="rounded-md bg-white border border-amber-300 px-2 py-0.5 font-bold">Sudah termasuk</button>}
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        )}
-                                    </>
-                                ) : (
-                                    <div data-posisi-belum className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                                        <span>⚑ Isi sekali saldo rekening &amp; tunai yang <b>benar-benar ada sekarang</b> agar "Uang yang kita pegang" &amp; uang bersih bisa dihitung.</span>
-                                        {bolehAturPosisi ? <button type="button" data-posisi-mulai-buka onClick={() => setPosisiDialog({ jenis: 'mulai', langkah: 1, rekening: '', tunai: '' })} className="ml-auto rounded-lg bg-amber-600 text-white font-bold px-3 py-1.5">Isi saldo sekarang</button> : <span className="ml-auto text-xs">Hubungi Admin untuk mengisinya.</span>}
-                                    </div>
-                                )}
-                                {posisiDialog && (() => {
-                                    const angka = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
-                                    const isiAngka = (k) => (e) => { const v = e.target.value.replace(/\D/g, ''); setPosisiDialog(d => ({ ...d, [k]: v })); };
-                                    const tampil = (v) => v === '' ? '' : Number(v).toLocaleString('id-ID');
-                                    const kosong = posisiDialog.rekening === '' || posisiDialog.tunai === '';
-                                    const R = angka(posisiDialog.rekening), Tn = angka(posisiDialog.tunai);
-                                    const inputCls = 'mt-1 w-full border border-blue-300 bg-blue-50 rounded-lg p-2 text-sm font-bold text-right tabular-nums';
-                                    return (
-                                        // Klik di luar kotak sengaja TIDAK menutup (angka saldo yang sedang diketik tidak hilang); tutup lewat ✕ / Batal.
-                                        <div data-posisi-latar className="fixed inset-0 z-[150] bg-black/50 flex items-center justify-center p-3">
-                                            <div data-posisi-dialog={posisiDialog.jenis} className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 max-h-[92vh] overflow-y-auto [&_h4]:pr-8">
-                                                <button type="button" data-posisi-tutup onClick={() => setPosisiDialog(null)} aria-label="Tutup" title="Tutup" className="absolute top-2 right-2 w-9 h-9 rounded-full text-gray-500 hover:bg-gray-100 text-lg font-bold leading-none">✕</button>
-                                                {posisiDialog.jenis === 'mulai' && posisiDialog.langkah === 1 && <>
-                                                    <h4 className="font-black text-gray-800">{posisiDialog.ulang ? '↺ Isi ulang titik mulai' : '⚑ Isi saldo sekarang'}</h4>
-                                                    <p className="text-xs text-gray-500 mb-3">{posisiDialog.ulang ? <>Untuk membetulkan salah ketik saldo awal. Isi saldo yang <b>benar-benar ada sekarang</b> (cek mutasi bank &amp; hitung uang tunai).</> : <>Cek mutasi bank &amp; hitung uang tunai di kantor. Transaksi yang sudah dicatat sebelum saat ini dianggap sudah termasuk.</>}</p>
-                                                    <label className="block text-xs font-bold text-gray-600 mb-2">Saldo rekening bank<input data-posisi-in="rekening" inputMode="numeric" className={inputCls} placeholder="0" value={tampil(posisiDialog.rekening)} onChange={isiAngka('rekening')} /></label>
-                                                    <label className="block text-xs font-bold text-gray-600">Uang tunai di kantor<input data-posisi-in="tunai" inputMode="numeric" className={inputCls} placeholder="0" value={tampil(posisiDialog.tunai)} onChange={isiAngka('tunai')} /></label>
-                                                    <p className="mt-2 text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5">Jangan masukkan dana operasional yang dipegang karyawan — sudah dihitung terpisah.</p>
-                                                    {posisiDialog.ulang && selisihSejakMulai.length > 0 && (
-                                                        <label data-posisi-hapus-selisih={selisihSejakMulai.length} className="mt-2 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-[12.5px] text-red-900 cursor-pointer">
-                                                            <input type="checkbox" className="mt-0.5" checked={!!posisiDialog.hapusSelisih} onChange={e => { const v = e.target.checked; setPosisiDialog(d => ({ ...d, hapusSelisih: v })); }} />
-                                                            <span><b>Hapus {selisihSejakMulai.length} catatan "Selisih kas" dari Cocokkan saldo sebelumnya</b> ({[totalSelisihBiaya > 0 ? `biaya ${formatRupiah(totalSelisihBiaya)}` : '', totalSelisihPendapatan > 0 ? `pendapatan ${formatRupiah(totalSelisihPendapatan)}` : ''].filter(Boolean).join(' · ')}).<br /><span className="text-red-800/80">Dianjurkan bila selisih itu karena salah ketik — jadi tidak memengaruhi Laba Bersih.</span></span>
-                                                        </label>
-                                                    )}
-                                                    <div className="flex justify-end gap-2 mt-4"><button type="button" onClick={() => setPosisiDialog(null)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-sm">Batal</button><button type="button" data-posisi-lanjut disabled={kosong} onClick={() => setPosisiDialog(d => ({ ...d, langkah: 2 }))} className="px-4 py-2 rounded-lg bg-teal-700 text-white font-bold text-sm disabled:opacity-50">Lanjut ›</button></div>
-                                                </>}
-                                                {posisiDialog.jenis === 'mulai' && posisiDialog.langkah === 2 && (() => {
-                                                    const hapusSel = !!(posisiDialog.ulang && posisiDialog.hapusSelisih && selisihSejakMulai.length > 0);
-                                                    const menurut = Math.round(kasTanpaPosisi + (hapusSel ? efekHapusSelisih : 0) - (danaKaryawan.pegang - danaKaryawan.hutang));
-                                                    const pen = R + Tn - menurut;
-                                                    const efekLaba = hapusSel ? totalSelisihBiaya - totalSelisihPendapatan : 0;
-                                                    return <>
-                                                        <h4 className="font-black text-gray-800">Periksa sebelum disimpan</h4>
-                                                        <p className="text-xs text-gray-500 mb-3">Dicatat {new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })} oleh {authUser?.name || authUser?.username || '-'}.</p>
-                                                        <table className="w-full text-sm"><thead><tr className="text-[11.5px] text-gray-500"><th className="text-left py-1"></th><th className="text-right">Menurut aplikasi</th><th className="text-right">Sebenarnya</th><th className="text-right">Selisih</th></tr></thead>
-                                                            <tbody><tr className="border-t" data-posisi-ringkas><td className="py-2 font-bold">Rekening + tunai</td><td className="text-right tabular-nums">{formatRupiah(menurut)}</td><td className="text-right tabular-nums">{formatRupiah(R + Tn)}</td><td data-posisi-pen={pen} className={`text-right font-black tabular-nums ${pen < 0 ? 'text-red-700' : pen > 0 ? 'text-green-700' : 'text-gray-500'}`}>{pen === 0 ? '✓' : `${pen > 0 ? '+' : '−'}${formatRupiah(Math.abs(pen))}`}</td></tr></tbody></table>
-                                                        {posisiDialog.ulang && posisiUang && (
-                                                            <div data-posisi-ulang-ringkas className="mt-3 text-[12.5px] divide-y divide-gray-100 border-y border-gray-100">
-                                                                <div className="flex justify-between gap-2 py-1.5"><span>Titik mulai lama ({formatDate(posisiUang.mulai.tanggal)})</span><b className="tabular-nums text-right">{formatRupiah(posisiUang.mulai.rekening)} + {formatRupiah(posisiUang.mulai.tunai)}</b></div>
-                                                                <div className="flex justify-between gap-2 py-1.5"><span>Titik mulai baru</span><b className="tabular-nums text-right">{formatRupiah(R)} + {formatRupiah(Tn)}</b></div>
-                                                                {hapusSel && <div className="flex justify-between gap-2 py-1.5"><span>Catatan "Selisih kas" dihapus ({selisihSejakMulai.length})</span><b className="tabular-nums text-red-700">{formatRupiah(totalSelisihBiaya + totalSelisihPendapatan)}</b></div>}
-                                                                {efekLaba !== 0 && <div data-posisi-efek-laba={efekLaba} className="flex justify-between gap-2 py-1.5"><span>Laba Bersih</span><b className={`tabular-nums ${efekLaba > 0 ? 'text-green-700' : 'text-red-700'}`}>{efekLaba > 0 ? 'naik kembali' : 'turun'} {formatRupiah(Math.abs(efekLaba))}</b></div>}
-                                                            </div>
-                                                        )}
-                                                        <p className="mt-3 text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5">{pen === 0 ? 'Sudah sama dengan hitungan aplikasi.' : <>Selisih ini = uang masuk/keluar sebelum hari ini yang <b>tidak tercatat</b>. Dicatat sekali di Buku Kas sebagai <b>"Penyesuaian awal"</b> (tidak mengubah Laba Rugi bulan-bulan lalu). Mulai sekarang saldo dihitung dari angka sebenarnya.</>}</p>
-                                                        <div className="flex justify-end gap-2 mt-4"><button type="button" onClick={() => setPosisiDialog(d => ({ ...d, langkah: 1 }))} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-sm">‹ Kembali</button><button type="button" data-posisi-simpan-mulai onClick={() => simpanTitikMulai(R, Tn, { ulang: !!posisiDialog.ulang, hapusSelisih: hapusSel })} className="px-4 py-2 rounded-lg bg-teal-700 text-white font-bold text-sm">{posisiDialog.ulang ? 'Simpan titik mulai baru' : 'Simpan titik mulai'}</button></div>
-                                                    </>;
-                                                })()}
-                                                {posisiDialog.jenis === 'cocok' && saldoAkun && (() => {
-                                                    const rc = kosong ? null : rencanaCocok(R, Tn);
-                                                    // Selisih yang masuk Laba Rugi sangat besar → kemungkinan salah ketik saldo awal
-                                                    const sisaTotal = rc ? rc.sisa.reduce((t, x) => t + x.nominal, 0) : 0;
-                                                    const dasarSaldo = Math.abs(saldoAkun.rekening + saldoAkun.tunai);
-                                                    const besar = sisaTotal > 5000000 || (dasarSaldo > 0 && sisaTotal > dasarSaldo * 0.1);
-                                                    const sel = (n) => n === 0 ? <span className="text-gray-500">✓</span> : <span className={n < 0 ? 'text-red-700' : 'text-green-700'}>{n > 0 ? '+' : '−'}{formatRupiah(Math.abs(n))}</span>;
-                                                    return <>
-                                                        <h4 className="font-black text-gray-800">⚖ Cocokkan saldo · {formatDate(toLocalDateStr())}</h4>
-                                                        <p className="text-xs text-gray-500 mb-3">Isi saldo sebenarnya (cek mutasi bank &amp; hitung uang tunai).</p>
-                                                        <table className="w-full text-sm"><thead><tr className="text-[11.5px] text-gray-500"><th className="text-left py-1"></th><th className="text-right">Menurut aplikasi</th><th className="text-right">Sebenarnya</th><th className="text-right">Selisih</th></tr></thead>
-                                                            <tbody>
-                                                                <tr className="border-t"><td className="py-2 font-bold">Rekening</td><td className="text-right tabular-nums">{formatRupiah(saldoAkun.rekening)}</td><td className="text-right"><input data-posisi-in="rekening" inputMode="numeric" className="w-28 border border-blue-300 bg-blue-50 rounded-md px-2 py-1 text-right font-bold tabular-nums" value={tampil(posisiDialog.rekening)} onChange={isiAngka('rekening')} /></td><td className="text-right font-black tabular-nums">{rc ? sel(rc.selisihR) : ''}</td></tr>
-                                                                <tr className="border-t"><td className="py-2 font-bold">Tunai</td><td className="text-right tabular-nums">{formatRupiah(saldoAkun.tunai)}</td><td className="text-right"><input data-posisi-in="tunai" inputMode="numeric" className="w-28 border border-blue-300 bg-blue-50 rounded-md px-2 py-1 text-right font-bold tabular-nums" value={tampil(posisiDialog.tunai)} onChange={isiAngka('tunai')} /></td><td className="text-right font-black tabular-nums">{rc ? sel(rc.selisihT) : ''}</td></tr>
-                                                            </tbody></table>
-                                                        {rc && (rc.pindah || rc.sisa.length > 0) && (
-                                                            <div data-posisi-rencana className="mt-3 space-y-1.5 text-[12.5px]">
-                                                                <div className="font-bold text-gray-700">Akan dicatat:</div>
-                                                                {rc.pindah && <div className="rounded-lg border-2 border-teal-600 bg-teal-50 px-2.5 py-1.5"><b>🔁 Pindah saldo {rc.pindah.dari === 'rekening' ? 'rekening → tunai' : 'tunai → rekening'} {formatRupiah(rc.pindah.nominal)}</b><div className="text-gray-600">Mis. ambil tunai di ATM yang belum dicatat. Tidak masuk Laba Rugi (total tetap).</div></div>}
-                                                                {rc.sisa.map((x, i) => <div key={i} className="rounded-lg border-2 border-teal-600 bg-teal-50 px-2.5 py-1.5"><b>{x.jenis === 'biaya' ? `📉 Biaya "Selisih kas (tidak tercatat)" ${formatRupiah(x.nominal)}` : `📈 Pendapatan lain-lain "Selisih kas lebih" ${formatRupiah(x.nominal)}`} · {x.akun === 'tunai' ? 'Tunai' : 'Rekening'}</b><div className="text-gray-600">Di Posisi Uang tampil sebagai {x.jenis === 'biaya' ? 'uang tidak tercatat' : 'uang lebih dari catatan'} (terpisah dari untung usaha).</div></div>)}
-                                                                <p className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1.5">Sebaiknya cari &amp; catat dulu transaksi yang terlupa (mis. biaya admin bank) — selisih akan berkurang sendiri.</p>
-                                                            </div>
-                                                        )}
-                                                        {besar && (
-                                                            <div data-posisi-besar={sisaTotal} className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-[12.5px] text-amber-900">
-                                                                ⚠ <b>Selisih sangat besar</b> ({formatRupiah(sisaTotal)}). Biasanya karena <b>salah ketik saldo awal</b>, bukan uang hilang. Bila begitu, pakai <b>↺ Isi ulang titik mulai</b> — kalau tetap disimpan di sini, selisih ini tercatat sebagai uang tidak tercatat.
-                                                                <div className="mt-1.5"><button type="button" data-posisi-ke-ulang onClick={() => setPosisiDialog({ jenis: 'mulai', ulang: true, langkah: 1, rekening: posisiDialog.rekening, tunai: posisiDialog.tunai, hapusSelisih: true })} className="rounded-md border border-slate-300 bg-white px-2.5 py-1 font-bold text-slate-700">↺ Isi ulang titik mulai</button></div>
-                                                            </div>
-                                                        )}
-                                                        {rc && !rc.pindah && !rc.sisa.length && <p data-posisi-rencana="cocok" className="mt-3 text-sm font-bold text-green-700">✓ Saldo sudah cocok, tidak ada yang perlu dicatat.</p>}
-                                                        <div className="flex justify-end gap-2 mt-4"><button type="button" onClick={() => setPosisiDialog(null)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-sm">Tutup</button><button type="button" data-posisi-simpan-cocok disabled={kosong} onClick={() => simpanCocok(R, Tn)} className={`px-4 py-2 rounded-lg text-white font-bold text-sm disabled:opacity-50 ${besar ? 'bg-amber-600' : 'bg-teal-700'}`}>{besar ? 'Tetap catat sebagai selisih kas' : 'Simpan'}</button></div>
-                                                    </>;
-                                                })()}
-                                            </div>
-                                        </div>
-                                    );
-                                })()}
-                            </div>
-                            {cocokInfo && (() => {
-                                const c = cocokInfo;
-                                const tgl = formatDate(c.D);
-                                const mundur = c.tglIsi && c.tglIsi > c.D;
-                                const B = ({ id, tanda, nama, ket, nilai, kelas = 'bg-slate-50', warnaNilai = '' }) => (
-                                    <div data-l3={id} data-l3-nilai={Math.round(nilai)} className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2 tabular-nums ${kelas}`}>
-                                        <div className="flex items-center gap-2.5 min-w-0">
-                                            <span className={`flex-none w-6 h-6 rounded-md grid place-items-center font-black text-sm ${tanda === '+' ? 'bg-emerald-100 text-emerald-700' : tanda === '−' ? 'bg-red-100 text-red-600' : 'bg-slate-200 text-slate-900'}`}>{tanda}</span>
-                                            <span className="min-w-0 font-semibold text-[13.5px] leading-snug">{nama}{ket && <span className="block text-[11.5px] font-normal text-gray-500">{ket}</span>}</span>
-                                        </div>
-                                        <b className={`whitespace-nowrap text-[13.5px] ${warnaNilai}`}>{formatRupiah(Math.round(nilai))}</b>
-                                    </div>
-                                );
-                                const totalRiwayat = c.riwayat.reduce((x, r) => x + r.nominal, 0);
-                                return (
-                                    <div data-langkah3 className="mt-4 bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-5">
-                                        <Langkah no="3" warna="bg-slate-600" judul="Cocokkan dengan uang yang benar-benar ada" ket={`Dari uang masuk & keluar yang tercatat sejak ${tgl}.`} />
-                                        <div className="grid gap-1.5">
-                                            <B id="awal" tanda="•" nama={`Uang di tangan ${tgl}`} ket={mundur ? `dihitung mundur otomatis dari saldo yang diisi ${formatDate(c.tglIsi)}` : 'rekening + tunai + dana karyawan, dihitung otomatis'} nilai={c.awal} />
-                                            <B id="masuk" tanda="+" nama="Uang masuk tercatat" ket="pembayaran invoice (termasuk invoice lama), DP & pemasukan lain" nilai={c.masuk} />
-                                            <B id="keluar" tanda="−" nama="Uang keluar tercatat" ket="bayar bahan, gaji, biaya, komisi, kasbon" nilai={c.keluar} />
-                                            <B id="seharusnya" tanda="=" nama="Seharusnya ada" nilai={c.seharusnya} />
-                                            <B id="nyata" tanda="✓" nama="Benar-benar ada" ket={`rekening + tunai + dana di karyawan${c.talangan > 0.5 ? ' − talangan karyawan' : ''}`} nilai={c.nyata} kelas="bg-blue-50" warnaNilai="text-blue-700" />
-                                            <B id="tt" tanda={c.tt >= 0 ? '−' : '+'} nama={c.tt >= 0 ? 'Uang tidak tercatat' : 'Uang lebih dari catatan'} ket={c.tt >= 0 ? 'selisih dari Cocokkan saldo & dana karyawan tidak kembali · termasuk uang yang diambil pemilik' : 'selisih lebih dari Cocokkan saldo'} nilai={Math.abs(c.tt)} kelas="bg-slate-100 text-slate-600" />
-                                        </div>
-                                        <details data-l3-riwayat className="mt-3 border border-gray-200 rounded-xl">
-                                            <summary className="cursor-pointer select-none px-3 py-2.5 font-bold text-[13px] text-gray-700">🔎 Selisih muncul kapan?</summary>
-                                            <div className="px-3 pb-3">
-                                                {c.riwayat.length ? (
-                                                    <div className="overflow-x-auto"><table className="w-full text-[12.5px] tabular-nums">
-                                                        <thead><tr className="text-[11.5px] text-gray-500 border-b"><th className="text-left py-1.5 font-bold">Tanggal</th><th className="text-left py-1.5 font-bold">Asal</th><th className="text-right py-1.5 font-bold">Selisih</th></tr></thead>
-                                                        <tbody>
-                                                            {c.riwayat.map((r, i) => <tr key={i} data-l3-riwayat-baris className="border-b border-gray-100"><td className="py-1.5 whitespace-nowrap">{formatDate(r.tanggal)}</td><td className="py-1.5">{r.ket}</td><td className="py-1.5 text-right whitespace-nowrap">{r.nominal >= 0 ? '− ' : '+ '}{formatRupiah(Math.round(Math.abs(r.nominal)))}</td></tr>)}
-                                                            <tr className="font-black"><td className="py-1.5" colSpan={2}>Total</td><td className="py-1.5 text-right whitespace-nowrap">{totalRiwayat >= 0 ? '− ' : '+ '}{formatRupiah(Math.round(Math.abs(totalRiwayat)))}</td></tr>
-                                                        </tbody>
-                                                    </table></div>
-                                                ) : <div className="text-[12.5px] text-gray-500 py-1">Belum ada selisih sejak {tgl}.</div>}
-                                                <div className="text-[12px] text-gray-500 mt-2 leading-relaxed">{mundur ? `Sebelum ${formatDate(c.tglIsi)} (tanggal saldo pertama diisi) selisih tidak bisa dilacak. ` : ''}Makin sering dicocokkan (mis. tiap akhir bulan), makin mudah ingat uangnya dipakai untuk apa.</div>
-                                            </div>
-                                        </details>
-                                    </div>
-                                );
-                            })()}
-                        </>);
-                    })()}
 
                     {/* Tab: Dashboard */}
                     {activeFinanceTab === 'dashboard' && (
@@ -21904,7 +20545,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                         {saldoAwalSet
                                             ? <span className="text-gray-600" data-keu-saldo-info>Saldo kas awal: <b>{formatRupiah(saldoAwalSet.nominal)}</b> per {fmtTglKas(saldoAwalSet.tanggal)}</span>
                                             : <span className="text-amber-700" data-keu-saldo-info>Saldo kas awal belum diisi — dianggap Rp 0.</span>}
-                                        {posisiUang ? <span className="text-gray-500" data-keu-saldo-posisi>· Saldo kas sekarang diatur lewat tab 💼 Posisi Uang (titik mulai {formatDate(posisiUang.mulai.tanggal)}).</span> : <button type="button" className="px-3 py-1.5 rounded-lg border border-indigo-200 text-indigo-700 font-bold bg-white" onClick={() => setSaldoForm(saldoAwalSet ? { tanggal: saldoAwalSet.tanggal, nominal: String(saldoAwalSet.nominal) } : { tanggal: '', nominal: '' })} data-keu-saldo-ubah>{saldoAwalSet ? 'Ubah' : 'Isi saldo kas awal'}</button>}
+                                        <button type="button" className="px-3 py-1.5 rounded-lg border border-indigo-200 text-indigo-700 font-bold bg-white" onClick={() => setSaldoForm(saldoAwalSet ? { tanggal: saldoAwalSet.tanggal, nominal: String(saldoAwalSet.nominal) } : { tanggal: '', nominal: '' })} data-keu-saldo-ubah>{saldoAwalSet ? 'Ubah' : 'Isi saldo kas awal'}</button>
                                     </div>
                                 )}
                             </Card></div>
@@ -39872,11 +38513,11 @@ ${getRekapShareLink(rekap)}
                 return () => { clearTimeout(t); if (idleId && typeof window.cancelIdleCallback === 'function') window.cancelIdleCallback(idleId); };
             }, [isReady, authUser]);
 
-            // Akun yang tidak bisa membuka Laporan Kinerja / Absensi Finger / Laporan Keuangan (gaji harian di Posisi Uang) tidak perlu mengunduh data scan
+            // Akun yang tidak bisa membuka Laporan Kinerja / Absensi Finger tidak perlu mengunduh data scan
             // (±1 MB) setiap ada perubahan data — hemat kuota HP karyawan.
             needsAbsensiRawRef.current = !authUser || (() => {
                 const menus = new Set(getAccountMenuAccess(authUser));
-                return menus.has('laporan') || menus.has('absensi_finger') || menus.has('laporan_keuangan');
+                return menus.has('laporan') || menus.has('absensi_finger');
             })();
 
             useEffect(() => {
@@ -41003,7 +39644,7 @@ ${getRekapShareLink(rekap)}
                             <div className={`max-w-6xl mx-auto print:max-w-none print:mx-0 pb-12 ${activeTab === 'label_maker' ? 'hidden' : ''}`}>
                                 {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
-                                {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={templates?.posisiUang?.mulai || null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
+                                {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}

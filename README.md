@@ -258,7 +258,7 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   warna, jumlah, satuan, dan "untuk" (order aktif atau umum); hapus = `hapus: true`. Vendor/catatan/jumlah dibeli ikut
   baris `belanja:*` biasa dengan order `manual:<id>`. Bahan manual **tidak ikut** status bahan order (Dashboard, Tracking
   Instansi, link customer) dan tidak mengubah data order. Filter "Asal" (semua / dari order / manual).
-  Pop up-nya (juga pop up isi saldo Posisi Uang) tidak tertutup saat klik di luar kotak, supaya isian tidak hilang;
+  Pop up-nya tidak tertutup saat klik di luar kotak, supaya isian tidak hilang;
   tutup lewat ✕ / Batal / Simpan.
 - **Sematkan (pin) Daftar Belanja**: memakai `useSharedPins('belanja')` → baris `pin:belanja:<id>` (`b-<hash bahan>` atau
   `o-<order>`), sama untuk semua perangkat seperti pin Dashboard; bahan/order tersemat tampil paling atas.
@@ -301,7 +301,7 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   kini **SIJEK Bayar gaji driver**, **SIJEK Kasbon driver** dan **Data Karyawan → Kasbon** bisa dibayar dari dana
   operasional seorang karyawan (`operasionalKaryawanId` pada pembayaran / kasbon, `dari: 'dana'`). Sisa dana karyawan
   berkurang, muncul di *Penggunaan dana* (Gaji Driver / Kasbon Driver / Kasbon Karyawan + **Lihat ›**), dan **tidak**
-  dikurangi lagi dari Posisi Uang (uangnya sudah keluar saat transfer dana). Kasbon karyawan tidak bisa diambil dari
+  dihitung dua kali (uangnya sudah keluar saat transfer dana). Kasbon karyawan tidak bisa diambil dari
   dana miliknya sendiri. Data lama tidak berubah.
 - **Link Laporan Marketing** (`#marketing-share=`): tab bawaan **Perlu ditagih** — kotak atas sisa tagihan + Total
   tagihan / Sudah dibayar / Sisa + bilah persen terbayar + pembagian umur (> 60 / 31–60 / ≤ 30 hari). Kartu per customer
@@ -313,33 +313,15 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   dibuatkan link diberi kode sekali di latar belakang saat Admin membuka aplikasi. Kode `null` (link sengaja dicabut)
   tidak dibuatkan lagi; saat diedit kode lama tetap.
 - **Komisi invoice tanpa marketing = Rp 0** (`getKomisiInvoiceBerlaku`) di Laporan Marketing ("—"), daftar invoice,
-  Laporan Keuangan (laba, komisi belum dibayar di Posisi Uang) dan Untung/Rugi. Rekap komisi marketing tidak berubah.
-- **Untung / Rugi di Posisi Uang**: periode bawaan **"Sejak awal pakai aplikasi"** — dari bulan data PERTAMA KALI
-  DIINPUT (waktu di kode otomatis tiap catatan: order, invoice, pembelian bahan, biaya, SIJEK, rekap gaji) sampai bulan
-  ini; transaksi bertanggal sebelum itu (diinput belakangan) ditampilkan di kotak info + tombol **Sertakan sejak …**.
-  Bila tidak ada kode berwaktu (data lama), dipakai bulan transaksi pertama. Rangkaian bulan berdata
-  dianggap bersambung bila jedanya ≤ 2 bulan kosong; catatan yang jauh lebih awal (mis. salah ketik tahun) tidak menggeser
-  awal periode, tetapi ditampilkan sebagai tanda + tombol **Sertakan sejak …**. Pilihan Tahun / 3–6–12 bulan / satu bulan
-  / dari–sampai tetap ada.
-- **Tanggal Mulai Pembukuan** (`templates.pembukuan = { mulai: 'YYYY-MM-01', rekening, tunai, dana, oleh, at }`,
-  bawaan **1 Mei 2026** lewat `bacaMulaiBuku`; `mulai: ''` = tanpa tanggal mulai, perilaku lama "Sejak awal pakai
-  aplikasi"). Untung/Rugi hanya menghitung bulan ≥ tanggal mulai ("Sejak mulai pembukuan"); data lama tetap tersimpan,
-  diringkas per menu + tombol **Tampilkan data lama** (dengan banner peringatan). Selisih lama titik mulai Posisi Uang
-  tidak lagi dibagi ke Untung/Rugi. Menu Invoice & link marketing tidak berubah (invoice lama yang belum lunas tetap
-  ditagih). Form saldo awal pembukuan & "Neraca ringkas / cek pas" sudah diganti tampilan baru di bawah.
-- **Tab Posisi Uang (susunan baru)**:
-  1. Kotak **Hasil usaha sejak 1 Mei** (`data-hu`): uang usaha bersih 1 Mei + untung usaha − uang tidak tercatat
-     (± selisih perkiraan, mis. upah dari order / gaji belum direkap) = uang usaha bersih hari ini.
-  2. **Langkah 1** untung dari pekerjaan (invoice − bahan − upah & gaji − operasional − komisi & bagi hasil); grafik,
-     pilihan periode, rincian & cetak lama ada di lipatan "Untung per bulan, periode lain & rincian lengkap".
-  3. **Langkah 2** uang ada di mana (kita pegang / masih di customer / harus dibayar = uang usaha bersih hari ini).
-  4. **Langkah 3** cocokkan (`cocokInfo`): uang di tangan 1 Mei **dihitung mundur** dari uang sekarang (saldo titik
-     mulai + mutasi) − (masuk − keluar sejak 1 Mei); penyesuaian awal titik mulai dianggap sebelum 1 Mei. + masuk −
-     keluar = seharusnya; dibanding benar-benar ada → uang tidak tercatat + riwayat "Selisih muncul kapan?".
-  - **Uang tidak tercatat** (selisih kas dari Cocokkan saldo `sumberPosisi` + dana karyawan "tidak kembali") termasuk
-    uang yang diambil pemilik, jadi **tidak mengurangi untung usaha** (`urTurunan`: `usaha` tanpa `tidakTercatat`);
-    tetap tercatat sebagai biaya di Buku Kas & Laporan L/R biasa.
-  - Uang usaha bersih 1 Mei = uang di tangan 1 Mei + piutang & kasbon lama − hutang lama (otomatis dari data).
+  dan Laporan Keuangan (laba). Rekap komisi marketing tidak berubah.
+- **Tab Posisi Uang & Untung/Rugi sebenarnya DIHAPUS** (permintaan pemilik). Data lama (`templates.posisiUang`,
+  `templates.pembukuan`) tetap tersimpan tetapi tidak dipakai. Akibatnya:
+  - Tab pertama Laporan Keuangan = **Dashboard**.
+  - **Buku Kas** tanpa baris "Penyesuaian awal" (saldo = saldo kas awal bila diisi + transaksi); dana operasional
+    "tidak kembali" selalu dihitung sebagai kas keluar.
+  - Catatan **"Selisih kas"** lama (`sumberPosisi`) di menu Biaya jadi biaya biasa (bisa diedit/dihapus), tetap hanya
+    terlihat oleh akun yang punya akses Laporan Keuangan.
+  - Data scan absensi tidak lagi diunduh hanya karena akses Laporan Keuangan.
 - **Price List customer** (menu Invoice → tab **Price List**, `PriceListCustomer` / `susunPriceList`, hanya membaca
   invoice): per customer (nama klien / nama di invoice, beda huruf besar/spasi digabung) jenis pesanan dari semua invoice
   digabung, per ukuran harga dari invoice TERBARU (harga/pcs setelah diskon per pcs & diskon %; diskon total & ongkir
