@@ -258,6 +258,8 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   warna, jumlah, satuan, dan "untuk" (order aktif atau umum); hapus = `hapus: true`. Vendor/catatan/jumlah dibeli ikut
   baris `belanja:*` biasa dengan order `manual:<id>`. Bahan manual **tidak ikut** status bahan order (Dashboard, Tracking
   Instansi, link customer) dan tidak mengubah data order. Filter "Asal" (semua / dari order / manual).
+  Pop up-nya (juga pop up isi saldo Posisi Uang) tidak tertutup saat klik di luar kotak, supaya isian tidak hilang;
+  tutup lewat ✕ / Batal / Simpan.
 - **Sematkan (pin) Daftar Belanja**: memakai `useSharedPins('belanja')` → baris `pin:belanja:<id>` (`b-<hash bahan>` atau
   `o-<order>`), sama untuk semua perangkat seperti pin Dashboard; bahan/order tersemat tampil paling atas.
 - **Status bahan order** ("Pembelian Bahan" / "Bahan Sudah Dibeli") hanya tampilan, dihitung dari Daftar Belanja selama

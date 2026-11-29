@@ -5656,11 +5656,15 @@ ${blocks}
                         const qtyOk = !String(f.qty || '').trim() || parseBelanjaQty(f.qty) != null;
                         const inCls = 'w-full p-2 border border-gray-300 rounded-lg text-sm';
                         return (
-                            <div className="fixed inset-0 z-[120] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setManualForm(null)}>
-                                <div data-belanja-manual-form className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col" onClick={e => e.stopPropagation()}>
-                                    <div className="px-5 py-4 border-b border-gray-100">
-                                        <div className="font-black text-gray-800">{f.ubah ? '✏️ Ubah bahan manual' : '＋ Tambah bahan manual'}</div>
-                                        <div className="text-xs text-gray-500 mt-0.5">Untuk bahan tambahan / kurang di luar isian order. Tidak mengubah order, nota, stok, atau status bahan order.</div>
+                            // Klik di luar kotak sengaja TIDAK menutup (isian tidak hilang); tutup lewat ✕ / Batal / Simpan.
+                            <div data-belanja-manual-latar className="fixed inset-0 z-[120] bg-black/50 flex items-end sm:items-center justify-center sm:p-4">
+                                <div data-belanja-manual-form className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col">
+                                    <div className="px-5 py-4 border-b border-gray-100 flex items-start gap-3">
+                                        <div className="flex-1 min-w-0">
+                                            <div className="font-black text-gray-800">{f.ubah ? '✏️ Ubah bahan manual' : '＋ Tambah bahan manual'}</div>
+                                            <div className="text-xs text-gray-500 mt-0.5">Untuk bahan tambahan / kurang di luar isian order. Tidak mengubah order, nota, stok, atau status bahan order.</div>
+                                        </div>
+                                        <button type="button" data-bm-tutup onClick={() => setManualForm(null)} aria-label="Tutup" title="Tutup" className="shrink-0 -mr-2 -mt-1 w-9 h-9 rounded-full text-gray-500 hover:bg-gray-100 text-lg font-bold leading-none">✕</button>
                                     </div>
                                     <div className="p-5 space-y-3 overflow-y-auto">
                                         <datalist id="belanja-manual-nama">{saranNamaBahan.map(n => <option key={n} value={n} />)}</datalist>
@@ -21375,8 +21379,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     const R = angka(posisiDialog.rekening), Tn = angka(posisiDialog.tunai);
                                     const inputCls = 'mt-1 w-full border border-blue-300 bg-blue-50 rounded-lg p-2 text-sm font-bold text-right tabular-nums';
                                     return (
-                                        <div className="fixed inset-0 z-[150] bg-black/50 flex items-center justify-center p-3" onClick={() => setPosisiDialog(null)}>
-                                            <div data-posisi-dialog={posisiDialog.jenis} className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                                        // Klik di luar kotak sengaja TIDAK menutup (angka saldo yang sedang diketik tidak hilang); tutup lewat ✕ / Batal.
+                                        <div data-posisi-latar className="fixed inset-0 z-[150] bg-black/50 flex items-center justify-center p-3">
+                                            <div data-posisi-dialog={posisiDialog.jenis} className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md p-5 max-h-[92vh] overflow-y-auto [&_h4]:pr-8">
+                                                <button type="button" data-posisi-tutup onClick={() => setPosisiDialog(null)} aria-label="Tutup" title="Tutup" className="absolute top-2 right-2 w-9 h-9 rounded-full text-gray-500 hover:bg-gray-100 text-lg font-bold leading-none">✕</button>
                                                 {posisiDialog.jenis === 'mulai' && posisiDialog.langkah === 1 && <>
                                                     <h4 className="font-black text-gray-800">{posisiDialog.ulang ? '↺ Isi ulang titik mulai' : '⚑ Isi saldo sekarang'}</h4>
                                                     <p className="text-xs text-gray-500 mb-3">{posisiDialog.ulang ? <>Untuk membetulkan salah ketik saldo awal. Isi saldo yang <b>benar-benar ada sekarang</b> (cek mutasi bank &amp; hitung uang tunai).</> : <>Cek mutasi bank &amp; hitung uang tunai di kantor. Transaksi yang sudah dicatat sebelum saat ini dianggap sudah termasuk.</>}</p>
