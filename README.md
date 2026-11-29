@@ -325,11 +325,21 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   bawaan **1 Mei 2026** lewat `bacaMulaiBuku`; `mulai: ''` = tanpa tanggal mulai, perilaku lama "Sejak awal pakai
   aplikasi"). Untung/Rugi hanya menghitung bulan ≥ tanggal mulai ("Sejak mulai pembukuan"); data lama tetap tersimpan,
   diringkas per menu + tombol **Tampilkan data lama** (dengan banner peringatan). Selisih lama titik mulai Posisi Uang
-  tidak lagi dibagi ke Untung/Rugi. **Neraca ringkas** di tab Posisi Uang: saldo awal (rekening + tunai + dana diisi
-  Admin; piutang invoice lama, kasbon, hutang nota/biaya/gaji/komisi/bagi hasil/DP titipan dihitung otomatis = nilai −
-  pembayaran sebelum tanggal mulai) vs hari ini (angka Posisi Uang), lalu **cek "pas"**: kenaikan kekayaan bersih −
-  untung sejak tanggal mulai − upah belum direkap = selisih belum tercatat (✅ bila ≤ 1% pendapatan / Rp 100 rb).
-  Menu Invoice & link marketing tidak berubah (invoice lama yang belum lunas tetap ditagih).
+  tidak lagi dibagi ke Untung/Rugi. Menu Invoice & link marketing tidak berubah (invoice lama yang belum lunas tetap
+  ditagih). Form saldo awal pembukuan & "Neraca ringkas / cek pas" sudah diganti tampilan baru di bawah.
+- **Tab Posisi Uang (susunan baru)**:
+  1. Kotak **Hasil usaha sejak 1 Mei** (`data-hu`): uang usaha bersih 1 Mei + untung usaha − uang tidak tercatat
+     (± selisih perkiraan, mis. upah dari order / gaji belum direkap) = uang usaha bersih hari ini.
+  2. **Langkah 1** untung dari pekerjaan (invoice − bahan − upah & gaji − operasional − komisi & bagi hasil); grafik,
+     pilihan periode, rincian & cetak lama ada di lipatan "Untung per bulan, periode lain & rincian lengkap".
+  3. **Langkah 2** uang ada di mana (kita pegang / masih di customer / harus dibayar = uang usaha bersih hari ini).
+  4. **Langkah 3** cocokkan (`cocokInfo`): uang di tangan 1 Mei **dihitung mundur** dari uang sekarang (saldo titik
+     mulai + mutasi) − (masuk − keluar sejak 1 Mei); penyesuaian awal titik mulai dianggap sebelum 1 Mei. + masuk −
+     keluar = seharusnya; dibanding benar-benar ada → uang tidak tercatat + riwayat "Selisih muncul kapan?".
+  - **Uang tidak tercatat** (selisih kas dari Cocokkan saldo `sumberPosisi` + dana karyawan "tidak kembali") termasuk
+    uang yang diambil pemilik, jadi **tidak mengurangi untung usaha** (`urTurunan`: `usaha` tanpa `tidakTercatat`);
+    tetap tercatat sebagai biaya di Buku Kas & Laporan L/R biasa.
+  - Uang usaha bersih 1 Mei = uang di tangan 1 Mei + piutang & kasbon lama − hutang lama (otomatis dari data).
 - **Price List customer** (menu Invoice → tab **Price List**, `PriceListCustomer` / `susunPriceList`, hanya membaca
   invoice): per customer (nama klien / nama di invoice, beda huruf besar/spasi digabung) jenis pesanan dari semua invoice
   digabung, per ukuran harga dari invoice TERBARU (harga/pcs setelah diskon per pcs & diskon %; diskon total & ongkir
