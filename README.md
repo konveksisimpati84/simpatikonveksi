@@ -322,6 +322,10 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   - Catatan **"Selisih kas"** lama (`sumberPosisi`) di menu Biaya jadi biaya biasa (bisa diedit/dihapus), tetap hanya
     terlihat oleh akun yang punya akses Laporan Keuangan.
   - Data scan absensi tidak lagi diunduh hanya karena akses Laporan Keuangan.
+- **Kategori Biaya** (`PilihKategoriBiaya`): satu kotak dropdown + bisa ketik sendiri (pengganti deretan tombol).
+  Daftar: **Sering dipakai** (kategori yang pernah dipakai pada jenis yang sama, beda huruf besar/spasi digabung, ejaan
+  terbanyak, maks. 12, tanpa catatan selisih kas) lalu **Pilihan lain** (daftar bawaan). Ketik untuk mencari; nama baru
+  lewat "＋ Pakai …". Enter hanya menutup daftar (tidak menyimpan form). Data lama tidak berubah.
 - **Biaya untuk order / instansi** (menu Biaya, `PilihTautanBiaya`): tiap item biaya keluar boleh diberi `orderId`
   (order tertentu) atau `instansi` (tanpa order tertentu); kosong = biaya umum. Daftar & rincian Biaya menampilkan tanda
   🔗. Laporan Keuangan → Detail → **Biaya per Instansi** (layar, HP & cetak) punya kolom **Biaya lain**

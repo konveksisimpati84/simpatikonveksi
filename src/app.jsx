@@ -1927,6 +1927,51 @@
             });
             return [...peta.values()];
         };
+        // Kotak Kategori Biaya: dropdown (sering dipakai + pilihan lain) dan tetap bisa ketik sendiri
+        const PilihKategoriBiaya = ({ value = '', onChange, tetap = [], riwayat = [], aksen = 'red' }) => {
+            const [buka, setBuka] = React.useState(false);
+            const [ketik, setKetik] = React.useState(false);
+            const tutupRef = React.useRef(null);
+            const q = ketik ? String(value || '').trim().toLowerCase() : '';
+            const cocok = (k) => !q || k.toLowerCase().includes(q);
+            const sering = riwayat.filter(r => cocok(r.k));
+            const kunciSering = new Set(riwayat.map(r => r.k.toLowerCase()));
+            const lain = tetap.filter(k => !kunciSering.has(k.toLowerCase()) && cocok(k));
+            const ada = q && [...tetap, ...riwayat.map(r => r.k)].some(k => k.toLowerCase() === q);
+            const pilih = (k) => { clearTimeout(tutupRef.current); onChange(k); setBuka(false); setKetik(false); };
+            const hover = aksen === 'red' ? 'hover:bg-red-50' : 'hover:bg-green-50';
+            const terpilih = (k) => String(value || '').trim().toLowerCase() === k.toLowerCase();
+            const Opsi = ({ k, n }) => (
+                <div data-kategori-opsi={k} onClick={() => pilih(k)} className={`px-3 py-2 flex justify-between gap-2 cursor-pointer border-t border-gray-50 ${hover} ${terpilih(k) ? 'font-bold' : ''}`}>
+                    <span className="min-w-0 break-words">{terpilih(k) ? '✓ ' : ''}{k}</span>{n ? <span className="text-xs text-gray-400 shrink-0">{n}×</span> : null}
+                </div>
+            );
+            return (
+                <div data-kategori-biaya>
+                    <div className="relative">
+                        <input data-kategori-in className="w-full pl-3 pr-14 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none transition"
+                            placeholder="Pilih atau ketik kategori — boleh dikosongkan" autoComplete="off" value={value}
+                            onFocus={() => { clearTimeout(tutupRef.current); setBuka(true); setKetik(false); }}
+                            onClick={() => { if (!buka) { clearTimeout(tutupRef.current); setBuka(true); setKetik(false); } }}
+                            onChange={e => { onChange(e.target.value); setKetik(true); setBuka(true); }}
+                            onKeyDown={e => { if (e.key === 'Enter' && buka) { e.preventDefault(); setBuka(false); setKetik(false); } else if (e.key === 'Escape') { setBuka(false); setKetik(false); } }}
+                            onBlur={() => { tutupRef.current = setTimeout(() => { setBuka(false); setKetik(false); }, 180); }} />
+                        {value ? <button type="button" data-kategori-hapus onMouseDown={e => e.preventDefault()} onClick={() => pilih('')} title="Kosongkan" className="absolute right-8 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 text-xs font-black px-1">✕</button> : null}
+                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none">▾</span>
+                    </div>
+                    {buka && (
+                        <div data-kategori-daftar className="mt-1 border border-gray-200 rounded-xl bg-white shadow-sm max-h-64 overflow-y-auto text-sm" onMouseDown={e => e.preventDefault()}>
+                            {sering.length > 0 && <div className="px-3 py-1.5 text-[10px] font-black tracking-widest text-gray-400 bg-gray-50">SERING DIPAKAI</div>}
+                            {sering.map(r => <Opsi key={'s:' + r.k} k={r.k} n={r.n} />)}
+                            {lain.length > 0 && <div className="px-3 py-1.5 text-[10px] font-black tracking-widest text-gray-400 bg-gray-50 border-t border-gray-100">PILIHAN LAIN</div>}
+                            {lain.map(k => <Opsi key={'l:' + k} k={k} />)}
+                            {q && !ada && <div data-kategori-baru onClick={() => pilih(String(value || '').trim())} className={`px-3 py-2 cursor-pointer border-t border-gray-100 font-bold ${aksen === 'red' ? 'text-red-700' : 'text-green-700'} ${hover}`}>＋ Pakai "{String(value || '').trim()}"</div>}
+                            {!sering.length && !lain.length && !q && <div className="px-3 py-2 text-gray-400">Belum ada pilihan.</div>}
+                        </div>
+                    )}
+                </div>
+            );
+        };
         // Kotak pilih "Untuk order / instansi" di form Biaya (daftar tampil di bawah kotak, tidak terpotong tabel)
         const PilihTautanBiaya = ({ orderId = '', instansi = '', orders = [], onPilih, idx = 0 }) => {
             const [buka, setBuka] = React.useState(false);
@@ -13744,6 +13789,21 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         const categoryChips = isKeluar
                             ? ['Listrik','Air','Sewa Tempat','ATK','Makan & Minum','BBM','Telepon','Internet','Pengiriman','Lainnya']
                             : ['Penjualan','Piutang Cair','Modal Masuk','Refund','Lainnya'];
+                        // Kategori yang pernah dipakai (jenis yang sama, tanpa catatan selisih kas): tersering di atas, ejaan terbanyak dipakai
+                        const kategoriRiwayat = (() => {
+                            const peta = new Map();
+                            allExpenses.forEach(e => {
+                                if (e.sumberPosisi || (e.type === 'Uang Masuk') !== !isKeluar) return;
+                                const k = String(e.category || '').trim().replace(/\s+/g, ' ');
+                                if (!k) return;
+                                const kunci = k.toLowerCase();
+                                const x = peta.get(kunci) || { n: 0, ejaan: new Map() };
+                                x.n += 1; x.ejaan.set(k, (x.ejaan.get(k) || 0) + 1);
+                                peta.set(kunci, x);
+                            });
+                            return [...peta.values()].map(x => ({ k: [...x.ejaan.entries()].sort((a, b) => b[1] - a[1])[0][0], n: x.n }))
+                                .sort((a, b) => b.n - a.n || a.k.localeCompare(b.k, 'id')).slice(0, 12);
+                        })();
                         const accentBg  = isKeluar ? 'bg-red-600'   : 'bg-green-600';
                         const accentBdr = isKeluar ? 'border-red-200' : 'border-green-200';
                         const accentTxt = isKeluar ? 'text-red-700'  : 'text-green-700';
@@ -13793,19 +13853,10 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     </div>
                                 </div>
 
-                                {/* Row 2: Kategori (opsional) + chips — nama transaksi otomatis dari uraian item */}
+                                {/* Row 2: Kategori (opsional, dropdown + ketik sendiri) — nama transaksi otomatis dari uraian item */}
                                 <div>
                                     <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Kategori <span className="normal-case font-normal text-gray-300">· opsional</span></label>
-                                    <input className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none transition" placeholder="Pilih di bawah atau ketik sendiri — boleh dikosongkan" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} />
-                                    <div className="flex flex-wrap gap-1.5 mt-2">
-                                        {categoryChips.map(chip => (
-                                            <button key={chip} type="button"
-                                                onClick={() => setForm(f => ({ ...f, category: f.category === chip ? '' : chip }))}
-                                                className={`px-2.5 py-1 rounded-full text-xs font-bold border transition-all ${form.category === chip ? `${accentBg} text-white border-transparent` : `bg-gray-50 text-gray-500 border-gray-200 hover:border-gray-400 hover:text-gray-700`}`}>
-                                                {chip}
-                                            </button>
-                                        ))}
-                                    </div>
+                                    <PilihKategoriBiaya value={form.category || ''} onChange={v => setForm(f => ({ ...f, category: v }))} tetap={categoryChips} riwayat={kategoriRiwayat} aksen={isKeluar ? 'red' : 'green'} />
                                 </div>
 
                                 {/* Row 3: Catatan */}
