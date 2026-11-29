@@ -4362,7 +4362,10 @@
         const belanjaQtyValid = (v) => (typeof v === 'number' && isFinite(v) && v > 0) ? Math.round(v * 100) / 100 : null;
         const belanjaCatatanValid = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 200);
         // 'p' = tanda sudah dicetak: { jenis: 'A' Surat Pesanan | 'B' Checklist, by, qty: kebutuhan saat dicetak, vendor }
-        const belanjaRowData = (field, value) => field === 'v' ? { vendor: normBahanText(value) }
+        // 'm' = bahan MANUAL (tambahan di luar isian order): { m: { name, code, color, qty, unit, untuk, by }, hapus }
+        const belanjaManualBersih = (v) => ({ name: normBahanText(v && v.name).slice(0, 120), code: normBahanText(v && v.code).slice(0, 60), color: normBahanText(v && v.color).slice(0, 60), qty: belanjaQtyValid(v && v.qty), unit: normBahanUnit(v && v.unit), untuk: normBahanText(v && v.untuk).slice(0, 60), by: normBahanText(v && v.by).slice(0, 60) });
+        const belanjaRowData = (field, value) => field === 'm' ? { m: belanjaManualBersih(value), hapus: !!(value && value.hapus) }
+            : field === 'v' ? { vendor: normBahanText(value) }
             : field === 'p' ? { cetak: true, jenis: value && value.jenis === 'B' ? 'B' : 'A', by: normBahanText(value && value.by), qty: value && typeof value.qty === 'number' && isFinite(value.qty) ? Math.round(value.qty * 100) / 100 : null, vendor: normBahanText(value && value.vendor) }
             : field === 'd' ? { dibeli: value === true }
             : field === 'q' ? { qty: belanjaQtyValid(value) }
@@ -4488,6 +4491,25 @@
             belanjaMarksCache.set(rows, m);
             return m;
         };
+        // Bahan manual dari baris 'belanja:m:…' (o = 'manual:<id>', bukan nomor order → tidak terbaca link customer &
+        // tidak dipakai menghitung status bahan order). Yang dihapus ditandai hapus:true (ikut terhapus di perangkat lain).
+        const belanjaManualCache = new WeakMap();
+        const belanjaManualDari = (rows) => {
+            if (!rows || typeof rows !== 'object') return [];
+            let list = belanjaManualCache.get(rows);
+            if (list) return list;
+            list = [];
+            Object.keys(rows).forEach(id => {
+                const d = rows[id];
+                if (!id.startsWith(BELANJA_PREFIX + 'm:') || !d || typeof d !== 'object' || d.hapus || !d.m || typeof d.o !== 'string' || !d.o.startsWith('manual:')) return;
+                const m = belanjaManualBersih(d.m);
+                if (!m.name) return;
+                list.push({ id: d.o.slice(7), ...m, at: String(d.at || '') });
+            });
+            list.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+            belanjaManualCache.set(rows, list);
+            return list;
+        };
         const useBelanjaMarks = () => {
             const [rows, setRows] = useState(belanjaRowsSaatIni);
             useEffect(() => {
@@ -4514,7 +4536,7 @@
             };
             // lines: [{ orderId, key }] dengan nilai yang sama
             const setField = (lines, field, value) => setMany(safeArray(lines).map(line => ({ line, field, value })));
-            return { marks, setField, setMany };
+            return { marks, setField, setMany, manual: belanjaManualDari(rows) };
         };
 
         // Kebutuhan di isian Bahan/Kain order (teks bebas, gaya Indonesia): titik = ribuan (1.000 / 12.500 / 1.000,5), koma = desimal.
@@ -4537,10 +4559,43 @@
         // (tanpa membaca nota, tanpa mengubah apa pun).
         // peta: aturan nama bahan (Samakan nama bahan) → ditampilkan & digabung dengan nama baku.
         // l.key tetap dari tulisan asli (catatan jumlah/vendor Daftar Belanja tersimpan dengan kunci ini).
-        const buildDaftarBelanja = (orders, marks, peta = null) => {
+        // manual: bahan MANUAL (lihat belanjaManualDari) — hanya untuk tampilan Daftar Belanja; hitungStatusBahanOrders
+        // memanggil tanpa manual sehingga status bahan order tidak terpengaruh.
+        const buildDaftarBelanja = (orders, marks, peta = null, manual = null) => {
             const aktif = safeArray(orders).filter(belanjaOrderAktif);
             const lines = [];
             const kosong = [];
+            const prosesBaris = (l, seq) => {
+                    // Yang perlu dibeli = kebutuhan − pakai stok sisa (lihat Database Bahan)
+                    l.stok = stokBulat(l.stok);
+                    l.needTotal = l.need;
+                    if (l.need != null && l.stok > 0) l.need = stokBulat(Math.max(0, l.need - l.stok));
+                    const m = marks.get(`${l.orderId}\u0001${l.key}`) || {};
+                    l.vendor = m.vendor || '';
+                    l.catatan = m.catatan || '';
+                    // Jumlah dicatat (total) dipakai bila ada; tanda "dibeli" lama = sudah dibeli penuh
+                    l.bought = m.qtySet ? (m.qty || 0) : (m.dibeli && l.need != null ? l.need : 0);
+                    let st;
+                    if (l.need != null) st = l.bought >= l.need - 1e-9 ? 'lengkap' : l.bought > 0 ? 'sebagian' : 'belum';
+                    else st = (m.qtySet ? m.qty > 0 : m.dibeli) ? 'lengkap' : 'belum';
+                    l.status = st;
+                    l.done = st === 'lengkap';
+                    l.kurang = l.need != null ? Math.max(0, l.need - l.bought) : null;
+                    l.lebih = l.need != null ? Math.max(0, l.bought - l.need) : 0;
+                    l.dariStok = l.stok > 0 && l.need === 0 && l.bought === 0;
+                    // Tanda cetak: 'baru' (belum pernah dicetak), 'dicetak', 'berubah' (jumlah / vendor berubah sesudah dicetak)
+                    l.cetak = m.cetak || null;
+                    l.seq = seq;
+                    l.selisihCetak = null;
+                    if (!l.cetak) l.cetakState = l.done ? 'selesai' : 'baru';
+                    else {
+                        const qtyBeda = (l.cetak.qty == null) !== (l.need == null) || (l.need != null && l.cetak.qty != null && Math.abs(l.need - l.cetak.qty) > 1e-9);
+                        const vendorBeda = !!l.cetak.vendor && !!l.vendor && l.cetak.vendor.toLowerCase() !== normBahanText(l.vendor).toLowerCase();
+                        if (qtyBeda && l.need != null && l.cetak.qty != null) l.selisihCetak = stokBulat(l.need - l.cetak.qty);
+                        l.cetakState = !l.done && (qtyBeda || vendorBeda) ? 'berubah' : 'dicetak';
+                    }
+                lines.push(l);
+            };
             aktif.forEach(o => {
                 const oid = String(o.id);
                 const rencana = cleanRencanaBahan(o.rencanaBahan);
@@ -4558,40 +4613,27 @@
                     const b = bahanBaku(peta, r);
                     byLine.set(id, { id, orderId: oid, order: o, key, kunciBaku: belanjaLineKey(b.name, b.code, b.color), name: b.name, code: b.code, color: b.color, ...(b !== r ? { namaAsli: [r.name, r.code, r.color].filter(Boolean).join(' · ') } : {}), unit, need: qty, qtyKosong: qty == null, stok: pakai });
                 });
-                byLine.forEach(l => {
-                    // Yang perlu dibeli = kebutuhan − pakai stok sisa (lihat Database Bahan)
-                    l.stok = stokBulat(l.stok);
-                    l.needTotal = l.need;
-                    if (l.need != null && l.stok > 0) l.need = stokBulat(Math.max(0, l.need - l.stok));
-                    const m = marks.get(`${oid}\u0001${l.key}`) || {};
-                    l.vendor = m.vendor || '';
-                    l.catatan = m.catatan || '';
-                    // Jumlah dicatat (total) dipakai bila ada; tanda "dibeli" lama = sudah dibeli penuh
-                    l.bought = m.qtySet ? (m.qty || 0) : (m.dibeli && l.need != null ? l.need : 0);
-                    let st;
-                    if (l.need != null) st = l.bought >= l.need - 1e-9 ? 'lengkap' : l.bought > 0 ? 'sebagian' : 'belum';
-                    else st = (m.qtySet ? m.qty > 0 : m.dibeli) ? 'lengkap' : 'belum';
-                    l.status = st;
-                    l.done = st === 'lengkap';
-                    l.kurang = l.need != null ? Math.max(0, l.need - l.bought) : null;
-                    l.lebih = l.need != null ? Math.max(0, l.bought - l.need) : 0;
-                    l.dariStok = l.stok > 0 && l.need === 0 && l.bought === 0;
-                    // Tanda cetak: 'baru' (belum pernah dicetak), 'dicetak', 'berubah' (jumlah / vendor berubah sesudah dicetak)
-                    l.cetak = m.cetak || null;
-                    l.seq = orderInputSeq(o);
-                    l.selisihCetak = null;
-                    if (!l.cetak) l.cetakState = l.done ? 'selesai' : 'baru';
-                    else {
-                        const qtyBeda = (l.cetak.qty == null) !== (l.need == null) || (l.need != null && l.cetak.qty != null && Math.abs(l.need - l.cetak.qty) > 1e-9);
-                        const vendorBeda = !!l.cetak.vendor && !!l.vendor && l.cetak.vendor.toLowerCase() !== normBahanText(l.vendor).toLowerCase();
-                        if (qtyBeda && l.need != null && l.cetak.qty != null) l.selisihCetak = stokBulat(l.need - l.cetak.qty);
-                        l.cetakState = !l.done && (qtyBeda || vendorBeda) ? 'berubah' : 'dicetak';
-                    }
-                    lines.push(l);
-                });
+                byLine.forEach(l => prosesBaris(l, orderInputSeq(o)));
+            });
+            // Bahan manual: ditaruh di order yang dipilih (bila order masih aktif) atau "Tambahan umum"
+            const orderAktifById = new Map(aktif.map(o => [String(o.id), o]));
+            safeArray(manual).forEach(mi => {
+                if (!mi || !mi.id || !mi.name) return;
+                const oid = `manual:${mi.id}`;
+                const untukOrder = mi.untuk ? orderAktifById.get(String(mi.untuk)) || null : null;
+                const r = { name: mi.name, code: mi.code || '', color: mi.color || '' };
+                const b = bahanBaku(peta, r);
+                const unit = normBahanUnit(mi.unit);
+                const qty = belanjaQtyValid(mi.qty);
+                prosesBaris({ id: `${oid}\u0001m\u0001${unit}`, orderId: oid, order: untukOrder || { id: '', client: '', type: '', deadline: '' },
+                    manual: { id: mi.id, untuk: mi.untuk || '', untukAktif: !!untukOrder, by: mi.by || '', at: mi.at || '', asli: mi },
+                    key: 'm', kunciBaku: belanjaLineKey(b.name, b.code, b.color), name: b.name, code: b.code, color: b.color, ...(b !== r ? { namaAsli: [r.name, r.code, r.color].filter(Boolean).join(' · ') } : {}),
+                    unit, need: qty, qtyKosong: qty == null, stok: 0 }, untukOrder ? orderInputSeq(untukOrder) : 1e9);
             });
             return { lines, kosong };
         };
+        // Label "untuk" sebuah baris: nomor order, atau bahan manual (untuk order tertentu / tambahan umum)
+        const belanjaUntukLabel = (l) => !l ? '' : l.manual ? (l.manual.untuk ? `${l.manual.untuk} (manual)` : 'Tambahan umum (manual)') : String(l.orderId || '');
         const BELANJA_STATUS = {
             belum: { label: 'Belum dibeli', cls: 'bg-red-100 text-red-800' },
             sebagian: { label: 'Sebagian', cls: 'bg-amber-100 text-amber-800' },
@@ -4667,7 +4709,8 @@
                 if (!map.has(kb)) map.set(kb, { key: kb, name: l.name, code: l.code, color: l.color, units: new Map() });
                 const u = map.get(kb).units;
                 if (!u.has(l.unit)) u.set(l.unit, []);
-                if (!u.get(l.unit).includes(l.orderId)) u.get(l.unit).push(l.orderId);
+                const lb = belanjaUntukLabel(l);
+                if (!u.get(l.unit).includes(lb)) u.get(l.unit).push(lb);
             });
             return [...map.values()].filter(x => x.units.size > 1)
                 .map(x => ({ ...x, units: [...x.units.entries()].map(([unit, orders]) => ({ unit, orders })) }))
@@ -4879,7 +4922,7 @@ tr{page-break-inside:avoid}
                     const untuk = c.lines.map(l => {
                         const s = belanjaSisa(l);
                         const jml = l.need == null ? '' : (s != null && s < l.need - 1e-9 ? ` (sisa ${fmtBelanjaQty(s)} dari ${fmtBelanjaQty(l.need)})` : ` (${fmtBelanjaQty(l.need)})`);
-                        return `${safe(l.orderId)} ${safe(l.order.client || '')}${jml}${l.tambahan ? ' (tambahan)' : ''}`;
+                        return `${safe(belanjaUntukLabel(l))} ${safe(l.order.client || '')}${jml}${l.tambahan ? ' (tambahan)' : ''}`;
                     }).join(' · ');
                     const isian = g.vendor ? 'Dibeli: __________ &nbsp; Harga: ______________' : 'Toko: ____________ &nbsp; Dibeli: ________ &nbsp; Harga: __________';
                     return `<div class="it"><div class="ck"></div><div class="mid"><div class="nm">${safe(it.name || '-')}${ket ? ` <small>${ket}</small>` : ''}</div><div class="for">${untuk}</div><div class="fill">${isian}</div></div><div class="qty">${q ? safe(q) : '______'}${c.sebagian ? '<small>sisa</small>' : ''}${q ? '' : '<small>jumlah belum diisi</small>'}</div></div>`;
@@ -4910,7 +4953,7 @@ ${blocks}
             out.push(g.vendor ? `${salam ? "Assalamu'alaikum" : 'Halo'} ${g.vendor},` : `${salam ? "Assalamu'alaikum" : 'Halo'},`);
             out.push(`kami dari *${namaPerusahaan}* mau pesan:`, '');
             const q = (c, unit) => c.qty != null ? `*${belanjaQtyText(c.qty, unit)}*` : '(jumlah menyusul)';
-            const untuk = (c) => c.lines.map(l => `${l.orderId} ${l.order.client || ''}`.trim()).join(', ');
+            const untuk = (c) => c.lines.map(l => `${belanjaUntukLabel(l)} ${l.order.client || ''}`.trim()).join(', ');
             // Setiap warna satu nomor sendiri (bahan + kode + warna sama sudah dijumlahkan; warna berbeda tidak digabung)
             let no = 0;
             g.items.forEach(it => {
@@ -5208,7 +5251,7 @@ ${blocks}
                     <div data-belanja-catat className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col" onClick={e => e.stopPropagation()}>
                         <div className="px-5 py-4 border-b border-gray-100">
                             <div className="font-black text-gray-800">✎ Catat pembelian — {[l0.name, l0.code, l0.color].filter(Boolean).join(' · ')}</div>
-                            <div className="text-xs text-gray-500 mt-0.5">{need != null ? `Kebutuhan ${fmtBelanjaQty(need)}${u}` : 'Jumlah kebutuhan belum diisi'}{ls.length > 1 ? ` (${ls.map(l => `${l.orderId}${l.need != null ? ' ' + fmtBelanjaQty(l.need) + u : ''}`).join(', ')})` : ` · ${l0.orderId || ''} ${(l0.order && l0.order.client) || ''}`}</div>
+                            <div className="text-xs text-gray-500 mt-0.5">{need != null ? `Kebutuhan ${fmtBelanjaQty(need)}${u}` : 'Jumlah kebutuhan belum diisi'}{ls.length > 1 ? ` (${ls.map(l => `${belanjaUntukLabel(l)}${l.need != null ? ' ' + fmtBelanjaQty(l.need) + u : ''}`).join(', ')})` : ` · ${l0.orderId || ''} ${(l0.order && l0.order.client) || ''}`}</div>
                         </div>
                         <div className="p-5 space-y-3 overflow-y-auto">
                             <div>
@@ -5229,7 +5272,7 @@ ${blocks}
                                     <div className="text-xs font-bold text-gray-600 mb-1">Dibagi ke order (deadline terdekat dulu)</div>
                                     <div data-belanja-catat-bagi className="bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-xs leading-6">
                                         {ls.map(l => { const a = alloc.get(l.id) || 0; return (
-                                            <div key={l.id}><b className="text-blue-700">{l.orderId}</b>{l.order.deadline ? ` (deadline ${l.order.deadline})` : ''} — {fmtBelanjaQty(a)}{l.need != null ? ` dari ${fmtBelanjaQty(l.need)}` : ''}{u}{l.need != null && a >= l.need - 1e-9 ? ' ✓' : l.need != null && a > 0 ? ` · kurang ${fmtBelanjaQty(l.need - a)}` : ''}</div>
+                                            <div key={l.id}><b className="text-blue-700">{belanjaUntukLabel(l)}</b>{l.order.deadline ? ` (deadline ${l.order.deadline})` : ''} — {fmtBelanjaQty(a)}{l.need != null ? ` dari ${fmtBelanjaQty(l.need)}` : ''}{u}{l.need != null && a >= l.need - 1e-9 ? ' ✓' : l.need != null && a > 0 ? ` · kurang ${fmtBelanjaQty(l.need - a)}` : ''}</div>
                                         ); })}
                                     </div>
                                     <div className="text-[11px] text-gray-500 mt-1">Untuk mengatur jumlah per order sendiri-sendiri, pakai tampilan "Per order".</div>
@@ -5249,7 +5292,14 @@ ${blocks}
             );
         };
         const DaftarBelanjaPanel = ({ orders, purchaseNotes, masterBahan = [], templates, showToast }) => {
-            const { marks, setField, setMany } = useBelanjaMarks();
+            const { marks, setField, setMany, manual } = useBelanjaMarks();
+            // Pin bersama semua perangkat (seperti Dashboard): 'b-<hash bahan>' (Per bahan) / 'o-<order>' (judul Per order)
+            const belanjaPins = useSharedPins('belanja');
+            const [pinLepasKonfirm, setPinLepasKonfirm] = useState(false);
+            const pinIdBahan = (gk) => 'b-' + belanjaHash(String(gk));
+            const pinIdOrder = (k) => 'o-' + String(k);
+            const [fAsal, setFAsal] = useState('semua'); // semua | order | manual
+            const [manualForm, setManualForm] = useState(null); // { id?, name, code, color, qty, unit, untuk, vendor, catatan }
             const VIEW_KEY = 'simpati_belanja_view';
             const [view, setView] = useState(() => { try { return localStorage.getItem(VIEW_KEY) === 'order' ? 'order' : 'bahan'; } catch (e) { return 'bahan'; } });
             useEffect(() => { try { localStorage.setItem(VIEW_KEY, view); } catch (e) {} }, [view]);
@@ -5270,7 +5320,7 @@ ${blocks}
                 setCetakDialog({ pilihan, sumber });
             };
             const petaAlias = petaAliasDari(masterBahan);
-            const { lines, kosong } = useMemo(() => buildDaftarBelanja(orders, marks, petaAlias), [orders, marks, petaAlias]);
+            const { lines, kosong } = useMemo(() => buildDaftarBelanja(orders, marks, petaAlias, manual), [orders, marks, petaAlias, manual]);
             // Bahan yang dipilih untuk dicetak selalu memakai isi terbaru (bila order diubah perangkat lain saat jendela cetak terbuka)
             const pilihanCetak = useMemo(() => {
                 if (!cetakDialog) return null;
@@ -5300,33 +5350,42 @@ ${blocks}
             const q = normBahanText(cari).toLowerCase();
             const cocokStatus = (st, done) => fStatus === 'semua' || (fStatus === 'kurang' ? !done : fStatus === 'selesai' ? done : st === fStatus);
             const cocokVendor = (v) => !fVendor || (fVendor === '__none' ? !v : v === fVendor);
-            const cocokCari = (l) => !q || [l.name, l.code, l.color, l.orderId, l.order.client, l.order.type, l.vendor].join(' ').toLowerCase().includes(q);
+            const cocokCari = (l) => !q || [l.name, l.code, l.color, belanjaUntukLabel(l), l.manual ? 'manual tambahan' : '', l.order.client, l.order.type, l.vendor].join(' ').toLowerCase().includes(q);
+            const cocokAsal = (l) => fAsal === 'semua' || (fAsal === 'manual' ? !!l.manual : !l.manual);
             const cocokCetak = (l) => fCetak === 'semua' || l.cetakState === 'baru';
-            const shownLines = useMemo(() => lines.filter(l => cocokStatus(l.status, l.done) && cocokVendor(l.vendor) && cocokCari(l) && cocokCetak(l)), [lines, fStatus, fVendor, q, fCetak]);
+            const shownLines = useMemo(() => lines.filter(l => cocokStatus(l.status, l.done) && cocokVendor(l.vendor) && cocokCari(l) && cocokCetak(l) && cocokAsal(l)), [lines, fStatus, fVendor, q, fCetak, fAsal]);
             const semuaGroups = useMemo(() => gabungBelanja(lines), [lines]);
             const jumlahBaru = useMemo(() => semuaGroups.filter(g => g.baruCount > 0).length, [semuaGroups]);
             const shownGroups = useMemo(() => {
                 if (view !== 'bahan') return [];
                 // Status & vendor baris gabungan dinilai dari semua order-nya; cari cukup cocok salah satu order
                 const list = semuaGroups.filter(g => cocokStatus(g.status, g.done) && g.lines.some(l => cocokVendor(l.vendor)) && (!q || g.lines.some(cocokCari))
-                    && (fCetak === 'semua' || g.baruCount > 0));
+                    && (fCetak === 'semua' || g.baruCount > 0) && g.lines.some(cocokAsal));
                 // Bahan BARU (ada order yang belum pernah dicetak) di atas, dari order terbaru (bahan satu order berdekatan);
                 // sisanya urut nama bahan A–Z seperti biasa
                 const baru = list.filter(g => g.baruCount > 0).sort((a, b) => (b.seq - a.seq) || 0);
                 const lain = list.filter(g => !(g.baruCount > 0));
-                return [...baru, ...lain];
-            }, [semuaGroups, view, fStatus, fVendor, q, fCetak]);
+                // Bahan yang disematkan (📌) selalu paling atas
+                const urut = [...baru, ...lain];
+                const pin = belanjaPins.pinSet;
+                return pin.size ? [...urut.filter(g => pin.has(pinIdBahan(g.id))), ...urut.filter(g => !pin.has(pinIdBahan(g.id)))] : urut;
+            }, [semuaGroups, view, fStatus, fVendor, q, fCetak, fAsal, belanjaPins.pinSet]);
             const orderGroups = useMemo(() => {
                 if (view !== 'order') return [];
+                // Bahan manual masuk ke order yang dipilih (bila masih aktif), selain itu ke kelompok "Tambahan umum"
+                const grupKey = (l) => l.manual ? (l.manual.untukAktif ? String(l.manual.untuk) : '__umum') : String(l.orderId);
                 const map = new Map();
-                shownLines.forEach(l => { if (!map.has(l.orderId)) map.set(l.orderId, { order: l.order, lines: [] }); map.get(l.orderId).lines.push(l); });
+                shownLines.forEach(l => { const k = grupKey(l); if (!map.has(k)) map.set(k, { key: k, umum: k === '__umum', order: k === '__umum' ? { id: '', client: '', type: '', deadline: '' } : l.order, lines: [] }); map.get(k).lines.push(l); });
                 const totalPer = new Map();
-                lines.forEach(l => { const t = totalPer.get(l.orderId) || { n: 0, done: 0 }; t.n++; if (l.done) t.done++; totalPer.set(l.orderId, t); });
-                return [...map.values()].map(g => ({ ...g, total: totalPer.get(String(g.order.id)) })).sort((a, b) => String(a.order.deadline || '9999').localeCompare(String(b.order.deadline || '9999')) || String(a.order.id).localeCompare(String(b.order.id)));
-            }, [shownLines, lines, view]);
+                lines.forEach(l => { const k = grupKey(l); const t = totalPer.get(k) || { n: 0, done: 0 }; t.n++; if (l.done) t.done++; totalPer.set(k, t); });
+                const pin = belanjaPins.pinSet;
+                const pinB = (l) => pin.has(pinIdBahan(`${l.kunciBaku || l.key}\u0001${l.unit}`));
+                return [...map.values()].map(g => ({ ...g, total: totalPer.get(g.key), lines: pin.size ? [...g.lines.filter(pinB), ...g.lines.filter(l => !pinB(l))] : g.lines }))
+                    .sort((a, b) => (pin.has(pinIdOrder(b.key)) - pin.has(pinIdOrder(a.key))) || (a.umum - b.umum) || String(a.order.deadline || '9999').localeCompare(String(b.order.deadline || '9999')) || String(a.key).localeCompare(String(b.key)));
+            }, [shownLines, lines, view, belanjaPins.pinSet]);
             const lineById = useMemo(() => new Map(lines.map(l => [l.id, l])), [lines]);
             // Dibagi per halaman agar ringan walau order aktif sangat banyak
-            const pageReset = `${view}|${fStatus}|${fVendor}|${q}|${fCetak}`;
+            const pageReset = `${view}|${fStatus}|${fVendor}|${q}|${fCetak}|${fAsal}`;
             const pgBahan = usePagination(shownGroups, 30, pageReset);
             const pgOrder = usePagination(orderGroups, 15, pageReset);
             const filteredIds = view === 'bahan' ? shownGroups.flatMap(g => g.lines.map(l => l.id)) : shownLines.map(l => l.id);
@@ -5355,6 +5414,54 @@ ${blocks}
                 setVendor(checkedLines, v);
                 showToast(`Vendor "${v}" diisi untuk ${checkedLines.length} bahan.`, 'success');
                 setBulkVendor('');
+            };
+            // ===== Bahan manual (tambahan di luar isian order) =====
+            const opsiOrderManual = useMemo(() => safeArray(orders).filter(belanjaOrderAktif).slice().sort((a, b) => (orderInputSeq(b) - orderInputSeq(a)) || String(b.id).localeCompare(String(a.id))), [orders]);
+            const saranNamaBahan = useMemo(() => {
+                const s2 = new Map();
+                const add = (v) => { const t = normBahanText(v); if (t && !s2.has(t.toLowerCase())) s2.set(t.toLowerCase(), t); };
+                lines.forEach(l => add(l.name));
+                safeArray(purchaseNotes).filter(isVisibleRecord).forEach(n => safeArray(n.items).forEach(it => add(it && it.name)));
+                return [...s2.values()].sort((a, b) => a.localeCompare(b)).slice(0, 400);
+            }, [lines, purchaseNotes]);
+            const SATUAN_MANUAL = ['meter', 'yard', 'kg', 'pcs', 'roll', 'lusin', 'gross', 'lembar', 'set', 'pack'];
+            const bukaManual = (l = null) => {
+                const mi = l && l.manual ? l.manual.asli : null;
+                setManualForm(mi ? { id: mi.id, ubah: true, name: mi.name, code: mi.code || '', color: mi.color || '', qty: mi.qty != null ? fmtBelanjaQty(mi.qty) : '', unit: mi.unit || '', untuk: mi.untuk || '', vendor: '', catatan: '' }
+                    : { name: '', code: '', color: '', qty: '', unit: 'meter', untuk: '', vendor: '', catatan: '' });
+            };
+            const simpanManual = () => {
+                const f = manualForm || {};
+                const name = normBahanText(f.name);
+                if (!name) { showToast('Nama bahan wajib diisi.', 'error'); return; }
+                const qty = parseBelanjaQty(f.qty);
+                if (!qty) { showToast('Jumlah wajib diisi (lebih dari 0).', 'error'); return; }
+                const id = f.id || ('BM' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+                const ref = { orderId: `manual:${id}`, key: 'm' };
+                const entries = [{ line: ref, field: 'm', value: { name, code: f.code, color: f.color, qty, unit: f.unit, untuk: f.untuk } }];
+                if (!f.ubah && normBahanText(f.vendor)) entries.push({ line: ref, field: 'v', value: f.vendor });
+                if (!f.ubah && belanjaCatatanValid(f.catatan)) entries.push({ line: ref, field: 'c', value: f.catatan });
+                setMany(entries);
+                setManualForm(null);
+                showToast(f.ubah ? `Bahan manual "${name}" diubah.` : `Bahan manual "${name}" ditambahkan.`, 'success');
+            };
+            const hapusManual = (l) => {
+                if (!l || !l.manual) return;
+                if (!window.confirm(`Hapus bahan manual "${[l.name, l.code, l.color].filter(Boolean).join(' · ')}" (${l.need != null ? fmtBelanjaQty(l.need) + unitTxt(l.unit) : '-'})?`)) return;
+                setMany([{ line: { orderId: l.orderId, key: 'm' }, field: 'm', value: { ...l.manual.asli, hapus: true } }]);
+                setChecked(prev => { if (!prev.has(l.id)) return prev; const n = new Set(prev); n.delete(l.id); return n; });
+                showToast('Bahan manual dihapus.', 'success');
+            };
+            const manualTag = (sebaris) => <span data-belanja-manual-tag className={`${sebaris ? 'ml-1.5 align-middle' : 'mt-1'} inline-block px-1.5 py-0.5 rounded-full border border-violet-300 bg-violet-50 text-violet-700 text-[10.5px] font-black whitespace-nowrap`}>✋ MANUAL</span>;
+            const manualAksi = (l) => (
+                <span className="inline-flex flex-wrap gap-x-2 ml-1">
+                    <button type="button" data-belanja-manual-ubah onClick={() => bukaManual(l)} className="text-[11px] font-bold text-violet-700 underline">ubah</button>
+                    <button type="button" data-belanja-manual-hapus onClick={() => hapusManual(l)} className="text-[11px] font-bold text-red-600 underline">hapus</button>
+                </span>
+            );
+            const pinBtn = (id, label) => {
+                const on = belanjaPins.pinSet.has(id);
+                return <button type="button" data-belanja-pin={id} aria-pressed={on} onClick={() => belanjaPins.toggle(id)} title={on ? `Lepas sematan ${label}` : `Sematkan ${label} di paling atas`} className={`mr-1.5 align-middle text-base leading-none transition-opacity ${on ? 'opacity-100' : 'opacity-25 hover:opacity-70'}`}>📌</button>;
             };
             const unitTxt = (u) => u ? ' ' + u : '';
             const statusBadge = (st, extra, dariStok) => {
@@ -5391,7 +5498,8 @@ ${blocks}
                                 <div className="font-black text-gray-800">🛒 Daftar Belanja <span className="text-xs font-bold text-gray-500">({totalKurang} bahan belum lengkap dari {lines.length})</span>{jumlahBaru > 0 && <button type="button" data-belanja-jumlah-baru onClick={() => setFCetak(f => f === 'baru' ? 'semua' : 'baru')} title="Tampilkan bahan BARU saja" className="ml-2 align-middle px-2.5 py-0.5 rounded-full bg-gradient-to-r from-orange-500 to-pink-500 text-white text-xs font-black shadow-sm">{jumlahBaru} bahan BARU belum dicetak</button>}</div>
                                 <div className="text-xs text-gray-500">Dari isian Bahan / Kain di order aktif. Status dari jumlah yang dicatat di sini lewat "Catat pembelian" (nota pembelian tidak dibaca).</div>
                             </div>
-                            <button type="button" data-belanja-cetak-semua onClick={() => bukaCetak(view === 'bahan' ? shownGroups.flatMap(g => g.lines) : shownLines, 'Semua yang tampil')} className="text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg">🖨 Cetak / Kirim ke vendor</button>
+                            <div className="flex flex-wrap gap-2"><button type="button" data-belanja-cetak-semua onClick={() => bukaCetak(view === 'bahan' ? shownGroups.flatMap(g => g.lines) : shownLines, 'Semua yang tampil')} className="text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg">🖨 Cetak / Kirim ke vendor</button>
+                                <button type="button" data-belanja-manual-tambah onClick={() => bukaManual()} className="text-sm font-black bg-violet-50 hover:bg-violet-100 text-violet-800 border border-violet-300 px-3 py-2 rounded-xl">＋ Tambah bahan manual</button></div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                             <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm font-bold">
@@ -5409,6 +5517,11 @@ ${blocks}
                                 <option value="semua">Tampilkan: Semua</option>
                                 <option value="baru">Tampilkan: BARU saja</option>
                             </select>
+                            <select data-belanja-fasal value={fAsal} onChange={e => setFAsal(e.target.value)} className={`p-2 border rounded-lg text-sm bg-white ${fAsal !== 'semua' ? 'border-violet-400 text-violet-800 font-bold' : 'border-gray-300'}`}>
+                                <option value="semua">Asal: Semua</option>
+                                <option value="order">Asal: Dari order</option>
+                                <option value="manual">Asal: Manual</option>
+                            </select>
                             <select data-belanja-fvendor value={fVendor} onChange={e => setFVendor(e.target.value)} className="p-2 border border-gray-300 rounded-lg text-sm bg-white max-w-[200px]">
                                 <option value="">Vendor: Semua</option>
                                 <option value="__none">Vendor belum ditentukan</option>
@@ -5416,6 +5529,16 @@ ${blocks}
                             </select>
                             <input type="text" data-belanja-cari value={cariInput} onChange={e => setCariInput(e.target.value)} placeholder="Cari bahan, kode, order, instansi…" className="flex-1 min-w-[180px] p-2 border border-gray-300 rounded-lg text-sm" />
                         </div>
+                        {belanjaPins.pinSet.size > 0 && (
+                            <div data-belanja-pinbar className="flex flex-wrap items-center gap-2 bg-orange-50 border border-orange-200 text-orange-800 rounded-lg px-3 py-2 text-xs font-bold">
+                                <span>📌 {belanjaPins.pinSet.size} disematkan — selalu di paling atas (tersimpan di semua perangkat)</span>
+                                {!pinLepasKonfirm
+                                    ? <button type="button" data-belanja-pin-lepas onClick={() => setPinLepasKonfirm(true)} className="ml-auto underline">Lepas semua</button>
+                                    : <span className="ml-auto inline-flex items-center gap-2">Lepas semua sematan?
+                                        <button type="button" data-belanja-pin-lepas-ya onClick={() => { belanjaPins.unpinAll(); setPinLepasKonfirm(false); }} className="px-2 py-0.5 rounded bg-orange-600 text-white">Ya</button>
+                                        <button type="button" onClick={() => setPinLepasKonfirm(false)} className="px-2 py-0.5 rounded bg-white border border-orange-300">Batal</button></span>}
+                            </div>
+                        )}
                         {kosong.length > 0 && (
                             <div data-belanja-kosong className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs text-amber-900">
                                 <button type="button" onClick={() => setKosongOpen(o => !o)} className="font-bold text-left">⚠ {kosong.length} order aktif belum diisi Bahan / Kain sehingga tidak masuk daftar {kosongOpen ? '▲' : '▼'}</button>
@@ -5444,18 +5567,22 @@ ${blocks}
                                         const ids = g.lines.map(l => l.id);
                                         const baru = g.baruCount > 0;
                                         const on = ids.every(id => checked.has(id));
+                                        const pinOn = belanjaPins.pinSet.has(pinIdBahan(g.id));
+                                        const semuaManual = g.lines.every(l => l.manual);
                                         // Angka x/y bila semua order punya jumlah kebutuhan; selain itu cukup jumlah order yang sudah dibeli
                                         const extra = g.need != null && g.bought > 0 ? `${fmtBelanjaQty(g.bought)}/${fmtBelanjaQty(g.need)}${unitTxt(g.unit)}` : (g.status === 'sebagian' && g.lines.length > 1 ? `${g.doneCount}/${g.lines.length} order` : '');
                                         return (
-                                            <tr key={g.id} data-belanja-row data-belanja-baru={baru ? '1' : '0'} className={`relative grid grid-cols-2 gap-x-3 gap-y-1.5 pl-11 pr-3 py-3 md:table-row border-t border-gray-100 align-top ${on ? 'bg-teal-50/60' : baru ? 'bg-orange-50/60' : ''}`}>
+                                            <tr key={g.id} data-belanja-row data-belanja-baru={baru ? '1' : '0'} data-belanja-pinned={pinOn ? '1' : '0'} data-belanja-nama={g.name} className={`relative grid grid-cols-2 gap-x-3 gap-y-1.5 pl-11 pr-3 py-3 md:table-row border-t border-gray-100 align-top ${on ? 'bg-teal-50/60' : pinOn ? 'bg-amber-100/60' : baru ? 'bg-orange-50/60' : ''}`}>
                                                 <td className={`absolute left-3 top-3 md:static md:p-3 ${garisBaru(baru)}`}><input type="checkbox" checked={on} onChange={e => toggleIds(ids, e.target.checked)} className="w-4 h-4 accent-teal-600" /></td>
-                                                <td className="col-span-2 md:p-3">{bahanCell(g.name, g.code)}{baru && <div>{tandaBaru()}</div>}</td>
+                                                <td className="col-span-2 md:p-3">{pinBtn(pinIdBahan(g.id), g.name)}{bahanCell(g.name, g.code)}{semuaManual && <div>{manualTag()}</div>}{baru && <div>{tandaBaru()}</div>}</td>
                                                 <td data-label="Warna" className="md:p-3 text-gray-700 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{g.color || '-'}</td>
                                                 <td data-label="Total kebutuhan" className="md:p-3 md:text-right font-bold whitespace-nowrap before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{g.need != null ? `${fmtBelanjaQty(g.need)}${unitTxt(g.unit)}` : <span className="text-xs font-normal text-gray-400">jumlah belum diisi</span>}{stokKet(g)}</td>
                                                 <td data-label="Untuk order" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">
                                                     {g.lines.map(l => (
-                                                        <div key={l.id} className="text-xs text-gray-700 leading-5">
-                                                            <span className="font-bold text-blue-700">{l.orderId}</span> {l.order.client || ''}{l.order.type ? ` · ${l.order.type}` : ''}{l.needTotal != null ? ` — ${fmtBelanjaQty(l.needTotal)}${unitTxt(l.unit)}` : ''}
+                                                        <div key={l.id} className="text-xs text-gray-700 leading-5" {...(l.manual ? { 'data-belanja-manual-baris': l.manual.id } : {})}>
+                                                            {l.manual
+                                                                ? <><span className="font-bold text-violet-700">✋ {l.manual.untuk ? `Tambahan manual (${l.manual.untuk}${l.manual.untukAktif ? '' : ', order sudah tidak aktif'})` : 'Tambahan umum'}</span>{l.manual.untukAktif && l.order.client ? ` ${l.order.client}` : ''}{l.needTotal != null ? ` — ${fmtBelanjaQty(l.needTotal)}${unitTxt(l.unit)}` : ''}{manualAksi(l)}</>
+                                                                : <><span className="font-bold text-blue-700">{l.orderId}</span> {l.order.client || ''}{l.order.type ? ` · ${l.order.type}` : ''}{l.needTotal != null ? ` — ${fmtBelanjaQty(l.needTotal)}${unitTxt(l.unit)}` : ''}</>}
                                                             {l.stok > 0 && <span data-belanja-stok-pill className="ml-1 px-1.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold whitespace-nowrap">📦 stok {fmtBelanjaQty(l.stok)}{unitTxt(l.unit)}</span>}
                                                             {g.lines.length > 1 && (l.done ? <span data-belanja-order-dibeli className="text-green-700 font-bold"> ✓ sudah dibeli</span>
                                                                 : l.bought > 0 && l.need != null ? <span className="text-amber-700 font-bold"> · {fmtBelanjaQty(l.bought)}/{fmtBelanjaQty(l.need)}, kurang {fmtBelanjaQty(l.kurang)}</span>
@@ -5470,18 +5597,19 @@ ${blocks}
                                         );
                                     })}
                                     {view === 'order' && pgOrder.paged.map(og => (
-                                        <React.Fragment key={og.order.id}>
-                                            <tr data-belanja-order-head className="flex items-start gap-3 px-3 py-2.5 md:table-row bg-gray-50 border-t border-gray-200">
+                                        <React.Fragment key={og.key}>
+                                            <tr data-belanja-order-head data-belanja-pinned={belanjaPins.pinSet.has(pinIdOrder(og.key)) ? '1' : '0'} className={`flex items-start gap-3 px-3 py-2.5 md:table-row border-t border-gray-200 ${belanjaPins.pinSet.has(pinIdOrder(og.key)) ? 'bg-amber-100' : og.umum ? 'bg-violet-50' : 'bg-gray-50'}`}>
                                                 <td className="md:p-3"><input type="checkbox" checked={og.lines.every(l => checked.has(l.id))} onChange={e => toggleIds(og.lines.map(l => l.id), e.target.checked)} className="w-4 h-4 accent-teal-600" /></td>
-                                                <td colSpan={5} className="md:p-3 font-black text-gray-800 min-w-0">
-                                                    📋 {og.order.id} · {og.order.client || '-'}{og.order.type ? ` · ${og.order.type}` : ''}{og.order.deadline ? ` · DL ${og.order.deadline}` : ''}
+                                                <td colSpan={5} className={`md:p-3 font-black min-w-0 ${og.umum ? 'text-violet-800' : 'text-gray-800'}`} data-belanja-order-key={og.key}>
+                                                    {pinBtn(pinIdOrder(og.key), og.umum ? 'Tambahan umum' : og.order.id)}
+                                                    {og.umum ? <>✋ Tambahan umum (tanpa order)</> : <>📋 {og.order.id} · {og.order.client || '-'}{og.order.type ? ` · ${og.order.type}` : ''}{og.order.deadline ? ` · DL ${og.order.deadline}` : ''}</>}
                                                     {og.total && <span className={`ml-2 px-2 py-0.5 rounded-full text-xs font-bold ${og.total.done === og.total.n ? 'bg-green-100 text-green-800' : og.total.done > 0 ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>{og.total.done} dari {og.total.n} bahan lengkap</span>}
                                                 </td>
                                             </tr>
                                             {og.lines.map(l => (
-                                                <tr key={l.id} data-belanja-row data-belanja-baru={l.cetakState === 'baru' ? '1' : '0'} className={`relative grid grid-cols-2 gap-x-3 gap-y-1.5 pl-11 pr-3 py-3 md:table-row border-t border-gray-100 align-top ${checked.has(l.id) ? 'bg-teal-50/60' : l.cetakState === 'baru' ? 'bg-orange-50/60' : ''}`}>
+                                                <tr key={l.id} data-belanja-row data-belanja-baru={l.cetakState === 'baru' ? '1' : '0'} data-belanja-nama={l.name} {...(l.manual ? { 'data-belanja-manual-baris': l.manual.id } : {})} className={`relative grid grid-cols-2 gap-x-3 gap-y-1.5 pl-11 pr-3 py-3 md:table-row border-t border-gray-100 align-top ${checked.has(l.id) ? 'bg-teal-50/60' : belanjaPins.pinSet.has(pinIdBahan(`${l.kunciBaku || l.key}\u0001${l.unit}`)) ? 'bg-amber-100/60' : l.cetakState === 'baru' ? 'bg-orange-50/60' : ''}`}>
                                                     <td className={`absolute left-3 top-3 md:static md:p-3 ${garisBaru(l.cetakState === 'baru')}`}><input type="checkbox" checked={checked.has(l.id)} onChange={e => toggleIds([l.id], e.target.checked)} className="w-4 h-4 accent-teal-600" /></td>
-                                                    <td className="col-span-2 md:p-3">{bahanCell(l.name, l.code)}{l.cetakState === 'baru' && tandaBaru(true)}{tagSatuanBeda(l.kunciBaku || l.key)}</td>
+                                                    <td className="col-span-2 md:p-3">{pinBtn(pinIdBahan(`${l.kunciBaku || l.key}\u0001${l.unit}`), l.name)}{bahanCell(l.name, l.code)}{l.manual && manualTag(true)}{l.cetakState === 'baru' && tandaBaru(true)}{tagSatuanBeda(l.kunciBaku || l.key)}{l.manual && <div className="text-[11px] text-violet-700 mt-0.5">{l.manual.untuk && !l.manual.untukAktif ? `untuk ${l.manual.untuk} (order sudah tidak aktif)` : ''}{manualAksi(l)}</div>}</td>
                                                     <td data-label="Warna" className="md:p-3 text-gray-700 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{l.color || '-'}</td>
                                                     <td data-label="Kebutuhan" className="md:p-3 md:text-right whitespace-nowrap before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{l.need != null ? `${fmtBelanjaQty(l.need)}${unitTxt(l.unit)}` : <span className="text-xs text-gray-400">jumlah belum diisi</span>}{stokKet(l)}</td>
                                                     <td data-label="Vendor" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none"><BelanjaVendorInput value={l.vendor} listId="belanja-vendor-list" onCommit={(v) => setVendor([l], v)} />{catatanTxt(l.catatan ? [l.catatan] : [])}</td>
@@ -5495,7 +5623,7 @@ ${blocks}
                         </div>
                         {(view === 'bahan' ? shownGroups.length : orderGroups.length) === 0 && (
                             <div data-belanja-empty className="p-8 text-center text-sm text-gray-500">
-                                {lines.length === 0 ? 'Belum ada bahan di order aktif. Isi kolom Bahan / Kain saat Input atau Edit Order.' : 'Tidak ada bahan yang cocok dengan filter.'}
+                                {lines.length === 0 ? 'Belum ada bahan di order aktif. Isi kolom Bahan / Kain saat Input atau Edit Order, atau tekan "＋ Tambah bahan manual".' : 'Tidak ada bahan yang cocok dengan filter.'}
                             </div>
                         )}
                         <div className="px-4 pb-4">
@@ -5522,6 +5650,54 @@ ${blocks}
                             <button type="button" onClick={() => setChecked(new Set())} className="hidden sm:inline px-3 py-1.5 rounded-lg text-sm font-bold text-white/80 hover:text-white underline">Batal pilih</button>
                         </div>
                     )}
+                    {manualForm && (() => {
+                        const f = manualForm;
+                        const ubah = (k) => (e) => { const v = e.target.value; setManualForm(x => ({ ...x, [k]: v })); };
+                        const qtyOk = !String(f.qty || '').trim() || parseBelanjaQty(f.qty) != null;
+                        const inCls = 'w-full p-2 border border-gray-300 rounded-lg text-sm';
+                        return (
+                            <div className="fixed inset-0 z-[120] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setManualForm(null)}>
+                                <div data-belanja-manual-form className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] flex flex-col" onClick={e => e.stopPropagation()}>
+                                    <div className="px-5 py-4 border-b border-gray-100">
+                                        <div className="font-black text-gray-800">{f.ubah ? '✏️ Ubah bahan manual' : '＋ Tambah bahan manual'}</div>
+                                        <div className="text-xs text-gray-500 mt-0.5">Untuk bahan tambahan / kurang di luar isian order. Tidak mengubah order, nota, stok, atau status bahan order.</div>
+                                    </div>
+                                    <div className="p-5 space-y-3 overflow-y-auto">
+                                        <datalist id="belanja-manual-nama">{saranNamaBahan.map(n => <option key={n} value={n} />)}</datalist>
+                                        <datalist id="belanja-manual-satuan">{SATUAN_MANUAL.map(n => <option key={n} value={n} />)}</datalist>
+                                        <label className="block text-xs font-bold text-gray-600">Nama bahan <span className="text-red-500">*</span>
+                                            <input data-bm-in="name" list="belanja-manual-nama" autoFocus value={f.name} onChange={ubah('name')} maxLength={120} placeholder="mis. American Drill, Benang Jahit" className={`mt-1 ${inCls}`} /></label>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <label className="block text-xs font-bold text-gray-600">Kode (opsional)<input data-bm-in="code" value={f.code} onChange={ubah('code')} maxLength={60} className={`mt-1 ${inCls}`} /></label>
+                                            <label className="block text-xs font-bold text-gray-600">Warna (opsional)<input data-bm-in="color" value={f.color} onChange={ubah('color')} maxLength={60} className={`mt-1 ${inCls}`} /></label>
+                                        </div>
+                                        <div className="grid grid-cols-[2fr_1fr] gap-2">
+                                            <label className="block text-xs font-bold text-gray-600">Jumlah <span className="text-red-500">*</span><input data-bm-in="qty" inputMode="decimal" value={f.qty} onChange={ubah('qty')} placeholder="mis. 10 atau 2,5" className={`mt-1 ${inCls} ${qtyOk ? '' : 'border-red-400'}`} /></label>
+                                            <label className="block text-xs font-bold text-gray-600">Satuan<input data-bm-in="unit" list="belanja-manual-satuan" value={f.unit} onChange={ubah('unit')} maxLength={20} className={`mt-1 ${inCls}`} /></label>
+                                        </div>
+                                        {!qtyOk && <div className="text-xs font-bold text-red-700 -mt-1">Angka jumlah tidak dikenali.</div>}
+                                        <label className="block text-xs font-bold text-gray-600">Untuk
+                                            <select data-bm-in="untuk" value={f.untuk} onChange={ubah('untuk')} className={`mt-1 ${inCls} bg-white`}>
+                                                <option value="">Tambahan umum (tidak terkait order)</option>
+                                                {f.untuk && !opsiOrderManual.some(o => String(o.id) === String(f.untuk)) && <option value={f.untuk}>{f.untuk} (order sudah tidak aktif)</option>}
+                                                {opsiOrderManual.map(o => <option key={o.id} value={String(o.id)}>{o.id} · {o.client || '-'}{o.type ? ` · ${o.type}` : ''}</option>)}
+                                            </select></label>
+                                        {!f.ubah && (
+                                            <div className="grid grid-cols-2 gap-2">
+                                                <label className="block text-xs font-bold text-gray-600">Vendor (opsional)<input data-bm-in="vendor" list="belanja-vendor-list" value={f.vendor} onChange={ubah('vendor')} maxLength={80} className={`mt-1 ${inCls}`} /></label>
+                                                <label className="block text-xs font-bold text-gray-600">Catatan (opsional)<input data-bm-in="catatan" value={f.catatan} onChange={ubah('catatan')} maxLength={200} placeholder="mis. kurang saat potong" className={`mt-1 ${inCls}`} /></label>
+                                            </div>
+                                        )}
+                                        <div className="text-[11px] text-gray-500">Status bahan order di Dashboard / Tracking tetap dihitung dari isian order saja.</div>
+                                    </div>
+                                    <div className="px-5 py-3 border-t border-gray-100 bg-gray-50 rounded-b-2xl flex justify-end gap-2">
+                                        <button type="button" onClick={() => setManualForm(null)} className="px-4 py-2 rounded-lg font-bold text-gray-700 bg-white border border-gray-300">Batal</button>
+                                        <button type="button" data-bm-simpan disabled={!qtyOk} onClick={simpanManual} className="px-4 py-2 rounded-lg font-bold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-40">{f.ubah ? 'Simpan' : 'Tambahkan'}</button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
                     {catatDialog && <BelanjaCatatModal lines={catatDialog} onSave={simpanCatat} onClose={() => setCatatDialog(null)} />}
                     {cetakDialog && <BelanjaCetakModal pilihan={pilihanCetak || cetakDialog.pilihan} sumber={cetakDialog.sumber} templates={templates} showToast={showToast} onClose={() => setCetakDialog(null)} vendorOptions={vendorOptions} vendorSaran={vendorSaran} onSimpanVendor={(ls, v) => setVendor(ls, v)} onTandaiCetak={(items, jenis) => setMany(items.map(({ l, vendor }) => ({ line: l, field: 'p', value: { jenis, by: appBahan.nama || '', qty: l.need, vendor } })))} />}
                 </div>

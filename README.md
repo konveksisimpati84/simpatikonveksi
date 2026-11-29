@@ -254,6 +254,12 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   `belanja:<isian>:<order>:<kunci>`. Semua tampilan memakai satu sinkronisasi bersama: unduhan penuh paling sering 6 jam
   sekali, di antaranya hanya isian yang berubah. Tanda `belanja:p:` (dicetak) dipakai untuk 🆕 BARU / 🖨 Dicetak / ⚠ Berubah
   dan mencegah dobel pesan saat mencetak.
+- **Bahan manual Daftar Belanja** (tombol "＋ Tambah bahan manual"): baris `belanja:m:manual:<id>:…` (`o = 'manual:<id>'`, kunci `m`) berisi nama, kode,
+  warna, jumlah, satuan, dan "untuk" (order aktif atau umum); hapus = `hapus: true`. Vendor/catatan/jumlah dibeli ikut
+  baris `belanja:*` biasa dengan order `manual:<id>`. Bahan manual **tidak ikut** status bahan order (Dashboard, Tracking
+  Instansi, link customer) dan tidak mengubah data order. Filter "Asal" (semua / dari order / manual).
+- **Sematkan (pin) Daftar Belanja**: memakai `useSharedPins('belanja')` → baris `pin:belanja:<id>` (`b-<hash bahan>` atau
+  `o-<order>`), sama untuk semua perangkat seperti pin Dashboard; bahan/order tersemat tampil paling atas.
 - **Status bahan order** ("Pembelian Bahan" / "Bahan Sudah Dibeli") hanya tampilan, dihitung dari Daftar Belanja selama
   produksi belum mulai; status di data order tidak diubah. Link customer membaca isian Daftar Belanja order instansi itu saja.
 - **Samakan nama bahan**: aturan nama baku (Admin, di Database Bahan) disimpan di `masterBahan` sebagai catatan
