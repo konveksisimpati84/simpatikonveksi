@@ -15342,16 +15342,30 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 td.u{padding-left:12px}.t{font-weight:400;color:#666;font-size:9.5px}.up{color:#9a5b00}.dn{color:#16723d}.note{margin-top:8px;font-size:9.5px;color:#555}
             </style></head><body>${halaman}<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
         };
-        const PriceListCustomer = ({ invoices, clients, templates, showToast }) => {
-            const daftar = React.useMemo(() => susunPriceList(invoices, clients), [invoices, clients]);
+        const PriceListCustomer = ({ invoices, clients, templates, showToast, periodeTahun = '', periodeBulan = '', labelPeriode = '', onSemuaPeriode = null }) => {
+            // Mengikuti filter Periode menu Invoice: harga terakhir dari invoice di periode itu
+            const periodeAktif = !!(periodeTahun || periodeBulan);
+            const daftarSemua = React.useMemo(() => susunPriceList(invoices, clients), [invoices, clients]);
+            const daftar = React.useMemo(() => periodeAktif ? susunPriceList(safeArray(invoices).filter(inv => inv && cocokPeriode(inv.date, periodeTahun, periodeBulan)), clients) : daftarSemua, [invoices, clients, periodeAktif, periodeTahun, periodeBulan, daftarSemua]);
+            const nLuarPeriode = periodeAktif ? daftarSemua.filter(c => !daftar.some(d => d.key === c.key)).length : 0;
             const [cariInput, setCariInput] = React.useState('');
             const [cari, setCari] = React.useState('');
             React.useEffect(() => { const t = setTimeout(() => setCari(cariInput), 250); return () => clearTimeout(t); }, [cariInput]);
-            const [buka, setBuka] = React.useState(null);
+            const [bukaMap, setBukaMap] = React.useState({}); // { key: true|false } — pilihan buka/tutup pengguna
+            const [semuaJenis, setSemuaJenis] = React.useState({}); // { key: true } — tampilkan semua jenis walau sedang mencari
             const [denganUbah, setDenganUbah] = React.useState(true);
             const [batas, setBatas] = React.useState(30);
             const kata = plNorm(cari).split(' ').filter(Boolean);
-            const tampil = kata.length ? daftar.filter(c => { const teks = plNorm(`${c.nama} ${c.jenis.map(j => j.nama).join(' ')}`); return kata.every(k => teks.includes(k)); }) : daftar;
+            // Cari: nama customer cocok → semua jenis; selain itu hanya jenis yang cocok (nama customer + nama jenis memuat semua kata)
+            const tampil = !kata.length ? daftar : daftar.map(c => {
+                const nm = plNorm(c.nama);
+                if (kata.every(k => nm.includes(k))) return c;
+                const cocok = c.jenis.filter(j => { const t = `${nm} ${plNorm(j.nama)}`; return kata.every(k => t.includes(k)); });
+                if (!cocok.length) return null;
+                return semuaJenis[c.key] ? { ...c, jenisCocok: cocok.length } : { ...c, jenis: cocok, jenisTotal: c.jenis.length, jenisCocok: cocok.length };
+            }).filter(Boolean);
+            const bukaOtomatis = kata.length > 0 && tampil.length <= 3;
+            const ubahCari = (v) => { setCariInput(v); setBatas(30); setBukaMap({}); setSemuaJenis({}); };
             const rp = (v) => formatRupiah(Math.round(v));
             const salin = async (c) => {
                 const teks = teksPriceListWa(c, templates);
@@ -15369,23 +15383,36 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                         <label className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-600"><input type="checkbox" data-pl-dengan-ubah checked={denganUbah} onChange={e => setDenganUbah(e.target.checked)} className="w-4 h-4" /> Cetak dengan perubahan harga</label>
                         <button type="button" data-pl-cetak-semua onClick={() => cetak(tampil)} className="rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white px-3.5 py-2 text-sm font-black">🖨 Cetak {kata.length ? 'hasil cari' : 'semua'} ({tampil.length})</button>
                     </div>
-                    <input type="search" data-pl-cari value={cariInput} onChange={e => { setCariInput(e.target.value); setBatas(30); }} placeholder="🔍 Cari customer atau jenis pesanan…" className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm" />
+                    {periodeAktif && (
+                        <div data-pl-periode className="text-[12.5px] bg-blue-50 border border-blue-100 text-blue-800 rounded-xl px-3 py-2">
+                            📅 Periode <b>{labelPeriode || [periodeBulan && UR_BULAN[Number(periodeBulan) - 1], periodeTahun].filter(Boolean).join(' ')}</b> · harga dari invoice di periode ini.
+                            {nLuarPeriode > 0 && <> <span data-pl-luar={nLuarPeriode}>{nLuarPeriode} customer lain hanya punya invoice di luar periode.</span></>}
+                            {onSemuaPeriode && <> <button type="button" data-pl-semua-periode onClick={onSemuaPeriode} className="font-black underline">Lihat semua tahun</button></>}
+                        </div>
+                    )}
+                    <input type="search" data-pl-cari value={cariInput} onChange={e => ubahCari(e.target.value)} placeholder="🔍 Cari customer atau jenis pesanan…" className="w-full border border-gray-300 rounded-xl px-3 py-2.5 text-sm" />
+                    {kata.length > 0 && tampil.length > 0 && <div data-pl-hasil={tampil.length} className="text-xs text-gray-500 -mt-1">{tampil.length} customer cocok dengan "<b>{cari.trim()}</b>"</div>}
                     {tampil.length === 0 && <div data-pl-kosong className="text-center text-sm text-gray-400 italic py-8 border border-dashed border-gray-200 rounded-xl">{daftar.length ? 'Tidak ada customer yang cocok.' : 'Belum ada invoice dengan harga.'}</div>}
                     {tampil.slice(0, batas).map(c => {
-                        // Hasil cari tunggal terbuka otomatis, tetapi tetap bisa ditutup
-                        const otomatis = tampil.length === 1;
-                        const terbuka = otomatis ? buka !== `tutup:${c.key}` : buka === c.key;
+                        // Hasil cari sedikit (≤ 3) terbuka otomatis, tetapi tetap bisa ditutup
+                        const terbuka = c.key in bukaMap ? bukaMap[c.key] : bukaOtomatis;
                         return (
                             <div key={c.key} data-pl-cust={c.nama} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-                                <button type="button" data-pl-cust-kepala onClick={() => setBuka(otomatis ? (terbuka ? `tutup:${c.key}` : null) : (terbuka ? null : c.key))} className={`w-full flex items-center gap-3 px-4 py-3 text-left ${terbuka ? 'bg-indigo-50' : 'hover:bg-gray-50'}`}>
+                                <button type="button" data-pl-cust-kepala onClick={() => setBukaMap(m => ({ ...m, [c.key]: !terbuka }))} className={`w-full flex items-center gap-3 px-4 py-3 text-left ${terbuka ? 'bg-indigo-50' : 'hover:bg-gray-50'}`}>
                                     <div className="min-w-0 flex-1">
                                         <div className="font-black text-gray-800 break-words">{c.nama}{c.nUbah > 0 && <span data-pl-cust-ubah={c.nUbah} className="ml-1.5 inline-block align-middle whitespace-nowrap text-[11px] font-black rounded-full px-2 py-px bg-amber-50 text-amber-700 border border-amber-200">▲▼ {c.nUbah} harga berubah</span>}</div>
-                                        <div className="text-xs text-gray-500">{c.jenis.length} jenis pesanan · {c.nInv} invoice · terakhir {plBulan(c.terakhir)}</div>
+                                        <div className="text-xs text-gray-500">{c.jenisTotal ? `${c.jenis.length} dari ${c.jenisTotal} jenis cocok` : `${c.jenis.length} jenis pesanan`} · {c.nInv} invoice · terakhir {plBulan(c.terakhir)}</div>
                                     </div>
                                     <span className="text-gray-400 font-black">{terbuka ? '▾' : '▸'}</span>
                                 </button>
                                 {terbuka && (
                                     <div data-pl-isi className="border-t border-gray-200 p-3 sm:p-4 space-y-3">
+                                        {(c.jenisTotal || (semuaJenis[c.key] && c.jenisCocok)) && (
+                                            <div data-pl-jenis-saring className="text-xs text-gray-500 flex flex-wrap items-center gap-x-2">
+                                                {c.jenisTotal ? <>Menampilkan {c.jenis.length} dari {c.jenisTotal} jenis yang cocok.</> : <>Menampilkan semua jenis ({c.jenisCocok} cocok dengan pencarian).</>}
+                                                <button type="button" data-pl-semua-jenis onClick={() => setSemuaJenis(m => ({ ...m, [c.key]: !m[c.key] }))} className="font-black text-blue-700 underline">{c.jenisTotal ? 'Tampilkan semua jenis' : 'Hanya yang cocok'}</button>
+                                            </div>
+                                        )}
                                         {c.jenis.map(j => (
                                             <div key={j.key} data-pl-jenis={j.nama} className="border border-gray-200 rounded-xl overflow-hidden">
                                                 <div className="bg-gray-50 px-3 py-2 font-black text-gray-800 border-b border-gray-200 break-words">{j.nama} <span className="text-xs font-semibold text-gray-400">· terakhir dipesan {plBulan(j.terakhir)}</span></div>
@@ -16521,7 +16548,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     </div>
                     </>
                     }
-                    {activeInvoiceTab === 'pricelist' && <Card><PriceListCustomer invoices={invoices} clients={clients} templates={templates} showToast={showToast} /></Card>}
+                    {activeInvoiceTab === 'pricelist' && <Card><PriceListCustomer invoices={invoices} clients={clients} templates={templates} showToast={showToast} periodeTahun={invTahun} periodeBulan={invBulan} labelPeriode={invLabelPeriode} onSemuaPeriode={() => setInvPeriode('', '')} /></Card>}
                     {activeInvoiceTab === 'marketing' &&
                     <Card><h3 className="text-lg font-bold text-gray-800 mb-1">Laporan Marketing</h3><p data-lm-catatan className="text-xs text-gray-500 mb-3">Total Penjualan termasuk ongkir{canViewKomisi ? '; komisi dihitung dari nilai barang (setelah diskon, tanpa ongkir).' : '.'}</p><div className="overflow-x-auto hidden md:block"><table className="w-full text-sm text-left"><thead className="bg-gray-50"><tr><th className="p-3">Nama Marketing</th><th className="p-3 text-right">Jumlah Invoice</th><th className="p-3 text-right">Total Pcs</th><th className="p-3 text-right">Total Penjualan</th>{canViewKomisi && <th className="p-3 text-right">Nilai Barang (dasar komisi)</th>}{canViewKomisi && <th className="p-3 text-right">Total Komisi</th>}{canViewKomisi && <th className="p-3 text-center">Share Link</th>}</tr></thead><tbody>{commissionRows.map(row => { const emp = safeEmployeeRows.find(e => !e.isDeleted && String(e.name).toLowerCase().trim() === String(row.marketing).toLowerCase().trim()); const hasToken = !!(emp && emp.marketingShareToken); return (<tr key={row.marketing} className="border-t"><td className="p-3 font-bold">{row.marketing}</td><td className="p-3 text-right">{row.invoices}</td><td className="p-3 text-right">{row.pcs}</td><td className="p-3 text-right font-bold">{formatRupiah(row.sales)}</td>{canViewKomisi && <td data-lm-nilai-barang className="p-3 text-right">{formatRupiah(row.barang)}</td>}{canViewKomisi && <td className="p-3 text-right font-bold text-purple-700" data-lm-komisi={row.commission}>{row.marketing === 'Tanpa Marketing' && !row.commission ? <span className="text-gray-400 font-normal" title="Invoice tanpa marketing tidak punya komisi">—</span> : formatRupiah(row.commission)}</td>}{canViewKomisi && <td className="p-3 text-center">{emp && <button onClick={() => { const tok = getOrCreateMktToken(row.marketing); if (tok) setMktShareModal({ marketing: row.marketing, token: tok }); }} className={`text-xs font-bold px-2.5 py-1 rounded ${hasToken ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>{hasToken ? '🔗 Aktif' : '+ Share'}</button>}</td>}</tr>); })}</tbody></table></div><div className="md:hidden divide-y divide-gray-100 -mx-4 sm:-mx-6">{commissionRows.map(row => { const emp = safeEmployeeRows.find(e => !e.isDeleted && String(e.name).toLowerCase().trim() === String(row.marketing).toLowerCase().trim()); const hasToken = !!(emp && emp.marketingShareToken); return (<div key={row.marketing} className="px-4 py-3 flex items-start gap-3"><div className="flex-1 min-w-0"><div className="flex items-center gap-2 flex-wrap mb-0.5"><span className="font-bold text-gray-900 text-sm">{row.marketing}</span></div><div className="text-xs text-gray-500 mt-0.5">{row.invoices} invoice · {row.pcs} pcs</div><div className="text-sm font-black text-blue-700 mt-1">{formatRupiah(row.sales)}</div>{canViewKomisi && <div className="text-xs text-purple-600 font-bold mt-0.5">Komisi: {row.marketing === 'Tanpa Marketing' && !row.commission ? '—' : formatRupiah(row.commission)} <span data-lm-nilai-barang className="font-normal text-gray-500">· dasar {formatRupiah(row.barang)}</span></div>}</div>{canViewKomisi && emp && <button onClick={() => { const tok = getOrCreateMktToken(row.marketing); if (tok) setMktShareModal({ marketing: row.marketing, token: tok }); }} className={`text-xs font-bold px-2.5 py-1 rounded shrink-0 ${hasToken ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>{hasToken ? '🔗 Aktif' : '+ Share'}</button>}</div>); })}</div></Card>
                     }

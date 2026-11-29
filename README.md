@@ -330,6 +330,8 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   atau semua (pilihan dengan/tanpa kolom perubahan).
   Satu invoice yang memuat beberapa harga untuk jenis & ukuran yang sama (mis. beda warna) dihitung 1 harga
   (jumlah pcs terbanyak), harga lainnya tampil sebagai keterangan "juga …", bukan perubahan harga.
+  Mengikuti filter **Periode** menu Invoice (keterangan + tombol "Lihat semua tahun"); pencarian menampilkan hanya
+  jenis yang cocok (nama customer cocok → semua jenis), tombol "Tampilkan semua jenis", hasil ≤ 3 terbuka otomatis.
 - **Sumber dana pembayaran gaji (Laporan Kinerja)**: Riwayat Pembayaran rekap memakai kolom **Sumber dana**
   (`operasionalKaryawanId` → "👤 Dana <nama>", kosong → "🏦 Kas perusahaan") + ringkasan "Dibayar dari"; daftar rekap
   memberi tanda bila ada pembayaran dari dana karyawan. Hanya tampilan.
