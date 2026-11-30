@@ -322,6 +322,13 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   - Catatan **"Selisih kas"** lama (`sumberPosisi`) di menu Biaya jadi biaya biasa (bisa diedit/dihapus), tetap hanya
     terlihat oleh akun yang punya akses Laporan Keuangan.
   - Data scan absensi tidak lagi diunduh hanya karena akses Laporan Keuangan.
+- **Daftar harga** (`DaftarHargaPanel` / `susunDaftarHarga` / `htmlDaftarHarga`, hanya membaca data): tab **💲 Harga
+  Bahan** di Pembelian Bahan (item nota; nama baku dari "Samakan nama bahan", per nama+kode+satuan, satuan dirapikan
+  `normBahanUnit`) dan tab **💲 Daftar Harga** di Biaya (item biaya keluar per uraian+satuan, tanpa selisih kas; bawaan
+  hanya yang dibeli ≥ 2 kali & bukan satuan "kali"). Per baris: harga terakhir, naik/turun vs pembelian sebelumnya (boleh
+  di luar periode), vendor & tanggal terakhir; rincian: riwayat harga, perbandingan vendor (TERMURAH hanya bila benar-benar
+  lebih murah), terendah/tertinggi/rata-rata. Filter cari/vendor (kategori di Biaya)/periode/status/urut; cetak A4
+  **Ringkas** / **Lengkap** (maks. 6 riwayat per bahan) & **Salin WA** mengikuti filter. Ejaan nama = yang paling sering.
 - **Kategori Biaya** (`PilihKategoriBiaya`): satu kotak dropdown + bisa ketik sendiri (pengganti deretan tombol).
   Daftar: **Sering dipakai** (kategori yang pernah dipakai pada jenis yang sama, beda huruf besar/spasi digabung, ejaan
   terbanyak, maks. 12, tanpa catatan selisih kas) lalu **Pilihan lain** (daftar bawaan). Ketik untuk mencari; nama baru
