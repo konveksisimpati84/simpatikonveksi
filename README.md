@@ -329,6 +329,11 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   di luar periode), vendor & tanggal terakhir; rincian: riwayat harga, perbandingan vendor (TERMURAH hanya bila benar-benar
   lebih murah), terendah/tertinggi/rata-rata. Filter cari/vendor (kategori di Biaya)/periode/status/urut; cetak A4
   **Ringkas** / **Lengkap** (maks. 6 riwayat per bahan) & **Salin WA** mengikuti filter. Ejaan nama = yang paling sering.
+- **Riwayat isian Biaya** (`IsiRiwayat`, `cariMirip`): kolom **Uraian item** & **Penerima/Pembayar** menampilkan isian
+  yang pernah dipakai (dari data biaya, per jenis Keluar/Masuk, tanpa selisih kas; beda huruf besar/spasi digabung, ejaan
+  tersering; maks. 8, tersering di atas). Memilih item mengisi nama baku + satuan (bila masih "pcs"/kosong) + harga
+  terakhir (bila harga belum diisi). Peringatan **"Sudah ada: … — pakai ini?"** bila yang diketik hanya beda huruf
+  besar/spasi atau salah 1–2 huruf (≥ 4 / ≥ 8 huruf) dari isian yang ada, termasuk ejaan salah lama yang jarang dipakai.
 - **Kategori Biaya** (`PilihKategoriBiaya`): satu kotak dropdown + bisa ketik sendiri (pengganti deretan tombol).
   Daftar: **Sering dipakai** (kategori yang pernah dipakai pada jenis yang sama, beda huruf besar/spasi digabung, ejaan
   terbanyak, maks. 12, tanpa catatan selisih kas) lalu **Pilihan lain** (daftar bawaan). Ketik untuk mencari; nama baru

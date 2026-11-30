@@ -1927,6 +1927,73 @@
             });
             return [...peta.values()];
         };
+        // ===== Isian dengan riwayat (Uraian item & Penerima di form Biaya) =====
+        const rapikanTeks = (v) => String(v || '').trim().replace(/\s+/g, ' ');
+        // Jarak ketik (Levenshtein) dengan batas: > batas dianggap tidak mirip (cepat untuk daftar panjang)
+        const jarakKetik = (a, b, batas = 2) => {
+            if (Math.abs(a.length - b.length) > batas) return batas + 1;
+            let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+            for (let i = 1; i <= a.length; i++) {
+                const cur = [i]; let minBaris = i;
+                for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (cur[j] < minBaris) minBaris = cur[j]; }
+                if (minBaris > batas) return batas + 1;
+                prev = cur;
+            }
+            return prev[b.length];
+        };
+        // Saran mirip untuk teks yang diketik: beda huruf besar/spasi, atau salah 1–2 huruf (teks ≥ 4 / ≥ 8 huruf)
+        const cariMirip = (teks, saran) => {
+            const t = rapikanTeks(teks); if (t.length < 3) return null;
+            const tl = t.toLowerCase();
+            const persis = saran.find(s => s.teks === t) || null;
+            const batas = tl.length >= 8 ? 2 : tl.length >= 4 ? 1 : 0;
+            let best = null;
+            saran.forEach(s => {
+                if (s === persis) return;
+                const sl = s.teks.toLowerCase();
+                const dekat = sl === tl || (batas > 0 && jarakKetik(tl, sl, batas) <= batas);
+                if (dekat && (!best || s.n > best.n)) best = s;
+            });
+            if (!best) return null;
+            // Sudah sama persis dengan ejaan yang ada: hanya disarankan bila ejaan lain jauh lebih sering dipakai
+            if (persis && !(best.n >= 2 && best.n >= persis.n * 2)) return null;
+            return best;
+        };
+        // saran: [{ teks, sub, n, data }] urut tersering. onPilih(saran) saat dipilih; onChange(teks) saat diketik.
+        const IsiRiwayat = ({ value = '', onChange, onPilih, saran = [], placeholder = '', className = '', dataNama = 'isi', judul = 'Pernah diinput' }) => {
+            const [buka, setBuka] = React.useState(false);
+            const tutupRef = React.useRef(null);
+            const q = rapikanTeks(value).toLowerCase();
+            const cocok = (q ? saran.filter(s => s.teks.toLowerCase().includes(q) && s.teks.toLowerCase() !== q) : saran).slice(0, 8);
+            const mirip = !buka ? cariMirip(value, saran) : null;
+            const pilih = (s) => { clearTimeout(tutupRef.current); onPilih(s); setBuka(false); };
+            return (
+                <div data-riwayat={dataNama}>
+                    <input data-riwayat-in={dataNama} className={className} placeholder={placeholder} autoComplete="off" value={value}
+                        onFocus={() => { clearTimeout(tutupRef.current); setBuka(true); }}
+                        onChange={e => { onChange(e.target.value); setBuka(true); }}
+                        onKeyDown={e => { if (e.key === 'Escape') setBuka(false); else if (e.key === 'Enter' && buka && cocok.length) { e.preventDefault(); setBuka(false); } }}
+                        onBlur={() => { tutupRef.current = setTimeout(() => setBuka(false), 180); }} />
+                    {buka && cocok.length > 0 && (
+                        <div data-riwayat-daftar={dataNama} className="mt-1 border border-gray-200 rounded-lg bg-white shadow-sm max-h-56 overflow-y-auto text-xs text-left" onMouseDown={e => e.preventDefault()}>
+                            <div className="px-3 py-1 text-[10px] font-black tracking-widest text-gray-400 bg-gray-50">{judul.toUpperCase()}</div>
+                            {cocok.map(s => (
+                                <div key={s.teks} data-riwayat-opsi={s.teks} onClick={() => pilih(s)} className="px-3 py-1.5 border-t border-gray-50 hover:bg-blue-50 cursor-pointer flex justify-between gap-2">
+                                    <span className="min-w-0 break-words"><b className="text-gray-800">{s.teks}</b>{s.sub ? <span className="text-gray-500"> · {s.sub}</span> : null}</span>
+                                    <span className="text-gray-400 shrink-0">{s.n}×</span>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {mirip && (
+                        <div data-riwayat-mirip={dataNama} className="mt-1 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 flex flex-wrap items-center gap-1.5">
+                            <span>Sudah ada: <b>{mirip.teks}</b> — pakai ini?</span>
+                            <button type="button" data-riwayat-pakai={dataNama} onClick={() => pilih(mirip)} className="rounded-md bg-white border border-amber-300 px-2 py-0.5 font-bold">Pakai</button>
+                        </div>
+                    )}
+                </div>
+            );
+        };
         // Kotak Kategori Biaya: dropdown (sering dipakai + pilihan lain) dan tetap bisa ketik sendiri
         const PilihKategoriBiaya = ({ value = '', onChange, tetap = [], riwayat = [], aksen = 'red' }) => {
             const [buka, setBuka] = React.useState(false);
@@ -13619,6 +13686,39 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             // Catatan "Selisih kas" (dulu dibuat dari Cocokkan saldo Posisi Uang) hanya terlihat oleh akun yang punya akses Laporan Keuangan
             const allExpenses = (expenses || []).filter(isVisibleRecord).filter(item => lihatSelisihKas || !item.sumberPosisi);
             // Tab "Daftar Harga": harga per satuan item biaya keluar (tanpa catatan selisih kas), per uraian + satuan
+            // Riwayat isian form Biaya (dari data yang sudah ada, per jenis Keluar/Masuk, tanpa selisih kas): tersering di atas.
+            // Beda huruf besar/spasi digabung; ejaan yang ditampilkan = yang paling sering (sama banyak: berhuruf besar, lalu terbaru).
+            const riwayatForm = React.useMemo(() => {
+                const keluar = form.type !== 'Uang Masuk';
+                const item = new Map(), pihak = new Map();
+                const tambahEjaan = (x, t) => { x.n++; x.ejaan.set(t, (x.ejaan.get(t) || 0) + 1); };
+                const pilihEjaan = (x) => [...x.ejaan.entries()].sort((a, b) => b[1] - a[1] || (b[0] !== b[0].toLowerCase()) - (a[0] !== a[0].toLowerCase()))[0][0];
+                allExpenses.forEach(e => {
+                    if (e.sumberPosisi || (e.type === 'Uang Masuk') === keluar) return;
+                    const urut = `${String(e.date || '')}|${waktuDariIdGen(e.id) || ''}`;
+                    safeArray(e.items).forEach(it => {
+                        const t = rapikanTeks(it && it.desc); if (!t) return;
+                        const k = t.toLowerCase();
+                        const x = item.get(k) || { n: 0, ejaan: new Map(), urut: '', unit: '', price: 0 };
+                        tambahEjaan(x, t);
+                        if (urut >= x.urut) { x.urut = urut; x.unit = rapikanTeks(it.unit); x.price = safeMoney(it.price); }
+                        item.set(k, x);
+                    });
+                    const pt = rapikanTeks(e.party);
+                    if (pt) { const k = pt.toLowerCase(); const x = pihak.get(k) || { n: 0, ejaan: new Map(), urut: '', kategori: '' }; tambahEjaan(x, pt); if (urut >= x.urut) { x.urut = urut; x.kategori = rapikanTeks(e.category); } pihak.set(k, x); }
+                });
+                const urutkan = (a, b) => b.n - a.n || String(b.urut).localeCompare(String(a.urut));
+                return {
+                    item: [...item.values()].sort(urutkan).map(x => ({ teks: pilihEjaan(x), sub: [x.unit, x.price > 0 ? formatRupiah(x.price) : ''].filter(Boolean).join(' · '), n: x.n, data: { unit: x.unit, price: x.price } })),
+                    pihak: [...pihak.values()].sort(urutkan).map(x => ({ teks: pilihEjaan(x), sub: x.kategori, n: x.n, data: {} })),
+                };
+            }, [expenses, lihatSelisihKas, form.type]);
+            // Pilih item dari riwayat: nama baku + satuan (bila masih bawaan/kosong) + harga terakhir (bila harga belum diisi)
+            const pilihItemRiwayat = (idx, sar) => setForm(prev => ({ ...prev, items: prev.items.map((it, i) => {
+                if (i !== idx) return it;
+                const unitKosong = !rapikanTeks(it.unit) || rapikanTeks(it.unit).toLowerCase() === 'pcs';
+                return { ...it, desc: sar.teks, ...(unitKosong && sar.data.unit ? { unit: sar.data.unit } : {}), ...(!(safeMoney(it.price) > 0) && sar.data.price > 0 ? { price: String(sar.data.price) } : {}) };
+            }) }));
             const entriHargaBiaya = React.useMemo(() => {
                 if (biayaSubTab !== 'harga') return [];
                 const out = [];
@@ -14024,7 +14124,6 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     </div>
                     {(() => {
                         const isKeluar = form.type === 'Uang Keluar';
-                        const partyOptions = [...new Set(allExpenses.map(e => e.party).filter(Boolean))].sort();
                         const categoryChips = isKeluar
                             ? ['Listrik','Air','Sewa Tempat','ATK','Makan & Minum','BBM','Telepon','Internet','Pengiriman','Lainnya']
                             : ['Penjualan','Piutang Cair','Modal Masuk','Refund','Lainnya'];
@@ -14087,8 +14186,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     </div>
                                     <div className="col-span-2">
                                         <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">{isKeluar ? 'Kepada (Penerima)' : 'Dari (Pembayar)'} <span className="normal-case font-normal text-gray-300">· opsional</span></label>
-                                        <datalist id="biaya-party-list">{partyOptions.map(p => <option key={p} value={p} />)}</datalist>
-                                        <input list="biaya-party-list" className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none transition" placeholder={isKeluar ? 'Cth: PLN, Toko Bangunan Maju...' : 'Cth: Nama pelanggan, mitra...'} value={form.party} onChange={e => setForm({ ...form, party: e.target.value })} />
+                                        <IsiRiwayat dataNama="penerima" judul={isKeluar ? 'Penerima yang pernah diinput' : 'Pembayar yang pernah diinput'} className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none transition" placeholder={isKeluar ? 'Cth: PLN, Toko Bangunan Maju...' : 'Cth: Nama pelanggan, mitra...'} value={form.party || ''} onChange={v => setForm(f => ({ ...f, party: v }))} saran={riwayatForm.pihak} onPilih={sar => setForm(f => ({ ...f, party: sar.teks }))} />
                                     </div>
                                 </div>
 
@@ -14142,7 +14240,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                             <tbody>
                                                 {form.items.map((it, idx) => (<React.Fragment key={it.id}>
                                                     <tr className="border-t border-gray-100 hover:bg-gray-50 transition-colors">
-                                                        <td className="px-2 py-1.5"><input className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:ring-1 focus:ring-blue-300 outline-none" placeholder="Uraian item" value={it.desc} onChange={e => updateItem(idx, 'desc', e.target.value)} /></td>
+                                                        <td className="px-2 py-1.5 align-top"><IsiRiwayat dataNama={`item-${idx}`} judul="Item yang pernah diinput" className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:ring-1 focus:ring-blue-300 outline-none" placeholder="Uraian item" value={it.desc || ''} onChange={v => updateItem(idx, 'desc', v)} saran={riwayatForm.item} onPilih={sar => pilihItemRiwayat(idx, sar)} /></td>
                                                         <td className="px-1 py-1.5"><input type="number" min="0" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm text-center focus:ring-1 focus:ring-blue-300 outline-none" value={it.qty} onChange={e => updateItem(idx, 'qty', e.target.value)} /></td>
                                                         <td className="px-1 py-1.5"><input className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm text-center focus:ring-1 focus:ring-blue-300 outline-none" placeholder="pcs" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)} /></td>
                                                         <td className="px-1 py-1.5"><input type="number" min="0" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm text-right focus:ring-1 focus:ring-blue-300 outline-none" placeholder="0" value={it.price} onChange={e => updateItem(idx, 'price', e.target.value)} /></td>
@@ -14167,7 +14265,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                             <div key={it.id} className="px-3 py-3 space-y-2">
                                                 <div className="flex items-center gap-2">
                                                     <span className="text-[11px] font-bold text-gray-400 w-5 shrink-0">{idx + 1}.</span>
-                                                    <input className="flex-1 min-w-0 px-2.5 py-2 border border-gray-200 rounded-lg text-sm focus:ring-1 focus:ring-blue-300 outline-none" placeholder="Uraian item" value={it.desc} onChange={e => updateItem(idx, 'desc', e.target.value)} />
+                                                    <div className="flex-1 min-w-0"><IsiRiwayat dataNama={`item-hp-${idx}`} judul="Item yang pernah diinput" className="w-full px-2.5 py-2 border border-gray-200 rounded-lg text-sm focus:ring-1 focus:ring-blue-300 outline-none" placeholder="Uraian item" value={it.desc || ''} onChange={v => updateItem(idx, 'desc', v)} saran={riwayatForm.item} onPilih={sar => pilihItemRiwayat(idx, sar)} /></div>
                                                     <button type="button" onClick={() => removeItem(idx)} disabled={form.items.length <= 1} className="text-red-300 hover:text-red-500 font-black text-base leading-none disabled:opacity-20 transition-colors shrink-0" title="Hapus item">✕</button>
                                                 </div>
                                                 <div className="grid grid-cols-3 gap-2 pl-7">
