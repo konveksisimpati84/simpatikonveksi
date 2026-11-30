@@ -310,6 +310,12 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   tengah (geser peta / ketuk), nama jalan di bawah pin (Photon reverse), layar penuh di HP; kotak cari & kolom nama
   menerima koordinat / link Google Maps panjang (`bacaKoordinat`; tanda minus yang terlupa dibetulkan, link pendek
   `maps.app.goo.gl` tidak bisa dibaca browser → diminta salin angkanya).
+  **Catatan tugas per tujuan** (`rute.tujuan[i].catatan`, maks. 200 huruf): diisi lewat "＋ catatan" di form, ikut di pesan
+  WA, struk, pencarian, ↻ Ulangi, dan bisa diubah lewat ✏️ Edit (tujuan/titik/km tidak berubah). Link driver menampilkan
+  kotak **📋 Tugas di …** untuk tujuan yang sedang dituju; tulisan foto netral "📷 Foto bukti di …" (barang diserahkan /
+  diambil / nota). Tombol 🧭 rute memakai koordinat persis; rute lama tanpa titik memakai titik Daftar Lokasi / gudang bernama
+  sama (`lengkapiTitikTarif`), bila tetap tidak ada → peringatan "Titik … belum diatur". Driver & Tarif: tanda
+  **⚠️ belum ada titik** + **📍 Beri titik** (tersimpan di tarif & Daftar Lokasi).
 - **Pengaman link share**: semua kode link baru dibuat acak & panjang (tidak bisa ditebak). Link Tracking Instansi memakai
   kode `#customer-tracking=TI-…` (disimpan di baris `app_data` **`trackingLinks`**); link lama yang berisi nama sekolah
   tidak berlaku lagi. Tombol **🔄 Ganti link** (Tracking Instansi, invoice, marketing, investor, bagi hasil promosi,
