@@ -293,6 +293,23 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   Driver & Tarif memakai Google; bila kode kosong/ditolak/kuota habis otomatis kembali ke OpenStreetMap (gratis). Di Google
   Cloud aktifkan Maps JavaScript API, Places API (New), Routes API; batasi kode ke `https://konveksisimpati.com/*`.
   Link driver punya tombol **🧭 Rute ke ambil / tujuan** (link Google Maps biasa, tanpa kode & kuota).
+- **SIJEK — ketik lokasi (gaya Gojek) & beberapa tujuan**: form Pengiriman punya 2 mode (diingat per perangkat,
+  `localStorage` `simpati_sijek_mode`): **📍 Ketik lokasi** (bawaan) dan **📋 Rute tersimpan** (cara lama, tidak berubah).
+  Ketik lokasi: Dari = titik gudang (`ekspedisiTitikAwal`), Ke = layar "Mau ke mana?" (`CariLokasiPanel`: lokasi tersimpan,
+  hasil peta, pilih lewat peta, tempel koordinat), **＋ Tambah tujuan**, **↩ Kembali ke gudang**; km tiap ruas dihitung
+  otomatis satu per satu (bisa diubah manual, ↺ kembali ke peta). Ongkir = max(km total × tarif, minimum — sekali) +
+  *tambahan per tujuan* × (jumlah tujuan − 1). Trip menyimpan `rute: { dari, tujuan:[{nama,lat,lng,km}], balik, kmBalik }`,
+  `distance` = km total, `tarifId` = tarif per km; trip lama tanpa `rute` tetap dibaca seperti biasa (`teksRuteTrip`).
+  Data baru disimpan di baris **`driverTarifs`** sebagai catatan ber-`jenis` (tarif rute lama tanpa `jenis`):
+  `umum` (tarif per km: nama, pricePerKm, minPrice, tambahTujuan — dikelola di Driver & Tarif), `lokasi` (Daftar Lokasi;
+  `sembunyi: true` = dihapus dari daftar) dan `jarak` (jarak jalan tersimpan per pasangan titik, id `JRK-lat,lng>lat,lng`;
+  km manual tidak disimpan). Tab **📍 Lokasi** (Admin): nama dari tarif lama ikut tampil (⚠️ belum ada titik → Beri titik),
+  ubah nama/titik, hapus dari daftar — trip lama tidak berubah. Link driver: langkah **📍 Sampai di …** per tujuan (foto +
+  jam), status "x/n tujuan", tombol rute ke tujuan berikutnya & **🗺️ seluruh rute** (Google Maps waypoints); pesan WA
+  berisi daftar tujuan + link peta. Rekap gaji tetap menghitung 1 trip. **Pilih di peta** (`PetaPilihTitik`): pin tetap di
+  tengah (geser peta / ketuk), nama jalan di bawah pin (Photon reverse), layar penuh di HP; kotak cari & kolom nama
+  menerima koordinat / link Google Maps panjang (`bacaKoordinat`; tanda minus yang terlupa dibetulkan, link pendek
+  `maps.app.goo.gl` tidak bisa dibaca browser → diminta salin angkanya).
 - **Pengaman link share**: semua kode link baru dibuat acak & panjang (tidak bisa ditebak). Link Tracking Instansi memakai
   kode `#customer-tracking=TI-…` (disimpan di baris `app_data` **`trackingLinks`**); link lama yang berisi nama sekolah
   tidak berlaku lagi. Tombol **🔄 Ganti link** (Tracking Instansi, invoice, marketing, investor, bagi hasil promosi,

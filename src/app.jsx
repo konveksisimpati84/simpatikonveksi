@@ -28414,7 +28414,40 @@ ${getRekapShareLink(rekap)}
             selesai: { tombol: '✅ Selesai', catat: 'Selesai diantar', ikon: 'Selesai', foto: true, label: 'Foto bukti barang sampai' },
             tolak: { catat: 'Ditolak driver' },
         };
-        const drvUrutan = (trx) => trx?.tripType === 'pp' ? ['berangkat', 'ambil', 'sampai', 'ambil2', 'selesai'] : ['berangkat', 'ambil', 'selesai'];
+        // Beberapa tujuan (ketik lokasi): Berangkat → Ambil → Sampai tujuan 1 … → Selesai (tujuan terakhir / kembali ke gudang)
+        const drvUrutan = (trx) => {
+            if (multiTujuan(trx)) {
+                const r = trx.rute;
+                const antara = r.balik ? r.tujuan.length : r.tujuan.length - 1;
+                return ['berangkat', 'ambil', ...Array.from({ length: antara }, (_, i) => `t${i}`), 'selesai'];
+            }
+            return trx?.tripType === 'pp' ? ['berangkat', 'ambil', 'sampai', 'ambil2', 'selesai'] : ['berangkat', 'ambil', 'selesai'];
+        };
+        // Info langkah (tombol, catatan, wajib foto) — langkah tujuan memakai nama tempatnya
+        const drvInfo = (trx, kode) => {
+            if (multiTujuan(trx)) {
+                const r = trx.rute, n = r.tujuan.length;
+                const m = /^t(\d+)$/.exec(String(kode || ''));
+                if (m) {
+                    const i = Number(m[1]); const nm = (r.tujuan[i] && r.tujuan[i].nama) || `tujuan ${i + 1}`;
+                    return { tombol: `📍 Sampai di ${nm}`, catat: `Sampai: ${nm}`, foto: true, label: `Foto bukti barang sampai di ${nm}`, singkat: `Tujuan ${i + 1}`, tujuan: i };
+                }
+                if (kode === 'selesai') {
+                    if (r.balik) return { tombol: '✅ Sudah kembali di gudang', catat: 'Kembali di gudang', foto: true, label: 'Foto bukti sudah kembali di konveksi', singkat: 'Kembali', kembali: true };
+                    const nm = (r.tujuan[n - 1] && r.tujuan[n - 1].nama) || `tujuan ${n}`;
+                    return { tombol: `✅ Sampai di ${nm} (selesai)`, catat: `Sampai: ${nm} (selesai)`, foto: true, label: `Foto bukti barang sampai di ${nm}`, singkat: `Tujuan ${n}`, tujuan: n - 1 };
+                }
+            }
+            return { ...(DRV_LANGKAH_INFO[kode] || {}), singkat: DRV_LABEL_SINGKAT[kode] || '' };
+        };
+        // Jumlah tujuan yang sudah dicapai pada tahap tertentu (trip beberapa tujuan)
+        const drvTujuanSelesai = (trx, tahap) => {
+            const r = ruteTrip(trx); if (!r) return 0;
+            const urut = drvUrutan(trx);
+            let n = 0;
+            urut.slice(0, Math.max(0, tahap)).forEach(kd => { const inf = drvInfo(trx, kd); if (inf.tujuan !== undefined) n++; });
+            return Math.min(r.tujuan.length, n);
+        };
         const drvStatusDariTahap = (tahap, n) => tahap <= 0 ? 'Menunggu' : tahap === 1 ? 'Menuju Lokasi' : tahap >= n ? 'Terkirim' : 'Dalam Perjalanan';
         const drvTahapDariStatus = (status, n) => status === 'Menuju Lokasi' ? 1 : status === 'Dalam Perjalanan' ? 2 : status === 'Terkirim' ? n : 0;
         // Waktu yang pasti lebih baru dari semua waktu yang diberikan (jam HP driver & admin bisa berbeda)
@@ -28455,7 +28488,11 @@ ${getRekapShareLink(rekap)}
             if (status === 'Terkirim') return akhir.k === 'selesai' ? `Selesai ${drvJam(akhir.at)}` : '';
             if (status === 'Menunggu') return '';
             const n = drvUrutan(trx).length;
-            const teks = akhir.kosong ? 'Pulang tanpa barang' : (DRV_LANGKAH_INFO[akhir.k]?.catat || '');
+            const teks = akhir.kosong ? 'Pulang tanpa barang' : (drvInfo(trx, akhir.k).catat || '');
+            if (multiTujuan(trx) && status === 'Dalam Perjalanan') {
+                const tahap = Number(trx.drvTahap) >= 2 ? Number(trx.drvTahap) : 2;
+                return `${drvTujuanSelesai(trx, tahap)}/${trx.rute.tujuan.length} tujuan · ${teks} ${drvJam(akhir.at)}`;
+            }
             if (trx.tripType === 'pp' && status === 'Dalam Perjalanan') {
                 const tahap = Number(trx.drvTahap) >= 2 ? Number(trx.drvTahap) : 2;
                 return `Langkah ${tahap + 1} dari ${n} · ${tahap >= 3 ? 'pulang' : 'menuju tujuan'} · ${teks.toLowerCase()} ${drvJam(akhir.at)}`;
@@ -28563,7 +28600,7 @@ ${getRekapShareLink(rekap)}
 
         const DrvFotoModal = ({ trx, rute, onClose }) => {
             const foto = safeArray(trx?.drvLangkah).filter(l => l && l.foto);
-            const judulFoto = (l) => l.kosong ? 'Pulang tanpa barang' : (DRV_LANGKAH_INFO[l.k]?.catat || l.k);
+            const judulFoto = (l) => l.kosong ? 'Pulang tanpa barang' : (drvInfo(trx, l.k).catat || l.k);
             // Foto disiapkan sebagai file saat jendela dibuka, agar "Bagikan" di HP langsung jalan saat ditekan
             const [files, setFiles] = React.useState([]);
             const [pesan, setPesan] = React.useState('');
@@ -28617,7 +28654,7 @@ ${getRekapShareLink(rekap)}
                             {foto.length === 0 && <p className="text-sm text-gray-500 italic">Belum ada foto.</p>}
                             {foto.map((l, i) => (
                                 <div key={i} data-drv-foto-item={i}>
-                                    <StoredImg src={l.foto} alt={DRV_LANGKAH_INFO[l.k]?.catat || 'foto'} className="w-full max-h-[60vh] object-contain rounded-lg bg-gray-100" placeholderClassName="w-full h-48 rounded-lg" />
+                                    <StoredImg src={l.foto} alt={drvInfo(trx, l.k).catat || 'foto'} className="w-full max-h-[60vh] object-contain rounded-lg bg-gray-100" placeholderClassName="w-full h-48 rounded-lg" />
                                     <p className="text-xs text-gray-700 mt-1.5"><b>{judulFoto(l)}</b> · {drvJam(l.at)}</p>
                                     {siap && !files[i] && <p className="text-xs text-red-600 mt-1">Foto belum bisa dimuat (cek sinyal), tutup lalu buka lagi.</p>}
                                     <div className="flex gap-2 mt-2">
@@ -29592,7 +29629,7 @@ ${getRekapShareLink(rekap)}
             const apr = safeMoney(rekap.apresiasi);
             const tipsTot = safeMoney(rekap.totalTips);
             const nama = rekap.driverName || driver?.name || 'Driver';
-            const rows = safeArray(trips).map(t => { const trf = safeArray(tarifs).find(x => x && x.id === t.tarifId); const rute = trf ? `${trf.from} → ${trf.to}` : '-'; const tp = tipsTripDiRekap(rekap, t); return `<div class="item-row"><span><b>${escapeHtmlText(rute)}</b><small>${escapeHtmlText(t.date || '')}${t.tripType === 'pp' ? ' &bull; PP' : ''}${t.note ? ' &bull; ' + escapeHtmlText(t.note) : ''}</small>${tp > 0 ? `<small style="font-weight:bold">+ tip ${formatRupiah(tp)}${t.tipsNote ? ' &bull; ' + escapeHtmlText(t.tipsNote) : ''}</small>` : ''}</span><span>${formatRupiah(safeMoney(t.ongkir))}</span></div>`; }).join('');
+            const rows = safeArray(trips).map(t => { const rute = teksRuteTrip(t, tarifs); const tp = tipsTripDiRekap(rekap, t); return `<div class="item-row"><span><b>${escapeHtmlText(rute)}</b><small>${escapeHtmlText(t.date || '')}${t.tripType === 'pp' ? ' &bull; PP' : ''}${t.note ? ' &bull; ' + escapeHtmlText(t.note) : ''}</small>${tp > 0 ? `<small style="font-weight:bold">+ tip ${formatRupiah(tp)}${t.tipsNote ? ' &bull; ' + escapeHtmlText(t.tipsNote) : ''}</small>` : ''}</span><span>${formatRupiah(safeMoney(t.ongkir))}</span></div>`; }).join('');
             const judul = namaFileCetak('SGD', nama, per ? labelRentangStruk(per.dari, per.sampai) : fmtTglStruk(rekap.tanggalRekap));
             return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${escapeHtmlText(judul)}</title><style>${STRUK_CSS}</style></head><body><div class="receipt">
                 ${kepalaStruk(tpl, 'REKAP GAJI DRIVER')}
@@ -29869,6 +29906,86 @@ ${getRekapShareLink(rekap)}
             return tujuan ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(tujuan)}&travelmode=driving` : '';
         };
 
+        // ===== SIJEK: lokasi, beberapa tujuan, jarak tersimpan =====
+        // Disimpan di data driverTarifs sebagai catatan ber-"jenis" (tarif rute lama tidak punya jenis):
+        //   'umum'   → tarif per km untuk input "ketik lokasi" { nama, pricePerKm, minPrice, tambahTujuan }
+        //   'lokasi' → Daftar Lokasi { nama, lat, lng, sembunyi }
+        //   'jarak'  → jarak jalan tersimpan antar-titik { a, b, km, menit, sumber } (id tetap per pasangan titik)
+        const jenisTarif = (t) => (t && t.jenis) ? String(t.jenis) : '';
+        const kunciTitik = (p) => `${Number(p.lat).toFixed(5)},${Number(p.lng).toFixed(5)}`;
+        const idJarakTitik = (a, b) => `JRK-${kunciTitik(a)}>${kunciTitik(b)}`;
+        const bulatKm = (n) => Math.round(Number(n) * 10) / 10;
+        const jarakLurusKm = (a, b) => {
+            const r = (x) => Number(x) * Math.PI / 180;
+            const h = Math.sin((r(b.lat) - r(a.lat)) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin((r(b.lng) - r(a.lng)) / 2) ** 2;
+            return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+        };
+        // Baca koordinat yang ditempel: "-7.2504, 112.7688", "7°14'22.4\"S 112°44'43.2\"E", atau link Google Maps
+        // versi panjang (@lat,lng / !3dlat!4dlng / q=lat,lng). Link pendek (maps.app.goo.gl) tidak bisa dibaca browser.
+        // Tanda minus yang terlupa dibetulkan bila titik tanpa minus jauh sekali (mis. di laut) dan versi minusnya dekat.
+        // Hasil: null (bukan koordinat) | { pendek: true } | { lat, lng, minus: bool }
+        const bacaKoordinat = (teks, pusat) => {
+            const s = String(teks || '').trim();
+            if (!s) return null;
+            if (/(^|\/\/|\.)(maps\.app\.goo\.gl|goo\.gl\/maps)/i.test(s)) return { pendek: true };
+            let lat = NaN, lng = NaN;
+            const dms = s.match(/(\d{1,2})°\s*(\d{1,2})['′]\s*([\d.]+)\s*(?:"|″|'')?\s*([NS])[\s,]+(\d{1,3})°\s*(\d{1,2})['′]\s*([\d.]+)\s*(?:"|″|'')?\s*([EW])/i);
+            if (dms) {
+                lat = (Number(dms[1]) + Number(dms[2]) / 60 + Number(dms[3]) / 3600) * (/s/i.test(dms[4]) ? -1 : 1);
+                lng = (Number(dms[5]) + Number(dms[6]) / 60 + Number(dms[7]) / 3600) * (/w/i.test(dms[8]) ? -1 : 1);
+            } else {
+                const pola = [/@(-?\d{1,3}\.\d+),\s*(-?\d{1,3}\.\d+)/, /!3d(-?\d{1,3}\.\d+)!4d(-?\d{1,3}\.\d+)/,
+                    /[?&](?:q|ll|query|destination|center)=(-?\d{1,3}\.\d+)\s*(?:,|%2C)\s*(-?\d{1,3}\.\d+)/i,
+                    /^\(?\s*(-?\d{1,3}\.\d{3,})\s*[,;\s]\s*(-?\d{1,3}\.\d{3,})\s*\)?$/];
+                for (const p of pola) { const m = s.match(p); if (m) { lat = Number(m[1]); lng = Number(m[2]); break; } }
+            }
+            if (!isFinite(lat) || !isFinite(lng)) return null;
+            if (Math.abs(lat) > 90 && Math.abs(lng) <= 90) { const x = lat; lat = lng; lng = x; }
+            if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+            const p = titikValid(pusat) ? { lat: Number(pusat.lat), lng: Number(pusat.lng) } : OSM_PUSAT_DEFAULT;
+            let minus = false;
+            if (lat > 0 && jarakLurusKm({ lat, lng }, p) > 300 && jarakLurusKm({ lat: -lat, lng }, p) <= 300) { lat = -lat; minus = true; }
+            return { lat, lng, minus };
+        };
+        // Trip "ketik lokasi": trx.rute = { dari: {nama,lat,lng}, tujuan: [{nama,lat,lng,km}], balik, kmBalik }
+        const ruteTrip = (trx) => (trx && trx.rute && Array.isArray(trx.rute.tujuan) && trx.rute.tujuan.length) ? trx.rute : null;
+        const multiTujuan = (trx) => { const r = ruteTrip(trx); return !!r && (r.tujuan.length > 1 || !!r.balik); };
+        const teksRuteTrip = (trx, tarifs) => {
+            const r = ruteTrip(trx);
+            if (r) return [r.dari && r.dari.nama ? r.dari.nama : 'Gudang', ...r.tujuan.map(x => (x && x.nama) || '?')].join(' → ') + (r.balik ? ' → ↩ kembali' : '');
+            const trf = safeArray(tarifs).find(x => x && x.id === trx?.tarifId);
+            return trf ? `${trf.from} → ${trf.to}` : '-';
+        };
+        // Ongkir trip ketik lokasi: max(km × tarif, minimum) + tambahan untuk tiap tujuan setelah yang pertama
+        const hitungOngkirLokasi = (tarif, km, nTujuan) => {
+            if (!tarif) return 0;
+            const dasar = Math.max(safeMoney(km) * safeMoney(tarif.pricePerKm), safeMoney(tarif.minPrice));
+            return Math.round(dasar + Math.max(0, (Number(nTujuan) || 1) - 1) * safeMoney(tarif.tambahTujuan));
+        };
+        // Link Google Maps semua tujuan berurutan (asal → tujuan 1 → … → tujuan akhir / kembali)
+        const linkRuteGoogleMulti = (r) => {
+            if (!r) return '';
+            const tk = (p) => titikValid(p) ? `${Number(p.lat)},${Number(p.lng)}` : String(p && p.nama || '').trim();
+            const urut = [...safeArray(r.tujuan), ...(r.balik && r.dari ? [r.dari] : [])].filter(Boolean);
+            if (!urut.length) return '';
+            const akhir = urut[urut.length - 1], antara = urut.slice(0, -1);
+            const asal = r.dari ? tk(r.dari) : '';
+            return 'https://www.google.com/maps/dir/?api=1' + (asal ? `&origin=${encodeURIComponent(asal)}` : '') + `&destination=${encodeURIComponent(tk(akhir))}`
+                + (antara.length ? `&waypoints=${encodeURIComponent(antara.map(tk).join('|'))}` : '') + '&travelmode=driving';
+        };
+        // Nama jalan di bawah pin peta (OpenStreetMap / Photon, gratis)
+        const namaJalanTitik = async (p) => {
+            const kunci = `balik|${kunciTitik(p)}`;
+            if (osmCache.has(kunci)) return osmCache.get(kunci);
+            const data = await fetchJsonBatas(`https://photon.komoot.io/reverse?lon=${Number(p.lng)}&lat=${Number(p.lat)}&limit=1&lang=default`, 8000);
+            const pr = safeArray(data?.features)[0]?.properties || {};
+            const jalan = [pr.street, pr.housenumber].filter(Boolean).join(' ');
+            const utama = pr.name && pr.name !== pr.street ? pr.name : jalan;
+            const hasil = [utama || jalan, pr.district || pr.locality, pr.city || pr.county].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
+            osmCache.set(kunci, hasil);
+            return hasil;
+        };
+
         // Kolom lokasi: ketik → saran alamat; "Pilih di peta" bila tidak ketemu. nilai = { nama, lat, lng }
         const KolomLokasi = ({ label, nilai, onUbah, dekat, onBukaPeta, placeholder, dataAttr }) => {
             const [teks, setTeks] = useState(nilai?.nama || '');
@@ -29935,24 +30052,35 @@ ${getRekapShareLink(rekap)}
             );
         };
 
-        // Jendela "Pilih di peta" (Leaflet + peta OpenStreetMap). Ketuk peta → pin pindah. onPakai({ nama, lat, lng })
+        // Jendela "Pilih di peta" (Leaflet + peta OpenStreetMap). Gaya Gojek: pin tetap di tengah, peta yang digeser
+        // (ketuk peta juga bisa). Kotak cari menerima nama tempat ATAU koordinat / link Google Maps. onPakai({ nama, lat, lng })
         const PetaPilihTitik = ({ judul, awal, titikAsal, namaAwal, cariAwal = '', minta = 'Nama tempat', pakaiNama = true, onPakai, onTutup }) => {
             const elRef = useRef(null);
             const petaRef = useRef(null);
+            const interaksiRef = useRef(titikValid(awal));
+            const persisRef = useRef(titikValid(awal) ? { lat: Number(awal.lat), lng: Number(awal.lng) } : null);
+            const tundaRef = useRef(null);
+            const namaDiubahRef = useRef(!!String(namaAwal || '').trim());
             const [titik, setTitik] = useState(titikValid(awal) ? { lat: Number(awal.lat), lng: Number(awal.lng) } : null);
+            const [geser, setGeser] = useState(false);
+            const [alamat, setAlamat] = useState({ status: '', teks: '' }); // nama jalan di bawah pin
             const [nama, setNama] = useState(namaAwal || '');
             const [status, setStatus] = useState('muat'); // muat | siap | gagal
             const [cari, setCari] = useState(cariAwal || '');
             const [hasilCari, setHasilCari] = useState([]);
             const [statusCari, setStatusCari] = useState('');
+            const [infoKoord, setInfoKoord] = useState(null); // { teks, jenis }
             const [lokasiSibuk, setLokasiSibuk] = useState(false);
             const [lokasiGalat, setLokasiGalat] = useState('');
             const urut = useRef(0);
-            const pindahKe = (p, zoom = 16) => {
-                const pr = petaRef.current; if (!pr) return;
+            const pindahKe = (p, zoom) => {
+                const pr = petaRef.current;
+                if (!pr) { tundaRef.current = { p, zoom }; return; }
+                const z = zoom || Math.max(16, pr.peta.getZoom());
+                interaksiRef.current = true;
+                persisRef.current = { lat: Number(p.lat), lng: Number(p.lng) };
                 // Tanpa animasi: peta yang ditutup saat masih beranimasi memicu galat Leaflet (_leaflet_pos)
-                pr.peta.setView([p.lat, p.lng], zoom, { animate: false });
-                pr.pasangPin([p.lat, p.lng]);
+                pr.peta.setView([Number(p.lat), Number(p.lng)], z, { animate: false });
                 setTitik({ lat: Number(p.lat), lng: Number(p.lng) });
             };
             useEffect(() => {
@@ -29961,23 +30089,46 @@ ${getRekapShareLink(rekap)}
                     if (batal || !elRef.current || !window.L) return;
                     const L = window.L;
                     const pusat = titikValid(awal) ? awal : (titikValid(titikAsal) ? titikAsal : OSM_PUSAT_DEFAULT);
-                    const peta = L.map(elRef.current, { zoomControl: false }).setView([Number(pusat.lat), Number(pusat.lng)], titikValid(awal) ? 16 : 13);
+                    // Zoom selalu di tengah agar titik di bawah pin tidak bergeser
+                    const peta = L.map(elRef.current, { zoomControl: false, scrollWheelZoom: 'center', touchZoom: 'center', doubleClickZoom: 'center' }).setView([Number(pusat.lat), Number(pusat.lng)], titikValid(awal) ? 16 : 13);
                     L.control.zoom({ position: 'bottomright' }).addTo(peta);
                     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM_ATRIBUSI }).addTo(peta);
                     if (titikValid(titikAsal)) L.marker([Number(titikAsal.lat), Number(titikAsal.lng)], { interactive: false, icon: L.divIcon({ html: '<div style="font-size:24px;line-height:1">🏭</div>', className: '', iconSize: [28, 28], iconAnchor: [14, 14] }) }).addTo(peta);
-                    const ikonPin = L.divIcon({ html: '<div style="font-size:32px;line-height:1">📍</div>', className: '', iconSize: [32, 32], iconAnchor: [16, 30] });
-                    let pin = null;
-                    const pasangPin = (ll) => { if (pin) pin.setLatLng(ll); else pin = L.marker(ll, { icon: ikonPin }).addTo(peta); };
-                    if (titikValid(awal)) pasangPin([Number(awal.lat), Number(awal.lng)]);
-                    peta.on('click', (ev) => { pasangPin(ev.latlng); setTitik({ lat: ev.latlng.lat, lng: ev.latlng.lng }); });
-                    petaRef.current = { peta, pasangPin };
+                    peta.on('dragstart', () => { interaksiRef.current = true; persisRef.current = null; setGeser(true); });
+                    peta.on('zoomstart', () => { if (interaksiRef.current) setGeser(true); });
+                    peta.on('moveend', () => {
+                        setGeser(false);
+                        if (!interaksiRef.current) return;
+                        const c = peta.getCenter();
+                        const ps = persisRef.current;
+                        if (ps && Math.abs(ps.lat - c.lat) < 1e-5 && Math.abs(ps.lng - c.lng) < 1e-5) setTitik(ps);
+                        else { persisRef.current = null; setTitik({ lat: c.lat, lng: c.lng }); }
+                    });
+                    // Ketuk peta → titik itu dipindah ke tengah (di bawah pin)
+                    peta.on('click', (ev) => {
+                        interaksiRef.current = true;
+                        persisRef.current = { lat: ev.latlng.lat, lng: ev.latlng.lng };
+                        peta.setView(ev.latlng, peta.getZoom(), { animate: false });
+                        setTitik({ lat: ev.latlng.lat, lng: ev.latlng.lng });
+                    });
+                    petaRef.current = { peta };
                     setStatus('siap');
-                    setTimeout(() => { try { peta.invalidateSize(); } catch (e) {} }, 200);
+                    setTimeout(() => { try { peta.invalidateSize(); if (titikValid(persisRef.current)) peta.setView([persisRef.current.lat, persisRef.current.lng], peta.getZoom(), { animate: false }); } catch (e) {} }, 200);
+                    if (tundaRef.current) { const t = tundaRef.current; tundaRef.current = null; pindahKe(t.p, t.zoom); }
                 }).catch(() => { if (!batal) setStatus('gagal'); });
                 return () => { batal = true; if (petaRef.current) { try { petaRef.current.peta.remove(); } catch (e) {} petaRef.current = null; } };
             }, []);
+            // Kotak cari: koordinat / link Google Maps langsung dipakai; selain itu cari nama tempat
             useEffect(() => {
                 const q = cari.trim();
+                const k = bacaKoordinat(q, titikAsal);
+                if (k && k.pendek) { setHasilCari([]); setStatusCari('pendek'); return; }
+                if (k) {
+                    setHasilCari([]); setStatusCari('koord');
+                    pindahKe(k, 17);
+                    setInfoKoord({ jenis: 'ok', teks: `Koordinat terbaca${k.minus ? ' · tanda minus ditambahkan otomatis' : ''}` });
+                    return;
+                }
                 if (q.length < 3) { setHasilCari([]); setStatusCari(''); return; }
                 const id = ++urut.current;
                 setStatusCari('cari');
@@ -29987,26 +30138,59 @@ ${getRekapShareLink(rekap)}
                 }, 450);
                 return () => clearTimeout(t);
             }, [cari]);
+            // Nama jalan di bawah pin (setelah peta berhenti digeser)
+            const kunciAlamat = titikValid(titik) ? kunciTitik(titik) : '';
+            useEffect(() => {
+                if (!kunciAlamat) { setAlamat({ status: '', teks: '' }); return; }
+                let batal = false;
+                setAlamat({ status: 'cari', teks: '' });
+                const t = setTimeout(async () => {
+                    try {
+                        const teks = await namaJalanTitik(titik);
+                        if (batal) return;
+                        setAlamat({ status: teks ? 'ok' : '', teks });
+                        if (teks && pakaiNama && !namaDiubahRef.current) setNama(teks.split(',')[0].trim());
+                    } catch (e) { if (!batal) setAlamat({ status: '', teks: '' }); }
+                }, 600);
+                return () => { batal = true; clearTimeout(t); };
+            }, [kunciAlamat]);
+            const ubahNama = (v) => {
+                // Koordinat ditempel di kolom nama → dipakai sebagai titik peta, nama dikosongkan
+                const k = bacaKoordinat(v, titikAsal);
+                if (k && !k.pendek) { pindahKe(k, 17); setNama(''); namaDiubahRef.current = false; setInfoKoord({ jenis: 'ok', teks: `Koordinat dipindah ke peta${k.minus ? ' (tanda minus ditambahkan otomatis)' : ''} — sekarang isi nama tempatnya` }); return; }
+                if (k && k.pendek) { setInfoKoord({ jenis: 'pendek', teks: 'Link pendek tidak bisa dibaca — salin angka koordinatnya' }); return; }
+                namaDiubahRef.current = true; setNama(v);
+            };
+            const jauh = titikValid(titik) && titikValid(titikAsal) ? jarakLurusKm(titikAsal, titik) : 0;
             return (
-                <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-3" data-peta-modal>
-                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[95vh] flex flex-col overflow-hidden">
-                        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b">
+                <div className="fixed inset-0 bg-black/60 z-[70] flex items-stretch sm:items-center justify-center sm:p-3" data-peta-modal>
+                    <div className="bg-white w-full h-full sm:h-auto sm:rounded-2xl shadow-2xl sm:max-w-3xl sm:max-h-[95vh] flex flex-col overflow-hidden">
+                        <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:py-3 border-b">
                             <h3 className="font-bold text-gray-800 text-sm sm:text-base min-w-0 truncate">📍 {judul}</h3>
                             <button type="button" onClick={onTutup} className="px-3 py-1.5 rounded-lg border border-gray-300 text-sm font-bold text-gray-700 bg-white shrink-0" data-peta-tutup>✕ Tutup</button>
                         </div>
-                        <div className="relative">
-                            <div ref={elRef} style={{ height: '55vh', minHeight: 280 }} className="w-full bg-gray-100" data-peta-kanvas />
+                        <div className="relative flex-1 min-h-[240px] sm:flex-none">
+                            <div ref={elRef} className="absolute inset-0 sm:static sm:h-[55vh] w-full bg-gray-100" style={{ minHeight: 240 }} data-peta-kanvas />
                             {status === 'muat' && <div className="absolute inset-0 flex items-center justify-center text-sm text-gray-500 pointer-events-none">Memuat peta…</div>}
-                            {status === 'gagal' && <div className="absolute inset-0 flex items-center justify-center text-sm text-red-600 bg-white/90 p-6 text-center" data-peta-gagal>Peta tidak bisa dimuat (cek internet). Tutup jendela ini lalu isi jarak secara manual.</div>}
+                            {status === 'gagal' && <div className="absolute inset-0 flex items-center justify-center text-sm text-red-600 bg-white/90 p-6 text-center z-[1002]" data-peta-gagal>Peta tidak bisa dimuat (cek internet). Tutup jendela ini lalu isi jarak secara manual.</div>}
+                            {status === 'siap' && (<>
+                                <div className="pointer-events-none absolute left-1/2 top-1/2 z-[1000] w-2.5 h-1 -ml-[5px] -mt-0.5 rounded-full bg-black/40" aria-hidden="true"></div>
+                                <div className={`pointer-events-none absolute left-1/2 top-1/2 z-[1000] text-[36px] leading-none transition-transform ${titik || geser ? 'opacity-100' : 'opacity-50'}`} style={{ transform: `translate(-50%, ${geser ? '-125%' : '-100%'})` }} data-peta-pin aria-hidden="true">📍</div>
+                            </>)}
                             {status !== 'gagal' && <div className="absolute top-2 left-2 right-2 z-[1001]">
-                                <input value={cari} onChange={e => setCari(e.target.value)} placeholder="🔍 Cari daerah / jalan (mis. Gedangan)…" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm shadow" data-peta-cari />
-                                {cari.trim().length >= 3 && (statusCari || hasilCari.length > 0) && (
+                                <input value={cari} onChange={e => { setCari(e.target.value); setInfoKoord(null); }} placeholder="🔍 Cari tempat / tempel koordinat Google Maps…" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm shadow" data-peta-cari />
+                                {cari.trim() && (statusCari === 'koord' || statusCari === 'pendek') && (
+                                    <div className={`mt-1 rounded-xl shadow-xl px-3 py-2 text-xs border ${statusCari === 'koord' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`} data-peta-koord-info={statusCari}>
+                                        {statusCari === 'koord' ? <>📌 {infoKoord ? infoKoord.teks : 'Koordinat terbaca'} — cek pin, lalu isi nama &amp; tekan <b>Pakai titik ini</b>.</> : <>Link pendek (maps.app.goo.gl) tidak bisa dibaca. Di Google Maps <b>tekan lama</b> titiknya, lalu salin <b>angka koordinat</b>-nya (mis. -7.2xxx, 112.7xxx).</>}
+                                    </div>
+                                )}
+                                {cari.trim().length >= 3 && statusCari !== 'koord' && statusCari !== 'pendek' && (statusCari || hasilCari.length > 0) && (
                                     <div className="mt-1 bg-white border border-gray-200 rounded-xl shadow-xl p-1 max-h-48 overflow-y-auto" data-peta-saran>
                                         {statusCari === 'cari' && <div className="px-2.5 py-1.5 text-xs text-gray-500">Mencari…</div>}
-                                        {statusCari === 'gagal' && <div className="px-2.5 py-1.5 text-xs text-amber-700">Pencarian tidak tersedia — geser peta & ketuk lokasinya.</div>}
-                                        {statusCari === 'kosong' && <div className="px-2.5 py-1.5 text-xs text-gray-500">"{cari.trim()}" tidak ditemukan — geser peta & ketuk lokasinya.</div>}
+                                        {statusCari === 'gagal' && <div className="px-2.5 py-1.5 text-xs text-amber-700">Pencarian tidak tersedia — geser peta ke lokasinya, atau tempel koordinat.</div>}
+                                        {statusCari === 'kosong' && <div className="px-2.5 py-1.5 text-xs text-gray-500">"{cari.trim()}" tidak ditemukan — geser peta ke lokasinya, atau tempel koordinat dari Google Maps.</div>}
                                         {!statusCari && hasilCari.map((h, i) => (
-                                            <button key={i} type="button" data-peta-saran-item={h.sumber || 'osm'} onClick={async () => { setHasilCari([]); setCari(''); try { const t = await titikDariSaran(h); pindahKe(t); if (!nama.trim()) setNama(h.nama); } catch (e) { setCari(h.nama); setStatusCari('gagal'); } }} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-blue-50" data-peta-hasil={i}>
+                                            <button key={i} type="button" data-peta-saran-item={h.sumber || 'osm'} onClick={async () => { setHasilCari([]); setCari(''); try { const t = await titikDariSaran(h); pindahKe(t); if (!nama.trim()) { setNama(h.nama); namaDiubahRef.current = true; } } catch (e) { setCari(h.nama); setStatusCari('gagal'); } }} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-blue-50" data-peta-hasil={i}>
                                                 <div className="text-sm font-semibold text-gray-800">{h.nama}</div>{h.detail && <div className="text-[11px] text-gray-500">{h.detail}</div>}
                                             </button>
                                         ))}
@@ -30014,18 +30198,170 @@ ${getRekapShareLink(rekap)}
                                 )}
                             </div>}
                         </div>
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-2 px-4 py-3 border-t">
-                            <div className="text-xs text-gray-600 sm:flex-1 min-w-0">{titik ? <>Titik dipilih: <b data-peta-koordinat>{fmtKoordinat(titik)}</b></> : <span className="text-amber-700">Ketuk lokasi di peta untuk memasang pin.</span>}{lokasiGalat && <div className="text-red-600 mt-0.5" data-peta-lokasi-galat>{lokasiGalat}</div>}</div>
-                            {status === 'siap' && <button type="button" disabled={lokasiSibuk} onClick={async () => {
-                                setLokasiSibuk(true); setLokasiGalat('');
-                                try { const t = await lokasiSaya(); pindahKe(t, 17); }
-                                catch (e) { setLokasiGalat(String(e && e.message || 'Lokasi belum bisa dibaca.')); }
-                                finally { setLokasiSibuk(false); }
-                            }} className="border border-emerald-300 bg-emerald-50 text-emerald-800 rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-50 whitespace-nowrap" data-peta-lokasi-saya>{lokasiSibuk ? '⏳ Membaca…' : '🎯 Lokasi saya'}</button>}
-                            {pakaiNama && <input value={nama} onChange={e => setNama(e.target.value)} placeholder={minta} className="border border-gray-300 rounded-lg px-3 py-2 text-sm sm:w-56" data-peta-nama />}
-                            <button type="button" disabled={!titik || (pakaiNama && !nama.trim())} onClick={() => onPakai({ nama: (pakaiNama ? nama : (namaAwal || '')).trim(), lat: titik.lat, lng: titik.lng })} className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50" data-peta-pakai>Pakai titik ini</button>
+                        <div className="px-4 py-3 border-t space-y-2 bg-white">
+                            <div className="flex items-start gap-2">
+                                <div className="text-xs text-gray-600 flex-1 min-w-0">
+                                    {titik ? <>
+                                        <div className="text-sm font-bold text-gray-900 truncate" data-peta-alamat>{geser ? 'Geser peta…' : alamat.status === 'cari' ? 'Mencari nama jalan…' : (alamat.teks || 'Titik dipilih')}</div>
+                                        <div>Titik: <b data-peta-koordinat>{fmtKoordinat(titik)}</b>{jauh > 0 ? <span className="text-gray-500"> · ± {fmtKmId(bulatKm(jauh))} km dari 🏭 (garis lurus)</span> : null}</div>
+                                    </> : <span className="text-amber-700">Geser peta (pin di tengah) atau ketuk lokasinya.</span>}
+                                    {jauh > 150 && <div className="text-amber-700 font-bold mt-0.5" data-peta-jauh>⚠️ Titik ini jauh sekali dari gudang — cek lagi.</div>}
+                                    {infoKoord && infoKoord.jenis !== 'ok' && <div className="text-amber-700 mt-0.5">{infoKoord.teks}</div>}
+                                    {infoKoord && infoKoord.jenis === 'ok' && statusCari !== 'koord' && <div className="text-emerald-700 mt-0.5" data-peta-nama-info>{infoKoord.teks}</div>}
+                                    {lokasiGalat && <div className="text-red-600 mt-0.5" data-peta-lokasi-galat>{lokasiGalat}</div>}
+                                </div>
+                                {status === 'siap' && <button type="button" disabled={lokasiSibuk} onClick={async () => {
+                                    setLokasiSibuk(true); setLokasiGalat('');
+                                    try { const t = await lokasiSaya(); pindahKe(t, 17); }
+                                    catch (e) { setLokasiGalat(String(e && e.message || 'Lokasi belum bisa dibaca.')); }
+                                    finally { setLokasiSibuk(false); }
+                                }} className="shrink-0 border border-emerald-300 bg-emerald-50 text-emerald-800 rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-50 whitespace-nowrap" data-peta-lokasi-saya>{lokasiSibuk ? '⏳ Membaca…' : '🎯 Lokasi saya'}</button>}
+                            </div>
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                {pakaiNama && <input value={nama} onChange={e => ubahNama(e.target.value)} placeholder={minta} className="flex-1 min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm" data-peta-nama />}
+                                <button type="button" disabled={!titik || geser || (pakaiNama && !nama.trim())} onClick={() => onPakai({ nama: (pakaiNama ? nama : (namaAwal || '')).trim(), lat: titik.lat, lng: titik.lng })} className="bg-blue-600 text-white px-4 py-2.5 rounded-lg text-sm font-bold disabled:opacity-50 sm:ml-auto" data-peta-pakai>Pakai titik ini</button>
+                            </div>
                         </div>
                     </div>
+                </div>
+            );
+        };
+
+        // Layar "Mau ke mana?" (gaya Gojek): lokasi tersimpan, hasil peta, pilih lewat peta, tempel koordinat
+        const CariLokasiPanel = ({ judul, daftar, pusat, gudang, untukDari = false, onPilih, onPeta, onGudang, onTutup }) => {
+            const [q, setQ] = useState('');
+            const [hasil, setHasil] = useState([]);
+            const [status, setStatus] = useState('');
+            const [sibuk, setSibuk] = useState(false);
+            const urut = useRef(0);
+            const inRef = useRef(null);
+            useEffect(() => { const t = setTimeout(() => { try { inRef.current && inRef.current.focus(); } catch (e) {} }, 60); return () => clearTimeout(t); }, []);
+            useEffect(() => { const esc = (e) => { if (e.key === 'Escape') onTutup(); }; document.addEventListener('keydown', esc); return () => document.removeEventListener('keydown', esc); }, []);
+            const teks = q.trim();
+            const koord = bacaKoordinat(teks, pusat);
+            useEffect(() => {
+                if (teks.length < 3 || koord) { setHasil([]); setStatus(''); return; }
+                const id = ++urut.current;
+                setStatus('cari');
+                const t = setTimeout(async () => {
+                    try { const h = await cariTempat(teks, pusat); if (id === urut.current) { setHasil(h); setStatus(h.length ? '' : 'kosong'); } }
+                    catch (e) { if (id === urut.current) { setHasil([]); setStatus('gagal'); } }
+                }, 450);
+                return () => clearTimeout(t);
+            }, [teks]);
+            const tersimpan = (teks ? daftar.filter(e => matchesSearch([e.nama], teks)) : daftar).slice(0, teks ? 8 : 6);
+            const pilihHasil = async (h) => {
+                if (sibuk) return;
+                setSibuk(true);
+                try { const t = await titikDariSaran(h); onPeta(h.nama, t); }
+                catch (e) { onPeta(h.nama, null); }
+                finally { setSibuk(false); }
+            };
+            const opsi = (kunci, ikon, judulO, sub, onClick, jenis, warna = 'bg-gray-100') => (
+                <button key={kunci} type="button" disabled={sibuk} onClick={onClick} className="w-full flex items-center gap-3 px-2 py-2.5 border-b border-gray-100 text-left hover:bg-orange-50 disabled:opacity-60" data-lok-opsi={jenis} data-lok-nama={judulO}>
+                    <span className={`w-9 h-9 rounded-full ${warna} flex items-center justify-center shrink-0 text-base`}>{ikon}</span>
+                    <span className="flex-1 min-w-0"><span className="block text-sm font-bold text-gray-900 truncate">{judulO}</span>{sub ? <span className="block text-[11.5px] text-gray-500 truncate">{sub}</span> : null}</span>
+                </button>
+            );
+            const grup = (t) => <div className="px-2 pt-3 pb-1 text-[10.5px] font-extrabold text-gray-400 uppercase tracking-wide">{t}</div>;
+            return (
+                <div className="fixed inset-0 z-[65] bg-white sm:bg-black/50 flex sm:items-center sm:justify-center sm:p-4" data-lok-cari>
+                    <div className="bg-white w-full h-full sm:h-auto sm:max-h-[85vh] sm:max-w-lg sm:rounded-2xl sm:shadow-2xl flex flex-col overflow-hidden">
+                        <div className="flex items-center gap-2 px-3 py-2.5 border-b">
+                            <button type="button" onClick={onTutup} className="w-9 h-9 rounded-full bg-gray-100 text-lg shrink-0" aria-label="Kembali" data-lok-cari-tutup>←</button>
+                            <div className="flex-1 min-w-0 flex items-center gap-2 bg-gray-100 rounded-xl px-3">
+                                <span className={`w-3 h-3 rounded-full shrink-0 ${untukDari ? 'bg-emerald-600' : 'bg-red-600'}`}></span>
+                                <input ref={inRef} value={q} onChange={e => setQ(e.target.value)} placeholder={untukDari ? 'Berangkat dari mana?' : 'Mau ke mana?'} autoComplete="off" className="flex-1 min-w-0 bg-transparent py-2.5 text-sm outline-none" data-lok-cari-in />
+                                {q && <button type="button" onClick={() => { setQ(''); try { inRef.current && inRef.current.focus(); } catch (e) {} }} className="text-gray-400 px-1" aria-label="Hapus" data-lok-cari-hapus>✕</button>}
+                            </div>
+                        </div>
+                        {judul && <div className="px-4 pt-2 text-[11px] font-bold text-gray-500">{judul}</div>}
+                        <div className="flex-1 overflow-y-auto px-2 pb-6" data-lok-cari-daftar>
+                            {koord && koord.pendek && <div className="m-2 rounded-xl bg-amber-50 text-amber-800 text-xs px-3 py-2" data-lok-cari-pendek>Link pendek (maps.app.goo.gl) tidak bisa dibaca. Di Google Maps <b>tekan lama</b> titiknya, lalu salin <b>angka koordinat</b>-nya (mis. -7.2xxx, 112.7xxx).</div>}
+                            {koord && !koord.pendek && (<>
+                                {opsi('koord', '📌', 'Titik koordinat', `${fmtKoordinat(koord)}${titikValid(pusat) ? ` · ± ${fmtKmId(bulatKm(jarakLurusKm(pusat, koord)))} km dari gudang (garis lurus)` : ''}`, () => onPeta('', koord), 'koord', 'bg-emerald-100')}
+                                {koord.minus && <div className="mx-2 mt-2 rounded-xl bg-blue-50 text-blue-800 text-xs px-3 py-2" data-lok-cari-minus>ℹ️ Tanda minus ditambahkan otomatis (tanpa minus titiknya jatuh jauh di laut).</div>}
+                                {titikValid(pusat) && jarakLurusKm(pusat, koord) > 150 && <div className="mx-2 mt-2 rounded-xl bg-amber-50 text-amber-800 text-xs px-3 py-2" data-lok-cari-jauh>⚠️ Titik ini jauh sekali dari gudang — cek lagi angkanya.</div>}
+                            </>)}
+                            {!koord && (<>
+                                {untukDari && gudang && opsi('gudang', '🏭', gudang.nama, 'Titik berangkat (gudang)', onGudang, 'gudang', 'bg-emerald-100')}
+                                {opsi('peta', '🗺️', 'Pilih lewat peta', `geser peta, pin di tengah${teks ? ` · untuk "${teks}"` : ''} · bisa tempel koordinat`, () => onPeta(teks, null), 'peta', 'bg-blue-100')}
+                                {tersimpan.length > 0 && grup(teks ? '⭐ Lokasi tersimpan' : '⭐ Sering dituju')}
+                                {tersimpan.map(e => opsi('s-' + e.nama, '⭐', e.nama, [titikValid(e) ? '📍 titik tersimpan' : '⚠️ belum ada titik — pilih di peta', e.n ? `${e.n}× dituju` : ''].filter(Boolean).join(' · '), () => onPilih(e), 'simpan'))}
+                                {teks.length >= 3 && grup('🔍 Hasil peta')}
+                                {teks.length >= 3 && status === 'cari' && <div className="px-3 py-2 text-xs text-gray-500">Mencari…</div>}
+                                {teks.length >= 3 && status === 'gagal' && <div className="mx-2 rounded-xl bg-amber-50 text-amber-800 text-xs px-3 py-2">Pencarian sedang tidak tersedia — pakai 🗺️ Pilih lewat peta.</div>}
+                                {teks.length >= 3 && status === 'kosong' && <div className="mx-2 rounded-xl bg-amber-50 text-amber-800 text-xs px-3 py-2" data-lok-cari-kosong>"{teks}" tidak ada di peta → pakai <b>🗺️ Pilih lewat peta</b> di atas, atau tempel koordinat dari Google Maps.</div>}
+                                {teks.length >= 3 && !status && hasil.map((h, i) => opsi('h' + i, '📍', h.nama, h.detail, () => pilihHasil(h), 'hasil'))}
+                                {teks.length >= 3 && !status && hasil.length > 0 && <div className="text-[10px] text-gray-400 text-right px-3 pt-1">{hasil.some(h => h && h.sumber === 'google') ? 'Hasil dari Google' : `Data ${OSM_ATRIBUSI}`}</div>}
+                            </>)}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // Tab SIJEK "📍 Lokasi" (khusus Admin): Daftar Lokasi — tambah, beri/geser titik, ubah nama, hapus dari daftar
+        const TabLokasiSijek = ({ daftar, gudang, onAturGudang, onTambah, onUbah, onHapus }) => {
+            const [q, setQ] = useState('');
+            const [hanyaBelum, setHanyaBelum] = useState(false);
+            const [hal, setHal] = useState(1);
+            const PER_HAL = 30;
+            const tglPendek = (v) => { const d = new Date(`${v}T00:00:00`); return isNaN(d.getTime()) ? (v || '-') : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }); };
+            const belum = daftar.filter(e => !titikValid(e)).length;
+            const saring = daftar.filter(e => (!hanyaBelum || !titikValid(e)) && (!q.trim() || matchesSearch([e.nama], q.trim())));
+            const jmlHal = Math.max(1, Math.ceil(saring.length / PER_HAL));
+            const halAktif = Math.min(hal, jmlHal);
+            const tampil = saring.slice((halAktif - 1) * PER_HAL, halAktif * PER_HAL);
+            return (
+                <div className="space-y-4" data-eks-lokasi-tab>
+                    <Card>
+                        <div className="flex flex-wrap items-center gap-2 mb-3">
+                            <input value={q} onChange={e => { setQ(e.target.value); setHal(1); }} placeholder="🔍 Cari lokasi…" className="border rounded-lg px-3 py-2 text-sm w-full sm:w-64" data-eks-lokasi-cari />
+                            <button type="button" onClick={onTambah} className="bg-rose-600 text-white px-4 py-2 rounded-xl text-sm font-bold" data-eks-lokasi-tambah>＋ Tambah lokasi</button>
+                            <span className="text-xs text-gray-500" data-eks-lokasi-ringkas>{daftar.length} lokasi{belum ? <> · <button type="button" onClick={() => { setHanyaBelum(v => !v); setHal(1); }} className={`font-bold underline ${hanyaBelum ? 'text-rose-700' : 'text-amber-700'}`} data-eks-lokasi-filter-belum>⚠️ {belum} belum ada titik{hanyaBelum ? ' (ditampilkan)' : ''}</button></> : null}</span>
+                        </div>
+                        <div className="divide-y divide-gray-100">
+                            <div className="flex flex-wrap items-center gap-2 py-2.5" data-eks-lokasi-gudang>
+                                <div className="flex-1 min-w-[160px]"><div className="font-bold text-sm text-gray-900">🏭 {gudang ? gudang.nama : 'Gudang (titik berangkat)'}</div><div className="text-xs text-gray-500">{gudang ? `Titik berangkat · ${fmtKoordinat(gudang)}` : 'Belum diatur'}</div></div>
+                                <button type="button" onClick={onAturGudang} className="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold text-gray-700" data-eks-lokasi-gudang-ubah>📍 {gudang ? 'Ubah titik' : 'Atur di peta'}</button>
+                            </div>
+                            {tampil.length === 0 && <div className="py-6 text-center text-gray-400 text-sm">{daftar.length ? 'Lokasi tidak ditemukan' : 'Belum ada lokasi — lokasi juga otomatis tersimpan saat memilih tujuan pengiriman.'}</div>}
+                            {tampil.map(e => {
+                                const ada = titikValid(e);
+                                return (
+                                    <div key={e.nama} className={`flex flex-wrap items-center gap-2 py-2.5 ${ada ? '' : 'bg-amber-50 -mx-2 px-2 rounded-lg'}`} data-eks-lokasi-row={e.nama}>
+                                        <div className="flex-1 min-w-[160px]">
+                                            <div className="font-bold text-sm text-gray-900">{e.nama}</div>
+                                            <div className="text-xs text-gray-500">{ada ? <span className="text-green-700 font-semibold" data-eks-lokasi-titik="1">✓ {fmtKoordinat(e)}</span> : <span className="text-amber-700 font-bold" data-eks-lokasi-titik="0">⚠️ belum ada titik</span>} · {e.sumber === 'tarif' ? 'dari tarif lama' : 'daftar lokasi'}{e.n ? ` · ${e.n}× dituju` : ''}{e.terakhir ? ` · terakhir ${tglPendek(e.terakhir)}` : ''}</div>
+                                        </div>
+                                        <button type="button" onClick={() => onUbah(e)} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${ada ? 'border border-gray-300 bg-white text-gray-700' : 'bg-rose-600 text-white'}`} data-eks-lokasi-ubah={e.nama}>{ada ? '✏️ Ubah' : '📍 Beri titik'}</button>
+                                        <button type="button" onClick={() => onHapus(e)} className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-white text-xs font-bold text-red-600" title="Hapus dari daftar" data-eks-lokasi-hapus={e.nama}>🗑</button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        {jmlHal > 1 && (
+                            <div className="flex items-center justify-center gap-2 mt-3 text-xs">
+                                <button type="button" disabled={halAktif <= 1} onClick={() => setHal(halAktif - 1)} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">‹</button>
+                                <span className="font-bold text-gray-700">{halAktif} / {jmlHal}</span>
+                                <button type="button" disabled={halAktif >= jmlHal} onClick={() => setHal(halAktif + 1)} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">›</button>
+                            </div>
+                        )}
+                        <p className="text-[11px] text-gray-500 mt-3">Mengubah atau menghapus lokasi <b>tidak mengubah trip lama</b>. Nama dari tarif rute lama otomatis masuk daftar ini; yang belum ada titiknya tinggal diberi titik.</p>
+                    </Card>
+                    <Card>
+                        <details data-eks-lokasi-bantuan>
+                            <summary className="font-bold text-sm text-slate-700 cursor-pointer">📋 Tempat tidak ketemu di peta? Ambil koordinat dari Google Maps</summary>
+                            <ol className="list-decimal pl-5 mt-2 space-y-1 text-sm text-gray-700">
+                                <li>Buka Google Maps di HP, cari tempatnya.</li>
+                                <li><b>Tekan lama</b> tepat di titik tempat itu sampai muncul pin merah.</li>
+                                <li>Di kotak cari atas muncul angka seperti <b>-7.2xxx, 112.7xxx</b> → ketuk lalu <b>Salin</b>.</li>
+                                <li>Di sini: ＋ Tambah lokasi (atau 📍 Beri titik) → <b>tempel di kotak cari peta</b> → cek pin → isi nama → Pakai titik ini.</li>
+                            </ol>
+                            <p className="text-xs text-gray-500 mt-2">Link panjang Google Maps juga bisa ditempel. Link pendek dari tombol Bagikan (maps.app.goo.gl) tidak bisa dibaca — salin angkanya saja. Tanda minus yang terlupa dibetulkan otomatis.</p>
+                        </details>
+                    </Card>
                 </div>
             );
         };
@@ -30143,12 +30479,18 @@ ${getRekapShareLink(rekap)}
             React.useEffect(() => { try { window.dispatchEvent(new Event('simpati-driver-remote')); } catch (e) {} }, [activeSubTab]);
 
             const visibleDrivers = (drivers || []).filter(isVisibleRecord);
-            const visibleTarifs = (driverTarifs || []).filter(isVisibleRecord);
+            // driverTarifs berisi tarif rute (tanpa jenis) + catatan khusus: tarif umum per km, Daftar Lokasi, jarak tersimpan
+            const semuaTarif = React.useMemo(() => (driverTarifs || []).filter(isVisibleRecord), [driverTarifs]);
+            const visibleTarifs = React.useMemo(() => semuaTarif.filter(t => !jenisTarif(t)), [semuaTarif]);
+            const tarifUmum = React.useMemo(() => semuaTarif.filter(t => jenisTarif(t) === 'umum'), [semuaTarif]);
+            const lokasiCatatan = React.useMemo(() => semuaTarif.filter(t => jenisTarif(t) === 'lokasi' && String(t.nama || '').trim()), [semuaTarif]);
+            const jarakPeta = React.useMemo(() => { const m = new Map(); semuaTarif.forEach(t => { if (jenisTarif(t) === 'jarak' && isFinite(Number(t.km)) && Number(t.km) > 0) m.set(t.id, Number(t.km)); }); return m; }, [semuaTarif]);
             const visibleTrx = (driverTransactions || []).filter(isVisibleRecord);
 
-            const calcOngkir = (weight, distance, tarifId, tripType) => {
-                const t = visibleTarifs.find(x => x.id === tarifId);
+            const calcOngkir = (weight, distance, tarifId, tripType, rute) => {
+                const t = semuaTarif.find(x => x.id === tarifId);
                 if (!t) return 0;
+                if (jenisTarif(t) === 'umum') return hitungOngkirLokasi(t, distance, rute && Array.isArray(rute.tujuan) ? rute.tujuan.length : 1);
                 let base;
                 if (t.pricingType === 'per_km') {
                     base = Math.max(safeMoney(distance) * safeMoney(t.pricePerKm), safeMoney(t.minPrice));
@@ -30188,7 +30530,11 @@ ${getRekapShareLink(rekap)}
                 const ket = String(trx.note || '').trim();
                 const tp = tipsTrip(trx);
                 const tpNote = String(trx.tipsNote || '').trim();
-                const msg = `Halo *${drv ? drv.name : 'Driver'}*,\n\n🛵 *ORDER PENGIRIMAN BARU*\n${ket ? '📝 *' + ket + '*\n' : ''}📍 Rute: ${tarif ? tarif.from + ' → ' + tarif.to : '-'}\n🔁 Jenis: ${trx.tripType==='pp'?'Pulang Pergi (PP)':'Sekali Jalan'}\n💰 Ongkir: *${rpWa(safeMoney(trx.ongkir))}*\n${tp > 0 ? '🎁 Tip: *' + rpWa(tp) + '*' + (tpNote ? ' — ' + tpNote : '') + '\n' : ''}\n👇 Ketuk untuk konfirmasi order:\n${link}`;
+                const r = ruteTrip(trx);
+                const baris = r
+                    ? `📍 Rute${r.tujuan.length > 1 ? ` (${r.tujuan.length} tujuan)` : ''}:\n   🏭 ${r.dari && r.dari.nama ? r.dari.nama : 'Gudang'}\n${r.tujuan.map((x, i) => `   ${r.tujuan.length > 1 ? (i + 1) + '.' : '➡'} ${x && x.nama ? x.nama : '-'}`).join('\n')}\n${r.balik ? '   ↩ Kembali ke ' + (r.dari && r.dari.nama ? r.dari.nama : 'gudang') + '\n' : ''}📏 Jarak: ${fmtKmId(trx.distance || 0)} km\n${multiTujuan(trx) ? '🗺️ Peta rute: ' + linkRuteGoogleMulti(r) + '\n' : ''}`
+                    : `📍 Rute: ${tarif ? tarif.from + ' → ' + tarif.to : '-'}\n🔁 Jenis: ${trx.tripType==='pp'?'Pulang Pergi (PP)':'Sekali Jalan'}\n`;
+                const msg = `Halo *${drv ? drv.name : 'Driver'}*,\n\n🛵 *ORDER PENGIRIMAN BARU*\n${ket ? '📝 *' + ket + '*\n' : ''}${baris}💰 Ongkir: *${rpWa(safeMoney(trx.ongkir))}*\n${tp > 0 ? '🎁 Tip: *' + rpWa(tp) + '*' + (tpNote ? ' — ' + tpNote : '') + '\n' : ''}\n👇 Ketuk untuk konfirmasi order:\n${link}`;
                 const phone = drv && drv.phone ? drv.phone.replace(/[^0-9]/g,'').replace(/^0/,'62') : '';
                 const waUrl = phone ? `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(msg)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
                 window.open(waUrl, '_blank');
@@ -30251,14 +30597,14 @@ ${getRekapShareLink(rekap)}
             const tripSudahDirekap = (id) => (driverRekapGaji || []).filter(isVisibleRecord).some(r => safeArray(r.tripIds).includes(id));
             const openTrxForm = (trx=null) => {
                 setEditTrx(trx);
-                setXForm(trx ? { date:trx.date||'', weight:trx.weight||'', distance:trx.distance||'', driverId:trx.driverId||'', tarifId:trx.tarifId||'', ongkir:trx.ongkir||'', tripType:trx.tripType||'sekali', status:trx.status||'Menunggu', note:trx.note||'', tips: tipsTrip(trx) ? String(tipsTrip(trx)) : '', tipsNote: trx.tipsNote||'' } : { date: toLocalDateStr(), weight:'', distance:'', driverId:'', tarifId:'', ongkir:'', tripType:'sekali', status:'Menunggu', note:'', tips:'', tipsNote:'' });
+                setXForm(trx ? { date:trx.date||'', weight:trx.weight||'', distance:trx.distance||'', driverId:trx.driverId||'', tarifId:trx.tarifId||'', ongkir:trx.ongkir||'', tripType:trx.tripType||'sekali', status:trx.status||'Menunggu', note:trx.note||'', tips: tipsTrip(trx) ? String(tipsTrip(trx)) : '', tipsNote: trx.tipsNote||'', rute: ruteTrip(trx) } : { date: toLocalDateStr(), weight:'', distance:'', driverId:'', tarifId:'', ongkir:'', tripType:'sekali', status:'Menunggu', note:'', tips:'', tipsNote:'', rute: null });
                 setShowTrxForm(true);
             };
             const handleXFormChange = (field, val) => {
                 setXForm(prev => {
                     const updated = {...prev, [field]:val};
                     if (field === 'tarifId') {
-                        const t = visibleTarifs.find(x => x.id === val);
+                        const t = semuaTarif.find(x => x.id === val);
                         if (t?.pricingType === 'per_km' && t?.jarak) updated.distance = t.jarak;
                     }
                     if (['weight','distance','tarifId','tripType'].includes(field)) {
@@ -30266,7 +30612,8 @@ ${getRekapShareLink(rekap)}
                             field==='weight' ? val : prev.weight,
                             field==='distance' ? val : updated.distance,
                             field==='tarifId' ? val : prev.tarifId,
-                            field==='tripType' ? val : prev.tripType
+                            field==='tripType' ? val : prev.tripType,
+                            prev.rute
                         );
                     }
                     return updated;
@@ -30276,7 +30623,8 @@ ${getRekapShareLink(rekap)}
                 if (!xForm.driverId) { showToast('Pilih driver', 'error'); return; }
                 const drv = visibleDrivers.find(d=>d.id===xForm.driverId);
                 const tipsBaru = Math.max(0, safeMoney(xForm.tips));
-                const payload = { ...xForm, tips: tipsBaru, tipsNote: tipsBaru > 0 ? String(xForm.tipsNote || '').trim().slice(0, 100) : '', tripType: xForm.tripType||'sekali', driverName: drv?drv.name:'', _syncUpdatedAt: new Date().toISOString() };
+                const { rute: _ruteForm, ...xFormTanpaRute } = xForm;
+                const payload = { ...xFormTanpaRute, tips: tipsBaru, tipsNote: tipsBaru > 0 ? String(xForm.tipsNote || '').trim().slice(0, 100) : '', tripType: xForm.tripType||'sekali', driverName: drv?drv.name:'', _syncUpdatedAt: new Date().toISOString() };
                 // Tips trip yang sudah direkap dikunci (slip yang sudah dikirim tidak berubah)
                 if (editTrx && tripSudahDirekap(editTrx.id)) { payload.tips = tipsTrip(editTrx); payload.tipsNote = editTrx.tipsNote || ''; }
                 if (editTrx) {
@@ -30358,7 +30706,7 @@ ${getRekapShareLink(rekap)}
                 <div class="section-title">Detail Pengiriman</div>
                 <div style="padding-bottom:6px">
                     <div class="meta-row"><span class="meta-label">Driver</span><span class="meta-value">${drv?drv.name:(trx.driverName||'-')}</span></div>
-                    ${tarif?`<div class="meta-row"><span class="meta-label">Rute</span><span class="meta-value">${tarif.from} → ${tarif.to}</span></div>`:''}
+                    ${(ruteTrip(trx) || tarif)?`<div class="meta-row"><span class="meta-label">Rute</span><span class="meta-value">${escapeHtmlText(teksRuteTrip(trx, driverTarifs))}</span></div>`:''}
                     ${trx.weight?`<div class="meta-row"><span class="meta-label">Berat</span><span class="meta-value">${trx.weight} kg</span></div>`:''}
                     ${trx.distance?`<div class="meta-row"><span class="meta-label">Jarak</span><span class="meta-value">${trx.distance} km</span></div>`:''}
                 </div>
@@ -30628,7 +30976,7 @@ ${getRekapShareLink(rekap)}
             };
             // Tarif juga dicari di yang sudah dihapus, agar rute di riwayat tetap tampil
             const cariTarif = (id) => (driverTarifs || []).find(t => t && t.id === id) || null;
-            const namaRute = (t) => { const trf = cariTarif(t.tarifId); return trf ? `${trf.from} → ${trf.to}` : '-'; };
+            const namaRute = (t) => teksRuteTrip(t, driverTarifs);
             const aktifStatus = (s) => s === 'Menunggu' || s === 'Menuju Lokasi' || s === 'Dalam Perjalanan' || !s;
 
             // ----- Input cepat pengiriman -----
@@ -30808,8 +31156,35 @@ ${getRekapShareLink(rekap)}
                 showToast('Rute baru disimpan ke daftar tarif', 'success');
             };
             const ulangiPengiriman = (t) => {
-                const trf = visibleTarifs.find(x => x.id === t.tarifId);
                 const drvOk = driverAktif.some(d => d.id === t.driverId);
+                const rUl = ruteTrip(t);
+                if (rUl) {
+                    // Trip ketik lokasi: isi ulang titik berangkat, tujuan & km (km lama dipakai bila belum ada jarak tersimpan)
+                    const tk = (p) => p ? { nama: rapikanTeks(p.nama), lat: titikValid(p) ? Number(p.lat) : null, lng: titikValid(p) ? Number(p.lng) : null } : null;
+                    const dari = tk(rUl.dari);
+                    const dariPakai = (!dari || (gudang && namaSama(dari.nama, gudang.nama))) ? null : dari;
+                    const tujuan = rUl.tujuan.map(tk);
+                    const awal = dariPakai || gudang || dari;
+                    const kmManual = {};
+                    [awal, ...tujuan, ...(rUl.balik ? [awal] : [])].slice(1).forEach((b, i, arr) => {
+                        const a = i === 0 ? awal : arr[i - 1];
+                        const kmLama = i < tujuan.length ? Number(rUl.tujuan[i] && rUl.tujuan[i].km) : Number(rUl.kmBalik);
+                        if (!a || !b || !(kmLama > 0) || kmTersimpan(a, b) != null) return;
+                        const kunci = titikValid(a) && titikValid(b) ? idJarakTitik(a, b) : `nama:${rapikanTeks(a.nama).toLowerCase()}>${rapikanTeks(b.nama).toLowerCase()}`;
+                        kmManual[kunci] = String(kmLama);
+                    });
+                    setModeKirimState('lokasi');
+                    setLok({ dari: dariPakai, tujuan, balik: !!rUl.balik, kmManual });
+                    if (tarifUmum.some(x => x.id === t.tarifId)) setUmumId(t.tarifId);
+                    setQForm({ ...QFORM_KOSONG, date: hariIniStr, driverId: drvOk ? t.driverId : '', dari: `${fmtTglPendek(t.date)}${t.createdAt ? ' ' + drvJam(t.createdAt) : ''}` });
+                    setCariLok(null); setFormHpBuka(true);
+                    setQSorot(true); setTimeout(() => setQSorot(false), 1600);
+                    setTimeout(() => { try { qFormRef.current && qFormRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 50);
+                    if (!tarifUmum.some(x => x.id === t.tarifId)) showToast('Tarif per km trip ini sudah dihapus — pilih tarif lagi', 'error');
+                    return;
+                }
+                if (modeKirim === 'lokasi') setModeKirimState('rute');
+                const trf = visibleTarifs.find(x => x.id === t.tarifId);
                 const f = { ...QFORM_KOSONG, date: hariIniStr, driverId: drvOk ? t.driverId : '', tarifId: trf ? trf.id : '', tripType: t.tripType === 'pp' ? 'pp' : 'sekali', distance: t.distance || '', weight: t.weight || '', dari: `${fmtTglPendek(t.date)}${t.createdAt ? ' ' + drvJam(t.createdAt) : ''}` };
                 f.ongkir = trf ? hitungOngkirTarif(trf, f.weight, f.distance, f.tripType) : safeMoney(t.ongkir);
                 f.ongkirManual = !trf;
@@ -30818,7 +31193,188 @@ ${getRekapShareLink(rekap)}
                 setTimeout(() => { try { qFormRef.current && qFormRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 50);
                 if (!trf) showToast('Tarif rute ini sudah dihapus — pilih rute lagi', 'error');
             };
+            // ===== Mode input: 📍 Ketik lokasi (gaya Gojek, bisa beberapa tujuan) / 📋 Rute tersimpan (tarif rute lama) =====
+            const [modeKirim, setModeKirimState] = React.useState(() => { try { return localStorage.getItem('simpati_sijek_mode') === 'rute' ? 'rute' : 'lokasi'; } catch (e) { return 'lokasi'; } });
+            const setModeKirim = (m) => { setModeKirimState(m); try { localStorage.setItem('simpati_sijek_mode', m); } catch (e) {} };
+            const LOK_KOSONG = { dari: null, tujuan: [null], balik: false, kmManual: {} };
+            const [lok, setLok] = React.useState(LOK_KOSONG);
+            const [umumId, setUmumId] = React.useState('');
+            const [cariLok, setCariLok] = React.useState(null); // { idx: 'dari' | nomor tujuan }
+            const [kmAuto, setKmAuto] = React.useState({}); // kunci ruas → { status: 'hitung' | 'ok' | 'gagal', km }
+            const gudang = titikAwal ? { nama: titikAwal.nama, lat: Number(titikAwal.lat), lng: Number(titikAwal.lng) } : null;
+            const lokDari = lok.dari || gudang;
+            // Daftar Lokasi = catatan lokasi + nama tempat dari tarif rute lama; jumlah dituju dihitung dari riwayat pengiriman
+            const daftarLokasi = React.useMemo(() => {
+                const kunci = (nm) => rapikanTeks(nm).toLowerCase();
+                const peta = new Map();
+                lokasiCatatan.forEach(l => {
+                    const k = kunci(l.nama); if (!k || peta.has(k)) return;
+                    peta.set(k, { nama: rapikanTeks(l.nama), lat: titikValid(l) ? Number(l.lat) : null, lng: titikValid(l) ? Number(l.lng) : null, sumber: 'catatan', rec: l, sembunyi: !!l.sembunyi, n: 0, terakhir: '' });
+                });
+                visibleTarifs.forEach(t => [[t.to, t.toLat, t.toLng], [t.from, t.fromLat, t.fromLng]].forEach(([nm, la, ln]) => {
+                    const k = kunci(nm); if (!k) return;
+                    const ok = titikValid({ lat: la, lng: ln });
+                    const ada = peta.get(k);
+                    if (!ada) peta.set(k, { nama: rapikanTeks(nm), lat: ok ? Number(la) : null, lng: ok ? Number(ln) : null, sumber: 'tarif', rec: null, sembunyi: false, n: 0, terakhir: '' });
+                    else if (ada.lat == null && ok) { ada.lat = Number(la); ada.lng = Number(ln); }
+                }));
+                (driverTransactions || []).filter(isVisibleRecord).forEach(t => {
+                    const r = ruteTrip(t);
+                    const nama = r ? r.tujuan.map(x => x && x.nama) : [(cariTarif(t.tarifId) || {}).to];
+                    nama.forEach(nm => { const e = peta.get(kunci(nm)); if (e) { e.n++; if (String(t.date || '') > e.terakhir) e.terakhir = String(t.date || ''); } });
+                });
+                const g = gudang ? kunci(gudang.nama) : '';
+                return [...peta.values()].filter(e => !e.sembunyi && kunci(e.nama) !== g).sort((a, b) => b.n - a.n || a.nama.localeCompare(b.nama, 'id'));
+            }, [lokasiCatatan, visibleTarifs, driverTransactions, driverTarifs, gudang ? gudang.nama : '']);
+            // Simpan / perbarui lokasi (nama sama = lokasi yang sama). namaLama: ganti nama → nama lama disembunyikan dari daftar.
+            const simpanLokasi = (v, namaLama) => {
+                const nama = rapikanTeks(v && v.nama);
+                if (!nama) return;
+                const now = new Date().toISOString();
+                const titik = titikValid(v) ? { lat: Number(v.lat), lng: Number(v.lng) } : {};
+                setDriverTarifs(prev => {
+                    const list = prev || [];
+                    const cari = (nm) => list.find(x => x && !x.isDeleted && jenisTarif(x) === 'lokasi' && namaSama(x.nama, nm));
+                    const ada = cari(nama);
+                    let out = ada ? list.map(x => x === ada ? { ...x, nama, ...titik, sembunyi: false, _syncUpdatedAt: now } : x)
+                        : [...list, { id: genId('LOK-'), jenis: 'lokasi', nama, ...titik, _syncUpdatedAt: now }];
+                    if (namaLama && !namaSama(namaLama, nama)) {
+                        const lama = cari(namaLama);
+                        out = lama ? out.map(x => x && x.id === lama.id ? { ...x, sembunyi: true, _syncUpdatedAt: now } : x)
+                            : [...out, { id: genId('LOK-'), jenis: 'lokasi', nama: rapikanTeks(namaLama), sembunyi: true, _syncUpdatedAt: now }];
+                    }
+                    return out;
+                });
+            };
+            const sembunyikanLokasi = (nama) => {
+                const now = new Date().toISOString();
+                setDriverTarifs(prev => {
+                    const list = prev || [];
+                    const ada = list.find(x => x && !x.isDeleted && jenisTarif(x) === 'lokasi' && namaSama(x.nama, nama));
+                    return ada ? list.map(x => x === ada ? { ...x, sembunyi: true, _syncUpdatedAt: now } : x)
+                        : [...list, { id: genId('LOK-'), jenis: 'lokasi', nama: rapikanTeks(nama), sembunyi: true, _syncUpdatedAt: now }];
+                });
+            };
+            // Jarak jalan tersimpan (dipakai lagi di semua perangkat; km yang diubah manual tidak disimpan ke sini)
+            const kmTersimpan = (a, b) => titikValid(a) && titikValid(b) ? (jarakPeta.has(idJarakTitik(a, b)) ? jarakPeta.get(idJarakTitik(a, b)) : null) : null;
+            const simpanJarakPeta = (a, b, h) => {
+                const id = idJarakTitik(a, b);
+                if (jarakPeta.get(id) === h.km) return;
+                const rec = { id, jenis: 'jarak', a: kunciTitik(a), b: kunciTitik(b), km: h.km, menit: h.menit || 0, sumber: h.sumber || 'osm', _syncUpdatedAt: new Date().toISOString() };
+                setDriverTarifs(prev => { const list = prev || []; return list.some(x => x && x.id === id) ? list.map(x => x && x.id === id ? rec : x) : [...list, rec]; });
+            };
+            const angkaKm = (v) => { const n = Number(String(v == null ? '' : v).replace(',', '.').trim()); return String(v == null ? '' : v).trim() !== '' && isFinite(n) && n > 0 ? bulatKm(n) : null; };
+            const titikRute = [lokDari, ...lok.tujuan, ...(lok.balik ? [lokDari] : [])];
+            const ruasLok = titikRute.slice(1).map((b, i) => {
+                const a = titikRute[i];
+                if (!a || !b) return { a, b, kunci: '', km: null, status: 'kosong' };
+                const adaTitik = titikValid(a) && titikValid(b);
+                const kunci = adaTitik ? idJarakTitik(a, b) : `nama:${rapikanTeks(a.nama).toLowerCase()}>${rapikanTeks(b.nama).toLowerCase()}`;
+                const man = lok.kmManual[kunci];
+                if (man !== undefined) return { a, b, kunci, km: angkaKm(man), status: 'manual', teks: man };
+                const simpan = kmTersimpan(a, b);
+                if (simpan != null) return { a, b, kunci, km: simpan, status: 'simpan' };
+                const au = kmAuto[kunci];
+                if (au && au.status === 'ok') return { a, b, kunci, km: au.km, status: 'ok' };
+                if (!adaTitik) return { a, b, kunci, km: null, status: 'tanpaTitik' };
+                return { a, b, kunci, km: null, status: au ? au.status : 'tunggu' };
+            });
+            // Hitung jarak ruas satu per satu (server peta gratis dibatasi)
+            const sedangHitungKm = ruasLok.some(x => x.status === 'hitung');
+            const antreKm = modeKirim === 'lokasi' && !sedangHitungKm ? ((ruasLok.find(x => x.status === 'tunggu') || {}).kunci || '') : '';
+            React.useEffect(() => {
+                if (!antreKm) return;
+                const x = ruasLok.find(r => r.kunci === antreKm);
+                if (!x) return;
+                setKmAuto(m => ({ ...m, [antreKm]: { status: 'hitung' } }));
+                jarakJalan(x.a, x.b)
+                    .then(h => { setKmAuto(m => ({ ...m, [antreKm]: { status: 'ok', km: h.km } })); simpanJarakPeta(x.a, x.b, h); })
+                    .catch(() => setKmAuto(m => ({ ...m, [antreKm]: { status: 'gagal' } })));
+            }, [antreKm]);
+            const nTujuanLok = lok.tujuan.length;
+            const lokLengkap = !!lokDari && lok.tujuan.every(Boolean);
+            const totalKmLok = lokLengkap && ruasLok.every(x => x.km != null) ? bulatKm(ruasLok.reduce((s, x) => s + x.km, 0)) : null;
+            const umumUrut = [...tarifUmum].sort((a, b) => (pakaiTarif[b.id] || 0) - (pakaiTarif[a.id] || 0) || String(a.nama || '').localeCompare(String(b.nama || ''), 'id'));
+            const umumPilih = tarifUmum.find(t => t.id === umumId) || umumUrut[0] || null;
+            const ongkirLokHitung = totalKmLok != null ? hitungOngkirLokasi(umumPilih, totalKmLok, nTujuanLok) : 0;
+            const ongkirTampil = modeKirim === 'lokasi' && !qForm.ongkirManual ? ongkirLokHitung : safeMoney(qForm.ongkir);
+            const rincianLok = () => {
+                if (!umumPilih) return 'buat tarif per km dulu';
+                if (!lokLengkap) return lok.tujuan.some(Boolean) ? 'lengkapi tujuan' : 'pilih tujuan untuk menghitung';
+                if (totalKmLok == null) return sedangHitungKm ? 'menghitung jarak…' : 'isi km yang masih kosong';
+                const min = safeMoney(umumPilih.minPrice) > 0 ? ` · min ${formatRupiah(safeMoney(umumPilih.minPrice))}` : '';
+                const tb = nTujuanLok > 1 && safeMoney(umumPilih.tambahTujuan) > 0 ? ` + ${nTujuanLok - 1} × ${formatRupiah(safeMoney(umumPilih.tambahTujuan))}` : '';
+                return `${fmtKmId(totalKmLok)} km × ${formatRupiah(safeMoney(umumPilih.pricePerKm))}${min}${tb}`;
+            };
+            // Ongkir yang diubah manual kembali dihitung otomatis bila jarak / jumlah tujuan / tarif berubah
+            const kunciHitungLok = `${totalKmLok}|${nTujuanLok}|${umumPilih ? umumPilih.id : ''}`;
+            React.useEffect(() => { if (modeKirim === 'lokasi') setQForm(f => f.ongkirManual ? { ...f, ongkirManual: false } : f); }, [kunciHitungLok]);
+            const pakaiTitikLok = (idx, v) => setLok(l => {
+                const titik = { nama: rapikanTeks(v.nama), lat: titikValid(v) ? Number(v.lat) : null, lng: titikValid(v) ? Number(v.lng) : null };
+                if (idx === 'dari') return { ...l, dari: gudang && namaSama(titik.nama, gudang.nama) && titikValid(titik) && kunciTitik(titik) === kunciTitik(gudang) ? null : titik };
+                const tujuan = [...l.tujuan]; tujuan[idx] = titik; return { ...l, tujuan };
+            });
+            const bukaPetaLok = (idx, nama, titik) => {
+                setCariLok(null);
+                setPeta({ judul: idx === 'dari' ? 'Pilih titik berangkat' : `Pilih titik tujuan${lok.tujuan.length > 1 ? ' ' + (idx + 1) : ''}`, awal: titikValid(titik) ? titik : null, titikAsal: gudang,
+                    namaAwal: nama || '', cariAwal: titikValid(titik) ? '' : (nama || ''), minta: 'Nama tempat (muncul di daftar)',
+                    onPakai: (v) => { setPeta(null); simpanLokasi(v); pakaiTitikLok(idx, v); showToast(`📍 ${rapikanTeks(v.nama)} tersimpan di Daftar Lokasi`, 'success'); } });
+            };
+            const pilihLokasiDaftar = (idx, e) => {
+                if (!titikValid(e)) { bukaPetaLok(idx, e.nama, null); return; }
+                pakaiTitikLok(idx, e); setCariLok(null);
+            };
+            const tambahTujuanLok = () => { setLok(l => ({ ...l, tujuan: [...l.tujuan, null] })); setCariLok({ idx: lok.tujuan.length }); };
+            const hapusTujuanLok = (i) => setLok(l => ({ ...l, tujuan: l.tujuan.length > 1 ? l.tujuan.filter((_, j) => j !== i) : [null] }));
+            const naikTujuanLok = (i) => setLok(l => { if (i <= 0) return l; const t = [...l.tujuan]; [t[i - 1], t[i]] = [t[i], t[i - 1]]; return { ...l, tujuan: t }; });
+            const ubahKmLok = (kunci, v) => setLok(l => { const km = { ...l.kmManual }; if (String(v).trim() === '') delete km[kunci]; else km[kunci] = v; return { ...l, kmManual: km }; });
+            const ulangHitungKm = (kunci) => setKmAuto(m => { const x = { ...m }; delete x[kunci]; return x; });
+            const kosongkanLok = () => { setLok(LOK_KOSONG); setCariLok(null); };
+            // Tarif umum per km (Motor / Mobil …) — dikelola di tab Driver & Tarif; bisa dibuat langsung dari form
+            const [umumForm, setUmumForm] = React.useState(null); // { id?, nama, pricePerKm, minPrice, tambahTujuan }
+            const tebakanUmum = () => {
+                const dasar = tarifUrut.find(t => t.pricingType === 'per_km' && safeMoney(t.pricePerKm) > 0);
+                return { nama: tarifUmum.length ? '' : 'Motor', pricePerKm: dasar ? String(dasar.pricePerKm) : '', minPrice: dasar && safeMoney(dasar.minPrice) ? String(dasar.minPrice) : '', tambahTujuan: '' };
+            };
+            const simpanUmum = () => {
+                const f = umumForm; if (!f) return;
+                const nama = rapikanTeks(f.nama);
+                if (!nama) { showToast('Isi nama tarif (mis. Motor)', 'error'); return; }
+                if (!(safeMoney(f.pricePerKm) > 0)) { showToast('Isi harga per km', 'error'); return; }
+                if (tarifUmum.some(t => t.id !== f.id && namaSama(t.nama, nama))) { showToast('Nama tarif sudah ada', 'error'); return; }
+                const isi = { nama, pricingType: 'per_km', pricePerKm: String(safeMoney(f.pricePerKm)), minPrice: safeMoney(f.minPrice) > 0 ? String(safeMoney(f.minPrice)) : '', tambahTujuan: safeMoney(f.tambahTujuan) > 0 ? String(safeMoney(f.tambahTujuan)) : '' };
+                if (f.id) setDriverTarifs(prev => (prev || []).map(t => t && t.id === f.id ? { ...t, ...isi, _syncUpdatedAt: new Date().toISOString() } : t));
+                else { const id = genId('TRF-'); setDriverTarifs(prev => [...(prev || []), { id, jenis: 'umum', ...isi, from: '', to: '', _syncUpdatedAt: new Date().toISOString() }]); setUmumId(id); }
+                setUmumForm(null);
+                showToast(f.id ? 'Tarif diperbarui' : 'Tarif per km disimpan', 'success');
+            };
+            const simpanTripLokasi = (kirimWA) => {
+                if (!qForm.driverId) { showToast('Pilih driver', 'error'); return; }
+                if (!lokDari) { showToast('Atur titik berangkat (gudang) dulu', 'error'); return; }
+                const kosong = lok.tujuan.findIndex(x => !x);
+                if (kosong >= 0) { showToast(lok.tujuan.length > 1 ? `Pilih tujuan ${kosong + 1}` : 'Pilih tujuan', 'error'); setCariLok({ idx: kosong }); return; }
+                if (!umumPilih) { showToast('Buat tarif per km dulu', 'error'); setUmumForm(tebakanUmum()); return; }
+                if (totalKmLok == null) { showToast(sedangHitungKm ? 'Jarak masih dihitung — tunggu sebentar' : 'Isi km yang masih kosong', 'error'); return; }
+                if (!(ongkirTampil > 0)) { showToast('Ongkir masih Rp 0', 'error'); return; }
+                const drv = visibleDrivers.find(d => d.id === qForm.driverId);
+                const now = new Date().toISOString();
+                const tk = (p) => ({ nama: rapikanTeks(p.nama), lat: titikValid(p) ? Number(p.lat) : null, lng: titikValid(p) ? Number(p.lng) : null });
+                const trx = { id: genIdKuat('XPDC-'), date: qForm.date || hariIniStr, driverId: qForm.driverId, driverName: drv ? drv.name : '', tarifId: umumPilih.id, tripType: 'sekali', distance: String(totalKmLok), weight: '', ongkir: ongkirTampil, status: 'Menunggu', note: qForm.note || '', createdAt: now, _syncUpdatedAt: now,
+                    rute: { dari: tk(lokDari), tujuan: lok.tujuan.map((p, i) => ({ ...tk(p), km: ruasLok[i].km })), balik: !!lok.balik, kmBalik: lok.balik ? ruasLok[ruasLok.length - 1].km : 0 } };
+                const tipsQ = Math.max(0, safeMoney(qForm.tips));
+                if (tipsQ > 0) { trx.tips = tipsQ; const pesanTips = String(qForm.tipsNote || '').trim().slice(0, 100); if (pesanTips) trx.tipsNote = pesanTips; }
+                setDriverTransactions(prev => [...(prev || []), trx]);
+                if (kirimWA) shareViaWA(trx, umumPilih);
+                // Driver, tarif & titik berangkat tetap; tujuan dikosongkan untuk pengiriman berikutnya
+                setLok({ ...LOK_KOSONG, dari: lok.dari }); setUmumId(umumPilih.id); setCariLok(null);
+                setQForm({ ...QFORM_KOSONG, date: qForm.date || hariIniStr, driverId: qForm.driverId });
+                setBaruId(trx.id); setTimeout(() => setBaruId(''), 5000);
+                setFilterStatus(''); setTrxPage(1);
+                showToast(kirimWA ? `Tersimpan · WhatsApp ${drv ? drv.name : 'driver'} dibuka` : 'Pengiriman tersimpan', 'success');
+            };
+
             const simpanCepat = (kirimWA) => {
+                if (modeKirim === 'lokasi') { simpanTripLokasi(kirimWA); return; }
                 if (!qForm.driverId) { showToast('Pilih driver', 'error'); return; }
                 if (!qTarif) { showToast('Pilih rute', 'error'); return; }
                 if (!(safeMoney(qForm.ongkir) > 0)) { showToast(qTarif.pricingType === 'per_km' ? 'Ongkir masih Rp 0 — isi jarak (km)' : 'Ongkir masih Rp 0 — isi berat (kg)', 'error'); return; }
@@ -31049,7 +31605,7 @@ ${getRekapShareLink(rekap)}
                 <div>Periode: ${rLap.label} | Driver: ${lapDriver ? (visibleDrivers.find(d => d.id === lapDriver)?.name || '-') : 'Semua'}</div>
                 <div>Total pengiriman: ${trxLap.length} | Terkirim: ${rows.length} | Gagal: ${trxLap.filter(t => t.status === 'Gagal').length}</div>
                 <table><thead><tr><th>No</th><th>Tanggal</th><th>Driver</th><th>Rute</th><th>Berat/KM</th><th>Ongkir</th></tr></thead>
-                <tbody>${rows.map((t, i) => { const trf = cariTarif(t.tarifId); return `<tr><td>${i + 1}</td><td>${t.date}</td><td>${t.driverName || '-'}</td><td>${trf ? trf.from + ' → ' + trf.to : '-'}${t.tripType === 'pp' ? ' (PP)' : ''}</td><td>${trf?.pricingType === 'per_km' ? (t.distance ? t.distance + ' km' : '-') : (t.weight ? t.weight + ' kg' : '-')}</td><td>${formatRupiah(safeMoney(t.ongkir))}</td></tr>`; }).join('')}</tbody>
+                <tbody>${rows.map((t, i) => { const trf = cariTarif(t.tarifId); return `<tr><td>${i + 1}</td><td>${t.date}</td><td>${t.driverName || '-'}</td><td>${escapeHtmlText(namaRute(t))}${t.tripType === 'pp' ? ' (PP)' : ''}</td><td>${trf?.pricingType === 'per_km' ? (t.distance ? t.distance + ' km' : '-') : (t.weight ? t.weight + ' kg' : '-')}</td><td>${formatRupiah(safeMoney(t.ongkir))}</td></tr>`; }).join('')}</tbody>
                 <tfoot><tr><td colspan="5">TOTAL PENDAPATAN</td><td>${formatRupiah(lapPendapatan)}</td></tr>${lapTips > 0 ? `<tr><td colspan="5">TOTAL TIP DRIVER</td><td>${formatRupiah(lapTips)}</td></tr>` : ''}</tfoot></table>
                 <div class="footer">Dicetak: ${new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })}</div>
                 </body></html>`);
@@ -31079,15 +31635,86 @@ ${getRekapShareLink(rekap)}
             const kpiTipsBulan = visibleTrx.filter(t => t.status === 'Terkirim' && String(t.date || '').slice(0, 7) === bulanIni).reduce((s, t) => s + tipsTrip(t), 0);
             const jumlahFoto = (t) => safeArray(t.drvLangkah).filter(l => l && l.foto).length;
 
+            // Kartu Dari → Tujuan (gaya Gojek) di form pengiriman
+            const renderLokasiKirim = () => {
+                const chipsLok = daftarLokasi.filter(e => titikValid(e) && !lok.tujuan.some(t => t && namaSama(t.nama, e.nama))).slice(0, 6);
+                const kolomKm = (ru, tanda) => {
+                    if (!ru || ru.status === 'kosong') return null;
+                    if (ru.status === 'hitung') return <span className="text-[11px] text-gray-500 whitespace-nowrap" data-eks-lok-km-status="hitung">🛣️ menghitung…</span>;
+                    const nilai = ru.status === 'manual' ? ru.teks : (ru.km != null ? fmtKmId(ru.km) : '');
+                    return (
+                        <span className="inline-flex items-center gap-1 shrink-0" data-eks-lok-km-status={ru.status}>
+                            <input type="text" inputMode="decimal" value={nilai} onChange={e => ubahKmLok(ru.kunci, e.target.value)} placeholder="km" title={ru.status === 'manual' ? 'Diubah manual' : ru.status === 'gagal' ? 'Jarak belum terhitung — isi manual' : 'Jarak jalan (bisa diubah)'}
+                                className={`w-14 border rounded-md px-1.5 py-0.5 text-xs text-right font-bold ${ru.km == null ? 'border-amber-400 bg-amber-50' : ru.status === 'manual' ? 'border-blue-300 bg-blue-50' : 'border-gray-200 bg-white'}`} data-eks-lok-km={tanda} />
+                            <span className="text-[11px] text-gray-500">km</span>
+                            {ru.status === 'gagal' && <button type="button" onClick={() => ulangHitungKm(ru.kunci)} className="text-[11px] font-bold text-blue-600 whitespace-nowrap" data-eks-lok-km-ulang={tanda}>↻ hitung</button>}
+                            {ru.status === 'manual' && <button type="button" onClick={() => ubahKmLok(ru.kunci, '')} className="text-[11px] font-bold text-gray-400" title="Kembali ke jarak peta" data-eks-lok-km-reset={tanda}>↺</button>}
+                        </span>
+                    );
+                };
+                const titikBul = (warna, isi) => <span className={`absolute -left-[27px] top-1/2 -translate-y-1/2 w-[18px] h-[18px] rounded-full ${warna} border-[3px] border-white shadow ring-1 ring-gray-200 flex items-center justify-center text-[8px] font-black text-white`}>{isi}</span>;
+                return (
+                    <div className="mt-1" data-eks-lok-wrap>
+                        <div className="relative rounded-2xl border border-gray-200 bg-white pl-10 pr-2 sm:pr-3 shadow-sm" data-eks-lok>
+                            <div className="absolute left-[21px] top-7 bottom-7 border-l-2 border-dashed border-gray-300" aria-hidden="true"></div>
+                            <div className="relative flex items-center gap-2 py-2 min-h-[54px]" data-eks-lok-dari>
+                                {titikBul('bg-emerald-600', '')}
+                                <button type="button" onClick={() => setCariLok({ idx: 'dari' })} className="flex-1 min-w-0 text-left">
+                                    <span className="block text-[11px] text-gray-500">Dari</span>
+                                    <span className="block text-sm font-bold text-gray-900 truncate" data-eks-lok-dari-nama>{lokDari ? <>{lok.dari ? '📍' : '🏭'} {lokDari.nama}</> : <span className="text-amber-700 font-semibold">Belum ada titik berangkat</span>}</span>
+                                </button>
+                                {!gudang && !lok.dari
+                                    ? <button type="button" onClick={aturTitikAwal} className="shrink-0 text-xs font-bold text-white bg-blue-600 rounded-lg px-2.5 py-1.5" data-eks-lok-atur-gudang>📍 Atur gudang</button>
+                                    : <button type="button" onClick={() => setCariLok({ idx: 'dari' })} className="shrink-0 text-xs font-bold text-gray-500 px-1" data-eks-lok-dari-ubah>ubah</button>}
+                                {lok.dari && gudang && <button type="button" onClick={() => setLok(l => ({ ...l, dari: null }))} className="shrink-0 text-gray-400 px-1" title="Kembali berangkat dari gudang" data-eks-lok-dari-reset>✕</button>}
+                            </div>
+                            {lok.tujuan.map((t, i) => (
+                                <div key={i} className="relative flex items-center gap-1.5 py-2 min-h-[54px] border-t border-gray-100" data-eks-lok-baris={i}>
+                                    {titikBul('bg-red-600', lok.tujuan.length > 1 ? i + 1 : '')}
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-h-[18px]"><span className="text-[11px] text-gray-500">{lok.tujuan.length > 1 ? `Tujuan ${i + 1}` : 'Ke'}</span>{t && kolomKm(ruasLok[i], String(i))}</div>
+                                        <button type="button" onClick={() => setCariLok({ idx: i })} className="block w-full text-left py-0.5" data-eks-lok-tujuan={i}>
+                                            <span className={`block text-sm truncate ${t ? 'font-bold text-gray-900' : 'text-gray-400'}`} data-eks-lok-tujuan-nama={i}>{t ? t.nama : 'Mau ke mana? ketik nama tempat…'}</span>
+                                        </button>
+                                    </div>
+                                    {i > 0 && t && <button type="button" onClick={() => naikTujuanLok(i)} className="shrink-0 text-gray-400 font-bold px-1" title="Naikkan urutan" data-eks-lok-naik={i}>↑</button>}
+                                    {(lok.tujuan.length > 1 || t) && <button type="button" onClick={() => hapusTujuanLok(i)} className="shrink-0 text-gray-400 px-1" title="Hapus tujuan" data-eks-lok-hapus={i}>✕</button>}
+                                </div>
+                            ))}
+                            {lok.balik && (
+                                <div className="relative flex items-center gap-1.5 py-2 min-h-[54px] border-t border-gray-100" data-eks-lok-baris="balik">
+                                    {titikBul('bg-gray-400', '↩')}
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-h-[18px]"><span className="text-[11px] text-gray-500">Kembali</span>{lok.tujuan[lok.tujuan.length - 1] && kolomKm(ruasLok[ruasLok.length - 1], 'balik')}</div>
+                                        <span className="block text-sm font-bold text-gray-900 truncate py-0.5">{lokDari ? lokDari.nama : 'gudang'}</span>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap gap-2 mt-2">
+                            <button type="button" onClick={tambahTujuanLok} className="border border-gray-300 bg-white text-gray-700 rounded-full px-3 py-1.5 text-xs font-bold" data-eks-lok-tambah>＋ Tambah tujuan</button>
+                            <button type="button" onClick={() => setLok(l => ({ ...l, balik: !l.balik }))} className={`border rounded-full px-3 py-1.5 text-xs font-bold ${lok.balik ? 'border-orange-400 bg-orange-50 text-orange-700' : 'border-gray-300 bg-white text-gray-700'}`} data-eks-lok-balik={lok.balik ? '1' : '0'}>↩ Kembali ke gudang{lok.balik ? ' ✓' : ''}</button>
+                        </div>
+                        {chipsLok.length > 0 && (
+                            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1" data-eks-lok-chips>
+                                <span className="text-[11px] font-bold text-gray-500 self-center whitespace-nowrap">⭐ Sering:</span>
+                                {chipsLok.map(e => <button key={e.nama} type="button" onClick={() => { const k = lok.tujuan.findIndex(x => !x); if (k >= 0) pakaiTitikLok(k, e); else setLok(l => ({ ...l, tujuan: [...l.tujuan, { nama: e.nama, lat: e.lat, lng: e.lng }] })); }} className="shrink-0 border border-orange-200 bg-white text-orange-800 rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap" data-eks-lok-chip={e.nama}>{e.nama}</button>)}
+                            </div>
+                        )}
+                    </div>
+                );
+            };
+
             const subTabs = [
                 { id:'kirim', label:'Pengiriman', pendek:'Kirim', icon:'🚚', on:'bg-orange-500 text-white border-orange-500 shadow-md' },
                 { id:'gaji', label:'Gaji & Kasbon', pendek:'Gaji', icon:'💵', on:'bg-emerald-600 text-white border-emerald-600 shadow-md' },
                 { id:'laporan', label:'Laporan', pendek:'Laporan', icon:'📊', on:'bg-violet-600 text-white border-violet-600 shadow-md' },
                 { id:'pengaturan', label:'Driver & Tarif', pendek:'Tarif', icon:'⚙️', on:'bg-slate-600 text-white border-slate-600 shadow-md' },
+                ...(isAdmin ? [{ id:'lokasi', label:'Lokasi', pendek:'Lokasi', icon:'📍', on:'bg-rose-600 text-white border-rose-600 shadow-md' }] : []),
                 ...(isAdmin ? [{ id:'maps', label:'Google Maps', pendek:'Maps', icon:'🗺️', on:'bg-cyan-700 text-white border-cyan-700 shadow-md' }] : []),
             ];
 
-            const selectedTarifInForm = visibleTarifs.find(t=>t.id===xForm.tarifId);
+            const selectedTarifInForm = semuaTarif.find(t=>t.id===xForm.tarifId);
 
             return (
                 <div>
@@ -31096,7 +31723,7 @@ ${getRekapShareLink(rekap)}
                         <p className="hidden md:block text-sm text-gray-500 mt-0.5">Antar-jemput barang oleh driver: pengiriman, gaji &amp; kasbon, laporan, tarif</p>
                     </div>
                     {/* HP: 1 baris ikon; PC: tombol biasa */}
-                    <div className={`grid ${subTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'} gap-1.5 mb-3 md:flex md:flex-wrap md:gap-2 md:mb-4`} data-eks-tabs>
+                    <div className={`grid ${subTabs.length >= 6 ? 'grid-cols-6' : subTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'} gap-1.5 mb-3 md:flex md:flex-wrap md:gap-2 md:mb-4`} data-eks-tabs>
                         {subTabs.map(st => (
                             <button key={st.id} onClick={()=>{setActiveSubTab(st.id);setSearch('');setTrxPage(1);setTarifHal(1);setMenu(null);}} data-eks-tab={st.id}
                                 className={`relative flex flex-col md:flex-row items-center gap-0.5 md:gap-1.5 px-1 py-2 md:px-4 md:py-2.5 rounded-xl text-[11px] md:text-sm font-bold transition-all border ${activeSubTab===st.id ? st.on : 'bg-white text-slate-600 border-gray-200 hover:bg-gray-50 shadow-sm'}`}>
@@ -31132,15 +31759,25 @@ ${getRekapShareLink(rekap)}
                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3">
                                     <b className="text-base text-slate-800">➕ Pengiriman baru</b>
                                     {qForm.dari && <span className="text-xs text-amber-700">terisi dari pengiriman {qForm.dari}</span>}
-                                    {(qForm.driverId || qForm.tarifId || qForm.dari) && <button type="button" className="text-xs text-gray-500 underline" onClick={()=>{setQForm({...QFORM_KOSONG});setQCari('');setRuteBaru(null);setRuteBuka(false);}} data-eks-q-kosongkan>kosongkan</button>}
+                                    {(qForm.driverId || qForm.tarifId || qForm.dari || (modeKirim === 'lokasi' && (lok.tujuan.some(Boolean) || lok.dari || lok.balik))) && <button type="button" className="text-xs text-gray-500 underline" onClick={()=>{setQForm({...QFORM_KOSONG});setQCari('');setRuteBaru(null);setRuteBuka(false);kosongkanLok();}} data-eks-q-kosongkan>kosongkan</button>}
+                                    <div className="w-full sm:w-auto sm:ml-auto flex bg-gray-100 rounded-xl p-1 gap-1" data-eks-q-mode-grup>
+                                        {[['lokasi','📍 Ketik lokasi'],['rute','📋 Rute tersimpan']].map(([v,l]) => <button key={v} type="button" onClick={()=>{ if (modeKirim !== v) { setModeKirim(v); setQForm(f=>({...f, ongkirManual:false})); setRuteBuka(false); setCariLok(null); } }} className={`flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${modeKirim===v ? 'bg-white text-orange-600 shadow' : 'text-gray-600'}`} data-eks-q-mode={v}>{l}</button>)}
+                                    </div>
                                 </div>
                                 <div className="space-y-3">
                                     {/* Baris 1: Tanggal · Driver · Rute · Jenis (HP: Tanggal & Jenis berdampingan, Driver & Rute penuh) */}
-                                    <div className="grid grid-cols-2 lg:grid-cols-[150px_minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-3 items-start">
+                                    <div className={`grid grid-cols-2 gap-3 items-start ${modeKirim === 'lokasi' ? 'lg:grid-cols-[150px_minmax(0,1fr)_minmax(0,1fr)]' : 'lg:grid-cols-[150px_minmax(0,1fr)_minmax(0,1.4fr)_auto]'}`}>
                                         <label className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide order-1">Tanggal<input type="date" value={qForm.date} onChange={e=>setQForm(f=>({...f, date: e.target.value || hariIniStr}))} className="mt-1.5 w-full border rounded-lg px-3 py-2 text-sm font-normal normal-case tracking-normal" data-eks-q-tgl /></label>
-                                        <div className="order-2 lg:order-4"><div className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide mb-1.5">Jenis</div><div className="flex border rounded-lg overflow-hidden" data-eks-q-jenis-grup>
+                                        {modeKirim === 'rute' && <div className="order-2 lg:order-4"><div className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide mb-1.5">Jenis</div><div className="flex border rounded-lg overflow-hidden" data-eks-q-jenis-grup>
                                             {[['sekali','➡ Sekali'],['pp','🔁 PP ×2']].map(([v,l]) => <button key={v} type="button" onClick={()=>qUbah('tripType', v)} className={`flex-1 px-3 py-2 text-sm font-bold whitespace-nowrap ${qForm.tripType===v ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`} data-eks-q-jenis={v}>{l}</button>)}
-                                        </div></div>
+                                        </div></div>}
+                                        {modeKirim === 'lokasi' && <div className="order-2 lg:order-3 min-w-0" data-eks-lok-tarif-box><div className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide mb-1.5">Tarif</div>
+                                            {tarifUmum.length === 0
+                                                ? <button type="button" onClick={()=>setUmumForm(tebakanUmum())} className="w-full border-2 border-dashed border-orange-300 bg-orange-50 text-orange-700 rounded-lg px-2 py-2 text-sm font-bold" data-eks-lok-tarif-buat>＋ Buat tarif per km</button>
+                                                : <select value={umumPilih ? umumPilih.id : ''} onChange={e=>setUmumId(e.target.value)} className="w-full border rounded-lg px-2 py-2 text-sm font-bold bg-white" data-eks-lok-tarif>
+                                                    {umumUrut.map(t => <option key={t.id} value={t.id}>{t.nama || 'Tarif'} · {Number(safeMoney(t.pricePerKm)).toLocaleString('id-ID')}/km</option>)}
+                                                </select>}
+                                        </div>}
                                         <label className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide col-span-2 lg:col-span-1 order-3 lg:order-2 min-w-0">Driver
                                             {driverAktif.length === 0
                                                 ? <span className="mt-1.5 block text-sm font-normal normal-case tracking-normal text-gray-500">Belum ada driver aktif — tambah di tab Driver &amp; Tarif.</span>
@@ -31149,7 +31786,7 @@ ${getRekapShareLink(rekap)}
                                                     {driverAktif.map(d=><option key={d.id} value={d.id}>{d.name} · {tugasHariIni(d.id)} tugas hari ini</option>)}
                                                 </select>}
                                         </label>
-                                        <div className="col-span-2 lg:col-span-1 order-4 lg:order-3 min-w-0 relative" ref={ruteRef} data-eks-q-rute-box>
+                                        {modeKirim === 'rute' && <div className="col-span-2 lg:col-span-1 order-4 lg:order-3 min-w-0 relative" ref={ruteRef} data-eks-q-rute-box>
                                             <div className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide mb-1.5">Rute</div>
                                             <div className="relative">
                                                 <input value={ruteBuka ? qCari : (qTarif ? labelRute(qTarif) : '')} onFocus={()=>{ if (!ruteBuka) bukaDropdownRute(); }} onClick={()=>{ if (!ruteBuka) bukaDropdownRute(); }}
@@ -31185,9 +31822,10 @@ ${getRekapShareLink(rekap)}
                                                     })()}
                                                 </div>
                                             )}
-                                        </div>
+                                        </div>}
                                     </div>
-                                        {ruteBaru && (
+                                        {modeKirim === 'lokasi' && renderLokasiKirim()}
+                                        {modeKirim === 'rute' && ruteBaru && (
                                             <div className="mt-2 border-2 border-dashed border-blue-300 bg-blue-50/40 rounded-xl p-3 space-y-2" data-eks-rute-baru>
                                                 {(() => {
                                                     const rb = ruteBaru;
@@ -31259,7 +31897,9 @@ ${getRekapShareLink(rekap)}
                                     {/* Baris 2: Jarak/Berat · Keterangan · Ongkir · Kirim WA · Simpan (HP: Jarak+Ongkir, Keterangan, tombol) */}
                                     <div className="grid grid-cols-[110px_minmax(0,1fr)] lg:grid-cols-[110px_minmax(0,1fr)_220px_auto_auto] gap-3 items-end">
                                         <div className="order-1">
-                                            {qTarif?.pricingType==='per_kg'
+                                            {modeKirim === 'lokasi'
+                                                ? <div className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide">Jarak total<div className={`mt-1.5 w-full border rounded-lg px-3 py-2 text-sm normal-case tracking-normal ${totalKmLok != null ? 'font-black text-gray-900 bg-gray-50' : 'font-normal text-gray-400 bg-gray-50'}`} data-eks-lok-total>{totalKmLok != null ? `${fmtKmId(totalKmLok)} km` : (sedangHitungKm ? '…' : '– km')}</div></div>
+                                                : qTarif?.pricingType==='per_kg'
                                                 ? <label className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide">Berat (kg)<input type="number" value={qForm.weight} onChange={e=>qUbah('weight', e.target.value)} className="mt-1.5 w-full border rounded-lg px-3 py-2 text-sm font-normal normal-case tracking-normal" data-eks-q-berat /></label>
                                                 : <label className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide">Jarak (km)<input type="number" value={qForm.distance} onChange={e=>qUbah('distance', e.target.value)} disabled={!qTarif} className="mt-1.5 w-full border rounded-lg px-3 py-2 text-sm font-normal normal-case tracking-normal disabled:bg-gray-50" data-eks-q-jarak /></label>}
                                         </div>
@@ -31268,8 +31908,8 @@ ${getRekapShareLink(rekap)}
                                             <textarea rows={2} maxLength={300} value={qForm.note} onChange={e=>setQForm(f=>({...f, note:e.target.value}))} placeholder="mis. belikan kain cotton 30 kg" className={`mt-1.5 w-full border rounded-lg px-3 py-1.5 text-sm font-normal normal-case tracking-normal resize-none leading-snug ${qForm.note ? 'bg-amber-50 border-amber-300' : 'bg-white border-gray-300'}`} data-eks-q-catatan />
                                         </label>
                                         <div className="order-2 lg:order-3 min-w-0 bg-blue-50 border border-blue-200 rounded-xl px-3 py-1 text-right" data-eks-q-ongkir-box>
-                                            <div className="text-[11px] text-blue-900 min-h-[14px] truncate">{qTarif ? (qForm.ongkirManual ? 'diubah manual' : rincianOngkir(qTarif, qForm)) : 'pilih rute untuk menghitung'}</div>
-                                            <div className="flex items-center justify-end gap-1"><span className="text-blue-700 font-black">Rp</span><input type="text" inputMode="numeric" value={safeMoney(qForm.ongkir) ? Number(safeMoney(qForm.ongkir)).toLocaleString('id-ID') : ''} onChange={e=>qUbah('ongkir', Number(e.target.value.replace(/\D/g, '')) || 0)} placeholder="0" style={{ width: `${Math.max(3, String(Number(safeMoney(qForm.ongkir)).toLocaleString('id-ID')).length + 1)}ch` }} className="bg-transparent text-right text-xl font-black text-blue-700 outline-none" title="Ongkir bisa diubah manual" data-eks-q-ongkir /></div>
+                                            <div className="text-[11px] text-blue-900 min-h-[14px] truncate" data-eks-q-rincian>{modeKirim === 'lokasi' ? (qForm.ongkirManual ? 'diubah manual' : rincianLok()) : qTarif ? (qForm.ongkirManual ? 'diubah manual' : rincianOngkir(qTarif, qForm)) : 'pilih rute untuk menghitung'}</div>
+                                            <div className="flex items-center justify-end gap-1"><span className="text-blue-700 font-black">Rp</span><input type="text" inputMode="numeric" value={ongkirTampil ? Number(ongkirTampil).toLocaleString('id-ID') : ''} onChange={e=>qUbah('ongkir', Number(e.target.value.replace(/\D/g, '')) || 0)} placeholder="0" style={{ width: `${Math.max(3, String(Number(ongkirTampil).toLocaleString('id-ID')).length + 1)}ch` }} className="bg-transparent text-right text-xl font-black text-blue-700 outline-none" title="Ongkir bisa diubah manual" data-eks-q-ongkir /></div>
                                         </div>
                                         <div className="order-3 col-span-2 lg:order-6 lg:col-span-5 min-w-0" data-eks-q-tips-wrap>
                                             {!qForm.tipsBuka ? (
@@ -31281,7 +31921,7 @@ ${getRekapShareLink(rekap)}
                                                         <label className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide">Nominal (Rp)<input type="text" inputMode="numeric" value={safeMoney(qForm.tips) ? Number(safeMoney(qForm.tips)).toLocaleString('id-ID') : ''} onChange={e=>setQForm(f=>({...f, tips: Number(e.target.value.replace(/\D/g, '')) || 0}))} placeholder="0" className="mt-1 w-full border border-green-300 rounded-lg px-3 py-1.5 text-sm font-bold normal-case tracking-normal bg-white" data-eks-q-tips-nominal /></label>
                                                         <label className="block text-[11px] font-extrabold text-gray-600 uppercase tracking-wide min-w-0">Pesan (opsional)<input type="text" maxLength={100} value={qForm.tipsNote} onChange={e=>setQForm(f=>({...f, tipsNote:e.target.value}))} placeholder="mis. Hati-hati di jalan 🙏" className="mt-1 w-full border border-green-300 rounded-lg px-3 py-1.5 text-sm font-normal normal-case tracking-normal bg-white" data-eks-q-tips-pesan /></label>
                                                     </div>
-                                                    <div className="text-[11px] text-green-700 mt-1.5" data-eks-q-tips-info>Dibayar bersama gaji · tidak dipotong kasbon{safeMoney(qForm.tips) > 0 ? <> · ongkir {formatRupiah(safeMoney(qForm.ongkir))} + tip {formatRupiah(safeMoney(qForm.tips))} = <b>{formatRupiah(safeMoney(qForm.ongkir) + safeMoney(qForm.tips))}</b></> : null}</div>
+                                                    <div className="text-[11px] text-green-700 mt-1.5" data-eks-q-tips-info>Dibayar bersama gaji · tidak dipotong kasbon{safeMoney(qForm.tips) > 0 ? <> · ongkir {formatRupiah(ongkirTampil)} + tip {formatRupiah(safeMoney(qForm.tips))} = <b>{formatRupiah(ongkirTampil + safeMoney(qForm.tips))}</b></> : null}</div>
                                                 </div>
                                             )}
                                         </div>
@@ -31322,7 +31962,7 @@ ${getRekapShareLink(rekap)}
                                                     <tr key={t.id} className={`border-t ${baruId===t.id ? 'bg-green-50' : 'hover:bg-gray-50'}`} data-eks-row={t.id}>
                                                         <td className="px-3 py-2 text-xs text-gray-600 whitespace-nowrap">{t.date===hariIniStr ? 'Hari ini' : fmtTglPendek(t.date)}{t.createdAt && <span className="block text-gray-400">{drvJam(t.createdAt)}</span>}</td>
                                                         <td className="px-3 py-2 font-bold text-gray-800">{t.driverName||'-'}</td>
-                                                        <td className="px-3 py-2 text-xs">{trf ? `${trf.from} → ${trf.to}` : '-'}{t.tripType==='pp' && <span className="ml-1 bg-purple-100 text-purple-700 text-[10px] px-1.5 py-0.5 rounded font-bold">PP</span>}<span className="block text-gray-400">{trf?.pricingType==='per_km' ? (t.distance ? `${t.distance} km` : '') : (t.weight ? `${t.weight} kg` : '')}{t.note ? `${(trf?.pricingType==='per_km' ? t.distance : t.weight) ? ' · ' : ''}📝 ${t.note}` : ''}</span></td>
+                                                        <td className="px-3 py-2 text-xs">{namaRute(t)}{t.tripType==='pp' && <span className="ml-1 bg-purple-100 text-purple-700 text-[10px] px-1.5 py-0.5 rounded font-bold">PP</span>}<span className="block text-gray-400">{trf?.pricingType==='per_km' ? (t.distance ? `${t.distance} km` : '') : (t.weight ? `${t.weight} kg` : '')}{t.note ? `${(trf?.pricingType==='per_km' ? t.distance : t.weight) ? ' · ' : ''}📝 ${t.note}` : ''}</span></td>
                                                         <td className="px-3 py-2 text-right font-black text-blue-700 whitespace-nowrap">{formatRupiah(safeMoney(t.ongkir))}{tipsTrip(t) > 0 && <span className="block text-[11px] font-bold text-green-700" title={t.tipsNote || ''} data-eks-trx-tips>🎁 +{formatRupiah(tipsTrip(t))}</span>}</td>
                                                         <td className="px-3 py-2"><span className={`px-2 py-0.5 rounded text-xs font-bold ${statusColor(st)}`} data-eks-status>{st}</span>
                                                             {(drvKeterangan(t) || nf > 0) && <div className="text-[11px] text-gray-500 mt-1" data-drv-ket>{drvKeterangan(t)}{nf > 0 && <button type="button" onClick={()=>setFotoTrx(t)} className="ml-1 text-blue-700 font-bold hover:underline" data-drv-foto-btn>📷 {nf}</button>}</div>}</td>
@@ -31348,7 +31988,7 @@ ${getRekapShareLink(rekap)}
                                         return (
                                             <div key={t.id} className={`border rounded-xl px-3 py-2.5 ${baruId===t.id ? 'bg-green-50 border-green-200' : 'bg-white border-gray-200'}`} data-eks-row={t.id}>
                                                 <div className="flex justify-between items-start gap-2"><b className="text-sm text-gray-900">{t.driverName||'-'}</b><span className={`px-2 py-0.5 rounded text-xs font-bold shrink-0 ${statusColor(st)}`}>{st}</span></div>
-                                                <div className="text-xs text-gray-500 mt-0.5">{t.date===hariIniStr ? (t.createdAt ? drvJam(t.createdAt) : 'Hari ini') : fmtTglPendek(t.date)} · {trf ? `${trf.from} → ${trf.to}` : '-'}{t.tripType==='pp' && <span className="ml-1 bg-purple-100 text-purple-700 text-[10px] px-1 rounded font-bold">PP</span>}</div>
+                                                <div className="text-xs text-gray-500 mt-0.5">{t.date===hariIniStr ? (t.createdAt ? drvJam(t.createdAt) : 'Hari ini') : fmtTglPendek(t.date)} · {namaRute(t)}{t.tripType==='pp' && <span className="ml-1 bg-purple-100 text-purple-700 text-[10px] px-1 rounded font-bold">PP</span>}</div>
                                                 {t.note && <div className="text-xs text-amber-800 bg-amber-50 rounded-md px-2 py-1 mt-1 break-words" data-eks-hp-ket>📝 {t.note}</div>}
                                                 {(drvKeterangan(t) || nf > 0) && <div className="text-[11px] text-gray-500 mt-0.5" data-drv-ket>{drvKeterangan(t)}{nf > 0 && <button type="button" onClick={()=>setFotoTrx(t)} className="ml-1 text-blue-700 font-bold" data-drv-foto-btn>📷 {nf}</button>}</div>}
                                                 <div className="flex justify-between items-center mt-1.5 gap-2">
@@ -31507,6 +32147,12 @@ ${getRekapShareLink(rekap)}
                     )}
 
                     {/* ===== DRIVER & TARIF ===== */}
+                    {activeSubTab==='lokasi' && isAdmin && <TabLokasiSijek daftar={daftarLokasi} gudang={gudang} onAturGudang={aturTitikAwal}
+                        onTambah={() => setPeta({ judul: 'Tambah lokasi', awal: null, titikAsal: gudang, namaAwal: '', minta: 'Nama lokasi (mis. Toko Kain Jaya)',
+                            onPakai: (v) => { const ada = daftarLokasi.find(e => namaSama(e.nama, v.nama)); simpanLokasi(v); setPeta(null); showToast(ada ? `Titik ${rapikanTeks(v.nama)} diperbarui` : `Lokasi ${rapikanTeks(v.nama)} disimpan`, 'success'); } })}
+                        onUbah={(e) => setPeta({ judul: titikValid(e) ? `Ubah lokasi: ${e.nama}` : `Beri titik: ${e.nama}`, awal: titikValid(e) ? { lat: e.lat, lng: e.lng } : null, titikAsal: gudang, namaAwal: e.nama, cariAwal: titikValid(e) ? '' : e.nama, minta: 'Nama lokasi',
+                            onPakai: (v) => { simpanLokasi(v, e.nama); setPeta(null); showToast('Lokasi diperbarui — trip lama tidak berubah', 'success'); } })}
+                        onHapus={(e) => setHapus({ judul: 'Hapus dari Daftar Lokasi?', detail: e.nama, peringatan: e.sumber === 'tarif' ? 'Nama ini dari tarif rute lama — tarifnya tidak ikut terhapus.' : '', aksi: () => { sembunyikanLokasi(e.nama); showToast('Lokasi dihapus dari daftar — trip lama tidak berubah', 'success'); } })} />}
                     {activeSubTab==='maps' && isAdmin && <TabGoogleMaps templates={templates} setTemplates={setTemplates} titikAwal={titikAwal} showToast={showToast} />}
                     {activeSubTab==='pengaturan' && (
                         <div className="space-y-4">
@@ -31537,6 +32183,22 @@ ${getRekapShareLink(rekap)}
                                     {titikAwal
                                         ? <div className="mt-2 text-xs font-bold text-green-700">✓ Aktif — rute baru otomatis berangkat dari titik ini</div>
                                         : <div className="mt-2 text-xs text-amber-700">Atur titik awal sekali (ketuk lokasi konveksi di peta) agar jarak dihitung dari konveksi.</div>}
+                                </div>
+                            </Card>
+                            <Card>
+                                <div data-eks-umum-kartu>
+                                    <div className="flex items-center gap-2 mb-1"><b className="text-slate-700">🛵 Tarif per km — ketik lokasi ({tarifUmum.length})</b><button type="button" onClick={()=>setUmumForm(tebakanUmum())} className="ml-auto bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap" data-eks-umum-tambah-btn>+ Tambah</button></div>
+                                    <p className="text-xs text-gray-500 mb-2">Dipakai di Pengiriman → 📍 Ketik lokasi (bisa beberapa tujuan). Cukup 1–2 tarif, mis. Motor &amp; Mobil — tidak perlu tarif untuk setiap tujuan.</p>
+                                    <div className="divide-y divide-gray-100">
+                                        {tarifUmum.length === 0 && <div className="py-4 text-center text-gray-400 text-sm">Belum ada — tambah mis. "Motor".</div>}
+                                        {umumUrut.map(t => (
+                                            <div key={t.id} className="flex items-center gap-2 py-2.5" data-eks-umum-row={t.id}>
+                                                <div className="flex-1 min-w-0"><div className="font-bold text-sm text-gray-900">{t.nama || 'Tarif'}</div><div className="text-xs text-gray-500">{formatRupiah(safeMoney(t.pricePerKm))}/km{safeMoney(t.minPrice) ? ` · min ${formatRupiah(safeMoney(t.minPrice))}` : ''}{safeMoney(t.tambahTujuan) ? ` · +${formatRupiah(safeMoney(t.tambahTujuan))} per tujuan tambahan` : ''}{pakaiTarif[t.id] ? ` · dipakai ${pakaiTarif[t.id]}× (30 hari)` : ''}</div></div>
+                                                <button type="button" onClick={()=>setUmumForm({ id: t.id, nama: t.nama || '', pricePerKm: t.pricePerKm || '', minPrice: t.minPrice || '', tambahTujuan: t.tambahTujuan || '' })} className="px-2.5 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold text-gray-700 whitespace-nowrap" data-eks-umum-ubah={t.id}>✏️ Ubah</button>
+                                                <button type="button" onClick={()=>{ const n = visibleTrx.filter(x => x.tarifId === t.id).length; setHapus({ judul: 'Hapus tarif per km?', detail: `${t.nama || 'Tarif'} · ${formatRupiah(safeMoney(t.pricePerKm))}/km`, peringatan: n ? `Dipakai di ${n} pengiriman — riwayat & ongkirnya tetap aman.` : '', aksi: () => deleteTarif(t.id) }); }} className="px-2.5 py-1.5 rounded-lg border border-red-200 bg-white text-xs font-bold text-red-600" data-eks-umum-hapus={t.id}>🗑</button>
+                                            </div>
+                                        ))}
+                                    </div>
                                 </div>
                             </Card>
                             <Card>
@@ -31651,7 +32313,26 @@ ${getRekapShareLink(rekap)}
                         );
                     })()}
 
+                    {cariLok && <CariLokasiPanel judul={cariLok.idx === 'dari' ? 'Titik berangkat' : (lok.tujuan.length > 1 ? `Tujuan ${cariLok.idx + 1}` : '')} daftar={daftarLokasi} pusat={gudang} gudang={gudang} untukDari={cariLok.idx === 'dari'}
+                        onPilih={(e) => pilihLokasiDaftar(cariLok.idx, e)} onPeta={(nama, titik) => bukaPetaLok(cariLok.idx, nama, titik)} onGudang={() => { setLok(l => ({ ...l, dari: null })); setCariLok(null); }} onTutup={() => setCariLok(null)} />}
                     {peta && <PetaPilihTitik key={peta.judul} {...peta} titikAsal={peta.titikAsal !== undefined ? peta.titikAsal : titikAwal} onTutup={()=>setPeta(null)} />}
+                    {umumForm && (
+                        <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4" data-eks-umum-modal>
+                            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
+                                <div className="flex justify-between items-center px-4 py-3 border-b"><h3 className="font-bold">{umumForm.id ? 'Ubah tarif per km' : 'Tarif per km (untuk ketik lokasi)'}</h3><button type="button" onClick={() => setUmumForm(null)} className="px-2.5 py-1 rounded-lg border border-gray-300 text-sm font-bold text-gray-600" data-eks-umum-tutup>✕</button></div>
+                                <div className="p-4 space-y-3">
+                                    <label className="block text-xs font-bold text-gray-600">Nama (mis. Motor / Mobil)<input value={umumForm.nama} onChange={e => setUmumForm(f => ({ ...f, nama: e.target.value }))} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm font-normal" data-eks-umum-nama /></label>
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <label className="block text-xs font-bold text-gray-600">Harga per km (Rp)<input type="number" value={umumForm.pricePerKm} onChange={e => setUmumForm(f => ({ ...f, pricePerKm: e.target.value }))} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm font-normal" data-eks-umum-km /></label>
+                                        <label className="block text-xs font-bold text-gray-600">Minimum (Rp)<input type="number" value={umumForm.minPrice} onChange={e => setUmumForm(f => ({ ...f, minPrice: e.target.value }))} className="mt-1 w-full border rounded-lg px-3 py-2 text-sm font-normal" data-eks-umum-min /></label>
+                                    </div>
+                                    <label className="block text-xs font-bold text-gray-600">Tambahan per tujuan (Rp, opsional)<input type="number" value={umumForm.tambahTujuan} onChange={e => setUmumForm(f => ({ ...f, tambahTujuan: e.target.value }))} placeholder="0" className="mt-1 w-full border rounded-lg px-3 py-2 text-sm font-normal" data-eks-umum-tambah /></label>
+                                    <p className="text-[11px] text-gray-500">Ongkir = jarak total × harga per km (paling sedikit harga minimum, dihitung sekali) + tambahan untuk setiap tujuan <b>setelah tujuan pertama</b>.</p>
+                                </div>
+                                <div className="flex justify-end gap-2 px-4 py-3 border-t"><button type="button" onClick={() => setUmumForm(null)} className="px-4 py-2 rounded-lg bg-gray-100 text-sm font-bold">Batal</button><button type="button" onClick={simpanUmum} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold" data-eks-umum-simpan>Simpan</button></div>
+                            </div>
+                        </div>
+                    )}
 
                     {/* Menu ⋯ */}
                     {menu && (() => {
@@ -31953,23 +32634,32 @@ ${getRekapShareLink(rekap)}
                                             {visibleDrivers.filter(d=>d.isActive!==false).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
                                         </select>
                                     </div>
+                                    {xForm.rute ? (<>
+                                        <div className="bg-orange-50 border border-orange-200 rounded-lg px-3 py-2 text-sm" data-eks-x-rute><div className="text-xs font-semibold text-gray-600 mb-0.5">Rute (ketik lokasi)</div><b className="text-gray-800">{teksRuteTrip({ rute: xForm.rute })}</b><div className="text-[11px] text-gray-500 mt-0.5">Untuk mengganti tujuan, buat pengiriman baru (↻ Ulangi) lalu hapus yang ini.</div></div>
+                                        <div><label className="block text-xs font-semibold text-gray-600 mb-1">Tarif per km</label>
+                                            <select value={xForm.tarifId} onChange={e=>handleXFormChange('tarifId',e.target.value)} className="w-full border rounded px-3 py-2 text-sm" data-eks-x-tarif-umum>
+                                                {!tarifUmum.some(t => t.id === xForm.tarifId) && <option value={xForm.tarifId}>{selectedTarifInForm ? (selectedTarifInForm.nama || 'Tarif') + ' (dihapus)' : '—'}</option>}
+                                                {tarifUmum.map(t=><option key={t.id} value={t.id}>{t.nama || 'Tarif'} · {formatRupiah(safeMoney(t.pricePerKm))}/km</option>)}
+                                            </select>
+                                        </div>
+                                    </>) : (
                                     <div><label className="block text-xs font-semibold text-gray-600 mb-1">Tarif Rute</label>
                                         <select value={xForm.tarifId} onChange={e=>handleXFormChange('tarifId',e.target.value)} className="w-full border rounded px-3 py-2 text-sm">
                                             <option value="">Pilih Tarif Rute</option>
                                             {visibleTarifs.map(t=><option key={t.id} value={t.id}>{getTarifLabel(t)}</option>)}
                                         </select>
-                                    </div>
-                                    <div><label className="block text-xs font-semibold text-gray-600 mb-1">Jenis Perjalanan</label>
+                                    </div>)}
+                                    {!xForm.rute && <div><label className="block text-xs font-semibold text-gray-600 mb-1">Jenis Perjalanan</label>
                                         <select value={xForm.tripType||'sekali'} onChange={e=>handleXFormChange('tripType',e.target.value)} className="w-full border rounded px-3 py-2 text-sm">
                                             <option value="sekali">Sekali Jalan (1x)</option>
                                             <option value="pp">Pulang Pergi / PP (ongkir x2)</option>
                                         </select>
-                                    </div>
+                                    </div>}
                                     {selectedTarifInForm?.pricingType==='per_km' && (
                                         <div>
                                             <label className="block text-xs font-semibold text-gray-600 mb-1">Jarak (km)</label>
                                             <input type="number" value={xForm.distance} onChange={e=>handleXFormChange('distance',e.target.value)} className="w-full border rounded px-3 py-2 text-sm" placeholder="Otomatis dari tarif, bisa diubah" />
-                                            {xForm.distance && <div className="text-xs text-gray-500 mt-1">Ongkir: max({xForm.distance} km × {formatRupiah(safeMoney(selectedTarifInForm?.pricePerKm))}, min {formatRupiah(safeMoney(selectedTarifInForm?.minPrice))}){xForm.tripType==='pp'?' × 2 (PP)':''}</div>}
+                                            {xForm.distance && <div className="text-xs text-gray-500 mt-1">Ongkir: max({xForm.distance} km × {formatRupiah(safeMoney(selectedTarifInForm?.pricePerKm))}, min {formatRupiah(safeMoney(selectedTarifInForm?.minPrice))}){xForm.rute && xForm.rute.tujuan.length > 1 && safeMoney(selectedTarifInForm?.tambahTujuan) > 0 ? ` + ${xForm.rute.tujuan.length - 1} tujuan × ${formatRupiah(safeMoney(selectedTarifInForm.tambahTujuan))}` : ''}{xForm.tripType==='pp'?' × 2 (PP)':''}</div>}
                                         </div>
                                     )}
                                     {selectedTarifInForm?.pricingType==='per_kg' && xForm.tarifId && (
@@ -32010,7 +32700,7 @@ ${getRekapShareLink(rekap)}
         // Langkah ini wajib foto? (semua langkah kecuali Berangkat, termasuk PP yang pulang tanpa barang)
         const drvPerluFoto = (trx, k) => {
             const kode = drvUrutan(trx)[k.tahap];
-            return !!kode && !!DRV_LANGKAH_INFO[kode]?.foto;
+            return !!kode && !!drvInfo(trx, kode).foto;
         };
         const DRV_LABEL_SINGKAT = { berangkat: 'Berangkat', ambil: 'Ambil', sampai: 'Sampai', ambil2: 'Ambil Lagi', selesai: 'Selesai' };
         const DRV_WARNA_HEADER = { 'Menunggu': 'bg-yellow-500', 'Menuju Lokasi': 'bg-indigo-500', 'Dalam Perjalanan': 'bg-blue-500', 'Terkirim': 'bg-green-500', 'Gagal': 'bg-red-500' };
@@ -32124,10 +32814,13 @@ ${getRekapShareLink(rekap)}
                 setFotoTolak(null);
                 setProsesFoto(true); setPesan(null);
                 const kd = drvUrutan(trx)[drvKeadaan(trx, prog).tahap];
-                const tahapCap = kd === 'ambil2' && tanpaBarang ? 'Tanpa barang' : (DRV_LABEL_SINGKAT[kd] || '');
+                const infoKd = drvInfo(trx, kd);
+                const tahapCap = kd === 'ambil2' && tanpaBarang ? 'Tanpa barang' : (infoKd.singkat || '');
+                const rCap = ruteTrip(trx);
+                const ruteCap = rCap ? (infoKd.tujuan !== undefined ? (rCap.tujuan[infoKd.tujuan]?.nama || '') : infoKd.kembali ? (rCap.dari?.nama || '') : teksRuteTrip(trx)) : (tarif ? `${tarif.from} → ${tarif.to}` : '');
                 const cap = [
                     `${fmtCapWaktu(new Date())} · ${trx?.driverName || 'Driver'}`,
-                    [trx?.id, tahapCap, tarif ? `${tarif.from} → ${tarif.to}` : ''].filter(Boolean).join(' · '),
+                    [trx?.id, tahapCap, ruteCap].filter(Boolean).join(' · '),
                 ];
                 try { setFoto(await kompresFotoDriver(file, cap)); }
                 catch (err) { setPesan({ jenis: 'error', teks: 'Foto tidak bisa dibaca. Coba ambil ulang.' }); }
@@ -32243,11 +32936,15 @@ ${getRekapShareLink(rekap)}
             const pp = trx.tripType === 'pp';
             const status = k.status;
             const kode = urut[k.tahap];
-            const info = DRV_LANGKAH_INFO[kode] || {};
+            const info = drvInfo(trx, kode);
             const selesai = k.selesai, gagal = k.gagal;
             const perluFoto = !selesai && !gagal && k.tahap > 0 && drvPerluFoto(trx, k);
             const akhir = k.langkah[k.langkah.length - 1];
-            const catatLangkah = (l) => l.kosong ? '↩ Pulang tanpa barang' : l.k === 'berangkat' ? '🚗 Berangkat' : l.k === 'ambil' ? '📦 Barang diambil' : l.k === 'sampai' ? '📍 Sampai tujuan' : l.k === 'ambil2' ? '📦 Barang dibawa pulang' : l.k === 'selesai' ? (pp ? '✅ Selesai (kembali)' : '✅ Selesai diantar') : l.k === 'tolak' ? '✖ Ditolak driver' : l.k;
+            const rute = ruteTrip(trx);
+            const multi = multiTujuan(trx);
+            const nTujuan = rute ? rute.tujuan.length : 0;
+            const tujuanSelesai = multi ? drvTujuanSelesai(trx, k.selesai ? k.n : k.tahap) : 0;
+            const catatLangkah = (l) => multi && (/^t\d+$/.test(String(l.k || '')) || l.k === 'selesai') ? `${l.k === 'selesai' && rute.balik ? '✅' : '📍'} ${drvInfo(trx, l.k).catat}` : l.kosong ? '↩ Pulang tanpa barang' : l.k === 'berangkat' ? '🚗 Berangkat' : l.k === 'ambil' ? '📦 Barang diambil' : l.k === 'sampai' ? '📍 Sampai tujuan' : l.k === 'ambil2' ? '📦 Barang dibawa pulang' : l.k === 'selesai' ? (pp ? '✅ Selesai (kembali)' : '✅ Selesai diantar') : l.k === 'tolak' ? '✖ Ditolak driver' : l.k;
             const sibuk = !!saving || prosesFoto;
             const modeKosong = kode === 'ambil2' && tanpaBarang;
             const labelFoto = modeKosong ? 'Foto bukti kendaraan kosong / tidak ada barang'
@@ -32262,7 +32959,7 @@ ${getRekapShareLink(rekap)}
                         <div className={`${DRV_WARNA_HEADER[status] || 'bg-yellow-500'} text-white p-5 text-center`}>
                             <div className="text-sm font-medium">{namaHeader}</div>
                             <div className="text-2xl font-bold mt-1">Konfirmasi Pengiriman</div>
-                            <div className="mt-2 inline-block bg-white/20 rounded-full px-4 py-1 text-sm font-semibold" data-dc-pill>{status}{pp && status === 'Dalam Perjalanan' && k.tahap >= 3 ? ' · pulang' : ''}</div>
+                            <div className="mt-2 inline-block bg-white/20 rounded-full px-4 py-1 text-sm font-semibold" data-dc-pill>{status}{pp && status === 'Dalam Perjalanan' && k.tahap >= 3 ? ' · pulang' : ''}{multi && status === 'Dalam Perjalanan' ? ` · ${tujuanSelesai}/${nTujuan} tujuan` : ''}</div>
                         </div>
                         <div className="p-5 space-y-3">
                             {String(trx.note || '').trim() && (
@@ -32279,7 +32976,24 @@ ${getRekapShareLink(rekap)}
                                     <div className="text-[11px] italic text-green-700 mt-1.5 pt-1.5 border-t border-dashed border-green-300">Dibayarkan bersama gaji setelah pengiriman selesai</div>
                                 </div>
                             )}
-                            {!gagal && (
+                            {!gagal && multi && (
+                                <div className="space-y-1" data-dc-langkah data-dc-langkah-multi>
+                                    {urut.map((kd, i) => {
+                                        const ok = selesai || i < k.tahap, now = !selesai && i === k.tahap;
+                                        const inf = drvInfo(trx, kd);
+                                        const jam = (k.langkah.find(l => l && l.k === kd) || {}).at;
+                                        const teksL = kd === 'berangkat' ? 'Berangkat' : kd === 'ambil' ? `Ambil barang${rute.dari?.nama ? ' di ' + rute.dari.nama : ''}` : inf.kembali ? `Kembali ke ${rute.dari?.nama || 'gudang'}` : `${inf.tujuan + 1}. ${rute.tujuan[inf.tujuan]?.nama || ''}`;
+                                        return (
+                                            <div key={kd} className={`flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm ${now ? 'bg-blue-50' : ''}`} data-dc-langkah-item={kd} data-dc-langkah-ok={ok ? '1' : '0'}>
+                                                <span className={`w-[22px] h-[22px] shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold ${ok ? 'bg-green-500 text-white' : now ? 'bg-blue-600 text-white ring-4 ring-blue-100' : 'bg-gray-200 text-gray-500'}`}>{ok ? '✓' : i + 1}</span>
+                                                <span className={`flex-1 min-w-0 ${ok ? 'text-green-800' : now ? 'font-bold text-blue-800' : 'text-gray-500'}`}>{teksL}</span>
+                                                {ok && jam && <span className="text-xs text-gray-500">{drvJam(jam)}</span>}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                            {!gagal && !multi && (
                                 <div className="flex items-start" data-dc-langkah>
                                     {urut.map((kd, i) => {
                                         const ok = selesai || i < k.tahap, now = !selesai && i === k.tahap;
@@ -32297,15 +33011,31 @@ ${getRekapShareLink(rekap)}
                             )}
                             <div className="bg-gray-50 rounded-lg p-4 space-y-2 text-sm">
                                 <div className="flex justify-between gap-3"><span className="text-gray-500">Driver</span><span className="font-semibold text-right">{trx.driverName||'-'}</span></div>
-                                {tarif && <div className="flex justify-between gap-3"><span className="text-gray-500">Rute</span><span className="font-semibold text-right">{tarif.from} → {tarif.to}</span></div>}
+                                {rute ? <div className="flex justify-between gap-3" data-dc-rute-teks><span className="text-gray-500">Rute</span><span className="font-semibold text-right">{teksRuteTrip(trx)}</span></div>
+                                    : tarif && <div className="flex justify-between gap-3"><span className="text-gray-500">Rute</span><span className="font-semibold text-right">{tarif.from} → {tarif.to}</span></div>}
                                 <div className="flex justify-between gap-3"><span className="text-gray-500">Tanggal</span><span className="font-medium">{trx.date}</span></div>
-                                <div className="flex justify-between gap-3"><span className="text-gray-500">Jenis</span><span className="font-medium">{pp?'Pulang Pergi (PP)':'Sekali Jalan'}</span></div>
+                                <div className="flex justify-between gap-3"><span className="text-gray-500">Jenis</span><span className="font-medium">{multi ? `${nTujuan} tujuan${rute.balik ? ' + kembali' : ''}` : pp?'Pulang Pergi (PP)':'Sekali Jalan'}</span></div>
                                 {trx.weight && <div className="flex justify-between gap-3"><span className="text-gray-500">Berat</span><span className="font-medium">{trx.weight} kg</span></div>}
                                 {trx.distance && <div className="flex justify-between gap-3"><span className="text-gray-500">Jarak</span><span className="font-medium">{trx.distance} km</span></div>}
 
-                                {!selesai && !gagal && akhir && akhir.at && <div className="flex justify-between gap-3" data-dc-terakhir><span className="text-gray-500">{(DRV_LANGKAH_INFO[akhir.k]?.catat || 'Terakhir').replace('Barang diambil', 'Diambil')}</span><span className="font-semibold">{drvJam(akhir.at)}</span></div>}
+                                {!selesai && !gagal && akhir && akhir.at && <div className="flex justify-between gap-3" data-dc-terakhir><span className="text-gray-500">{(drvInfo(trx, akhir.k).catat || 'Terakhir').replace('Barang diambil', 'Diambil')}</span><span className="font-semibold">{drvJam(akhir.at)}</span></div>}
                             </div>
-                            {tarif && !selesai && !gagal && (() => {
+                            {rute && !selesai && !gagal && (() => {
+                                // Tombol ke tujuan berikutnya + seluruh rute berurutan
+                                const kd = urut[k.tahap]; const inf = drvInfo(trx, kd);
+                                const target = k.tahap <= 1 ? rute.tujuan[0] : inf.kembali ? rute.dari : (inf.tujuan !== undefined ? rute.tujuan[inf.tujuan] : rute.tujuan[0]);
+                                const lAmbil = k.tahap <= 1 && rute.dari ? linkRuteGoogle(rute.dari.nama, rute.dari.lat, rute.dari.lng) : '';
+                                const lT = target ? linkRuteGoogle(target.nama, target.lat, target.lng) : '';
+                                const lSemua = multi ? linkRuteGoogleMulti(rute) : '';
+                                return (
+                                    <div className="grid grid-cols-2 gap-2" data-dc-rute>
+                                        {lAmbil && <a href={lAmbil} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center text-center rounded-xl border border-blue-200 bg-white hover:bg-blue-50 px-2 py-2.5" data-dc-rute-ambil><span className="text-sm font-bold text-blue-700">🧭 Rute ke ambil</span><span className="text-[11px] text-gray-500 break-words">{rute.dari.nama}</span></a>}
+                                        {lT && <a href={lT} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center text-center rounded-xl border border-blue-200 bg-white hover:bg-blue-50 px-2 py-2.5" data-dc-rute-tujuan><span className="text-sm font-bold text-blue-700">🧭 {inf.kembali ? 'Rute kembali' : 'Rute ke tujuan'}</span><span className="text-[11px] text-gray-500 break-words">{target.nama}</span></a>}
+                                        {lSemua && <a href={lSemua} target="_blank" rel="noopener noreferrer" className="col-span-2 flex items-center justify-center text-center rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2 py-2 text-sm font-bold text-blue-700" data-dc-rute-semua>🗺️ Buka seluruh rute ({nTujuan} tujuan) di Google Maps</a>}
+                                    </div>
+                                );
+                            })()}
+                            {!rute && tarif && !selesai && !gagal && (() => {
                                 const lA = linkRuteGoogle(tarif.from, tarif.fromLat, tarif.fromLng);
                                 const lB = linkRuteGoogle(tarif.to, tarif.toLat, tarif.toLng);
                                 if (!lA && !lB) return null;
@@ -32347,7 +33077,7 @@ ${getRekapShareLink(rekap)}
                                             <label className={`block border-2 border-dashed border-blue-300 bg-blue-50 rounded-xl p-4 text-center text-blue-700 text-sm font-bold ${sibuk ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`} data-dc-foto-kotak>
                                                 {prosesFoto ? 'Memproses foto…' : '📷 Ambil foto (kamera)'}
                                                 <span className="block text-xs font-medium text-gray-500 mt-0.5">Foto langsung dari kamera — galeri tidak bisa dipakai</span>
-                                                <span className="block text-xs font-medium text-gray-500">Wajib sebelum menekan {modeKosong ? 'Lanjut Tanpa Barang' : DRV_LABEL_SINGKAT[kode]}</span>
+                                                <span className="block text-xs font-medium text-gray-500">Wajib sebelum menekan {modeKosong ? 'Lanjut Tanpa Barang' : (multi && kode !== 'ambil' ? 'Sampai' : info.singkat)}</span>
                                                 <input type="file" accept="image/*" capture="environment" className="hidden" onChange={pilihFoto} disabled={sibuk} data-dc-foto-input />
                                             </label>
                                         )}
@@ -32595,11 +33325,10 @@ ${getRekapShareLink(rekap)}
                                             <thead><tr className="bg-gray-50 text-left"><th className="px-2 py-2">#</th><th className="px-2 py-2">Tgl</th><th className="px-2 py-2">Rute</th><th className="px-2 py-2">Catatan</th><th className="px-2 py-2 text-right">Ongkir</th></tr></thead>
                                             <tbody>
                                                 {trips.map((t,i)=>{
-                                                    const trf=tarifs.find(x=>x.id===t.tarifId);
                                                     return (<tr key={t.id} className="border-t">
                                                         <td className="px-2 py-1 text-gray-400">{i+1}</td>
                                                         <td className="px-2 py-1">{t.date}</td>
-                                                        <td className="px-2 py-1 font-medium">{trf?trf.from+' → '+trf.to:'-'}{t.tripType==='pp'&&<span className="ml-1 bg-purple-100 text-purple-600 px-1 rounded">PP</span>}{tipsTripDiRekap(rekap, t) > 0 && <div className="text-[11px] font-bold text-green-700" data-rg-trip-tips>🎁 tip {formatRupiah(tipsTripDiRekap(rekap, t))}{t.tipsNote ? ` · "${t.tipsNote}"` : ''}</div>}</td>
+                                                        <td className="px-2 py-1 font-medium">{teksRuteTrip(t, tarifs)}{t.tripType==='pp'&&<span className="ml-1 bg-purple-100 text-purple-600 px-1 rounded">PP</span>}{tipsTripDiRekap(rekap, t) > 0 && <div className="text-[11px] font-bold text-green-700" data-rg-trip-tips>🎁 tip {formatRupiah(tipsTripDiRekap(rekap, t))}{t.tipsNote ? ` · "${t.tipsNote}"` : ''}</div>}</td>
                                                         <td className="px-2 py-1 text-gray-500 text-xs">{t.note||'-'}</td>
                                                         <td className="px-2 py-1 text-right font-bold text-blue-600">{formatRupiah(safeMoney(t.ongkir))}</td>
                                                     </tr>);
