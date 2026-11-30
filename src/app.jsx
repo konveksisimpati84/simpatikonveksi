@@ -29953,6 +29953,8 @@ ${getRekapShareLink(rekap)}
         };
         // Trip "ketik lokasi": trx.rute = { dari: {nama,lat,lng}, tujuan: [{nama,lat,lng,km}], balik, kmBalik }
         const ruteTrip = (trx) => (trx && trx.rute && Array.isArray(trx.rute.tujuan) && trx.rute.tujuan.length) ? trx.rute : null;
+        // Titik "kembali": gudang yang dicatat saat trip dibuat (rute.kembaliKe); trip lama → titik berangkat
+        const titikKembali = (r) => (r && r.kembaliKe && r.kembaliKe.nama ? r.kembaliKe : (r ? r.dari : null)) || null;
         const multiTujuan = (trx) => { const r = ruteTrip(trx); return !!r && (r.tujuan.length > 1 || !!r.balik); };
         const teksRuteTrip = (trx, tarifs) => {
             const r = ruteTrip(trx);
@@ -29984,7 +29986,7 @@ ${getRekapShareLink(rekap)}
         const linkRuteGoogleMulti = (r) => {
             if (!r) return '';
             const tk = (p) => titikValid(p) ? `${Number(p.lat)},${Number(p.lng)}` : String(p && p.nama || '').trim();
-            const urut = [...safeArray(r.tujuan), ...(r.balik && r.dari ? [r.dari] : [])].filter(Boolean);
+            const urut = [...safeArray(r.tujuan), ...(r.balik && titikKembali(r) ? [titikKembali(r)] : [])].filter(Boolean);
             if (!urut.length) return '';
             const akhir = urut[urut.length - 1], antara = urut.slice(0, -1);
             const asal = r.dari ? tk(r.dari) : '';
@@ -30550,7 +30552,7 @@ ${getRekapShareLink(rekap)}
                 const tpNote = String(trx.tipsNote || '').trim();
                 const r = ruteTrip(trx);
                 const baris = r
-                    ? `📍 Rute${r.tujuan.length > 1 ? ` (${r.tujuan.length} tujuan)` : ''}:\n   🏭 ${r.dari && r.dari.nama ? r.dari.nama : 'Gudang'}\n${r.tujuan.map((x, i) => `   ${r.tujuan.length > 1 ? (i + 1) + '.' : '➡'} ${x && x.nama ? x.nama : '-'}${x && String(x.catatan || '').trim() ? `\n      📝 ${String(x.catatan).trim()}` : ''}`).join('\n')}\n${r.balik ? '   ↩ Kembali ke ' + (r.dari && r.dari.nama ? r.dari.nama : 'gudang') + '\n' : ''}📏 Jarak: ${fmtKmId(trx.distance || 0)} km\n${multiTujuan(trx) ? '🗺️ Peta rute: ' + linkRuteGoogleMulti(r) + '\n' : ''}`
+                    ? `📍 Rute${r.tujuan.length > 1 ? ` (${r.tujuan.length} tujuan)` : ''}:\n   ${r.dari && titikAwal && namaSama(r.dari.nama, titikAwal.nama) ? '🏭' : '📍'} ${r.dari && r.dari.nama ? r.dari.nama : 'Gudang'}\n${r.tujuan.map((x, i) => `   ${r.tujuan.length > 1 ? (i + 1) + '.' : '➡'} ${x && x.nama ? x.nama : '-'}${x && String(x.catatan || '').trim() ? `\n      📝 ${String(x.catatan).trim()}` : ''}`).join('\n')}\n${r.balik ? '   ↩ Kembali ke ' + ((titikKembali(r) || {}).nama || 'gudang') + '\n' : ''}📏 Jarak: ${fmtKmId(trx.distance || 0)} km\n`
                     : `📍 Rute: ${tarif ? tarif.from + ' → ' + tarif.to : '-'}\n🔁 Jenis: ${trx.tripType==='pp'?'Pulang Pergi (PP)':'Sekali Jalan'}\n`;
                 const msg = `Halo *${drv ? drv.name : 'Driver'}*,\n\n🛵 *ORDER PENGIRIMAN BARU*\n${ket ? '📝 *' + ket + '*\n' : ''}${baris}💰 Ongkir: *${rpWa(safeMoney(trx.ongkir))}*\n${tp > 0 ? '🎁 Tip: *' + rpWa(tp) + '*' + (tpNote ? ' — ' + tpNote : '') + '\n' : ''}\n👇 Ketuk untuk konfirmasi order:\n${link}`;
                 const phone = drv && drv.phone ? drv.phone.replace(/[^0-9]/g,'').replace(/^0/,'62') : '';
@@ -31199,7 +31201,8 @@ ${getRekapShareLink(rekap)}
                     const tujuan = rUl.tujuan.map(x => ({ ...tk(x), catatan: String(x && x.catatan || '') }));
                     const awal = dariPakai || gudang || dari;
                     const kmManual = {};
-                    [awal, ...tujuan, ...(rUl.balik ? [awal] : [])].slice(1).forEach((b, i, arr) => {
+                    const kembaliUl = gudang || (rUl.kembaliKe ? tk(rUl.kembaliKe) : awal);
+                    [awal, ...tujuan, ...(rUl.balik ? [kembaliUl] : [])].slice(1).forEach((b, i, arr) => {
                         const a = i === 0 ? awal : arr[i - 1];
                         const kmLama = i < tujuan.length ? Number(rUl.tujuan[i] && rUl.tujuan[i].km) : Number(rUl.kmBalik);
                         if (!a || !b || !(kmLama > 0) || kmTersimpan(a, b) != null) return;
@@ -31299,7 +31302,9 @@ ${getRekapShareLink(rekap)}
                 setDriverTarifs(prev => { const list = prev || []; return list.some(x => x && x.id === id) ? list.map(x => x && x.id === id ? rec : x) : [...list, rec]; });
             };
             const angkaKm = (v) => { const n = Number(String(v == null ? '' : v).replace(',', '.').trim()); return String(v == null ? '' : v).trim() !== '' && isFinite(n) && n > 0 ? bulatKm(n) : null; };
-            const titikRute = [lokDari, ...lok.tujuan, ...(lok.balik ? [lokDari] : [])];
+            // Kembali = ke gudang (titik awal); bila gudang belum diatur → ke titik berangkat
+            const titikKembaliLok = gudang || lokDari;
+            const titikRute = [lokDari, ...lok.tujuan, ...(lok.balik ? [titikKembaliLok] : [])];
             const ruasLok = titikRute.slice(1).map((b, i) => {
                 const a = titikRute[i];
                 if (!a || !b) return { a, b, kunci: '', km: null, status: 'kosong' };
@@ -31395,7 +31400,7 @@ ${getRekapShareLink(rekap)}
                 const now = new Date().toISOString();
                 const tk = (p) => ({ nama: rapikanTeks(p.nama), lat: titikValid(p) ? Number(p.lat) : null, lng: titikValid(p) ? Number(p.lng) : null });
                 const trx = { id: genIdKuat('XPDC-'), date: qForm.date || hariIniStr, driverId: qForm.driverId, driverName: drv ? drv.name : '', tarifId: umumPilih.id, tripType: 'sekali', distance: String(totalKmLok), weight: '', ongkir: ongkirTampil, status: 'Menunggu', note: qForm.note || '', createdAt: now, _syncUpdatedAt: now,
-                    rute: { dari: tk(lokDari), tujuan: lok.tujuan.map(p => p && catEdit && lok.tujuan[catEdit.idx] === p ? { ...p, catatan: catEdit.teks } : p).map((p, i) => ({ ...tk(p), km: ruasLok[i].km, ...(String(p.catatan || '').trim() ? { catatan: String(p.catatan).trim().slice(0, 200) } : {}) })), balik: !!lok.balik, kmBalik: lok.balik ? ruasLok[ruasLok.length - 1].km : 0 } };
+                    rute: { dari: tk(lokDari), tujuan: lok.tujuan.map(p => p && catEdit && lok.tujuan[catEdit.idx] === p ? { ...p, catatan: catEdit.teks } : p).map((p, i) => ({ ...tk(p), km: ruasLok[i].km, ...(String(p.catatan || '').trim() ? { catatan: String(p.catatan).trim().slice(0, 200) } : {}) })), balik: !!lok.balik, kmBalik: lok.balik ? ruasLok[ruasLok.length - 1].km : 0, ...(lok.balik && titikKembaliLok ? { kembaliKe: tk(titikKembaliLok) } : {}) } };
                 const tipsQ = Math.max(0, safeMoney(qForm.tips));
                 if (tipsQ > 0) { trx.tips = tipsQ; const pesanTips = String(qForm.tipsNote || '').trim().slice(0, 100); if (pesanTips) trx.tipsNote = pesanTips; }
                 setDriverTransactions(prev => [...(prev || []), trx]);
@@ -31731,7 +31736,7 @@ ${getRekapShareLink(rekap)}
                                     {titikBul('bg-gray-400', '↩')}
                                     <div className="flex-1 min-w-0">
                                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-h-[18px]"><span className="text-[11px] text-gray-500">Kembali</span>{lok.tujuan[lok.tujuan.length - 1] && kolomKm(ruasLok[ruasLok.length - 1], 'balik')}</div>
-                                        <span className="block text-sm font-bold text-gray-900 truncate py-0.5">{lokDari ? lokDari.nama : 'gudang'}</span>
+                                        <span className="block text-sm font-bold text-gray-900 truncate py-0.5">{titikKembaliLok ? titikKembaliLok.nama : 'gudang'}</span>
                                     </div>
                                 </div>
                             )}
@@ -32872,7 +32877,7 @@ ${getRekapShareLink(rekap)}
                 const infoKd = drvInfo(trx, kd);
                 const tahapCap = kd === 'ambil2' && tanpaBarang ? 'Tanpa barang' : (infoKd.singkat || '');
                 const rCap = ruteTrip(trx);
-                const ruteCap = rCap ? (infoKd.tujuan !== undefined ? (rCap.tujuan[infoKd.tujuan]?.nama || '') : infoKd.kembali ? (rCap.dari?.nama || '') : teksRuteTrip(trx)) : (tarif ? `${tarif.from} → ${tarif.to}` : '');
+                const ruteCap = rCap ? (infoKd.tujuan !== undefined ? (rCap.tujuan[infoKd.tujuan]?.nama || '') : infoKd.kembali ? ((titikKembali(rCap) || {}).nama || '') : teksRuteTrip(trx)) : (tarif ? `${tarif.from} → ${tarif.to}` : '');
                 const cap = [
                     `${fmtCapWaktu(new Date())} · ${trx?.driverName || 'Driver'}`,
                     [trx?.id, tahapCap, ruteCap].filter(Boolean).join(' · '),
@@ -33037,7 +33042,7 @@ ${getRekapShareLink(rekap)}
                                         const ok = selesai || i < k.tahap, now = !selesai && i === k.tahap;
                                         const inf = drvInfo(trx, kd);
                                         const jam = (k.langkah.find(l => l && l.k === kd) || {}).at;
-                                        const teksL = kd === 'berangkat' ? 'Berangkat' : kd === 'ambil' ? `Ambil barang${rute.dari?.nama ? ' di ' + rute.dari.nama : ''}` : inf.kembali ? `Kembali ke ${rute.dari?.nama || 'gudang'}` : `${inf.tujuan + 1}. ${rute.tujuan[inf.tujuan]?.nama || ''}`;
+                                        const teksL = kd === 'berangkat' ? 'Berangkat' : kd === 'ambil' ? `Ambil barang${rute.dari?.nama ? ' di ' + rute.dari.nama : ''}` : inf.kembali ? `Kembali ke ${titikKembali(rute)?.nama || 'gudang'}` : `${inf.tujuan + 1}. ${rute.tujuan[inf.tujuan]?.nama || ''}`;
                                         return (
                                             <div key={kd} className={`flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm ${now ? 'bg-blue-50' : ''}`} data-dc-langkah-item={kd} data-dc-langkah-ok={ok ? '1' : '0'}>
                                                 <span className={`w-[22px] h-[22px] shrink-0 rounded-full flex items-center justify-center text-[11px] font-bold ${ok ? 'bg-green-500 text-white' : now ? 'bg-blue-600 text-white ring-4 ring-blue-100' : 'bg-gray-200 text-gray-500'}`}>{ok ? '✓' : i + 1}</span>
@@ -33099,7 +33104,7 @@ ${getRekapShareLink(rekap)}
                                 let tombol = [], semua = '';
                                 if (rute) {
                                     const kd = urut[k.tahap]; const inf = drvInfo(trx, kd);
-                                    const target = k.tahap <= 1 ? rute.tujuan[0] : inf.kembali ? rute.dari : (inf.tujuan !== undefined ? rute.tujuan[inf.tujuan] : rute.tujuan[0]);
+                                    const target = k.tahap <= 1 ? rute.tujuan[0] : inf.kembali ? titikKembali(rute) : (inf.tujuan !== undefined ? rute.tujuan[inf.tujuan] : rute.tujuan[0]);
                                     if (k.tahap <= 1 && rute.dari) tombol.push({ href: linkRuteGoogle(rute.dari.nama, rute.dari.lat, rute.dari.lng), judul: 'Rute ke ambil', sub: rute.dari.nama, pasti: titikValid(rute.dari), attr: 'data-dc-rute-ambil' });
                                     if (target) tombol.push({ href: linkRuteGoogle(target.nama, target.lat, target.lng), judul: inf.kembali ? 'Rute kembali' : `Rute ke ${target.nama}`, sub: inf.kembali ? target.nama : (multi ? `tujuan ${(rute.tujuan.indexOf(target)) + 1} dari ${nTujuan}` : target.nama), pasti: titikValid(target), attr: 'data-dc-rute-tujuan' });
                                     semua = multi ? linkRuteGoogleMulti(rute) : '';

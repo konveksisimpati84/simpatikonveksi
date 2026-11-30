@@ -306,7 +306,9 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   km manual tidak disimpan). Tab **📍 Lokasi** (Admin): nama dari tarif lama ikut tampil (⚠️ belum ada titik → Beri titik),
   ubah nama/titik, hapus dari daftar — trip lama tidak berubah. Link driver: langkah **📍 Sampai di …** per tujuan (foto +
   jam), status "x/n tujuan", tombol rute ke tujuan berikutnya & **🗺️ seluruh rute** (Google Maps waypoints); pesan WA
-  berisi daftar tujuan + link peta. Rekap gaji tetap menghitung 1 trip. **Pilih di peta** (`PetaPilihTitik`): pin tetap di
+  berisi daftar tujuan + catatan dan **hanya 1 link** (konfirmasi driver) agar pratinjau WA memakai kartu logo aplikasi (link pertama
+  menentukan pratinjau); seluruh rute ada di dalam link driver. ↩ Kembali = ke **gudang** (`rute.kembaliKe`, walau berangkat
+  dari toko/sekolah; trip lama tanpa `kembaliKe` → titik berangkat). Rekap gaji tetap menghitung 1 trip. **Pilih di peta** (`PetaPilihTitik`): pin tetap di
   tengah (geser peta / ketuk), nama jalan di bawah pin (Photon reverse), layar penuh di HP; kotak cari & kolom nama
   menerima koordinat / link Google Maps panjang (`bacaKoordinat`; tanda minus yang terlupa dibetulkan, link pendek
   `maps.app.goo.gl` tidak bisa dibaca browser → diminta salin angkanya).
