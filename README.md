@@ -293,6 +293,16 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   Driver & Tarif memakai Google; bila kode kosong/ditolak/kuota habis otomatis kembali ke OpenStreetMap (gratis). Di Google
   Cloud aktifkan Maps JavaScript API, Places API (New), Routes API; batasi kode ke `https://konveksisimpati.com/*`.
   Link driver punya tombol **🧭 Rute ke ambil / tujuan** (link Google Maps biasa, tanpa kode & kuota).
+- **Biaya — nota per item & beberapa foto bukti**: tiap baris item bisa diberi foto nota sendiri (`items[i].fotoNota`);
+  `fotoNota` lama di tingkat biaya tetap tampil sebagai "Nota umum". Pembayaran tetap satu untuk total biaya; satu
+  pembayaran boleh punya sampai 3 foto bukti (`proofImage` = foto pertama, `buktiLain[]` = sisanya; `fotoBuktiBayar`).
+  Tombol **📎 Lihat semua lampiran** (rincian & link share) memakai `lampiranBiaya`. Foto item & bukti tambahan ikut dipindah
+  ke baris gambar terpisah (`img:bi:` / `img:bp:`) agar data Biaya tetap ringan. Qty boleh berkoma (`normQty` / `tampilQty`:
+  disimpan "2.5", tampil "2,5"; juga di Pembelian Bahan); subtotal per baris dibulatkan ke rupiah.
+- **Data scan absensi hemat**: `refreshAbsensiRawLogs` mengecek versi `_timestamps.absensiRawLogs` dulu (permintaan kecil) dan
+  hanya mengunduh data scan bila ada scan baru (tombol ↻ Refresh tetap memaksa); batas waktu 30 detik. Aplikasi **tidak lagi
+  mengunggah balik** `absensiRawLogs` (dulu salinan perangkat bisa menimpa data server); menu Absensi tidak lagi berlangganan
+  baris data scan penuh lewat Realtime — pembaruan lewat sinyal `_timestamps` (server PC, ±5 menit).
 - **SIJEK — ketik lokasi (gaya Gojek) & beberapa tujuan**: form Pengiriman punya 2 mode (diingat per perangkat,
   `localStorage` `simpati_sijek_mode`): **📍 Ketik lokasi** (bawaan) dan **📋 Rute tersimpan** (cara lama, tidak berubah).
   Ketik lokasi: Dari = titik gudang (`ekspedisiTitikAwal`), Ke = layar "Mau ke mana?" (`CariLokasiPanel`: lokasi tersimpan,

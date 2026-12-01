@@ -1010,6 +1010,32 @@
                 });
                 if (changed) { if (out === target) out = { ...target }; out.payments = pays; }
             }
+            // Bukti tambahan per pembayaran (Biaya)
+            if (Array.isArray(out.payments) && Array.isArray(other.payments) && out.payments.some(p => p && safeArray(p.buktiLain).some(isInlineImage))) {
+                const otherById = new Map(other.payments.filter(p => p && p.id != null).map(p => [String(p.id), p]));
+                let changed = false;
+                const pays = out.payments.map(p => {
+                    if (!p || !safeArray(p.buktiLain).some(isInlineImage)) return p;
+                    const o = otherById.get(String(p.id));
+                    const refs = o ? safeArray(o.buktiLain).filter(isImgRef) : [];
+                    if (!refs.length) return p;
+                    const bl = p.buktiLain.map(v => { if (!isInlineImage(v)) return v; const m = refs.find(rf => imgRefMatchesInline(rf, v)); if (m) { changed = true; return m; } return v; });
+                    return { ...p, buktiLain: bl };
+                });
+                if (changed) { if (out === target) out = { ...target }; out.payments = pays; }
+            }
+            // Foto nota per item (Biaya)
+            if (Array.isArray(out.items) && Array.isArray(other.items) && out.items.some(it => it && isInlineImage(it.fotoNota))) {
+                const otherById = new Map(other.items.filter(it => it && it.id != null).map(it => [String(it.id), it]));
+                let changed = false;
+                const items = out.items.map(it => {
+                    if (!it || !isInlineImage(it.fotoNota)) return it;
+                    const o = otherById.get(String(it.id));
+                    if (o && imgRefMatchesInline(o.fotoNota, it.fotoNota)) { changed = true; return { ...it, fotoNota: o.fotoNota }; }
+                    return it;
+                });
+                if (changed) { if (out === target) out = { ...target }; out.items = items; }
+            }
             return out;
         };
 
@@ -12097,7 +12123,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                             </div>
                                                             <div className="col-span-6 sm:col-span-2">
                                                                 <label className="block text-[10px] font-bold text-gray-400 mb-1 uppercase tracking-wide">Qty</label>
-                                                                <input type="number" min="0" step="any" className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white text-center focus:ring-1 focus:ring-blue-400" placeholder="0" value={it.qty} onChange={e => updateItem(idx, 'qty', e.target.value)} />
+                                                                <input type="text" inputMode="decimal" className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white text-center focus:ring-1 focus:ring-blue-400" placeholder="0" value={tampilQty(it.qty)} onChange={e => updateItem(idx, 'qty', normQty(e.target.value))} data-nota-qty={idx} />
                                                             </div>
                                                             <div className="col-span-6 sm:col-span-2">
                                                                 <label className="block text-[10px] font-bold text-gray-400 mb-1 uppercase tracking-wide">Satuan</label>
@@ -13664,7 +13690,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const [deleteConfirmId, setDeleteConfirmId] = useState(null);
             const [payForm, setPayForm] = useState({});
 
-            const calcFormTotal = (items) => (items || []).reduce((s, i) => s + safeMoney(i.qty) * safeMoney(i.price), 0);
+            // Subtotal per baris dibulatkan ke rupiah (qty bisa berkoma), sama seperti Pembelian Bahan
+            const calcFormTotal = (items) => (items || []).reduce((s, i) => s + Math.round(safeMoney(i.qty) * safeMoney(i.price)), 0);
             const getExpensePaid = (item) => (item.payments || []).reduce((s, p) => s + safeMoney(p.amount), 0);
             const getExpenseStatus = (item) => {
                 if (item.type === 'Uang Masuk') return 'Lunas';
@@ -13854,8 +13881,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const ac = '#1e3a5f';
                 const printItems = (item.items && item.items.length > 0) ? item.items : [{ desc: item.category || '-', qty: 1, unit: '', price: total }];
                 const itemRows = printItems.map((it, idx) => {
-                    const sub = safeMoney(it.qty) * safeMoney(it.price);
-                    return `<tr><td class="c">${idx+1}</td><td><b>${safe(it.desc||'-')}</b></td><td class="c">${safe(it.qty||1)}</td><td class="c">${safe(it.unit||'')}</td><td class="r">${formatRupiah(safeMoney(it.price))}</td><td class="r"><b>${formatRupiah(sub||total)}</b></td></tr>`;
+                    const sub = Math.round(safeMoney(it.qty) * safeMoney(it.price));
+                    return `<tr><td class="c">${idx+1}</td><td><b>${safe(it.desc||'-')}</b></td><td class="c">${safe(tampilQty(it.qty||1))}</td><td class="c">${safe(it.unit||'')}</td><td class="r">${formatRupiah(safeMoney(it.price))}</td><td class="r"><b>${formatRupiah(sub||total)}</b></td></tr>`;
                 }).join('');
                 const payRows = (item.payments||[]).map(p => `<div class="amount-row"><span class="label">Dibayar (${safe(p.date)} · ${safe(p.method)})</span><span class="val" style="color:#16a34a">- ${formatRupiah(p.amount)}</span></div>`).join('');
                 const printContent = `<!DOCTYPE html><html><head><title>Bukti Transaksi ${safe(item.id)}</title><style>
@@ -14014,13 +14041,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const sisaTagihan = Math.max(0, safeMoney(targetItem.amount) - getExpensePaid(targetItem));
                 if (amt > sisaTagihan + 0.01) return showToast(`Pembayaran melebihi sisa tagihan (sisa: ${formatRupiah(sisaTagihan)}).`, 'error');
                 const now = new Date().toISOString();
-                const pay = { id: genId('BPAY-'), date: pf.date || toLocalDateStr(now), amount: amt, method: pf.method || 'Tunai', note: pf.note || '', operasionalKaryawanId: pf.operasionalKaryawanId || '', ...(pf.proofImage ? { proofImage: pf.proofImage } : {}) };
+                const pay = { id: genId('BPAY-'), date: pf.date || toLocalDateStr(now), amount: amt, method: pf.method || 'Tunai', note: pf.note || '', operasionalKaryawanId: pf.operasionalKaryawanId || '', ...(pf.proofImage ? { proofImage: pf.proofImage } : {}), ...(pf.proofImage && safeArray(pf.buktiLain).length ? { buktiLain: safeArray(pf.buktiLain).slice(0, BUKTI_BAYAR_MAKS - 1) } : {}) };
                 setExpenses(prev => (prev || []).map(item => {
                     if (String(item.id) !== String(itemId)) return item;
                     const newPays = [...(item.payments || []), pay];
                     const totalPaid = newPays.reduce((s, p) => s + safeMoney(p.amount), 0);
                     const total = safeMoney(item.amount);
-                    const paymentStatus = totalPaid <= 0 ? 'Belum Dibayar' : totalPaid >= total ? 'Lunas' : 'Dibayar Sebagian';
+                    const paymentStatus = totalPaid <= 0 ? 'Belum Dibayar' : totalPaid >= total - 0.01 ? 'Lunas' : 'Dibayar Sebagian';
                     return { ...item, payments: newPays, paymentStatus, _syncUpdatedAt: now };
                 }));
                 const sisaBaru = Math.max(0, sisaTagihan - amt);
@@ -14035,7 +14062,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     const newPays = (item.payments || []).filter(p => String(p.id) !== String(payId));
                     const totalPaid = newPays.reduce((s, p) => s + safeMoney(p.amount), 0);
                     const total = safeMoney(item.amount);
-                    const paymentStatus = totalPaid <= 0 ? 'Belum Dibayar' : totalPaid >= total ? 'Lunas' : 'Dibayar Sebagian';
+                    const paymentStatus = totalPaid <= 0 ? 'Belum Dibayar' : totalPaid >= total - 0.01 ? 'Lunas' : 'Dibayar Sebagian';
                     return { ...item, payments: newPays, paymentStatus, _syncUpdatedAt: now };
                 }));
                 const target = (expenses || []).find(i => String(i.id) === String(itemId));
@@ -14061,10 +14088,32 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             // data kosong = hapus foto
             const simpanFotoBiaya = (id, data) => ubahBiaya(id, x => { const { fotoNota, ...rest } = x; return data ? { ...rest, fotoNota: data } : rest; });
             const simpanBuktiBiaya = (id, payId, data) => ubahBiaya(id, x => ({ ...x, payments: safeArray(x.payments).map(p => { if (!p || String(p.id) !== String(payId)) return p; const { proofImage, ...rest } = p; return data ? { ...rest, proofImage: data } : rest; }) }));
-            const galeriBiaya = (x) => [
-                ...(x.fotoNota ? [{ label: `Nota / struk · ${x.date || '-'}`, src: x.fotoNota, kunci: 'nota' }] : []),
-                ...safeArray(x.payments).filter(p => p && p.proofImage).map(p => ({ label: `Bukti bayar · ${p.date || '-'} · ${formatRupiah(safeMoney(p.amount))}`, src: p.proofImage, kunci: 'pay:' + p.id })),
-            ];
+            const galeriBiaya = (x) => lampiranBiaya(x);
+            const hasItemsAsli = (x) => Array.isArray(x && x.items) && x.items.length > 0;
+            // Tombol foto nota per item di form (📷 + nota / gambar kecil + ganti / hapus)
+            const fotoItemForm = (it, idx, tempat) => {
+                const kunci = `item:${it.id}`;
+                const pasang = (f) => pilihFoto(f, kunci, d => setForm(v => ({ ...v, items: v.items.map(x => String(x.id) === String(it.id) ? { ...x, fotoNota: d } : x) })), '');
+                return (
+                    <span className="inline-flex items-center gap-2 text-xs" data-biaya-item-nota={idx} data-tempat={tempat}>
+                        {it.fotoNota ? (<>
+                            <button type="button" onClick={() => bukaPenampilGambar({ gambar: [{ label: `Nota · ${it.desc || 'item ' + (idx + 1)}`, src: it.fotoNota }], awal: 0, judul: 'Foto nota item' })} className="w-9 h-9 rounded-md overflow-hidden border border-teal-200 bg-slate-50 shrink-0" title="Lihat nota item" data-biaya-item-nota-lihat={idx}><StoredImg src={it.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
+                            <span className="font-bold text-teal-700">✓ nota</span>
+                            <label className="text-teal-700 font-bold cursor-pointer">Ganti<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pasang(f); }} data-biaya-item-nota-input={idx} /></label>
+                            <button type="button" onClick={() => setForm(v => ({ ...v, items: v.items.map(x => { if (String(x.id) !== String(it.id)) return x; const { fotoNota, ...rest } = x; return rest; }) }))} className="text-red-600 font-bold" data-biaya-item-nota-hapus={idx}>Hapus</button>
+                        </>) : (
+                            <label className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-teal-300 bg-teal-50 text-teal-800 font-bold cursor-pointer" data-biaya-item-nota-tambah={idx}>📷 + nota<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pasang(f); }} data-biaya-item-nota-input={idx} /></label>
+                        )}
+                        {fotoSibuk === kunci && <span className="text-gray-500">Memproses…</span>}
+                    </span>
+                );
+            };
+            // Foto nota per item (data kosong = hapus)
+            const simpanFotoItemBiaya = (id, itemId, data) => ubahBiaya(id, x => ({ ...x, items: safeArray(x.items).map(it => { if (!it || String(it.id) !== String(itemId)) return it; const { fotoNota, ...rest } = it; return data ? { ...rest, fotoNota: data } : rest; }) }));
+            // Bukti pembayaran bisa beberapa foto: foto pertama di proofImage, sisanya di buktiLain
+            const aturBuktiBayar = (p, daftar) => { const { proofImage, buktiLain, ...rest } = p; const f = daftar.filter(Boolean).slice(0, BUKTI_BAYAR_MAKS); return { ...rest, ...(f[0] ? { proofImage: f[0] } : {}), ...(f.length > 1 ? { buktiLain: f.slice(1) } : {}) }; };
+            const tambahBuktiBiaya = (id, payId, data) => ubahBiaya(id, x => ({ ...x, payments: safeArray(x.payments).map(p => (!p || String(p.id) !== String(payId)) ? p : aturBuktiBayar(p, [...fotoBuktiBayar(p), data])) }));
+            const hapusBuktiBiaya = (id, payId, k) => ubahBiaya(id, x => ({ ...x, payments: safeArray(x.payments).map(p => (!p || String(p.id) !== String(payId)) ? p : aturBuktiBayar(p, fotoBuktiBayar(p).filter((_, j) => j !== k))) }));
             const lihatFotoBiaya = (x, kunci) => { const g = galeriBiaya(x); if (!g.length) return; bukaPenampilGambar({ gambar: g.map(v => ({ label: v.label, src: v.src })), awal: Math.max(0, g.findIndex(v => v.kunci === kunci)), judul: `${judulBiaya(x)} · ${x.date || ''}` }); };
             const bisaLinkBiaya = (x) => !!x && x.type !== 'Uang Masuk' && !x.sumberPosisi;
             const bukaKirimBiaya = (x) => {
@@ -14207,14 +14256,14 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     {form.fotoNota ? (<>
                                         <button type="button" data-biaya-form-foto-lihat onClick={() => bukaPenampilGambar({ gambar: [{ label: 'Foto nota / struk', src: form.fotoNota }], awal: 0, judul: 'Foto nota / struk' })} title="Lihat foto (bisa diperbesar)" className="w-12 h-12 rounded-lg overflow-hidden border border-teal-200 bg-slate-50 shrink-0"><StoredImg src={form.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
                                         <div className="text-xs min-w-0">
-                                            <div className="font-bold text-gray-700">📄 Foto nota / struk</div>
+                                            <div className="font-bold text-gray-700">📄 Foto nota umum</div>
                                             <div className="flex items-center gap-3 mt-1 leading-none">
                                                 <label className="text-teal-700 font-bold cursor-pointer py-1">Ganti<input type="file" accept="image/*" className="hidden" data-biaya-form-foto-input onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'form', d => setForm(v => ({ ...v, fotoNota: d })), ''); }} /></label>
                                                 <button type="button" data-biaya-form-foto-hapus onClick={() => setForm(v => ({ ...v, fotoNota: '' }))} className="text-red-600 font-bold py-1 leading-none">Hapus</button>
                                             </div>
                                         </div>
                                     </>) : (
-                                        <label data-biaya-form-foto-tambah className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-teal-300 bg-teal-50 text-teal-800 text-xs font-bold cursor-pointer">📷 + Foto nota / struk <span className="font-normal text-teal-600">(opsional)</span><input type="file" accept="image/*" className="hidden" data-biaya-form-foto-input onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'form', d => setForm(v => ({ ...v, fotoNota: d })), ''); }} /></label>
+                                        <label data-biaya-form-foto-tambah className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-teal-300 bg-teal-50 text-teal-800 text-xs font-bold cursor-pointer">📷 + Foto nota umum <span className="font-normal text-teal-600">(opsional · nota per item ada di tiap item)</span><input type="file" accept="image/*" className="hidden" data-biaya-form-foto-input onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'form', d => setForm(v => ({ ...v, fotoNota: d })), ''); }} /></label>
                                     )}
                                     {fotoSibuk === 'form' && <span className="text-xs text-gray-500">Memproses foto…</span>}
                                 </div>
@@ -14241,13 +14290,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 {form.items.map((it, idx) => (<React.Fragment key={it.id}>
                                                     <tr className="border-t border-gray-100 hover:bg-gray-50 transition-colors">
                                                         <td className="px-2 py-1.5 align-top"><IsiRiwayat dataNama={`item-${idx}`} judul="Item yang pernah diinput" className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-sm focus:ring-1 focus:ring-blue-300 outline-none" placeholder="Uraian item" value={it.desc || ''} onChange={v => updateItem(idx, 'desc', v)} saran={riwayatForm.item} onPilih={sar => pilihItemRiwayat(idx, sar)} /></td>
-                                                        <td className="px-1 py-1.5"><input type="number" min="0" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm text-center focus:ring-1 focus:ring-blue-300 outline-none" value={it.qty} onChange={e => updateItem(idx, 'qty', e.target.value)} /></td>
+                                                        <td className="px-1 py-1.5"><input type="text" inputMode="decimal" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm text-center focus:ring-1 focus:ring-blue-300 outline-none" value={tampilQty(it.qty)} onChange={e => updateItem(idx, 'qty', normQty(e.target.value))} data-biaya-qty={idx} /></td>
                                                         <td className="px-1 py-1.5"><input className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm text-center focus:ring-1 focus:ring-blue-300 outline-none" placeholder="pcs" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)} /></td>
                                                         <td className="px-1 py-1.5"><input type="number" min="0" className="w-full px-2 py-1.5 border border-gray-200 rounded-lg text-sm text-right focus:ring-1 focus:ring-blue-300 outline-none" placeholder="0" value={it.price} onChange={e => updateItem(idx, 'price', e.target.value)} /></td>
-                                                        <td className="px-3 py-1.5 text-right font-bold text-gray-700 font-variant-numeric tabular-nums">{formatRupiah(safeMoney(it.qty) * safeMoney(it.price))}</td>
+                                                        <td className="px-3 py-1.5 text-right font-bold text-gray-700 font-variant-numeric tabular-nums">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</td>
                                                         <td className="px-1 py-1.5 text-center"><button type="button" onClick={() => removeItem(idx)} disabled={form.items.length <= 1} className="text-red-300 hover:text-red-500 font-black text-base leading-none disabled:opacity-20 transition-colors">✕</button></td>
                                                     </tr>
-                                                    {form.type !== 'Uang Masuk' && <tr><td colSpan="6" className="px-2 pb-2 pt-0"><PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} /></td></tr>}
+                                                    <tr><td colSpan="6" className="px-2 pb-2 pt-0"><div className="flex flex-wrap items-center gap-2">{form.type !== 'Uang Masuk' && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'pc')}</div></td></tr>
                                                 </React.Fragment>))}
                                             </tbody>
                                             <tfoot>
@@ -14271,7 +14320,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 <div className="grid grid-cols-3 gap-2 pl-7">
                                                     <label className="block">
                                                         <span className="block text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Qty</span>
-                                                        <input type="number" min="0" className="w-full px-2 py-2 border border-gray-200 rounded-lg text-sm text-center focus:ring-1 focus:ring-blue-300 outline-none" value={it.qty} onChange={e => updateItem(idx, 'qty', e.target.value)} />
+                                                        <input type="text" inputMode="decimal" className="w-full px-2 py-2 border border-gray-200 rounded-lg text-sm text-center focus:ring-1 focus:ring-blue-300 outline-none" value={tampilQty(it.qty)} onChange={e => updateItem(idx, 'qty', normQty(e.target.value))} data-biaya-qty-hp={idx} />
                                                     </label>
                                                     <label className="block">
                                                         <span className="block text-[11px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Satuan</span>
@@ -14282,10 +14331,10 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <input type="number" min="0" className="w-full px-2 py-2 border border-gray-200 rounded-lg text-sm text-right focus:ring-1 focus:ring-blue-300 outline-none" placeholder="0" value={it.price} onChange={e => updateItem(idx, 'price', e.target.value)} />
                                                     </label>
                                                 </div>
-                                                {form.type !== 'Uang Masuk' && <div className="pl-7"><PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} /></div>}
+                                                <div className="pl-7 flex flex-wrap items-center gap-2">{form.type !== 'Uang Masuk' && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'hp')}</div>
                                                 <div className="flex justify-between items-center pl-7 text-sm">
                                                     <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wide">Subtotal</span>
-                                                    <span className="font-bold text-gray-700 tabular-nums">{formatRupiah(safeMoney(it.qty) * safeMoney(it.price))}</span>
+                                                    <span className="font-bold text-gray-700 tabular-nums">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</span>
                                                 </div>
                                             </div>
                                         ))}
@@ -14483,7 +14532,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     const rowBg = status === 'Lunas' ? 'bg-green-100/75' : status === 'Dibayar Sebagian' ? 'bg-amber-100/75' : isMasuk ? 'bg-green-100/75' : 'bg-red-100/75';
                                     const cocok = infoCocok.get(String(item.id));
                                     const namaDana = namaDanaBiaya(item);
-                                    const adaFoto = !!item.fotoNota || safeArray(item.payments).some(p => p && p.proofImage);
+                                    const lampiranItem = galeriBiaya(item);
+                                    const adaFoto = lampiranItem.length > 0;
                                     // Tanda tambahan: dana operasional, foto, dan baris rincian yang cocok dengan pencarian
                                     const tautanItem = tautanBiaya(item);
                                     const sisaUmum = Math.round(safeMoney(item.amount) - tautanItem.reduce((t, x) => t + x.nilai, 0));
@@ -14491,11 +14541,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         {tautanItem.map(x => { const o = x.orderId ? safeArray(orders).find(z => String(z.id) === x.orderId) : null; return <span key={x.kunci} data-biaya-tautan-chip={x.orderId || x.instansi} className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-violet-800 bg-violet-50 border border-violet-200 rounded-full px-2 py-0.5">🔗 {x.orderId ? `${x.orderId}${o && o.client ? ` · ${o.client}` : ''}` : `🏫 ${x.instansi}`} · {formatRupiah(Math.round(x.nilai))}</span>; })}
                                         {tautanItem.length > 0 && sisaUmum > 0 && <span data-biaya-tautan-umum className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-gray-600 bg-white/70 border border-gray-200 rounded-full px-2 py-0.5">Umum · {formatRupiah(sisaUmum)}</span>}
                                         {namaDana.length > 0 && <span data-biaya-dana-badge className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2 py-0.5">💼 Dana ops: {namaDana.join(', ')}</span>}
-                                        {adaFoto && <button type="button" data-biaya-foto-pill onClick={() => lihatFotoBiaya(item, item.fotoNota ? 'nota' : 'pay:' + (safeArray(item.payments).find(p => p && p.proofImage) || {}).id)} title="Lihat foto nota / bukti" className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded-full px-2 py-0.5">📷 {item.fotoNota ? 'Nota' : 'Bukti'}</button>}
+                                        {adaFoto && <button type="button" data-biaya-foto-pill onClick={() => lihatFotoBiaya(item, lampiranItem[0].kunci)} title="Lihat foto nota / bukti" className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded-full px-2 py-0.5">📷 {lampiranItem.length > 1 ? `${lampiranItem.length} lampiran` : lampiranItem[0].nota ? 'Nota' : 'Bukti'}</button>}
                                         {kataCari.length > 0 && cocok && !cocok.semua && (
                                             <div data-biaya-cocok-baris className="mt-1 space-y-0.5 text-[11px]">
                                                 {rincianBiaya(item).map((it, i) => { const kena = cocok.baris.includes(i); return (
-                                                    <div key={it.id || i} data-biaya-cocok={kena ? '1' : '0'} className={`flex justify-between gap-2 rounded px-1.5 py-0.5 ${kena ? 'bg-amber-50 font-bold text-gray-800' : 'text-gray-400'}`}><span className="min-w-0 break-words">{kena ? sorot(it.desc || '-') : (it.desc || '-')} <span className="font-normal text-gray-400">{it.qty} {it.unit}</span></span><span className="shrink-0 tabular-nums">{formatRupiah(safeMoney(it.qty) * safeMoney(it.price))}</span></div>
+                                                    <div key={it.id || i} data-biaya-cocok={kena ? '1' : '0'} className={`flex justify-between gap-2 rounded px-1.5 py-0.5 ${kena ? 'bg-amber-50 font-bold text-gray-800' : 'text-gray-400'}`}><span className="min-w-0 break-words">{kena ? sorot(it.desc || '-') : (it.desc || '-')} <span className="font-normal text-gray-400">{tampilQty(it.qty)} {it.unit}</span></span><span className="shrink-0 tabular-nums">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</span></div>
                                                 ); })}
                                                 {cocok.nilai !== safeMoney(item.amount) && <div className="text-[10px] text-gray-500">Terhitung: <b className="text-gray-700">{formatRupiah(cocok.nilai)}</b> dari {formatRupiah(item.amount)}</div>}
                                             </div>
@@ -14641,28 +14691,34 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         {item.fotoNota ? (<>
                                             <button type="button" data-biaya-foto-lihat onClick={() => lihatFotoBiaya(item, 'nota')} title="Lihat foto nota (bisa diperbesar)" className="w-14 h-14 rounded-lg overflow-hidden border border-teal-200 bg-slate-50 shrink-0"><StoredImg src={item.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
                                             <div className="text-xs min-w-0">
-                                                <div className="font-bold text-gray-700">📄 Foto nota / struk</div>
+                                                <div className="font-bold text-gray-700">📄 Foto nota umum</div>
                                                 <div className="flex items-center gap-3 mt-1 leading-none">
                                                     <label className="text-teal-700 font-bold cursor-pointer py-1">Ganti<input type="file" accept="image/*" className="hidden" data-biaya-foto-input onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'nota:' + item.id, d => simpanFotoBiaya(item.id, d)); }} /></label>
                                                     <button type="button" data-biaya-foto-hapus onClick={() => { if (window.confirm('Hapus foto nota ini?')) simpanFotoBiaya(item.id, ''); }} className="text-red-600 font-bold py-1 leading-none">Hapus</button>
                                                 </div>
                                             </div>
                                         </>) : (
-                                            <label data-biaya-foto-tambah className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-teal-300 bg-teal-50 text-teal-800 text-xs font-bold cursor-pointer">📷 + Foto nota / struk<input type="file" accept="image/*" className="hidden" data-biaya-foto-input onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'nota:' + item.id, d => simpanFotoBiaya(item.id, d)); }} /></label>
+                                            <label data-biaya-foto-tambah className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-teal-300 bg-teal-50 text-teal-800 text-xs font-bold cursor-pointer">📷 + Foto nota umum<input type="file" accept="image/*" className="hidden" data-biaya-foto-input onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'nota:' + item.id, d => simpanFotoBiaya(item.id, d)); }} /></label>
                                         )}
                                         {fotoSibuk === 'nota:' + item.id && <span className="text-xs text-gray-500">Memproses foto…</span>}
+                                        {galeriBiaya(item).length > 1 && <button type="button" data-biaya-lampiran onClick={() => lihatFotoBiaya(item, '')} className="ml-auto inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-bold">📎 Lihat semua lampiran ({galeriBiaya(item).length})</button>}
                                     </div>
                                 )}
                                 <div className="rounded-xl border border-gray-200 overflow-hidden">
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-xs">
-                                            <thead className="bg-gray-50 text-gray-500"><tr><th className="p-2 text-left">Uraian</th><th className="p-2 text-center">Qty</th><th className="p-2 text-right whitespace-nowrap">Harga</th><th className="p-2 text-right">Subtotal</th></tr></thead>
+                                            <thead className="bg-gray-50 text-gray-500"><tr><th className="p-2 text-left">Uraian</th><th className="p-2 text-center">Qty</th><th className="p-2 text-right whitespace-nowrap">Harga</th><th className="p-2 text-right">Subtotal</th><th className="p-2 text-center">Nota</th></tr></thead>
                                             <tbody>{rincian.map((it, idx) => (
                                                 <tr key={it.id || idx} className="border-t border-gray-100">
                                                     <td className="p-2 text-gray-800">{it.desc || '-'}{!isMasuk && kunciTautanBiaya(it) && (() => { const o = it.orderId ? safeArray(orders).find(z => String(z.id) === String(it.orderId)) : null; return <span data-biaya-detail-tautan className="block text-[11px] font-bold text-violet-700">🔗 {it.orderId ? `${it.orderId}${o ? ` · ${[o.type, o.client].filter(Boolean).join(' · ')}` : ''}` : `🏫 ${it.instansi}`}</span>; })()}</td>
-                                                    <td className="p-2 text-center whitespace-nowrap">{it.qty} {it.unit}</td>
+                                                    <td className="p-2 text-center whitespace-nowrap">{tampilQty(it.qty)} {it.unit}</td>
                                                     <td className="p-2 text-right whitespace-nowrap tabular-nums">{formatRupiah(safeMoney(it.price))}</td>
-                                                    <td className="p-2 text-right font-bold whitespace-nowrap tabular-nums">{formatRupiah(safeMoney(it.qty) * safeMoney(it.price))}</td>
+                                                    <td className="p-2 text-right font-bold whitespace-nowrap tabular-nums">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</td>
+                                                    <td className="p-1.5 text-center whitespace-nowrap" data-biaya-detail-nota={idx}>{it.id == null || !hasItemsAsli(item) ? <span className="text-gray-300">–</span> : it.fotoNota ? (
+                                                        <span className="inline-flex items-center gap-1"><button type="button" onClick={() => lihatFotoBiaya(item, 'item:' + it.id)} className="w-8 h-8 rounded-md overflow-hidden border border-teal-200 bg-white" title="Lihat nota item" data-biaya-detail-nota-lihat={idx}><StoredImg src={it.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button><button type="button" onClick={() => { if (window.confirm('Hapus foto nota item ini?')) simpanFotoItemBiaya(item.id, it.id, ''); }} className="w-5 h-5 rounded-full text-red-600 hover:bg-red-50 font-black" title="Hapus" data-biaya-detail-nota-hapus={idx}>✕</button></span>
+                                                    ) : (
+                                                        <label className="inline-flex items-center px-1.5 py-1 rounded-md border border-dashed border-teal-300 bg-teal-50 text-teal-800 font-bold cursor-pointer" title="Foto nota item ini" data-biaya-detail-nota-tambah={idx}>📷<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'item:' + it.id, d => simpanFotoItemBiaya(item.id, it.id, d)); }} /></label>
+                                                    )}{fotoSibuk === 'item:' + it.id && <span className="block text-[10px] text-gray-500">…</span>}</td>
                                                 </tr>
                                             ))}</tbody>
                                         </table>
@@ -14695,12 +14751,15 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                             {pay.note && <span className="text-gray-500">{pay.note}</span>}
                                                             <span className="ml-auto flex items-center gap-1.5 shrink-0">
                                                                 {fotoSibuk === 'pay:' + pay.id && <span className="text-gray-500">Memproses…</span>}
-                                                                {pay.id != null && (pay.proofImage ? (<>
-                                                                    <button type="button" data-biaya-bukti-lihat={pay.id} onClick={() => lihatFotoBiaya(item, 'pay:' + pay.id)} title="Lihat bukti (bisa diperbesar)" className="w-8 h-8 rounded-md overflow-hidden border border-blue-200 bg-white shrink-0"><StoredImg src={pay.proofImage} alt="bukti" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
-                                                                    <button type="button" data-biaya-bukti-hapus={pay.id} onClick={() => { if (window.confirm('Hapus foto bukti pembayaran ini?')) simpanBuktiBiaya(item.id, pay.id, ''); }} title="Hapus bukti" className="w-6 h-6 rounded-full text-red-600 hover:bg-red-50 font-black">✕</button>
-                                                                </>) : (
-                                                                    <label data-biaya-bukti-tambah={pay.id} title="Lampirkan foto bukti pembayaran ini" className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 Bukti<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'pay:' + pay.id, d => simpanBuktiBiaya(item.id, pay.id, d)); }} /></label>
+                                                                {pay.id != null && fotoBuktiBayar(pay).map((src, k) => (
+                                                                    <span key={k} className="inline-flex items-center">
+                                                                        <button type="button" data-biaya-bukti-lihat={pay.id} data-bukti-ke={k} onClick={() => lihatFotoBiaya(item, 'pay:' + pay.id + (k ? ':' + k : ''))} title="Lihat bukti (bisa diperbesar)" className="w-8 h-8 rounded-md overflow-hidden border border-blue-200 bg-white shrink-0"><StoredImg src={src} alt="bukti" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
+                                                                        <button type="button" data-biaya-bukti-hapus={pay.id} data-bukti-ke={k} onClick={() => { if (window.confirm('Hapus foto bukti ini?')) hapusBuktiBiaya(item.id, pay.id, k); }} title="Hapus bukti" className="w-5 h-5 rounded-full text-red-600 hover:bg-red-50 font-black">✕</button>
+                                                                    </span>
                                                                 ))}
+                                                                {pay.id != null && fotoBuktiBayar(pay).length < BUKTI_BAYAR_MAKS && (
+                                                                    <label data-biaya-bukti-tambah={pay.id} title="Lampirkan foto bukti pembayaran ini" className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 {fotoBuktiBayar(pay).length ? '+' : 'Bukti'}<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'pay:' + pay.id, d => tambahBuktiBiaya(item.id, pay.id, d)); }} /></label>
+                                                                )}
                                                                 {<button type="button" onClick={() => deletePayment(item.id, pay.id)} className="text-red-500 hover:text-red-700 font-bold shrink-0 px-1" title="Hapus pembayaran">✕</button>}
                                                             </span>
                                                         </div>
@@ -14718,13 +14777,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <input className="p-2 border border-blue-200 rounded-lg text-sm bg-white" placeholder="Keterangan (opsional)" value={pf.note} onChange={e => setPf({ note: e.target.value })} />
                                                     {renderSumberDana(pf.operasionalKaryawanId, safeMoney(pf.amount), v => setPf({ operasionalKaryawanId: v }), 'col-span-2')}
                                                     <div data-biaya-bayar-bukti className="col-span-2 flex items-center gap-2 text-xs">
-                                                        {pf.proofImage ? (<>
-                                                            <img src={pf.proofImage} alt="bukti" className="w-10 h-10 rounded-md object-cover border border-blue-200" />
-                                                            <span className="font-bold text-gray-600">Bukti terlampir</span>
-                                                            <button type="button" data-biaya-bayar-bukti-hapus onClick={() => setPf({ proofImage: '' })} className="text-red-600 font-bold">Hapus</button>
-                                                        </>) : (
-                                                            <label data-biaya-bayar-bukti-tambah className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 Foto bukti bayar <span className="font-normal text-blue-500">(opsional)</span><input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'paybaru:' + item.id, d => setPf({ proofImage: d }), ''); }} /></label>
-                                                        )}
+                                                        {fotoBuktiBayar(pf).map((src, k) => (
+                                                            <span key={k} className="inline-flex items-center gap-0.5">
+                                                                <img src={src} alt="bukti" className="w-10 h-10 rounded-md object-cover border border-blue-200" />
+                                                                <button type="button" data-biaya-bayar-bukti-hapus data-bukti-ke={k} onClick={() => { const f = fotoBuktiBayar(pf).filter((_, j) => j !== k); setPf({ proofImage: f[0] || '', buktiLain: f.slice(1) }); }} className="w-5 h-5 rounded-full text-red-600 font-black" title="Hapus">✕</button>
+                                                            </span>
+                                                        ))}
+                                                        {fotoBuktiBayar(pf).length < BUKTI_BAYAR_MAKS && <label data-biaya-bayar-bukti-tambah className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 {fotoBuktiBayar(pf).length ? '+ foto' : 'Foto bukti bayar'} {fotoBuktiBayar(pf).length ? null : <span className="font-normal text-blue-500">(opsional)</span>}<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'paybaru:' + item.id, d => { const lama = fotoBuktiBayar(pf); const g = [...lama, d].slice(0, BUKTI_BAYAR_MAKS); setPf({ proofImage: g[0], buktiLain: g.slice(1) }); }, ''); }} /></label>}
                                                         {fotoSibuk === 'paybaru:' + item.id && <span className="text-gray-500">Memproses foto…</span>}
                                                     </div>
                                                 </div>
@@ -29462,16 +29521,37 @@ ${getRekapShareLink(rekap)}
                 `Terima kasih, tagihan *${judul}* tanggal ${tglNotaWa(x.date)} sebesar *${rpWa(total)}* sudah kami terima dan catat. Pembayaran akan *segera kami selesaikan*. Terima kasih atas pengertiannya.`,
                 ``, `👇 Ketuk untuk melihat rincian:`, url, ``, ...tutup].join('\n');
         };
+        // ===== Lampiran Biaya =====
+        // Foto bukti per pembayaran: proofImage (foto pertama) + buktiLain[] (foto tambahan), maks. BUKTI_BAYAR_MAKS
+        const BUKTI_BAYAR_MAKS = 3;
+        const fotoBuktiBayar = (p) => p ? [p.proofImage, ...safeArray(p.buktiLain)].filter(Boolean) : [];
+        // Semua lampiran satu biaya: nota umum, nota per item, bukti tiap pembayaran (berurutan) → [{ label, src, kunci }]
+        const lampiranBiaya = (x, labelBayar) => {
+            if (!x) return [];
+            const out = [];
+            if (x.fotoNota) out.push({ label: `Nota umum · ${x.date || '-'}`, src: x.fotoNota, kunci: 'nota', nota: true });
+            safeArray(x.items).forEach((it, i) => { if (it && it.fotoNota) out.push({ label: `Nota item ${i + 1} · ${it.desc || '-'}`, src: it.fotoNota, kunci: 'item:' + it.id, nota: true }); });
+            safeArray(x.payments).forEach((p, i) => {
+                const f = fotoBuktiBayar(p);
+                f.forEach((src, k) => out.push({ label: `${labelBayar ? labelBayar(p, i) : `Bukti bayar · ${p.date || '-'} · ${formatRupiah(safeMoney(p.amount))}`}${f.length > 1 ? ` (${k + 1}/${f.length})` : ''}`, src, kunci: 'pay:' + p.id + (k ? ':' + k : ''), payId: String(p.id) }));
+            });
+            return out;
+        };
+        // Jumlah (qty) boleh berkoma: disimpan memakai titik ("2.5"), ditampilkan memakai koma ("2,5")
+        const normQty = (v) => { let t = String(v == null ? '' : v).replace(/[^0-9.,]/g, '').replace(/,/g, '.'); const i = t.indexOf('.'); if (i >= 0) t = t.slice(0, i + 1) + t.slice(i + 1).replace(/\./g, ''); return t; };
+        const tampilQty = (v) => String(v == null ? '' : v).replace('.', ',');
         // Salinan di HP (untuk dibuka ulang cepat) tanpa foto berisi langsung — foto disimpan terpisah di perangkat
-        const biayaUntukCache = (x) => x ? { ...x, fotoNota: isInlineImage(x.fotoNota) ? '' : x.fotoNota, payments: safeArray(x.payments).map(p => (p && isInlineImage(p.proofImage) ? { ...p, proofImage: '' } : p)) } : x;
+        const biayaUntukCache = (x) => x ? { ...x, fotoNota: isInlineImage(x.fotoNota) ? '' : x.fotoNota,
+            items: Array.isArray(x.items) ? x.items.map(it => (it && isInlineImage(it.fotoNota) ? { ...it, fotoNota: '' } : it)) : x.items,
+            payments: safeArray(x.payments).map(p => { if (!p) return p; let q = isInlineImage(p.proofImage) ? { ...p, proofImage: '' } : p; if (Array.isArray(q.buktiLain) && q.buktiLain.some(isInlineImage)) q = { ...q, buktiLain: q.buktiLain.filter(b => !isInlineImage(b)) }; return q; }) } : x;
         // Hanya data yang boleh dilihat penerima (tanpa kategori, catatan & sumber dana)
         const biayaUntukPenerima = (x) => ({
             id: x.id, date: x.date, party: x.party || '', type: x.type, amount: safeMoney(x.amount), grossAmount: safeMoney(x.grossAmount), discountAmount: safeMoney(x.discountAmount),
-            items: rincianBiaya(x).map(it => ({ id: it.id, desc: it.desc || '-', qty: it.qty, unit: it.unit || '', price: safeMoney(it.price) })),
-            payments: safeArray(x.payments).filter(p => p && safeMoney(p.amount) > 0).map(p => ({ id: p.id, date: p.date, amount: safeMoney(p.amount), method: p.method || '', note: p.note || '', proofImage: p.proofImage || '' })),
+            items: rincianBiaya(x).map(it => ({ id: it.id, desc: it.desc || '-', qty: it.qty, unit: it.unit || '', price: safeMoney(it.price), ...(it.fotoNota ? { fotoNota: it.fotoNota } : {}) })),
+            payments: safeArray(x.payments).filter(p => p && safeMoney(p.amount) > 0).map(p => ({ id: p.id, date: p.date, amount: safeMoney(p.amount), method: p.method || '', note: p.note || '', proofImage: p.proofImage || '', ...(safeArray(p.buktiLain).filter(Boolean).length ? { buktiLain: safeArray(p.buktiLain).filter(Boolean) } : {}) })),
             fotoNota: x.fotoNota || '', paymentStatus: x.paymentStatus, _syncUpdatedAt: x._syncUpdatedAt,
         });
-        const htmlStrukBiaya = ({ x, tpl, foto, bukti }) => {
+        const htmlStrukBiaya = ({ x, tpl, foto, bukti, notaItem = [] }) => {
             const pihak = String(x.party || '').trim();
             const judul = namaFileCetak('Biaya', pihak || judulBiaya(x), fmtTglStruk(x.date));
             const items = rincianBiaya(x);
@@ -29487,7 +29567,7 @@ ${getRekapShareLink(rekap)}
                     <div class="row"><span class="lbl">Status</span><span class="val ${status === 'Lunas' ? 'green' : 'red'}">${escapeHtmlText(NOTA_VENDOR_GAYA[status]?.label || status)}</span></div>
                 </div>
                 <div class="section-title">Rincian</div>
-                ${items.map(it => `<div class="item-row"><span>${escapeHtmlText(it.desc || '-')}<small>${escapeHtmlText(`${it.qty || 0} ${it.unit || ''} × ${formatRupiah(safeMoney(it.price))}`)}</small></span><span>${formatRupiah(safeMoney(it.qty) * safeMoney(it.price))}</span></div>`).join('')}
+                ${items.map(it => `<div class="item-row"><span>${escapeHtmlText(it.desc || '-')}<small>${escapeHtmlText(`${tampilQty(it.qty || 0)} ${it.unit || ''} × ${formatRupiah(safeMoney(it.price))}`)}</small></span><span>${formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</span></div>`).join('')}
                 <div class="total-box">
                     ${disc > 0 ? `<div class="row"><span>Diskon</span><span class="red">- ${formatRupiah(disc)}</span></div>` : ''}
                     <div class="row grand"><span>Total</span><span>${formatRupiah(total)}</span></div>
@@ -29496,6 +29576,7 @@ ${getRekapShareLink(rekap)}
                 </div>
                 ${bukti.filter(b => b.src).map(b => `<div class="section-title">Bukti pembayaran · ${escapeHtmlText(b.label)}</div><img src="${b.src}" style="display:block;width:100%;margin-top:4px;border:1px solid #000"/>`).join('')}
                 ${foto ? `<div class="section-title">Foto nota / struk</div><img src="${foto}" style="display:block;width:100%;margin-top:4px;border:1px solid #000"/>` : ''}
+                ${notaItem.filter(b => b.src).map(b => `<div class="section-title">${escapeHtmlText(b.label)}</div><img src="${b.src}" style="display:block;width:100%;margin-top:4px;border:1px solid #000"/>`).join('')}
                 <div class="footer">Dicetak ${escapeHtmlText(new Date().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }))}</div>
                 </div></body></html>`;
         };
@@ -29552,10 +29633,7 @@ ${getRekapShareLink(rekap)}
             const gaya = NOTA_VENDOR_GAYA[status] || NOTA_VENDOR_GAYA['Belum Dibayar'];
             const pct = total > 0 ? Math.min(100, Math.round(paid / total * 100)) : (status === 'Lunas' ? 100 : 0);
             const pays = safeArray(x.payments).filter(p => p && safeMoney(p.amount) > 0);
-            const galeri = [
-                ...pays.map((p, i) => p.proofImage ? { label: `Bukti ${labelBayarVendor(p, i)} · ${tglNotaWa(p.date)} · ${formatRupiah(safeMoney(p.amount))}`, src: p.proofImage, payId: String(p.id) } : null).filter(Boolean),
-                ...(x.fotoNota ? [{ label: `Nota · ${tglNotaWa(x.date)}`, src: x.fotoNota, nota: true }] : []),
-            ];
+            const galeri = lampiranBiaya({ ...x, payments: pays }, (p, i) => `Bukti ${labelBayarVendor(p, i)} · ${tglNotaWa(p.date)} · ${formatRupiah(safeMoney(p.amount))}`);
             const lihat = (cocok) => { const i = Math.max(0, galeri.findIndex(cocok)); bukaPenampilGambar({ gambar: galeri.map(g => ({ label: g.label, src: g.src })), awal: i, judul: `${judulBiaya(x)} · ${tglNotaWa(x.date)}` }); };
             const buatHtml = async () => {
                 let gabung = tplLengkapRef.current || tpl;
@@ -29563,8 +29641,10 @@ ${getRekapShareLink(rekap)}
                     try { const full = await ambilPengaturanShare(KOLOM_CETAK_SLIP); gabung = { ...tpl, ...full }; tplLengkapRef.current = gabung; } catch (e) {}
                 }
                 const muat = async (v) => { if (!v) return ''; try { return isImgRef(v) ? (await loadImageRef(v)) || '' : v; } catch (e) { return ''; } };
-                const [foto, ...bukti] = await Promise.all([muat(x.fotoNota), ...pays.map(p => muat(p.proofImage))]);
-                return htmlStrukBiaya({ x, tpl: gabung, foto, bukti: pays.map((p, i) => ({ label: `${labelBayarVendor(p, i)} · ${fmtTglStruk(p.date)}`, src: bukti[i] })) });
+                const daftarBukti = pays.flatMap((p, i) => { const f = fotoBuktiBayar(p); return f.map((src, k) => ({ label: `${labelBayarVendor(p, i)} · ${fmtTglStruk(p.date)}${f.length > 1 ? ` (${k + 1}/${f.length})` : ''}`, src })); });
+                const daftarItem = items.map((it, i) => it.fotoNota ? { label: `Nota item ${i + 1} · ${it.desc || '-'}`, src: it.fotoNota } : null).filter(Boolean);
+                const [foto, ...isi] = await Promise.all([muat(x.fotoNota), ...daftarBukti.map(b => muat(b.src)), ...daftarItem.map(b => muat(b.src))]);
+                return htmlStrukBiaya({ x, tpl: gabung, foto, bukti: daftarBukti.map((b, i) => ({ label: b.label, src: isi[i] })), notaItem: daftarItem.map((b, i) => ({ label: b.label, src: isi[daftarBukti.length + i] })) });
             };
             return (
                 <div data-by-share className="min-h-screen bg-slate-100">
@@ -29585,8 +29665,9 @@ ${getRekapShareLink(rekap)}
                                 <div className="text-[11px] font-black tracking-widest text-gray-500 mb-2">RINCIAN · {tglNotaWa(x.date).toUpperCase()}</div>
                                 {items.map((it, i) => (
                                     <div key={it.id || i} data-by-item className="flex justify-between gap-3 py-2 border-t border-gray-100 first:border-t-0 text-[13px]">
-                                        <div className="min-w-0"><div className="font-bold text-gray-800 break-words">{it.desc || '-'}</div><div className="text-xs text-gray-500 tabular-nums">{it.qty || 0} {it.unit || ''} × {formatRupiah(safeMoney(it.price))}</div></div>
-                                        <b className="shrink-0 tabular-nums text-gray-800">{formatRupiah(safeMoney(it.qty) * safeMoney(it.price))}</b>
+                                        {it.fotoNota && <button type="button" data-by-item-nota={it.id} onClick={() => lihat(g => g.kunci === 'item:' + it.id)} className="w-10 h-10 shrink-0 rounded-lg overflow-hidden border border-teal-200 bg-slate-50" title="Foto nota item ini"><StoredImg src={it.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>}
+                                        <div className="min-w-0 flex-1"><div className="font-bold text-gray-800 break-words">{it.desc || '-'}</div><div className="text-xs text-gray-500 tabular-nums">{tampilQty(it.qty || 0)} {it.unit || ''} × {formatRupiah(safeMoney(it.price))}</div></div>
+                                        <b className="shrink-0 tabular-nums text-gray-800">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</b>
                                     </div>
                                 ))}
                                 {disc > 0 && <div className="flex justify-between gap-3 py-2 border-t border-gray-100 text-[13px] text-orange-700"><span>Diskon</span><b className="tabular-nums">- {formatRupiah(disc)}</b></div>}
@@ -29598,7 +29679,7 @@ ${getRekapShareLink(rekap)}
                                 {pays.map((p, i) => (
                                     <div key={p.id || i} data-by-bayar className="flex items-center gap-3 py-2 border-t border-gray-100 first:border-t-0">
                                         {p.proofImage
-                                            ? <button type="button" data-by-bukti={p.id} onClick={() => lihat(g => g.payId === String(p.id))} className="w-12 h-12 shrink-0 rounded-lg overflow-hidden border border-blue-200 bg-slate-50" title="Ketuk untuk memperbesar"><StoredImg src={p.proofImage} alt="bukti" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
+                                            ? <button type="button" data-by-bukti={p.id} onClick={() => lihat(g => g.payId === String(p.id))} className="relative w-12 h-12 shrink-0 rounded-lg overflow-hidden border border-blue-200 bg-slate-50" title="Ketuk untuk memperbesar"><StoredImg src={p.proofImage} alt="bukti" className="w-full h-full object-cover" placeholderClassName="w-full h-full" />{fotoBuktiBayar(p).length > 1 && <span className="absolute bottom-0 right-0 bg-blue-600 text-white text-[10px] font-black px-1 rounded-tl" data-by-bukti-jumlah>{fotoBuktiBayar(p).length}</span>}</button>
                                             : <div className="w-12 h-12 shrink-0 rounded-lg border border-dashed border-gray-200 bg-gray-50 flex items-center justify-center text-[10px] text-gray-400 text-center leading-tight">tanpa<br />bukti</div>}
                                         <div className="flex-1 min-w-0 text-[13px]"><div className="font-bold text-gray-800">{labelBayarVendor(p, i)}</div><div className="text-xs text-gray-500">{tglNotaWa(p.date)} · {metodeBayarVendor(p.method)}</div></div>
                                         <b className="shrink-0 tabular-nums text-emerald-700 text-[13px]">{formatRupiah(safeMoney(p.amount))}</b>
@@ -29608,11 +29689,12 @@ ${getRekapShareLink(rekap)}
                                     ? <div className="flex justify-between gap-3 pt-2 mt-1 border-t-2 border-dashed border-gray-200 font-black text-emerald-700"><span>LUNAS</span><span>✓</span></div>
                                     : <div data-by-sisa className="flex justify-between gap-3 pt-2 mt-1 border-t-2 border-dashed border-gray-200 font-black text-red-700"><span>Sisa</span><span className="tabular-nums">{formatRupiah(sisa)}</span></div>}
                                 {galeri.some(g => !g.nota) && <div className="text-[11px] text-gray-400 text-center mt-2">Ketuk foto bukti untuk memperbesar</div>}
+                                {galeri.length > 1 && <button type="button" data-by-lampiran onClick={() => lihat(() => true)} className="mt-2 w-full rounded-xl border border-blue-200 bg-blue-50 text-blue-700 text-sm font-bold py-2">📎 Lihat semua lampiran ({galeri.length})</button>}
                             </div>
                             {x.fotoNota && (
                                 <div className="bg-white rounded-2xl p-3">
                                     <div className="text-[11px] font-black tracking-widest text-gray-500 mb-2">FOTO NOTA / STRUK</div>
-                                    <button type="button" data-by-foto-nota onClick={() => lihat(g => g.nota)} className="block w-full" title="Ketuk untuk memperbesar">
+                                    <button type="button" data-by-foto-nota onClick={() => lihat(g => g.kunci === 'nota')} className="block w-full" title="Ketuk untuk memperbesar">
                                         <StoredImg src={x.fotoNota} alt="nota" className="w-full max-h-72 object-contain rounded-xl bg-slate-50" placeholderClassName="w-full h-40 rounded-xl" />
                                     </button>
                                     <div className="text-[11px] text-gray-400 text-center mt-1">Ketuk foto untuk memperbesar</div>
@@ -38214,12 +38296,12 @@ ${getRekapShareLink(rekap)}
                     });
                 }
                 if (Array.isArray(remoteAbsensiRawLogs)) {
-                    setAbsensiRawLogs(prev => {
-                        const merged = mergeRecordLists(prev || [], remoteAbsensiRawLogs);
-                        safeLocalSet('simpati_absensiRawLogs_sync', JSON.stringify(merged));
-                        if (!sameJson(merged, remoteAbsensiRawLogs)) setTimeout(() => saveToSupabase('absensiRawLogs', merged), 0);
-                        return merged;
-                    });
+                    // Data scan mesin hanya ditulis server PC absensi: pakai isi cloud apa adanya, jangan dikirim balik
+                    // (dulu salinan perangkat yang sedikit berbeda dikirim ulang → semua perangkat mengunduh ulang)
+                    if (!sameJson(remoteAbsensiRawLogs, absensiRawLogsRef.current || [])) {
+                        setAbsensiRawLogs(remoteAbsensiRawLogs);
+                        safeLocalSet('simpati_absensiRawLogs_sync', JSON.stringify(remoteAbsensiRawLogs));
+                    }
                 }
                 if (Array.isArray(remoteKartuKredit)) {
                     setKartuKredit(prev => {
@@ -39719,9 +39801,19 @@ ${getRekapShareLink(rekap)}
 
             // Ambil data scan mesin terbaru langsung dari cloud (tanpa cache). Melempar error bila gagal,
             // agar menu yang memanggil tahu data mungkin belum terbaru.
-            const refreshAbsensiRawLogs = async () => {
+            const absensiRawTsRef = useRef('');
+            const refreshAbsensiRawLogs = async (opsi = {}) => {
                 if (!supabaseClient) return loadLocalData('simpati_absensiRawLogs_sync', []);
-                const { data, error } = await supabaseClient.from('app_data').select('data').eq('id', 'absensiRawLogs').single();
+                // Cek versi dulu (permintaan sangat kecil): data scan (bisa beberapa MB) hanya diunduh bila ada scan baru
+                let tsCloud = '';
+                try {
+                    const { data: t } = await denganBatasWaktu(supabaseClient.from('app_data').select('ts:data->>absensiRawLogs').eq('id', '_timestamps').maybeSingle(), 15000, 'Waktu habis');
+                    tsCloud = String((t && t.ts) || '');
+                } catch (e) {}
+                const tsDipakai = [absensiRawTsRef.current, String(getTsCache().absensiRawLogs || '')].sort().pop() || '';
+                if (!opsi.paksa && tsCloud && tsDipakai && tsCloud <= tsDipakai && safeArray(absensiRawLogsRef.current).length) return absensiRawLogsRef.current;
+                const { data, error } = await denganBatasWaktu(supabaseClient.from('app_data').select('data').eq('id', 'absensiRawLogs').single(), 30000, 'Waktu habis — sinyal lemah');
+                if (!error && tsCloud) absensiRawTsRef.current = tsCloud;
                 if (error && error.code !== 'PGRST116') {
                     console.error('Gagal refresh absensiRawLogs:', error);
                     throw new Error(error.message || 'Gagal mengambil data absensi');
@@ -40343,6 +40435,11 @@ ${getRekapShareLink(rekap)}
                     if (isInlineImage(x.fotoNota)) tasks.push({ kind: 'biaya', id: String(x.id), value: x.fotoNota, ref: `${IMG_REF_PREFIX}b:${x.id}:${hashImageString(x.fotoNota)}`, deleted: !!x.isDeleted });
                     safeArray(x.payments).forEach(pay => {
                         if (pay && pay.id != null && isInlineImage(pay.proofImage)) tasks.push({ kind: 'biayaPay', id: String(x.id), payId: String(pay.id), value: pay.proofImage, ref: `${IMG_REF_PREFIX}bp:${x.id}:${pay.id}:${hashImageString(pay.proofImage)}`, deleted: !!x.isDeleted });
+                        if (pay && pay.id != null) safeArray(pay.buktiLain).forEach(v => { if (isInlineImage(v)) tasks.push({ kind: 'biayaPayLain', id: String(x.id), payId: String(pay.id), value: v, ref: `${IMG_REF_PREFIX}bp:${x.id}:${pay.id}:${hashImageString(v)}`, deleted: !!x.isDeleted }); });
+                    });
+                    // Foto nota per item
+                    safeArray(x.items).forEach(it => {
+                        if (it && it.id != null && isInlineImage(it.fotoNota)) tasks.push({ kind: 'biayaItem', id: String(x.id), itemId: String(it.id), value: it.fotoNota, ref: `${IMG_REF_PREFIX}bi:${x.id}:${it.id}:${hashImageString(it.fotoNota)}`, deleted: !!x.isDeleted });
                     });
                 });
                 // Yang masih aktif dulu, yang sudah dihapus belakangan
@@ -40353,19 +40450,31 @@ ${getRekapShareLink(rekap)}
                 const invDone = done.filter(d => d.kind === 'invoice');
                 const danaDone = done.filter(d => d.kind === 'dana');
                 const notaDone = done.filter(d => d.kind === 'nota' || d.kind === 'notaPay');
-                const biayaDone = done.filter(d => d.kind === 'biaya' || d.kind === 'biayaPay');
+                const biayaDone = done.filter(d => d.kind === 'biaya' || d.kind === 'biayaPay' || d.kind === 'biayaPayLain' || d.kind === 'biayaItem');
                 if (biayaDone.length) {
                     // Hanya diganti bila fotonya masih sama (tidak diganti / dihapus pengguna selama proses)
                     const byFoto = new Map(biayaDone.filter(d => d.kind === 'biaya').map(d => [d.id, d]));
                     const byPay = new Map(biayaDone.filter(d => d.kind === 'biayaPay').map(d => [d.id + '|' + d.payId, d]));
+                    const byLain = new Map(biayaDone.filter(d => d.kind === 'biayaPayLain').map(d => [d.id + '|' + d.payId + '|' + d.value, d]));
+                    const byItem = new Map(biayaDone.filter(d => d.kind === 'biayaItem').map(d => [d.id + '|' + d.itemId, d]));
                     const hitFoto = (x) => { const d = byFoto.get(String(x?.id)); return d && x.fotoNota === d.value ? d : null; };
                     const hitPay = (x, pay) => { const d = byPay.get(String(x?.id) + '|' + String(pay?.id)); return d && pay.proofImage === d.value ? d : null; };
-                    const kena = (x) => !!x && (!!hitFoto(x) || safeArray(x.payments).some(pay => hitPay(x, pay)));
+                    const hitLain = (x, pay, v) => byLain.get(String(x?.id) + '|' + String(pay?.id) + '|' + v) || null;
+                    const hitItem = (x, it) => { const d = it ? byItem.get(String(x?.id) + '|' + String(it.id)) : null; return d && it.fotoNota === d.value ? d : null; };
+                    const payKena = (x, pay) => !!pay && (!!hitPay(x, pay) || safeArray(pay.buktiLain).some(v => hitLain(x, pay, v)));
+                    const kena = (x) => !!x && (!!hitFoto(x) || safeArray(x.payments).some(pay => payKena(x, pay)) || safeArray(x.items).some(it => hitItem(x, it)));
                     if (safeArray(imgOffloadDataRef.current.expenses).some(kena)) updateExpenses(prev => safeArray(prev).map(x => {
                         if (!kena(x)) return x;
                         const df = hitFoto(x);
                         const out = { ...x, ...(df ? { fotoNota: df.ref } : {}) };
-                        if (Array.isArray(x.payments) && x.payments.some(pay => hitPay(x, pay))) out.payments = x.payments.map(pay => { const d = hitPay(x, pay); return d ? { ...pay, proofImage: d.ref } : pay; });
+                        if (Array.isArray(x.payments) && x.payments.some(pay => payKena(x, pay))) out.payments = x.payments.map(pay => {
+                            if (!payKena(x, pay)) return pay;
+                            const d = hitPay(x, pay);
+                            const q = d ? { ...pay, proofImage: d.ref } : { ...pay };
+                            if (Array.isArray(pay.buktiLain)) q.buktiLain = pay.buktiLain.map(v => { const dl = hitLain(x, pay, v); return dl ? dl.ref : v; });
+                            return q;
+                        });
+                        if (Array.isArray(x.items) && x.items.some(it => hitItem(x, it))) out.items = x.items.map(it => { const d = hitItem(x, it); return d ? { ...it, fotoNota: d.ref } : it; });
                         return out;
                     }));
                 }
@@ -41086,34 +41195,25 @@ ${getRekapShareLink(rekap)}
             visibleEmployees.forEach(emp => { if (emp.fingerPin) pinMap[String(emp.fingerPin).trim()] = emp.name; });
 
             // Refresh data dari Supabase (sumber tampilan utama, bekerja dari device manapun)
-            const fetchLogs = async () => {
+            const fetchLogs = async (paksa = false) => {
                 setConnStatus('connecting');
                 try {
-                    await refreshAbsensiRawLogs();
+                    await refreshAbsensiRawLogs({ paksa });
                     setConnStatus('ok');
                     setLastFetch(new Date().toLocaleTimeString('id-ID'));
                 } catch(e) {
                     setConnStatus('error');
-                    console.error('[Absensi] Gagal refresh dari Supabase:', e.message);
+                    console.error('[Absensi] Gagal refresh dari Supabase:', e && e.message);
                 }
             };
 
             React.useEffect(() => { fetchLogs(); }, []);
             React.useEffect(() => {
                 if (!autoRefresh || !supabaseClient) return;
-                // Realtime: fetch langsung saat ada data fingerprint baru masuk
-                const channel = supabaseClient
-                    .channel('absensi-rawlogs-sync')
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'app_data', filter: "id=eq.absensiRawLogs" }, () => {
-                        fetchLogs();
-                    })
-                    .subscribe();
-                // Fallback polling 60 menit jika Realtime terputus
-                const t = setInterval(fetchLogs, 3600000);
-                return () => {
-                    supabaseClient.removeChannel(channel);
-                    clearInterval(t);
-                };
+                // Scan baru otomatis masuk lewat sinyal ringan "_timestamps" (server PC memperbaruinya paling lama ±5 menit).
+                // Dulu halaman ini juga berlangganan baris data scan penuh → tiap scan semua perangkat menerima beberapa MB.
+                const t = setInterval(() => fetchLogs(), 3600000);
+                return () => clearInterval(t);
             }, [autoRefresh]);
 
             // Group raw logs by pin for the selected date
@@ -41735,7 +41835,7 @@ ${getRekapShareLink(rekap)}
                         </div>
                         <div className="flex items-center gap-2 flex-wrap">
                             {connBadge()}
-                            <button onClick={() => fetchLogs()} className="px-3 py-1.5 bg-blue-600 text-white rounded text-sm font-semibold hover:bg-blue-700">↻ Refresh</button>
+                            <button onClick={() => fetchLogs(true)} className="px-3 py-1.5 bg-blue-600 text-white rounded text-sm font-semibold hover:bg-blue-700">↻ Refresh</button>
                             <label className="flex items-center gap-1.5 text-sm text-gray-600 cursor-pointer">
                                 <input type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} className="rounded" />
                                 Auto (Realtime + 60 mnt)
