@@ -7216,6 +7216,155 @@ ${blocks}
             </span>
         );
 
+        // ===== Export Excel (.xlsx) — dipakai Biaya, Invoice, Nota Bahan, Rekap Kinerja, Dana Operasional, SIJEK =====
+        // Pembuat Excel (xlsx-js-style, mendukung garis & warna) baru dimuat saat tombol ⬇ Excel ditekan.
+        const loadXlsx = () => (window.XLSX && window.XLSX.style_version) ? Promise.resolve() : loadScriptOnce('xlsxstyle', ['https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js', 'https://unpkg.com/xlsx-js-style@1.2.0/dist/xlsx.bundle.js']);
+        const XL_RP = '"Rp"#,##0;[Red]-"Rp"#,##0';
+        // Tanggal "YYYY-MM-DD…" → nomor seri Excel (tanpa geser zona waktu)
+        const xlSeriTgl = (s) => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? (Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(1899, 11, 30)) / 864e5 : null; };
+        const xlNamaSheet = (s) => String(s || 'Sheet').replace(/[\\/?*[\]:]/g, ' ').slice(0, 31);
+        const xlNamaFile = (s) => String(s || '').normalize('NFKD').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 60);
+        const xlGaris = () => { const g = { style: 'thin', color: { rgb: '9CA3AF' } }; return { top: g, bottom: g, left: g, right: g }; };
+        // Isi satu sel menurut jenis kolom: 'uang' | 'angka' | 'tgl' | 'teks'
+        const xlSel = (v, t) => {
+            if (t === 'tgl') { const n = xlSeriTgl(v); return n == null ? { t: 's', v: String(v || '') } : { t: 'n', v: n, z: 'dd/mm/yyyy' }; }
+            if (t === 'uang' || t === 'angka') { if (v === '' || v == null) return { t: 's', v: '' }; const n = Number(v); return Number.isFinite(n) ? { t: 'n', v: n, z: t === 'uang' ? XL_RP : '#,##0.##' } : { t: 's', v: String(v) }; }
+            return { t: 's', v: v == null ? '' : String(v) };
+        };
+        // Kop 3 baris: nama perusahaan, judul (pita warna), keterangan periode/unduh
+        const xlKop = (ws, nCol, { perusahaan, judul, warna, sub }) => {
+            ws['A1'] = { t: 's', v: perusahaan || 'SIMPATI KONVEKSI', s: { font: { bold: true, sz: 16, color: { rgb: '111827' } } } };
+            for (let c = 0; c < nCol; c++) ws[window.XLSX.utils.encode_cell({ r: 1, c })] = { t: 's', v: c === 0 ? judul : '', s: { font: { bold: true, sz: 13, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: warna || '1F2937' } }, alignment: { vertical: 'center', indent: 1 } } };
+            ws['A3'] = { t: 's', v: sub || '', s: { font: { italic: true, sz: 9, color: { rgb: '4B5563' } } } };
+            ws['!merges'] = [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: Math.max(0, nCol - 1) } }));
+        };
+        const xlGayaKepala = () => ({ font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1F2937' } }, border: xlGaris(), alignment: { horizontal: 'center', vertical: 'center', wrapText: true } });
+        // Tabel: TOTAL (ikut filter, rumus SUBTOTAL) di ATAS kepala kolom, supaya tidak ikut tersembunyi saat difilter
+        const xlSheetTabel = (spec, kop) => {
+            const X = window.XLSX, enc = X.utils.encode_cell, kol = spec.kolom, n = kol.length, baris = safeArray(spec.baris);
+            const adaTotal = kol.some(k => k.sum);
+            const R_TOT = 4, R_HD = adaTotal ? 5 : 4, R0 = R_HD + 1, akhir = R0 + Math.max(0, baris.length) - 1;
+            const ws = {};
+            xlKop(ws, n, { ...kop, judul: spec.judul || kop.judul });
+            if (adaTotal) {
+                kol.forEach((k, c) => {
+                    const gaya = { font: { bold: true, color: { rgb: '064E3B' } }, fill: { fgColor: { rgb: 'D1FAE5' } }, border: xlGaris() };
+                    if (c === 0) { ws[enc({ r: R_TOT, c })] = { t: 's', v: 'TOTAL', s: gaya }; return; }
+                    if (!k.sum) { ws[enc({ r: R_TOT, c })] = { t: 's', v: '', s: gaya }; return; }
+                    const huruf = X.utils.encode_col(c);
+                    const v = baris.reduce((s, b) => s + (Number(b[c]) || 0), 0);
+                    ws[enc({ r: R_TOT, c })] = { t: 'n', v, f: baris.length ? `SUBTOTAL(109,${huruf}${R0 + 1}:${huruf}${akhir + 1})` : undefined, z: k.t === 'uang' ? XL_RP : '#,##0.##', s: gaya };
+                });
+            }
+            kol.forEach((k, c) => { ws[enc({ r: R_HD, c })] = { t: 's', v: k.h, s: xlGayaKepala() }; });
+            baris.forEach((b, i) => kol.forEach((k, c) => {
+                const sel = xlSel(b[c], k.t);
+                sel.s = { border: xlGaris(), font: { sz: 10 }, alignment: { vertical: 'top', horizontal: k.t === 'tgl' ? 'center' : undefined, wrapText: !!k.wrap } };
+                if (i % 2) sel.s.fill = { fgColor: { rgb: 'F9FAFB' } };
+                ws[enc({ r: R0 + i, c })] = sel;
+            }));
+            ws['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(R_HD, akhir), c: n - 1 } });
+            ws['!cols'] = kol.map(k => ({ wch: k.w || Math.max(10, String(k.h).length + 2) }));
+            ws['!rows'] = [{ hpt: 24 }, { hpt: 22 }, { hpt: 14 }, { hpt: 6 }, ...(adaTotal ? [{ hpt: 20 }] : []), { hpt: 30 }];
+            if (baris.length) ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: R_HD, c: 0 }, e: { r: akhir, c: n - 1 } }) };
+            return ws;
+        };
+        // Bentuk "lengkap": dikelompokkan per transaksi (kepala, baris item, ringkasan seperti nota)
+        const xlSheetGrup = (spec, kop) => {
+            const X = window.XLSX, enc = X.utils.encode_cell, kol = spec.kolom, n = kol.length;
+            const ws = {};
+            xlKop(ws, n, { ...kop, judul: spec.judul || kop.judul });
+            let r = 4;
+            safeArray(spec.grup).forEach(g => {
+                for (let c = 0; c < n; c++) ws[enc({ r, c })] = { t: 's', v: c === 0 ? g.kepala : '', s: { font: { bold: true, color: { rgb: '1E3A8A' } }, fill: { fgColor: { rgb: 'DBEAFE' } }, border: xlGaris() } };
+                ws['!merges'].push({ s: { r, c: 0 }, e: { r, c: n - 1 } }); r++;
+                kol.forEach((k, c) => { ws[enc({ r, c })] = { t: 's', v: k.h, s: xlGayaKepala() }; }); r++;
+                safeArray(g.baris).forEach(b => { kol.forEach((k, c) => { const sel = xlSel(b[c], k.t); sel.s = { border: xlGaris(), font: { sz: 10 }, alignment: { vertical: 'top' } }; ws[enc({ r, c })] = sel; }); r++; });
+                safeArray(g.ringkas).forEach(([label, nilai, tebal]) => {
+                    const gaya = { border: xlGaris(), font: { bold: !!tebal }, ...(tebal ? { fill: { fgColor: { rgb: 'E5E7EB' } } } : {}) };
+                    ws[enc({ r, c: n - 2 })] = { t: 's', v: label, s: { ...gaya, alignment: { horizontal: 'right' } } };
+                    const sel = xlSel(nilai, 'uang'); sel.s = gaya; ws[enc({ r, c: n - 1 })] = sel; r++;
+                });
+                r++;
+            });
+            ws['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(4, r), c: n - 1 } });
+            ws['!cols'] = kol.map(k => ({ wch: k.w || Math.max(10, String(k.h).length + 2) }));
+            ws['!rows'] = [{ hpt: 24 }, { hpt: 22 }, { hpt: 14 }, { hpt: 6 }];
+            return ws;
+        };
+        const xlWaktuUnduh = () => { const d = new Date(); return `${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+        // Tombol "⬇ Excel" + pilihan data (sesuai filter / semua) & isi file (sheet)
+        const TombolExcel = ({ menu, warna, namaFile, labelFilter, labelSemua, dataFilter, dataSemua, jumlah, sheets, templates, oleh, showToast, className = '' }) => {
+            const [buka, setBuka] = useState(false);
+            const [pakai, setPakai] = useState('filter');
+            const [pilih, setPilih] = useState(() => new Set(safeArray(sheets).filter(s => s.def !== false).map(s => s.k)));
+            const [proses, setProses] = useState(false);
+            const jml = (d) => jumlah ? jumlah(d) : safeArray(d).length;
+            const unduh = async () => {
+                const data = pakai === 'semua' ? dataSemua : dataFilter;
+                const dipilih = safeArray(sheets).filter(s => pilih.has(s.k));
+                if (!dipilih.length) { showToast && showToast('Pilih minimal 1 isi file.', 'error'); return; }
+                if (!jml(data)) { showToast && showToast('Tidak ada data untuk diexport.', 'error'); return; }
+                setProses(true);
+                try {
+                    await loadXlsx();
+                    const X = window.XLSX;
+                    if (!X || !X.utils) throw new Error('XLSX tidak tersedia');
+                    const label = pakai === 'semua' ? labelSemua : labelFilter;
+                    const kop = { perusahaan: (templates && templates.companyName) || 'SIMPATI KONVEKSI', warna, sub: `${label}  ·  Diunduh: ${xlWaktuUnduh()}  ·  oleh: ${oleh || '-'}  ·  TOTAL ikut filter Excel` };
+                    const wb = X.utils.book_new();
+                    const dipakai = new Set();
+                    dipilih.forEach(s => {
+                        const spec = s.buat(data);
+                        const ws = spec.grup ? xlSheetGrup(spec, kop) : xlSheetTabel(spec, kop);
+                        let nama = xlNamaSheet(spec.nama || s.label), i = 2;
+                        while (dipakai.has(nama)) nama = xlNamaSheet(`${spec.nama || s.label} ${i++}`);
+                        dipakai.add(nama);
+                        X.utils.book_append_sheet(wb, ws, nama);
+                    });
+                    const file = `${xlNamaFile(namaFile)}_${xlNamaFile(label) || 'data'}.xlsx`;
+                    X.writeFile(wb, file, { cellStyles: true });
+                    showToast && showToast(`File Excel diunduh: ${file}`, 'success');
+                    setBuka(false);
+                } catch (e) {
+                    console.error('[export excel]', e);
+                    showToast && showToast('Gagal membuat file Excel. Periksa koneksi internet lalu coba lagi.', 'error');
+                } finally { setProses(false); }
+            };
+            return (
+                <>
+                    <button type="button" data-excel-buka={menu} onClick={() => setBuka(true)} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-black border border-green-300 bg-green-50 text-green-800 hover:bg-green-100 whitespace-nowrap ${className}`}>⬇ Excel</button>
+                    {buka && (
+                        <div className="fixed inset-0 z-[130] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => !proses && setBuka(false)}>
+                            <div data-excel-modal={menu} className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                                <div className="flex items-center justify-between gap-2 px-5 py-3 bg-green-700 text-white rounded-t-2xl">
+                                    <b>⬇ Export {menu} ke Excel</b>
+                                    <button type="button" onClick={() => setBuka(false)} disabled={proses} className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 font-black">✕</button>
+                                </div>
+                                <div className="p-5 space-y-3 text-sm">
+                                    <div className="text-[11px] font-black uppercase tracking-wide text-gray-500">Data</div>
+                                    {[['filter', 'Sesuai filter yang tampil', labelFilter, dataFilter], ['semua', `Semua data ${menu}`, labelSemua, dataSemua]].map(([k, judul, ket, d]) => (
+                                        <label key={k} className={`flex gap-2 items-start rounded-xl border-2 px-3 py-2 cursor-pointer ${pakai === k ? 'border-green-600 bg-green-50' : 'border-gray-200'}`}>
+                                            <input type="radio" name={`excel-data-${menu}`} data-excel-data={k} checked={pakai === k} onChange={() => setPakai(k)} className="mt-1" />
+                                            <span><b>{judul}</b><span className="block text-xs text-gray-500">{ket} · {jml(d)} data</span></span>
+                                        </label>
+                                    ))}
+                                    <div className="text-[11px] font-black uppercase tracking-wide text-gray-500 pt-1">Isi file</div>
+                                    {safeArray(sheets).map(s => (
+                                        <label key={s.k} className={`flex gap-2 items-start rounded-xl border-2 px-3 py-2 cursor-pointer ${pilih.has(s.k) ? 'border-green-600 bg-green-50' : 'border-gray-200'}`}>
+                                            <input type="checkbox" data-excel-sheet={s.k} checked={pilih.has(s.k)} onChange={() => setPilih(prev => { const nx = new Set(prev); if (nx.has(s.k)) nx.delete(s.k); else nx.add(s.k); return nx; })} className="mt-1" />
+                                            <span><b>{s.label}</b>{s.ket ? <span className="block text-xs text-gray-500">{s.ket}</span> : null}</span>
+                                        </label>
+                                    ))}
+                                    <button type="button" data-excel-unduh={menu} onClick={unduh} disabled={proses} className={`w-full py-3 rounded-xl font-black text-white ${proses ? 'bg-gray-400' : 'bg-green-700 hover:bg-green-800'}`}>{proses ? 'Menyiapkan file…' : 'Unduh Excel'}</button>
+                                    <p className="text-[11px] text-gray-500">Foto nota/bukti tidak ikut dalam Excel (ditulis jumlahnya). TOTAL di atas tabel ikut berubah saat kolom difilter di Excel.</p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </>
+            );
+        };
         const KaryawanView = ({ employees, setEmployees, showToast, templates, gajiSensitif = null, danaOperasional = [], purchaseNotes = [], expenses = [], rekapKinerja = [], bagiHasilPromosi = [], bukaKasbonReq = null }) => {
             // Gaji Direksi & Marketing: tanpa "Lihat" -> pengaturan gaji disembunyikan; "Lihat" saja -> terkunci; "Edit" -> bisa diubah
             const canViewSens = gajiSensitif ? !!gajiSensitif.lihat : true;
@@ -11591,6 +11740,32 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 // "💳 Baru dibayar" aktif: patokan TANGGAL BAYAR, periode tanggal beli tidak dipakai (nota lama yang baru dibayar ikut tampil)
                 const bayarAktif = bayarRentang !== 'semua';
                 const filteredNotes = (bayarAktif ? allNotes : periodNotes).filter(n => cocokFilterNota(n) && dibayarDalam(n, bayarRentang));
+                // ===== Export Excel Nota Pembelian Bahan =====
+                const xlSumberNota = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : 'Kas Perusahaan';
+                const xlBayarNota = (n) => safeArray(n.payments).filter(p => p && (parseFloat(p.amount) || 0) > 0);
+                const xlTautanNota = (it) => { const oid = String(it && it.orderId || '').trim(); if (oid) { const o = safeOrders.find(x => String(x.id) === oid); return o ? `${oid} · ${o.client || ''}` : oid; } return String(it && it.instansi || '').trim(); };
+                const xlNamaBahan = (it) => normBahanText(it && it.name) || '-';
+                const xlItemRingkas = (n) => { const nm = [...new Set(safeArray(n.items).map(xlNamaBahan))]; return nm.length > 2 ? `${nm.slice(0, 2).join(', ')} +${nm.length - 2}` : nm.join(', '); };
+                const sheetsNota = [
+                    { k: 'ringkas', label: 'Nota (ringkas)', ket: '1 baris per nota', buat: (rows) => ({ nama: 'Nota Bahan', judul: 'NOTA PEMBELIAN BAHAN', kolom: [
+                        { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Nota', w: 15 }, { h: 'Vendor', w: 20 }, { h: 'Bahan', w: 26 }, { h: 'Total', t: 'uang', w: 15, sum: true }, { h: 'Dibayar', t: 'uang', w: 15, sum: true },
+                        { h: 'Sisa', t: 'uang', w: 14, sum: true }, { h: 'Status', w: 15 }, { h: 'Metode', w: 10 }, { h: 'Order', w: 20 }, { h: 'Sumber dana', w: 18 }, { h: 'Catatan', w: 22 }],
+                        baris: rows.map(n => [n.date, n.id, n.vendor || '', xlItemRingkas(n), noteTotal(n), notePaid(n), noteDebt(n), noteStatus(n), n.method || '', [...new Set(safeArray(n.items).map(it => String(it && it.orderId || '').trim()).filter(Boolean))].join(', '), [...new Set(xlBayarNota(n).map(xlSumberNota))].join(', '), n.note || '']) }) },
+                    { k: 'item', label: 'Rincian bahan', ket: 'bahan, kode, warna, qty, harga, diskon, subtotal, untuk order', buat: (rows) => ({ nama: 'Nota Bahan - Rincian', judul: 'RINCIAN BAHAN PER NOTA', kolom: [
+                        { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Nota', w: 15 }, { h: 'Vendor', w: 20 }, { h: 'Bahan', w: 22 }, { h: 'Kode', w: 10 }, { h: 'Warna', w: 11 }, { h: 'Qty', t: 'angka', w: 8, sum: true },
+                        { h: 'Satuan', w: 8 }, { h: 'Harga', t: 'uang', w: 13 }, { h: 'Diskon', t: 'uang', w: 12, sum: true }, { h: 'Subtotal', t: 'uang', w: 15, sum: true }, { h: 'Untuk Order / Instansi', w: 24 }],
+                        baris: rows.flatMap(n => safeArray(n.items).filter(it => it && String(it.name || '').trim()).map(it => [n.date, n.id, n.vendor || '', xlNamaBahan(it), it.code || '', it.color || '', getMaterialQty(it), it.unit || '', getMaterialUnitPrice(it), getMaterialLineSubtotal(it) - getMaterialLineTotal(it), getMaterialLineTotal(it), xlTautanNota(it)])) }) },
+                    { k: 'lengkap', label: 'Nota lengkap', ket: 'per nota: bahan, diskon nota, total, pembayaran, sisa', def: false, buat: (rows) => ({ nama: 'Nota Lengkap', judul: 'NOTA PEMBELIAN BAHAN — LENGKAP', kolom: [
+                        { h: 'Bahan', w: 24 }, { h: 'Untuk Order / Instansi', w: 22 }, { h: 'Qty', t: 'angka', w: 8 }, { h: 'Satuan', w: 8 }, { h: 'Harga', t: 'uang', w: 13 }, { h: 'Diskon', t: 'uang', w: 34 }, { h: 'Subtotal', t: 'uang', w: 16 }],
+                        grup: rows.map(n => { const items = safeArray(n.items).filter(it => it && String(it.name || '').trim()); const itemsTotal = items.reduce((t, it) => t + getMaterialLineTotal(it), 0); const gd = getNoteGlobalDiscount(n, itemsTotal); return {
+                            kepala: `${n.id}  ·  ${n.vendor || '-'}  ·  ${fmtTglStruk(n.date)}`,
+                            baris: items.map(it => [[xlNamaBahan(it), it.code, it.color].filter(Boolean).join(' · '), xlTautanNota(it), getMaterialQty(it), it.unit || '', getMaterialUnitPrice(it), getMaterialLineSubtotal(it) - getMaterialLineTotal(it), getMaterialLineTotal(it)]),
+                            ringkas: [['Subtotal', itemsTotal], ...(gd > 0 ? [['Diskon nota', -gd]] : []), ['TOTAL', noteTotal(n), true], ...xlBayarNota(n).map(p => [`Dibayar ${fmtTglStruk(p.date || n.date)} (${p.method || '-'}, ${xlSumberNota(p)})`, -(parseFloat(p.amount) || 0)]), ['SISA', noteDebt(n), true]] }; }) }) },
+                    { k: 'bayar', label: 'Riwayat pembayaran', ket: 'tanggal bayar, jumlah, metode, sumber dana', def: false, buat: (rows) => ({ nama: 'Nota Bahan - Pembayaran', judul: 'RIWAYAT PEMBAYARAN NOTA BAHAN', kolom: [
+                        { h: 'Tgl Bayar', t: 'tgl', w: 12 }, { h: 'No Nota', w: 15 }, { h: 'Vendor', w: 20 }, { h: 'Jumlah', t: 'uang', w: 15, sum: true }, { h: 'Metode', w: 10 }, { h: 'Sumber dana', w: 18 }, { h: 'Catatan', w: 22 }],
+                        baris: rows.flatMap(n => xlBayarNota(n).map(p => [p.date || n.date, n.id, n.vendor || '', parseFloat(p.amount) || 0, p.method || '', xlSumberNota(p), p.note || ''])) }) }
+                ];
+                const xlLabelNota = [bayarAktif ? 'dibayar dalam rentang terpilih' : notaLabelPeriode, vendorSaring ? `vendor ${vendorSaring.name || vendorSaring.key}` : '', filterStatus !== 'Semua' ? filterStatus : '', noteSearch.trim() ? `cari "${noteSearch.trim()}"` : ''].filter(Boolean).join(' · ');
                 const cariLuarPeriode = noteSearch.trim() && !bayarAktif ? luarPeriodeNotes.filter(cocokFilterNota).length : 0;
                 const jumlahRentangBayar = (r) => allNotes.filter(n => dibayarDalam(n, r)).length;
                 const notes = [...filteredNotes].sort((a, b) => {
@@ -11990,12 +12165,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         </div>
 
                         {/* Tombol + Form */}
-                        <div className="flex justify-between items-center gap-2">
+                        <div className="flex flex-wrap justify-between items-center gap-2">
                             <div className="text-sm font-semibold text-gray-500">
                                 {notes.length > 0 ? `${notes.length} nota pembelian` : (allNotes.length > 0 ? 'Tidak ada nota' : 'Belum ada nota')}
                                 {(filterStatus !== 'Semua' || noteSearch.trim() || vendorSaring) && periodNotes.length !== notes.length && <span className="text-xs font-normal text-gray-400 ml-1">(dari {periodNotes.length} nota · {notaLabelPeriode})</span>}
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+                                <TombolExcel menu="Nota Bahan" warna="7C2D12" namaFile="NotaBahan" labelFilter={xlLabelNota || 'Semua periode'} labelSemua="Semua nota" dataFilter={filteredNotes} dataSemua={allNotes} sheets={sheetsNota} templates={templates} oleh={namaPencetak} showToast={showToast} />
                                 <button
                                     onClick={() => selectionMode ? exitSelectionMode() : setSelectionMode(true)}
                                     className="flex items-center gap-1.5 px-4 py-2.5 text-sm font-bold rounded-xl border transition-all"
@@ -13161,6 +13337,34 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 ...pemakaianDanaLain(DANA_LAIN).filter(x => x.empId === String(selectedEmpId)).map(x => ({ jenis: x.jenis, key: x.jenis + '-' + x.refId + '-' + (x.payId || ''), tgl: x.tgl, amount: x.amount, judul: x.judul, ket: x.jenis === 'gajidrv' ? '' : x.ket, refId: x.refId })),
             ].sort((a, b) => String(b.tgl).localeCompare(String(a.tgl)));
             const pemakaianTersaring = saringPakai === 'semua' ? pemakaianDana : pemakaianDana.filter(x => x.jenis === saringPakai);
+            // ===== Export Excel Dana Operasional: saldo per pemegang & mutasi (aturan sama dengan rincian di layar) =====
+            const XL_JENIS_PAKAI = { nota: 'Nota bahan', biaya: 'Biaya', gaji: 'Gaji karyawan', bh: 'Bagi hasil promosi', gajidrv: 'Gaji driver', kasbondrv: 'Kasbon driver', kasbon: 'Kasbon karyawan' };
+            const xlMutasiDana = (eid) => {
+                const id = String(eid);
+                const masuk = safeDana.filter(d => String(d.karyawanId) === id && (!d.type || ['keluar', 'talangan', 'penyelesaian'].includes(d.type))).map(d => {
+                    const keluar = d.type === 'penyelesaian';
+                    return { tgl: d.tanggal || '', urut: 0, jenis: d.type === 'talangan' ? 'Talangan (uang pribadi)' : keluar ? 'Penyelesaian / pengembalian' : 'Transfer masuk', ket: d.keterangan || '', ref: d.id, masuk: keluar ? 0 : safeMoney(d.nominal), keluar: keluar ? safeMoney(d.nominal) : 0 };
+                });
+                const pakai = [
+                    ...safeArray(purchaseNotes).filter(n => !n.isDeleted).flatMap(n => safeArray(n.payments).filter(p => p && String(p.operasionalKaryawanId || '') === id).map(p => ({ jenis: 'nota', tgl: p.date || n.date || '', amount: p.amount, judul: n.vendor || '-', ref: n.id }))),
+                    ...safeArray(expenses).filter(ex => !ex.isDeleted).flatMap(ex => safeArray(ex.payments).filter(p => p && String(p.operasionalKaryawanId || '') === id).map(p => ({ jenis: 'biaya', tgl: p.date || ex.date || '', amount: p.amount, judul: getExpenseLabel(ex), ref: ex.id }))),
+                    ...safeArray(rekapKinerja).filter(r => !r.isDeleted).flatMap(r => safeArray(r.payments).filter(p => p && String(p.operasionalKaryawanId || '') === id).map(p => { const sembunyi = !canViewSensDana && rekapGajiSensitif(r); return { jenis: 'gaji', tgl: p.date || '', amount: p.amount, judul: sembunyi ? GAJI_SENSITIF_LABEL : (r.empName || '-'), ref: sembunyi ? '' : r.id }; })),
+                    ...safeArray(bagiHasilPromosi).filter(b => !b.isDeleted).flatMap(b => safeArray(b.payments).filter(p => p && String(p.operasionalKaryawanId || '') === id).map(p => ({ jenis: 'bh', tgl: p.date || '', amount: p.amount, judul: b.nama || '-', ref: b.id }))),
+                    ...pemakaianDanaLain(DANA_LAIN).filter(x => x.empId === id).map(x => ({ jenis: x.jenis, tgl: x.tgl, amount: x.amount, judul: x.judul, ket: x.jenis === 'gajidrv' ? '' : x.ket, ref: x.refId }))
+                ].map(x => ({ tgl: x.tgl || '', urut: 1, jenis: XL_JENIS_PAKAI[x.jenis] || x.jenis, ket: [x.judul, x.ket].filter(Boolean).join(' · '), ref: x.ref || '', masuk: 0, keluar: safeMoney(x.amount) }));
+                let saldo = 0;
+                return [...masuk, ...pakai].sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)) || a.urut - b.urut).map(x => { saldo += x.masuk - x.keluar; return { ...x, saldo }; });
+            };
+            const xlPemegangDana = [...safeEmployees, ...empDihapusDana].filter(emp => { const st = getDanaSaldoKaryawan(emp.id, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi); return isAktifDana(emp.id, danaOperasional) || st.totalIn > 0 || st.totalTalangan > 0 || st.defisit > 0 || st.totalUsed > 0; });
+            const sheetsDana = [
+                { k: 'saldo', label: 'Saldo per pemegang', ket: 'masuk, talangan, dipakai, saldo sekarang', buat: (rows) => ({ nama: 'Saldo Dana', judul: 'DANA OPERASIONAL — SALDO PER PEMEGANG', kolom: [
+                    { h: 'Pemegang', w: 18 }, { h: 'Status', w: 12 }, { h: 'Uang Masuk', t: 'uang', w: 14, sum: true }, { h: 'Talangan', t: 'uang', w: 13, sum: true }, { h: 'Dipakai', t: 'uang', w: 14, sum: true },
+                    { h: 'Penyelesaian', t: 'uang', w: 13, sum: true }, { h: 'Saldo', t: 'uang', w: 14, sum: true }, { h: 'Kurang / Hutang', t: 'uang', w: 14, sum: true }],
+                    baris: rows.map(emp => { const st = getDanaSaldoKaryawan(emp.id, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi); return [emp.name || '-', emp.isDeleted ? 'Dihapus' : isAktifDana(emp.id, danaOperasional) ? 'Aktif' : '—', st.totalIn, st.totalTalangan, st.totalUsed, st.totalPenyelesaian, st.saldo, Math.max(st.hutang, st.defisit)]; }) }) },
+                { k: 'mutasi', label: 'Mutasi (masuk & keluar)', ket: 'per tanggal dengan saldo berjalan per pemegang', buat: (rows) => ({ nama: 'Mutasi Dana', judul: 'DANA OPERASIONAL — MUTASI', kolom: [
+                    { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'Pemegang', w: 16 }, { h: 'Jenis', w: 22 }, { h: 'Keterangan', w: 30 }, { h: 'No Ref', w: 16 }, { h: 'Masuk', t: 'uang', w: 14, sum: true }, { h: 'Keluar', t: 'uang', w: 14, sum: true }, { h: 'Saldo', t: 'uang', w: 14 }],
+                    baris: rows.flatMap(emp => xlMutasiDana(emp.id).map(x => [x.tgl, emp.name || '-', x.jenis, x.ket, x.ref, x.masuk, x.keluar, x.saldo])) }) }
+            ];
             const { page: pakaiPage, setPage: setPakaiPage, totalPages: pakaiTotalPages, paged: pakaiPaged, total: pakaiTotal } = usePagination(pemakaianTersaring, 10, `${selectedEmpId}|${saringPakai}`);
             // Dari tombol "← Kembali ke Dana Operasional": buka lagi karyawan yang sama
             useEffect(() => { if (pilihKaryawanReq && pilihKaryawanReq.empId) setSelectedEmpId(String(pilihKaryawanReq.empId)); }, [pilihKaryawanReq && pilihKaryawanReq.t]);
@@ -13357,6 +13561,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         <div className="flex items-center gap-2 mb-3">
                             <div className="w-1 h-4 rounded-full bg-indigo-500"></div>
                             <span className="text-xs font-black text-gray-500 tracking-widest uppercase">Pilih Karyawan</span>
+                            <span className="ml-auto"><TombolExcel menu="Dana Operasional" warna="0F766E" namaFile="DanaOperasional" labelFilter={selectedEmp ? `Pemegang: ${selectedEmp.name || '-'}` : 'Semua pemegang dana'} labelSemua="Semua pemegang dana" dataFilter={selectedEmp ? [selectedEmp] : xlPemegangDana} dataSemua={xlPemegangDana} sheets={sheetsDana} templates={null} oleh={namaPencatat} showToast={showToast} /></span>
                         </div>
                         {safeEmployees.length === 0 && <p className="text-sm text-gray-400 italic">Belum ada data karyawan. Tambahkan di menu Data Master → Karyawan.</p>}
                         <div className="flex flex-wrap gap-2">
@@ -13869,6 +14074,34 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 return t.split(pola).map((bag, i) => i % 2 === 1 ? <mark key={i} className="bg-yellow-200 text-yellow-900 rounded px-0.5">{bag}</mark> : bag);
             };
             const namaDanaBiaya = (item) => [...new Set(safeArray(item.payments).map(p => String(p?.operasionalKaryawanId || '')).filter(Boolean))].map(id => namaPemegangDana(id, employees));
+            // ===== Export Excel Biaya =====
+            const xlSumberBayar = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : 'Kas Perusahaan';
+            const xlSumberBiaya = (x) => [...new Set(safeArray(x.payments).filter(p => p && safeMoney(p.amount) > 0).map(xlSumberBayar))].join(', ');
+            const xlLampiranBiaya = (x) => { const g = lampiranBiaya(x); const nota = g.filter(a => a.nota).length, bukti = g.length - nota; return [nota ? `${nota} nota` : '', bukti ? `${bukti} bukti` : ''].filter(Boolean).join(' · '); };
+            const xlTautanItem = (it) => { const oid = String(it && it.orderId || '').trim(); if (oid) { const o = safeArray(orders).find(x => String(x.id) === oid); return o ? `${oid} · ${o.client || ''}` : oid; } return String(it && it.instansi || '').trim(); };
+            const xlBiaya = (x) => { const masuk = x.type === 'Uang Masuk'; const total = safeMoney(x.amount); const paid = masuk ? total : getExpensePaid(x); return { masuk, total, paid, sisa: masuk ? 0 : Math.max(0, total - paid) }; };
+            const sheetsBiaya = [
+                { k: 'ringkas', label: 'Ringkasan', ket: '1 baris per transaksi', buat: (rows) => ({ nama: 'Biaya', judul: 'DAFTAR BIAYA', kolom: [
+                    { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No', w: 16 }, { h: 'Kategori', w: 16 }, { h: 'Nama / Uraian', w: 28 }, { h: 'Penerima', w: 18 },
+                    { h: 'Uang Keluar', t: 'uang', w: 14, sum: true }, { h: 'Uang Masuk', t: 'uang', w: 14, sum: true }, { h: 'Dibayar', t: 'uang', w: 14, sum: true }, { h: 'Sisa', t: 'uang', w: 13, sum: true },
+                    { h: 'Status', w: 16 }, { h: 'Metode', w: 10 }, { h: 'Sumber dana', w: 18 }, { h: 'Lampiran', w: 15 }, { h: 'Catatan', w: 24 }],
+                    baris: rows.map(x => { const b = xlBiaya(x); return [x.date, x.id, x.category || '', getExpenseItemsTitle(x) || getExpenseLabel(x), x.party || '', b.masuk ? 0 : b.total, b.masuk ? b.total : 0, b.paid, b.sisa, getExpenseStatus(x), x.method || '', xlSumberBiaya(x), xlLampiranBiaya(x), x.note || '']; }) }) },
+                { k: 'item', label: 'Rincian item', ket: 'uraian, qty, harga, subtotal, untuk order / instansi', buat: (rows) => ({ nama: 'Biaya - Rincian Item', judul: 'RINCIAN ITEM BIAYA', kolom: [
+                    { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Biaya', w: 16 }, { h: 'Jenis', w: 12 }, { h: 'Uraian', w: 28 }, { h: 'Qty', t: 'angka', w: 8, sum: true }, { h: 'Satuan', w: 9 },
+                    { h: 'Harga', t: 'uang', w: 13 }, { h: 'Subtotal', t: 'uang', w: 14, sum: true }, { h: 'Untuk Order / Instansi', w: 24 }, { h: 'Penerima', w: 18 }],
+                    baris: rows.flatMap(x => rincianBiaya(x).map(it => [x.date, x.id, x.type === 'Uang Masuk' ? 'Masuk' : 'Keluar', it.desc || '-', safeMoney(it.qty), it.unit || '', safeMoney(it.price), Math.round(safeMoney(it.qty) * safeMoney(it.price)), xlTautanItem(it), x.party || ''])) }) },
+                { k: 'bayar', label: 'Riwayat pembayaran', ket: 'tanggal bayar, jumlah, metode, sumber dana', def: false, buat: (rows) => ({ nama: 'Biaya - Pembayaran', judul: 'RIWAYAT PEMBAYARAN BIAYA', kolom: [
+                    { h: 'Tgl Bayar', t: 'tgl', w: 12 }, { h: 'No Biaya', w: 16 }, { h: 'Nama', w: 28 }, { h: 'Penerima', w: 18 }, { h: 'Jumlah', t: 'uang', w: 14, sum: true }, { h: 'Metode', w: 10 }, { h: 'Sumber dana', w: 18 }, { h: 'Bukti', t: 'angka', w: 7 }, { h: 'Catatan', w: 22 }],
+                    baris: rows.filter(x => x.type !== 'Uang Masuk').flatMap(x => safeArray(x.payments).filter(p => p && safeMoney(p.amount) > 0).map(p => [p.date || x.date, x.id, getExpenseLabel(x), x.party || '', safeMoney(p.amount), p.method || '', xlSumberBayar(p), fotoBuktiBayar(p).length, p.note || ''])) }) },
+                { k: 'lengkap', label: 'Biaya lengkap', ket: 'per transaksi seperti nota: item, diskon, total, pembayaran, sisa', def: false, buat: (rows) => ({ nama: 'Biaya Lengkap', judul: 'BIAYA LENGKAP (per transaksi)', kolom: [
+                    { h: 'Uraian', w: 30 }, { h: 'Untuk Order / Instansi', w: 24 }, { h: 'Qty', t: 'angka', w: 8 }, { h: 'Satuan', w: 9 }, { h: 'Harga', t: 'uang', w: 26 }, { h: 'Subtotal', t: 'uang', w: 15 }],
+                    grup: rows.map(x => { const b = xlBiaya(x); const pays = safeArray(x.payments).filter(p => p && safeMoney(p.amount) > 0); return {
+                        kepala: `${x.id}  ·  ${x.type || 'Uang Keluar'}  ·  ${fmtTglStruk(x.date)}  ·  ${getExpenseLabel(x)}${x.party ? `  ·  ${x.party}` : ''}`,
+                        baris: rincianBiaya(x).map(it => [it.desc || '-', xlTautanItem(it), safeMoney(it.qty), it.unit || '', safeMoney(it.price), Math.round(safeMoney(it.qty) * safeMoney(it.price))]),
+                        ringkas: [['Subtotal', safeMoney(x.grossAmount) || b.total], ...(safeMoney(x.discountAmount) > 0 ? [['Diskon', -safeMoney(x.discountAmount)]] : []), ['TOTAL', b.total, true],
+                            ...(b.masuk ? [] : pays.map(p => [`Dibayar ${fmtTglStruk(p.date || x.date)} (${p.method || '-'}, ${xlSumberBayar(p)})`, -safeMoney(p.amount)])), ...(b.masuk ? [] : [['SISA', b.sisa, true]])] }; }) }) }
+            ];
+            const xlLabelBiaya = [labelPeriode, typeFilter !== 'Semua' ? typeFilter : '', payStatusFilter !== 'Semua' ? payStatusFilter : '', labelSumber, String(searchTerm || '').trim() ? `cari "${String(searchTerm).trim()}"` : ''].filter(Boolean).join(' · ');
 
             const printReceipt = (item) => {
                 const safe = (value) => String(value ?? '-').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -14474,6 +14707,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     <input type="date" data-biaya-sampai className="p-1.5 border rounded-lg" value={tglSampai} onChange={e => setTglSampai(e.target.value)} />
                                 </div>
                             )}
+                            <span className="ml-auto"><TombolExcel menu="Biaya" warna="B91C1C" namaFile="Biaya" labelFilter={xlLabelBiaya || 'Semua periode'} labelSemua="Semua transaksi" dataFilter={visibleExpenses} dataSemua={allExpenses} sheets={sheetsBiaya} templates={templates} oleh={namaPencetak} showToast={showToast} /></span>
                         </div>
                         {ringkasCari && (
                             <div data-biaya-ringkas className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 space-y-2">
@@ -16287,6 +16521,38 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
             const totalDp = visibleInvoices.reduce((sum, inv) => sum + getInvoiceDpAmount(inv), 0);
             const totalRemaining = Math.max(0, totalInvoice - totalPaid);
             const totalPcs = visibleInvoices.reduce((sum, inv) => sum + getInvoicePcsTotal(inv), 0);
+            // ===== Export Excel Invoice =====
+            const xlInv = (inv) => { const t = getInvoiceTotals(inv); const paid = getInvoicePaidTotal(inv); return { ...t, paid, sisa: Math.max(0, t.total - paid), status: getInvoicePaymentStatus(inv) }; };
+            const xlInvBayar = (inv) => {
+                const out = []; const dp = getInvoiceDp(inv);
+                if (safeMoney(dp.amount) > 0) out.push({ date: dp.date || inv.date, jenis: 'DP', amount: safeMoney(dp.amount), method: dp.method || '', note: dp.note || '' });
+                if (getInvoiceLinkedDpAmount(inv) > 0) out.push({ date: inv.date, jenis: 'Saldo DP klien', amount: getInvoiceLinkedDpAmount(inv), method: 'Saldo DP', note: '' });
+                getInvoicePayments(inv).filter(p => p && safeMoney(p.amount) > 0).forEach((p, i) => out.push({ date: p.date || inv.date, jenis: `Termin ${i + 1}`, amount: safeMoney(p.amount), method: p.method || '', note: p.note || '' }));
+                return out;
+            };
+            const sheetsInvoice = [
+                { k: 'ringkas', label: 'Invoice (ringkas)', ket: '1 baris per invoice', buat: (rows) => ({ nama: 'Invoice', judul: 'DAFTAR INVOICE', kolom: [
+                    { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Invoice', w: 14 }, { h: 'Customer', w: 22 }, { h: 'Marketing', w: 13 }, { h: 'Pcs', t: 'angka', w: 8, sum: true },
+                    { h: 'Subtotal', t: 'uang', w: 15, sum: true }, { h: 'Diskon', t: 'uang', w: 13, sum: true }, { h: 'Ongkir', t: 'uang', w: 12, sum: true }, { h: 'Total', t: 'uang', w: 15, sum: true },
+                    { h: 'Dibayar', t: 'uang', w: 15, sum: true }, { h: 'Sisa', t: 'uang', w: 15, sum: true }, { h: 'Status', w: 13 },
+                    ...(canViewKomisi ? [{ h: 'Komisi', t: 'uang', w: 13, sum: true }] : []), { h: 'Catatan', w: 24 }],
+                    baris: rows.map(inv => { const x = xlInv(inv); return [inv.date, inv.id, inv.customer || '', inv.marketing || '', getInvoicePcsTotal(inv), x.subtotal, x.discount, x.shippingCost, x.total, x.paid, x.sisa, x.status, ...(canViewKomisi ? [getInvoiceCommissionTotal(inv)] : []), inv.note || '']; }) }) },
+                { k: 'item', label: 'Rincian item (per ukuran)', ket: 'jenis, keterangan, order, ukuran, qty, harga, diskon, subtotal', buat: (rows) => ({ nama: 'Invoice - Rincian Item', judul: 'RINCIAN ITEM INVOICE (per ukuran)', kolom: [
+                    { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Invoice', w: 14 }, { h: 'Customer', w: 22 }, { h: 'Jenis / Item', w: 18 }, { h: 'Keterangan', w: 24 }, { h: 'Order', w: 11 },
+                    { h: 'Ukuran', w: 8 }, { h: 'Qty', t: 'angka', w: 8, sum: true }, { h: 'Harga/pcs', t: 'uang', w: 13 }, { h: 'Diskon', t: 'uang', w: 12, sum: true }, { h: 'Subtotal', t: 'uang', w: 15, sum: true }],
+                    baris: rows.flatMap(inv => getInvoiceItems(inv).flatMap(it => safeArray(it.sizes).map(sz => { const t = getInvoiceSizeTotal(sz); return [inv.date, inv.id, inv.customer || '', it.productionType || '-', it.note || '', it.orderId || '', sz.size || '', safeMoney(sz.qty), safeMoney(sz.pricePerPcs), t.discount, t.total]; }))) }) },
+                { k: 'lengkap', label: 'Invoice lengkap (per invoice)', ket: 'seperti nota: item & ukuran, diskon invoice, ongkir, total, pembayaran, sisa', buat: (rows) => ({ nama: 'Invoice Lengkap', judul: 'INVOICE LENGKAP (per invoice)', kolom: [
+                    { h: 'Jenis / Item', w: 24 }, { h: 'Keterangan', w: 24 }, { h: 'Ukuran', w: 8 }, { h: 'Qty', t: 'angka', w: 7 }, { h: 'Harga/pcs', t: 'uang', w: 13 }, { h: 'Diskon', t: 'uang', w: 30 }, { h: 'Subtotal', t: 'uang', w: 16 }],
+                    grup: rows.map(inv => { const x = xlInv(inv); return {
+                        kepala: `${inv.id}  ·  ${inv.customer || '-'}  ·  ${fmtTglStruk(inv.date)}${inv.marketing ? `  ·  Marketing: ${inv.marketing}` : ''}`,
+                        baris: getInvoiceItems(inv).flatMap(it => safeArray(it.sizes).map((sz, k) => { const t = getInvoiceSizeTotal(sz); return [k === 0 ? `${it.productionType || '-'}${it.orderId ? ` (${it.orderId})` : ''}` : '', k === 0 ? (it.note || '') : '', sz.size || '', safeMoney(sz.qty), safeMoney(sz.pricePerPcs), t.discount, t.total]; })),
+                        ringkas: [['Subtotal', x.subtotal - x.lineDiscount], ...(x.globalDiscount > 0 ? [['Diskon invoice', -x.globalDiscount]] : []), ...(x.shippingCost > 0 ? [['Ongkir', x.shippingCost]] : []), ['TOTAL', x.total, true],
+                            ...xlInvBayar(inv).map(p => [`${p.jenis} ${fmtTglStruk(p.date)}${p.method ? ` (${p.method})` : ''}`, -p.amount]), ['SISA', x.sisa, true]] }; }) }) },
+                { k: 'bayar', label: 'Riwayat pembayaran', ket: 'DP, saldo DP & termin per tanggal', def: false, buat: (rows) => ({ nama: 'Invoice - Pembayaran', judul: 'RIWAYAT PEMBAYARAN INVOICE', kolom: [
+                    { h: 'Tgl Bayar', t: 'tgl', w: 12 }, { h: 'No Invoice', w: 14 }, { h: 'Customer', w: 22 }, { h: 'Jenis', w: 14 }, { h: 'Jumlah', t: 'uang', w: 15, sum: true }, { h: 'Metode', w: 12 }, { h: 'Catatan', w: 24 }],
+                    baris: rows.flatMap(inv => xlInvBayar(inv).map(p => [p.date, inv.id, inv.customer || '', p.jenis, p.amount, p.method, p.note])) }) }
+            ];
+            const xlLabelInvoice = [invLabelPeriode, statusFilter !== 'Semua' ? statusFilter : '', String(searchTerm || '').trim() ? `cari "${String(searchTerm).trim()}"` : ''].filter(Boolean).join(' · ');
             const resetForm = () => {
                 setForm({ ...emptyInvoice, invoiceItems: [newItem()], invoiceDp: { ...emptyInvoice.invoiceDp } });
                 setEditId(null);
@@ -17169,6 +17435,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     <option value="tagihan_lama">⏳ Tagihan Terlama (belum lunas)</option>
                                     <option value="tagihan_baru">🆕 Tagihan Terbaru (belum lunas)</option>
                                 </select>
+                                <TombolExcel menu="Invoice" warna="1D4ED8" namaFile="Invoice" labelFilter={xlLabelInvoice || 'Semua periode'} labelSemua="Semua invoice" dataFilter={visibleInvoices} dataSemua={safeInvoiceRows.filter(isVisibleRecord)} sheets={sheetsInvoice} templates={templates} oleh={penggunaNama} showToast={showToast} />
                             </div>
                         </div>
                         <div className="bg-white divide-y divide-gray-100">
@@ -23623,6 +23890,33 @@ ${getRekapShareLink(rekap)}
             const sebagianCount = visibleRekaps.filter(r => getRekapPayBadge(r) === 'Dibayar Sebagian').length;
             const lunasCount = visibleRekaps.filter(r => getRekapPayBadge(r) === 'Sudah Dibayar').length;
             const { page: rekapListPage, setPage: setRekapListPage, totalPages: rekapListTotalPages, paged: pagedRekaps, total: rekapListTotal } = usePagination(sortedRekaps, 15);
+            // ===== Export Excel Rekap Kinerja (gaji Direksi & Marketing tidak ikut bila akun tidak boleh melihat) =====
+            const xlRekapSemua = safeRekapForReport.filter(isVisibleRecord).filter(r => { const e = visibleEmployees.find(x => String(x.id) === String(r.empId)); return canViewSens || !(e && isSensitiveEmp(e)); })
+                .sort((a, b) => (b.dateProcessed || '').localeCompare(a.dateProcessed || '') || String(b.id).localeCompare(String(a.id)));
+            const xlSumberGaji = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : 'Kas Perusahaan';
+            const xlDibayarRekap = (r) => { const p = getRekapPaidTotal(r); return p === null ? getRekapNet(r) : p; };
+            const xlStatusRekap = (r) => { const b = getRekapPayBadge(r); return getRekapPaidTotal(r) === null ? 'Sudah Dibayar (data lama)' : b; };
+            const sheetsRekap = [
+                { k: 'ringkas', label: 'Rekap gaji (ringkas)', ket: '1 baris per rekap: produksi, harian, lembur, komisi, bonus, kasbon, bersih', buat: (rows) => ({ nama: 'Rekap Gaji', judul: 'REKAP KINERJA / GAJI KARYAWAN', kolom: [
+                    { h: 'Tgl Rekap', t: 'tgl', w: 12 }, { h: 'No Rekap', w: 16 }, { h: 'Karyawan', w: 16 }, { h: 'Divisi', w: 14 }, { h: 'Pcs', t: 'angka', w: 7, sum: true },
+                    { h: 'Produksi', t: 'uang', w: 13, sum: true }, { h: 'Harian', t: 'uang', w: 13, sum: true }, { h: 'Lembur', t: 'uang', w: 12, sum: true }, { h: 'Komisi', t: 'uang', w: 13, sum: true },
+                    { h: 'Bonus', t: 'uang', w: 12, sum: true }, { h: 'Bagi Hasil', t: 'uang', w: 12, sum: true }, { h: 'Gaji Kotor', t: 'uang', w: 14, sum: true }, { h: 'Potong Kasbon', t: 'uang', w: 13, sum: true },
+                    { h: 'Gaji Bersih', t: 'uang', w: 14, sum: true }, { h: 'Dibayar', t: 'uang', w: 14, sum: true }, { h: 'Sisa', t: 'uang', w: 13, sum: true }, { h: 'Status', w: 16 }],
+                    baris: rows.map(r => [r.dateProcessed, r.id, r.empName || '', r.division || '', safeMoney(r.total), safeMoney(r.productionSalary ?? r.totalWage), safeMoney(r.dailySalary), safeMoney(r.overtimeSalary), safeMoney(r.marketingCommission),
+                        safeMoney(r.bonusSalary), safeMoney(r.bagiHasilDireksiAmount), safeMoney(r.grossSalary ?? r.totalWage), safeMoney(r.cashAdvanceDeduction), getRekapNet(r), xlDibayarRekap(r), getRekapSisa(r), xlStatusRekap(r)]) }) },
+                { k: 'produksi', label: 'Rincian produksi', ket: 'order, tahap, ukuran, qty, upah per pcs', def: false, buat: (rows) => ({ nama: 'Rincian Produksi', judul: 'RINCIAN GAJI PRODUKSI', kolom: [
+                    { h: 'Tgl Rekap', t: 'tgl', w: 12 }, { h: 'Karyawan', w: 16 }, { h: 'Order', w: 12 }, { h: 'Klien', w: 20 }, { h: 'Jenis', w: 14 }, { h: 'Tahap / Pekerjaan', w: 18 }, { h: 'Ukuran', w: 20 },
+                    { h: 'Qty', t: 'angka', w: 8, sum: true }, { h: 'Upah/pcs', t: 'uang', w: 12 }, { h: 'Upah', t: 'uang', w: 14, sum: true }],
+                    baris: rows.flatMap(r => safeArray(r.items).map(it => [r.dateProcessed, r.empName || '', it.isManual ? 'Manual' : (it.orderId || ''), it.isManual ? '' : (it.client || ''), it.isManual ? '' : (it.type || ''), it.stageLabel || it.stage || '', it.sizes || '', safeMoney(it.qty), safeMoney(it.unitPrice), Math.round(safeMoney(it.wageTotal))])) }) },
+                { k: 'harian', label: 'Rincian harian & lembur', ket: 'per tanggal kerja: hari, tarif, penyesuaian jam, lembur', def: false, buat: (rows) => ({ nama: 'Rincian Harian', judul: 'RINCIAN GAJI HARIAN & LEMBUR', kolom: [
+                    { h: 'Tgl Rekap', t: 'tgl', w: 12 }, { h: 'Karyawan', w: 16 }, { h: 'Tanggal Kerja', t: 'tgl', w: 13 }, { h: 'Keterangan', w: 22 }, { h: 'Hari', t: 'angka', w: 7, sum: true }, { h: 'Tarif Harian', t: 'uang', w: 13 },
+                    { h: '± Jam', t: 'uang', w: 12, sum: true }, { h: 'Gaji Harian', t: 'uang', w: 14, sum: true }, { h: 'Jam Lembur', t: 'angka', w: 10, sum: true }, { h: 'Tarif Lembur', t: 'uang', w: 12 }, { h: 'Lembur', t: 'uang', w: 13, sum: true }],
+                    baris: rows.flatMap(r => safeArray(r.dailySalaryLogs).filter(l => l && !l.isDeleted).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).map(l => { const t = getDailySalaryLogTotal(l); return [r.dateProcessed, r.empName || '', l.date || '', l.note || '', safeMoney(l.workDays), safeMoney(l.dailySalary), t.adj, t.daily, safeMoney(l.overtimeCount), safeMoney(l.overtimeRate), t.overtime]; })) }) },
+                { k: 'bayar', label: 'Riwayat pembayaran', ket: 'tanggal bayar, jumlah, metode, sumber dana', def: false, buat: (rows) => ({ nama: 'Rekap - Pembayaran', judul: 'RIWAYAT PEMBAYARAN GAJI', kolom: [
+                    { h: 'Tgl Bayar', t: 'tgl', w: 12 }, { h: 'No Rekap', w: 16 }, { h: 'Karyawan', w: 16 }, { h: 'Jumlah', t: 'uang', w: 14, sum: true }, { h: 'Metode', w: 12 }, { h: 'Sumber dana', w: 18 }, { h: 'Catatan', w: 22 }],
+                    baris: rows.flatMap(r => safeArray(r.payments).filter(p => p && safeMoney(p.amount) > 0).map(p => [p.date || r.dateProcessed, r.id, r.empName || '', safeMoney(p.amount), p.method || '', xlSumberGaji(p), p.note || ''])) }) }
+            ];
+            const xlLabelRekap = [{ semua: '', selisih: 'ada selisih komisi', lebih: 'lebih bayar', belum: 'belum dibayar', sebagian: 'dibayar sebagian', lunas: 'sudah dibayar' }[rekapStatusFilter] || '', String(searchTerm || '').trim() ? `cari "${String(searchTerm).trim()}"` : ''].filter(Boolean).join(' · ');
             // Posisi rekap yang baru dibuat dengan tanggal lama (bisa di halaman 2, 3, …)
             const posisiRekapBaru = rekapBaruInfo ? sortedRekaps.findIndex(r => String(r.id) === String(rekapBaruInfo.id)) : -1;
             const rekapBaruMasihAda = !!rekapBaruInfo && safeRekapForReport.some(r => isVisibleRecord(r) && String(r.id) === String(rekapBaruInfo.id)); // tetap tampil walau tersembunyi oleh pencarian
@@ -24110,6 +24404,7 @@ ${getRekapShareLink(rekap)}
                                     <option value="tanggal">Tanggal Rekap ↓</option>
                                 </select>
                             </div>
+                            <TombolExcel menu="Rekap Kinerja" warna="6D28D9" namaFile="RekapGaji" labelFilter={xlLabelRekap || 'Semua rekap'} labelSemua="Semua rekap gaji" dataFilter={sortedRekaps} dataSemua={xlRekapSemua} sheets={sheetsRekap} templates={templates} oleh={authUser?.name || authUser?.username} showToast={showToast} />
                             <div className="flex items-center gap-1.5 flex-wrap">
                                 {[
                                     { key: 'semua', label: `Semua (${visibleRekaps.length})`, cls: 'bg-gray-100 text-gray-700 border-gray-300' },
@@ -30563,7 +30858,7 @@ ${getRekapShareLink(rekap)}
             );
         };
 
-        const EkspedisiView = ({ drivers, setDrivers, driverTarifs, setDriverTarifs, driverTransactions, setDriverTransactions, driverRekapGaji, setDriverRekapGaji, driverKasbon, setDriverKasbon, showToast, templates, setTemplates, isAdmin = false, danaOperasional = [], purchaseNotes = [], expenses = [], rekapKinerja = [], bagiHasilPromosi = [], employees = [], bukaDanaReq = null }) => {
+        const EkspedisiView = ({ drivers, setDrivers, driverTarifs, setDriverTarifs, driverTransactions, setDriverTransactions, driverRekapGaji, setDriverRekapGaji, driverKasbon, setDriverKasbon, showToast, templates, setTemplates, isAdmin = false, danaOperasional = [], purchaseNotes = [], expenses = [], rekapKinerja = [], bagiHasilPromosi = [], employees = [], bukaDanaReq = null, namaPengguna = '' }) => {
             gmapsAturKunci(templates?.googleMapsKey);
             const propsDana = { danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi, employees };
             const [activeSubTab, setActiveSubTab] = React.useState('kirim');
@@ -31748,6 +32043,30 @@ ${getRekapShareLink(rekap)}
             const daftarKirim = trxPeriode.filter(t => cocokStatus(t, filterStatus))
                 .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
             const kirimTotalPages = Math.max(1, Math.ceil(daftarKirim.length / TRX_PER_PAGE));
+            // ===== Export Excel SIJEK: pengiriman (ikut semua filter), rekap gaji & kasbon driver (ikut periode & driver) =====
+            const xlDrvCocok = (driverId, tgl) => (!filterDriver || driverId === filterDriver) && dalamRentang(tgl, rKirim);
+            const xlUrutTgl = (arr, f) => [...arr].sort((a, b) => String(f(b) || '').localeCompare(String(f(a) || '')));
+            const xlAngkaDes = (v) => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : ''; };
+            const xlDataSijek = (semua) => semua
+                ? { kirim: xlUrutTgl(visibleTrx, t => t.date), rekap: xlUrutTgl(visibleRekap, r => r.tanggalRekap), kasbon: xlUrutTgl(visibleKasbon, k => k.tanggal) }
+                : { kirim: daftarKirim, rekap: xlUrutTgl(visibleRekap.filter(r => xlDrvCocok(r.driverId, r.tanggalRekap)), r => r.tanggalRekap), kasbon: xlUrutTgl(visibleKasbon.filter(k => xlDrvCocok(k.driverId, k.tanggal)), k => k.tanggal) };
+            const xlSijekFilter = xlDataSijek(false), xlSijekSemua = xlDataSijek(true);
+            const xlLabelSijek = [rKirim.label, filterDriver ? `Driver: ${(visibleDrivers.find(d => d.id === filterDriver) || {}).name || '-'}` : '', filterStatus ? `Status: ${filterStatus === 'jalan' ? 'Di jalan' : filterStatus}` : '', search ? `Cari: ${search}` : ''].filter(Boolean).join(' · ');
+            const xlNamaPemegang = (eid) => { const e = safeArray(employees).find(x => x && String(x.id) === String(eid)); return e ? (e.name || '-') : '-'; };
+            const XL_DARI_KASBON = { dana: 'Dana operasional', tunai: 'Tunai', rekening: 'Rekening' };
+            const sheetsSijek = [
+                { k: 'kirim', label: 'Pengiriman', ket: 'per trip: rute, jarak, ongkir, tip, status', buat: (d) => ({ nama: 'Pengiriman', judul: 'SIJEK — DAFTAR PENGIRIMAN', kolom: [
+                    { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No', w: 18 }, { h: 'Driver', w: 16 }, { h: 'Rute', w: 34, wrap: true }, { h: 'Jarak (km)', t: 'angka', w: 10, sum: true }, { h: 'Berat (kg)', t: 'angka', w: 10, sum: true },
+                    { h: 'Jenis', w: 9 }, { h: 'Status', w: 16 }, { h: 'Ongkir', t: 'uang', w: 13, sum: true }, { h: 'Tip', t: 'uang', w: 11, sum: true }, { h: 'Catatan', w: 28 }],
+                    baris: safeArray(d.kirim).map(t => [t.date || '', t.id || '', t.driverName || '-', namaRute(t), xlAngkaDes(t.distance), xlAngkaDes(t.weight), t.tripType === 'pp' ? 'PP' : 'Sekali', t.status || 'Menunggu', safeMoney(t.ongkir), tipsTrip(t), [t.note, t.tipsNote ? `Tip: ${t.tipsNote}` : ''].filter(Boolean).join(' · ')]) }) },
+                { k: 'rekap', label: 'Rekap gaji driver', ket: 'ikut periode & driver: ongkir, tip, potongan kasbon, dibayar, sisa', buat: (d) => ({ nama: 'Rekap Gaji Driver', judul: 'SIJEK — REKAP GAJI DRIVER', kolom: [
+                    { h: 'Tgl Rekap', t: 'tgl', w: 12 }, { h: 'No', w: 18 }, { h: 'Driver', w: 16 }, { h: 'Periode trip', w: 22 }, { h: 'Trip', t: 'angka', w: 7, sum: true }, { h: 'Ongkir', t: 'uang', w: 13, sum: true }, { h: 'Tip', t: 'uang', w: 11, sum: true },
+                    { h: 'Apresiasi', t: 'uang', w: 12, sum: true }, { h: 'Potongan Kasbon', t: 'uang', w: 14, sum: true }, { h: 'Gaji Diterima', t: 'uang', w: 14, sum: true }, { h: 'Dibayar', t: 'uang', w: 13, sum: true }, { h: 'Sisa', t: 'uang', w: 13, sum: true }, { h: 'Status', w: 16 }, { h: 'Catatan', w: 24 }],
+                    baris: safeArray(d.rekap).map(r => [r.tanggalRekap || '', r.id || '', r.driverName || '-', r.periodeDari ? `${fmtTglPendek(r.periodeDari)} – ${fmtTglPendek(r.periodeSampai || r.periodeDari)}` : '', safeMoney(r.jumlahTrip) || safeArray(r.tripIds).length, safeMoney(r.totalOngkir), safeMoney(r.totalTips), safeMoney(r.apresiasi), safeMoney(r.potonganKasbon), drvRekapNet(r), Math.min(drvRekapNet(r), drvRekapDibayar(r)), drvRekapSisa(r), DRV_STATUS_BAYAR_LABEL[drvRekapStatus(r)] || '', [r.note, r.apresiasiNote ? `Apresiasi: ${r.apresiasiNote}` : ''].filter(Boolean).join(' · ')]) }) },
+                { k: 'kasbon', label: 'Kasbon driver', ket: 'ikut periode & driver: jumlah, sudah dipotong, sisa', def: false, buat: (d) => ({ nama: 'Kasbon Driver', judul: 'SIJEK — KASBON DRIVER', kolom: [
+                    { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No', w: 18 }, { h: 'Driver', w: 16 }, { h: 'Jumlah', t: 'uang', w: 13, sum: true }, { h: 'Sudah Dipotong', t: 'uang', w: 14, sum: true }, { h: 'Sisa', t: 'uang', w: 13, sum: true }, { h: 'Status', w: 10 }, { h: 'Sumber dana', w: 24 }, { h: 'Keterangan', w: 26 }],
+                    baris: safeArray(d.kasbon).map(k => { const j = safeMoney(k.jumlah), sd = Math.min(j, safeMoney(k.sudahDipotong)); return [k.tanggal || '', k.id || '', k.driverName || '-', j, sd, j - sd, j - sd > 0 ? 'Belum lunas' : 'Lunas', k.operasionalKaryawanId ? `Dana operasional · ${xlNamaPemegang(k.operasionalKaryawanId)}` : (XL_DARI_KASBON[k.dari] || ''), k.keterangan || '']; }) }) }
+            ];
             const kirimHalaman = daftarKirim.slice((Math.min(trxPage, kirimTotalPages) - 1) * TRX_PER_PAGE, Math.min(trxPage, kirimTotalPages) * TRX_PER_PAGE);
             const kpiMenunggu = visibleTrx.filter(t => (t.status || 'Menunggu') === 'Menunggu').length;
             const kpiJalan = visibleTrx.filter(t => t.status === 'Menuju Lokasi' || t.status === 'Dalam Perjalanan').length;
@@ -32079,6 +32398,7 @@ ${getRekapShareLink(rekap)}
                                             {visibleDrivers.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}
                                         </select>
                                         <input value={search} onChange={e=>{setSearch(e.target.value);setTrxPage(1);}} placeholder="🔍 Cari driver / rute / catatan" className="border rounded-lg px-3 py-1.5 text-sm w-full sm:w-56 sm:ml-auto" data-eks-cari />
+                                        <TombolExcel menu="SIJEK" warna="0E7490" namaFile="SIJEK" labelFilter={xlLabelSijek} labelSemua="Semua data SIJEK" dataFilter={xlSijekFilter} dataSemua={xlSijekSemua} jumlah={(d) => safeArray(d && d.kirim).length + safeArray(d && d.rekap).length + safeArray(d && d.kasbon).length} sheets={sheetsSijek} templates={templates} oleh={namaPengguna} showToast={showToast} />
                                     </div>
                                 </div>
                                 <div className="overflow-x-auto hidden md:block">
@@ -41072,7 +41392,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('laporan_keuangan', canOpen('laporan_keuangan')) && <div hidden={!tabVisible('laporan_keuangan')}><MenuBeku aktif={tabVisible('laporan_keuangan')}><LaporanKeuanganView orders={ordersTampil} employees={employees} rekapKinerja={rekapKinerja} driverRekapGaji={driverRekapGaji} driverKasbon={driverKasbon} expenses={expenses} invoices={invoices} clients={clients} templates={templates} setTemplates={updateTemplates} showToast={showToast} purchaseNotes={purchaseNotes} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} danaOperasional={danaOperasional} setExpenses={updateExpenses} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} driverTransactions={driverTransactions} drivers={drivers} /></MenuBeku></div>}
                                 {tabMounted('laporan_order', canOpen('laporan_order')) && <div hidden={!tabVisible('laporan_order')}><MenuBeku aktif={tabVisible('laporan_order')}><LaporanOrderView orders={ordersTampil} employees={employees} templates={templates} showToast={showToast} /></MenuBeku></div>}
                                 {tabMounted('investor', canOpen('investor')) && <div hidden={!tabVisible('investor')}><InvestorView investors={investors} setInvestors={updateInvestors} investorBagiHasil={investorBagiHasil} setInvestorBagiHasil={updateInvestorBagiHasil} invoices={invoices} showToast={showToast} templates={templates} /></div>}
-                                {tabMounted('ekspedisi', canOpen('ekspedisi')) && <div hidden={!tabVisible('ekspedisi')}><MenuBeku aktif={tabVisible('ekspedisi')}><EkspedisiView drivers={drivers} setDrivers={updateDrivers} driverTarifs={driverTarifs} setDriverTarifs={updateDriverTarifs} driverTransactions={driverTransactions} setDriverTransactions={updateDriverTransactions} driverRekapGaji={driverRekapGaji} setDriverRekapGaji={updateDriverRekapGaji} driverKasbon={driverKasbon} setDriverKasbon={updateDriverKasbon} showToast={showToast} templates={templates} setTemplates={updateTemplates} isAdmin={authUser?.role === 'Admin'} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} bukaDanaReq={danaBukaReq && (danaBukaReq.jenis === 'gajidrv' || danaBukaReq.jenis === 'kasbondrv') ? danaBukaReq : null} /></MenuBeku></div>}
+                                {tabMounted('ekspedisi', canOpen('ekspedisi')) && <div hidden={!tabVisible('ekspedisi')}><MenuBeku aktif={tabVisible('ekspedisi')}><EkspedisiView drivers={drivers} setDrivers={updateDrivers} driverTarifs={driverTarifs} setDriverTarifs={updateDriverTarifs} driverTransactions={driverTransactions} setDriverTransactions={updateDriverTransactions} driverRekapGaji={driverRekapGaji} setDriverRekapGaji={updateDriverRekapGaji} driverKasbon={driverKasbon} setDriverKasbon={updateDriverKasbon} showToast={showToast} templates={templates} setTemplates={updateTemplates} isAdmin={authUser?.role === 'Admin'} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} namaPengguna={authUser?.name || authUser?.username || ''} bukaDanaReq={danaBukaReq && (danaBukaReq.jenis === 'gajidrv' || danaBukaReq.jenis === 'kasbondrv') ? danaBukaReq : null} /></MenuBeku></div>}
                                 {tabMounted('tracking_instansi', canOpen('tracking_instansi')) && <div hidden={!tabVisible('tracking_instansi')}><TrackingInstansiView orders={ordersTampil} templates={templates} showToast={showToast} klienMaster={clients} riwayatPengiriman={riwayatPengiriman} /></div>}
                                 {tabMounted('pengiriman', canOpen('pengiriman')) && <div hidden={!tabVisible('pengiriman')}><PengirimanView orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} /></div>}
                                 {tabMounted('pengaturan', canOpen('pengaturan')) && <div hidden={!tabVisible('pengaturan')}><TemplateView templates={templates} setTemplates={updateTemplates} showToast={showToast} getDataSizeReport={authUser?.role === 'Admin' ? getDataSizeReport : null} arsipOrder={authUser?.role === 'Admin' ? { info: arsipInfo, jumlahUtama: orders.filter(isVisibleRecord).length, jalankan: () => jalankanArsipRef.current({ paksa: true }), ubahUmur: ubahUmurArsip } : null} /></div>}

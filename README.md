@@ -437,6 +437,26 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
 
 ---
 
+## Export Excel (.xlsx)
+
+Tombol **⬇ Excel** ada di 6 menu: Daftar Biaya, Daftar Invoice, Nota Pembelian Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK.
+
+- Pilih data: **sesuai filter yang tampil** atau **semua data**. Pilih isi file (sheet) dengan centang.
+- Setiap sheet punya kop (nama perusahaan, judul berwarna, keterangan periode, waktu unduh, dan pengunduh), garis tabel, serta kepala kolom gelap.
+- Baris **TOTAL** ada di atas kepala tabel dan memakai rumus `SUBTOTAL`, sehingga ikut berubah saat kolom difilter di Excel.
+- Tanggal disimpan sebagai tanggal Excel (`dd/mm/yyyy`), sedangkan uang berformat Rp dan tetap bisa dijumlah.
+
+| Menu | Isi file |
+|------|----------|
+| Biaya | Ringkas (uang keluar & masuk di kolom terpisah), rincian item, pembayaran, lengkap per transaksi |
+| Invoice | Ringkas, rincian item per ukuran, invoice lengkap (dikelompokkan), pembayaran |
+| Nota Bahan | Ringkas, rincian bahan, lengkap, pembayaran |
+| Rekap Kinerja | Rekap gaji, rincian produksi, rincian harian & lembur, pembayaran. Gaji sensitif mengikuti hak akses. |
+| Dana Operasional | Saldo per pemegang dan mutasi masuk/keluar dengan saldo berjalan |
+| SIJEK | Pengiriman, rekap gaji driver, kasbon driver. Rekap & kasbon mengikuti filter periode & driver. |
+
+Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, jadi aplikasi tidak bertambah berat. Foto/lampiran tidak ikut masuk ke file; yang dicatat hanya jumlahnya.
+
 ## Nomor Versi
 
 - Nomor versi dibuat otomatis oleh `node scripts/build.cjs`: `vTAHUN.BULAN.TANGGAL-URUTAN` (tanggal WIB), mis. `v2026.11.13-1`. Urutan = jumlah pembaruan bernomor versi hari itu + 1 (dibaca dari riwayat git `index.html`), jadi build ulang sebelum commit tidak menaikkan nomor.
@@ -445,6 +465,7 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
 
 ## Changelog Versi Terbaru
 
+- ✅ Tambah: Export Excel (.xlsx) bergaris dengan kop & TOTAL ikut filter di Biaya, Invoice, Nota Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK
 - ✅ Fix: Komisi marketing tidak lagi menghitung saldo klien yang di-link ke invoice
 - ✅ Fix: ID record menggunakan suffix random untuk mencegah collision multi-user
 - ✅ Fix: Guard anti-double-rekap di Laporan Kinerja
