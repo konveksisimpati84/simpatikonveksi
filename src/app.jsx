@@ -2507,6 +2507,280 @@
             const a = Math.abs(Math.round(mnt)), h = Math.floor(a / 60), m = a % 60;
             return `${mnt > 0 ? '+' : '−'}${h > 0 && m > 0 ? `${h}j ${m}m` : h > 0 ? `${h}j` : `${m}m`}`;
         };
+        // ===== Target Tim Finishing =====
+        // Bonus/potongan per pcs untuk tim finishing, dibagi rata ke karyawan yang MASUK PENUH (Absensi Finger).
+        // Target normal = target per orang × orang masuk penuh. Batas aman potongan = yang lebih kecil dari target normal & barang tersedia
+        // (sisa barang di finishing pagi + setor tahap sebelumnya sampai jam batas). Pcs selesai = Setor tahap Finishing hari itu.
+        // Pengaturan (templates): targetFinishingAturan [{ id, mulai, perOrang, bonusPcs, potPcs, batasPot, jamSetengah, jamBarang, lemburIkut, nonaktif }],
+        // targetFinishingAnggota { tambah: [empId], keluar: [empId] }, targetFinishingHari { 'YYYY-MM-DD': { bebas: { alasan, oleh, at }, tambah: [empId], keluar: [empId] } }
+        const TF_BAWAAN = { perOrang: 50, bonusPcs: 1000, potPcs: 500, batasPot: 10000, jamSetengah: 5, jamBarang: '14:00', lemburIkut: false };
+        const tfMenit = (t) => { const m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+        const tfBulat100 = (n) => Math.floor((Number(n) || 0) / 100) * 100;
+        const tfGeserTgl = (tgl, n) => { const d = new Date(`${tgl}T00:00:00`); d.setDate(d.getDate() + n); return toLocalDateStr(d); };
+        const tfNormAturan = (a) => {
+            const angka = (v, b) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : b; };
+            return {
+                ...TF_BAWAAN, ...a,
+                perOrang: angka(a?.perOrang, TF_BAWAAN.perOrang), bonusPcs: angka(a?.bonusPcs, TF_BAWAAN.bonusPcs), potPcs: angka(a?.potPcs, TF_BAWAAN.potPcs),
+                batasPot: angka(a?.batasPot, TF_BAWAAN.batasPot), jamSetengah: angka(a?.jamSetengah, TF_BAWAAN.jamSetengah),
+                jamBarang: tfMenit(a?.jamBarang) != null ? String(a.jamBarang).slice(0, 5) : TF_BAWAAN.jamBarang, lemburIkut: !!a?.lemburIkut
+            };
+        };
+        const tfAturanList = (tpl) => safeArray(tpl?.targetFinishingAturan)
+            .filter(a => a && /^\d{4}-\d{2}-\d{2}$/.test(String(a.mulai || '')))
+            .slice().sort((a, b) => String(a.mulai).localeCompare(String(b.mulai)) || String(a.dibuat || '').localeCompare(String(b.dibuat || '')));
+        // Aturan yang berlaku pada tanggal itu (aturan terakhir yang mulai ≤ tanggal); null = belum/tidak aktif
+        const tfAturanUntuk = (tpl, tgl) => {
+            let pilih = null;
+            tfAturanList(tpl).forEach(a => { if (a.mulai <= tgl) pilih = a; });
+            return pilih && !pilih.nonaktif ? tfNormAturan(pilih) : null;
+        };
+        const tfMulaiPertama = (tpl) => { const a = tfAturanList(tpl).find(x => !x.nonaktif); return a ? a.mulai : ''; };
+        const tfAnggotaTim = (employees, tpl) => {
+            const ag = tpl?.targetFinishingAnggota || {};
+            const keluar = new Set(safeArray(ag.keluar).map(String));
+            const tambah = new Set(safeArray(ag.tambah).map(String));
+            return safeArray(employees).filter(isVisibleRecord)
+                .filter(e => String(e.status || '').trim().toLowerCase() !== 'nonaktif')
+                .filter(e => !keluar.has(String(e.id)) && (tambah.has(String(e.id)) || getEmployeeDivisions(e).includes('Finishing')))
+                .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+        };
+        // Scan mesin dikelompokkan per PIN → per tanggal; koreksi jam per "tanggal_pin" (sama dengan Laporan Kinerja)
+        const tfPetaScan = (absensiRawLogs) => {
+            const byPin = new Map();
+            safeArray(absensiRawLogs).forEach(l => {
+                if (!l || l.isDeleted) return;
+                const pinKey = String(l.pin).trim();
+                let byDate = byPin.get(pinKey);
+                if (!byDate) { byDate = new Map(); byPin.set(pinKey, byDate); }
+                const list = byDate.get(l.tanggal);
+                if (list) list.push(l); else byDate.set(l.tanggal, [l]);
+            });
+            return byPin;
+        };
+        const tfPetaEdit = (absensiEdits) => {
+            const map = new Map();
+            safeArray(absensiEdits).filter(isVisibleRecord).forEach(e => { if (!map.has(e.editKey)) map.set(e.editKey, e); });
+            return map;
+        };
+        // Jam masuk & pulang satu karyawan pada satu tanggal — aturan SAMA dengan gaji harian otomatis (Laporan Kinerja › rekap)
+        const jamMasukPulangAbsensi = (emp, date, { templates, scan, edit }) => {
+            const ttm = (t) => { if (!t) return null; const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+            const pin = String(emp?.fingerPin || '').trim();
+            if (!pin) return { jamMasuk: null, jamPulang: null };
+            const empAssignment = safeArray(templates?.absensiShiftAssignments).find(a => String(a.pin) === pin);
+            const empPrimaryId = empAssignment ? safeArray(empAssignment.shifts).find(id => id !== 'shift3') : null;
+            const empHasShift3 = empAssignment ? safeArray(empAssignment.shifts).includes('shift3') : false;
+            const empPrimaryShift = empPrimaryId ? safeArray(templates?.absensiShifts).find(s => s.id === empPrimaryId) : null;
+            const empShift3obj = empHasShift3 ? safeArray(templates?.absensiShifts).find(s => s.id === 'shift3') : null;
+            const hasEmpShiftAssignment = !!(empAssignment && safeArray(empAssignment.shifts).length > 0);
+            const jmCfg = empPrimaryShift?.jamMasuk || templates?.absensiJamMasuk || '07:00';
+            const jpCfg = empPrimaryShift?.jamPulang || templates?.absensiJamPulang || '16:30';
+            const mLM = ttm(templates?.absensiLemburMulai || '18:00');
+            const mMid = getTitikTengahMenit(empPrimaryShift, templates?.absensiTitikTengah, jmCfg, jpCfg);
+            const dayLogs = (scan.get(pin) && scan.get(pin).get(date)) || [];
+            const override = edit.get(`${date}_${pin}`);
+            const sorted = [...dayLogs].sort((a, b) => a.jam > b.jam ? 1 : -1);
+            const mShift3Masuk = empShift3obj ? ttm(empShift3obj.jamMasuk) : null;
+            const mPrimPulang = ttm(jpCfg);
+            const lembFloorBase = mShift3Masuk !== null ? mShift3Masuk : mLM;
+            const tanpaLembur = hasEmpShiftAssignment && !empHasShift3;
+            const mAktifBoundary = tanpaLembur ? 1440 : (mPrimPulang != null ? Math.max(lembFloorBase, mPrimPulang) : lembFloorBase);
+            const aktif = sorted.filter(e => ttm(e.jam) != null && ttm(e.jam) < mAktifBoundary);
+            let masukZone = mMid != null ? aktif.filter(e => ttm(e.jam) <= mMid) : aktif;
+            let pulangZone = mMid != null ? aktif.filter(e => ttm(e.jam) > mMid) : [];
+            if (masukZone.length === 0 && pulangZone.length > 0) { masukZone = [pulangZone[0]]; pulangZone = pulangZone.slice(1); }
+            const lembAll = sorted.filter(e => ttm(e.jam) != null && ttm(e.jam) >= mAktifBoundary);
+            const shift3LewatMalam = empShift3obj != null && ttm(empShift3obj.jamPulang) != null && ttm(empShift3obj.jamPulang) < mAktifBoundary;
+            const lateAsPulang = (masukZone.length > 0 && pulangZone.length === 0 && lembAll.length === 1 && !shift3LewatMalam && !override?.jamLemburMasuk) ? lembAll[0] : null;
+            const rawMasuk = masukZone.length > 0 ? masukZone[0].jam : null;
+            const rawPulang = pulangZone.length > 0 ? pulangZone[pulangZone.length - 1].jam : (lateAsPulang ? lateAsPulang.jam : null);
+            const jamMasuk = override?.jamMasuk || clampJamKeBatasScan(rawMasuk, empPrimaryShift?.scanMulai, empPrimaryShift?.scanSelesai);
+            const jamPulang = override?.jamPulang || clampJamKeBatasScan(rawPulang, empPrimaryShift?.scanMulai, empPrimaryShift?.scanSelesai);
+            return { jamMasuk: jamMasuk || null, jamPulang: jamPulang || null };
+        };
+        // Status hadir: 'penuh' | 'setengah' | 'lupa' (scan tidak lengkap) | 'berjalan' (hari ini, belum scan pulang) | 'tidak'
+        const tfStatusHadir = (emp, tgl, ctx) => {
+            if (String(emp?.fingerPin || '').trim()) {
+                const { jamMasuk, jamPulang } = jamMasukPulangAbsensi(emp, tgl, ctx);
+                if (jamMasuk && jamPulang) {
+                    let menit = tfMenit(jamPulang) - tfMenit(jamMasuk);
+                    if (menit < 0) menit += 1440;
+                    return { st: menit < ctx.batasSetengahMenit(tgl) ? 'setengah' : 'penuh', jamMasuk, jamPulang, menit, sumber: 'finger' };
+                }
+                if (jamMasuk || jamPulang) return { st: tgl === ctx.hariIni && jamMasuk ? 'berjalan' : 'lupa', jamMasuk, jamPulang, sumber: 'finger' };
+            }
+            // Tanpa scan: gaji harian manual (Input Kinerja) pada tanggal itu
+            const manual = safeArray(emp?.dailySalaryLogs).filter(l => l && !l.isDeleted && !l.fromAbsensi && String(l.date || '').slice(0, 10) === tgl && safeMoney(l.workDays) > 0);
+            if (manual.length) {
+                const hari = manual.reduce((s, l) => s + safeMoney(l.workDays), 0);
+                return { st: hari >= 1 ? 'penuh' : 'setengah', sumber: 'manual' };
+            }
+            return { st: 'tidak' };
+        };
+        const tfWaktuSetor = (l) => l?.submittedAt || l?.checkAfterChangedAt || l?.takenAt || l?.createdAt || l?._syncUpdatedAt || '';
+        // Ringkasan produksi sekali hitung: per order → setor tahap asal & setor finishing (waktu & jumlah), dipakai untuk semua tanggal
+        const tfDataProduksi = (orders) => {
+            const daftar = [];
+            const ms = (t) => { const d = new Date(t); const v = d.getTime(); return Number.isFinite(v) ? v : 0; };
+            safeArray(orders).filter(isVisibleOrder).forEach(order => {
+                const aktif = getActiveProductionStageIds(order);
+                if (!aktif.includes('finishing')) return;
+                const sumber = tahapSumberAmbil(order, 'finishing');
+                const totalOrder = Object.values(order.sizes || {}).reduce((s, v) => s + (parseInt(v) || 0), 0);
+                const src = [];
+                let proses = 0;
+                if (sumber === null) src.push([order.date ? ms(`${String(order.date).slice(0, 10)}T00:00:00`) : 0, totalOrder]);
+                else if (sumber) safeArray(order.progress?.[sumber]?.workLogs).forEach(l => {
+                    if (!l || l.isDeleted) return;
+                    if (l.checkAfter) { const q = getWorkLogSubmittedQty(l); if (q > 0) src.push([ms(tfWaktuSetor(l)), q]); }
+                    else if (l.checkBefore) proses += getWorkLogTakenQty(l);
+                });
+                const fin = [];
+                safeArray(order.progress?.finishing?.workLogs).forEach(l => {
+                    if (!l || l.isDeleted || !l.checkAfter) return;
+                    const q = getWorkLogSubmittedQty(l);
+                    if (q <= 0) return;
+                    const w = tfWaktuSetor(l);
+                    const d = new Date(w);
+                    if (!Number.isFinite(d.getTime())) return;
+                    fin.push([d.getTime(), q, toLocalDateStr(d), d.getHours() * 60 + d.getMinutes(), String(l.empId || '')]);
+                });
+                src.sort((a, b) => a[0] - b[0]); fin.sort((a, b) => a[0] - b[0]);
+                const srcTotal = src.reduce((s, e) => s + e[1], 0), finTotal = fin.reduce((s, e) => s + e[1], 0);
+                if (srcTotal <= 0 && fin.length === 0 && proses <= 0) return;
+                // Waktu semua barang dari tahap asal sudah selesai finishing (sesudahnya order ini tidak menyumbang barang tersedia)
+                let habisMs = Infinity, jml = 0;
+                for (let i = 0; i < fin.length; i++) { jml += fin[i][1]; if (srcTotal > 0 && jml >= srcTotal && src.length && fin[i][0] >= src[src.length - 1][0]) { habisMs = fin[i][0]; break; } }
+                daftar.push({ order, sumber, src, fin, srcTotal, finTotal, proses, totalOrder, habisMs, srcAwal: src.length ? src[0][0] : Infinity });
+            });
+            const setorPerTgl = new Map();
+            daftar.forEach(d => d.fin.forEach(([, q, tgl, menit, empId]) => {
+                const list = setorPerTgl.get(tgl) || [];
+                list.push({ d, q, menit, empId });
+                setorPerTgl.set(tgl, list);
+            }));
+            return { daftar, setorPerTgl };
+        };
+        const tfJumlahSampai = (ev, batasMs, termasuk) => { let s = 0; for (let i = 0; i < ev.length; i++) { if (termasuk ? ev[i][0] <= batasMs : ev[i][0] < batasMs) s += ev[i][1]; else break; } return s; };
+        // Barang tersedia untuk finishing pada tanggal itu (per order): setor tahap asal s.d. jam batas − setor finishing sebelum hari itu
+        const tfTersedia = (prod, tgl, jamBarang) => {
+            const awal = new Date(`${tgl}T00:00:00`).getTime();
+            const batas = new Date(`${tgl}T${jamBarang || '14:00'}:00`).getTime();
+            const rinci = [];
+            let total = 0;
+            prod.daftar.forEach(d => {
+                if (d.srcTotal <= 0 || awal > d.habisMs || batas < d.srcAwal) return;
+                const finSebelum = tfJumlahSampai(d.fin, awal, false);
+                if (finSebelum >= d.srcTotal) return;
+                const masuk = tfJumlahSampai(d.src, batas, true);
+                const ada = Math.max(0, masuk - finSebelum);
+                if (ada > 0) { total += ada; rinci.push({ order: d.order, ada }); }
+            });
+            return { total, rinci };
+        };
+        // Hasil olahan disimpan per array data (scan, koreksi, order): dihitung ulang hanya bila datanya berganti
+        const tfCache = new WeakMap();
+        const tfMemo = (kunci, jenis, fn) => {
+            if (!kunci || typeof kunci !== 'object') return fn();
+            let m = tfCache.get(kunci);
+            if (!m) { m = {}; tfCache.set(kunci, m); }
+            if (!(jenis in m)) m[jenis] = fn();
+            return m[jenis];
+        };
+        const tfSiapkan = ({ orders, employees, templates, absensiRawLogs, absensiEdits }) => {
+            const hariIni = toLocalDateStr();
+            const ctx = {
+                templates, hariIni,
+                scan: tfMemo(absensiRawLogs, 'tfScan', () => tfPetaScan(absensiRawLogs)), edit: tfMemo(absensiEdits, 'tfEdit', () => tfPetaEdit(absensiEdits)),
+                prod: tfMemo(orders, 'tfProd', () => tfDataProduksi(orders)),
+                anggota: tfAnggotaTim(employees, templates),
+                semuaKaryawan: safeArray(employees).filter(isVisibleRecord),
+                hariSet: (templates && typeof templates.targetFinishingHari === 'object' && templates.targetFinishingHari) || {},
+                batasLemburMenit: tfMenit(templates?.absensiLemburMulai || '18:00') ?? 1080
+            };
+            ctx.batasSetengahMenit = (tgl) => { const a = tfAturanUntuk(templates, tgl); return Math.round((a ? a.jamSetengah : TF_BAWAAN.jamSetengah) * 60); };
+            return ctx;
+        };
+        // Hitung satu tanggal. per = bonus (+) / potongan (−) untuk SETIAP orang yang masuk penuh.
+        const tfHitungHari = (ctx, tgl) => {
+            const aturan = tfAturanUntuk(ctx.templates, tgl);
+            const set = ctx.hariSet[tgl] || {};
+            const keluarHari = new Set(safeArray(set.keluar).map(String));
+            const tambahHari = new Set(safeArray(set.tambah).map(String));
+            const ids = new Set(ctx.anggota.map(e => String(e.id)));
+            const orang = [...ctx.anggota, ...ctx.semuaKaryawan.filter(e => tambahHari.has(String(e.id)) && !ids.has(String(e.id)))].map(emp => {
+                const h = tfStatusHadir(emp, tgl, ctx);
+                const tambah = tambahHari.has(String(emp.id));
+                const keluar = keluarHari.has(String(emp.id));
+                const st = tambah && (h.st === 'tidak' || h.st === 'lupa') ? 'penuh' : h.st;
+                const ikut = !keluar && (st === 'penuh' || st === 'berjalan');
+                return { emp, id: String(emp.id), nama: emp.name || '-', ...h, st, tambah, keluar, ikut, bantu: !ids.has(String(emp.id)) };
+            });
+            const n = orang.filter(o => o.ikut).length;
+            const berjalan = orang.some(o => o.ikut && o.st === 'berjalan');
+            const setor = ctx.prod.setorPerTgl.get(tgl) || [];
+            const lemburIkut = aturan ? aturan.lemburIkut : false;
+            let selesai = 0, selesaiLembur = 0;
+            const perOrderMap = new Map();
+            setor.forEach(({ d, q, menit }) => {
+                const lembur = menit >= ctx.batasLemburMenit;
+                if (lembur && !lemburIkut) selesaiLembur += q; else selesai += q;
+                const k = String(d.order.id);
+                const x = perOrderMap.get(k) || { order: d.order, siang: 0, lembur: 0 };
+                if (lembur && !lemburIkut) x.lembur += q; else x.siang += q;
+                perOrderMap.set(k, x);
+            });
+            const tersediaInfo = tfTersedia(ctx.prod, tgl, aturan ? aturan.jamBarang : TF_BAWAAN.jamBarang);
+            const tersedia = Math.max(tersediaInfo.total, selesai);
+            const targetNormal = aturan ? n * aturan.perOrang : 0;
+            const batasAman = Math.min(targetNormal, tersedia);
+            const bebas = set.bebas && set.bebas.alasan != null ? set.bebas : null;
+            const final = tgl < ctx.hariIni || (tgl === ctx.hariIni && !berjalan && n > 0);
+            let status, tim = 0, per = 0;
+            if (!aturan) status = 'nonaktif';
+            else if (n === 0) status = 'tanpaOrang';
+            else if (tersedia <= 0) status = 'kosong';
+            else if (selesai > targetNormal) {
+                status = 'bonus'; tim = (selesai - targetNormal) * aturan.bonusPcs; per = tfBulat100(tim / n);
+            } else if (selesai < batasAman) {
+                if (bebas) status = 'bebas';
+                else {
+                    status = 'potong'; tim = -((batasAman - selesai) * aturan.potPcs);
+                    let p = tfBulat100(-tim / n);
+                    if (aturan.batasPot > 0) p = Math.min(p, aturan.batasPot);
+                    per = -p;
+                }
+            } else status = batasAman < targetNormal ? 'aman' : 'pas';
+            return {
+                tgl, aturan, orang, n, berjalan, final, selesai, selesaiLembur, tersedia, tersediaRinci: tersediaInfo.rinci,
+                targetNormal, batasAman, bebas, status, tim, per, totalTim: per * n,
+                perOrder: [...perOrderMap.values()].sort((a, b) => (b.siang + b.lembur) - (a.siang + a.lembur))
+            };
+        };
+        const tfDaftarTgl = (dari, sampai) => { const out = []; if (!dari || !sampai || dari > sampai) return out; let t = dari; while (t <= sampai && out.length < 800) { out.push(t); t = tfGeserTgl(t, 1); } return out; };
+        // Hari target yang sudah masuk rekap gaji (rekap aktif) untuk satu karyawan: Map tgl → { rekap, log }
+        const tfSudahDirekap = (rekapKinerja, empId) => {
+            const map = new Map();
+            safeArray(rekapKinerja).filter(isVisibleRecord).filter(r => String(r.empId) === String(empId)).forEach(r => {
+                safeArray(r.targetFinishingLogs).forEach(l => { if (l && l.tgl) map.set(String(l.tgl), { rekap: r, log: l }); });
+            });
+            return map;
+        };
+        // Hari target (final, belum direkap, nilai ≠ 0) untuk satu karyawan — dipakai di modal Rekap Gaji
+        const tfHariBelumDirekap = (ctx, empId, rekapKinerja) => {
+            const mulai = tfMulaiPertama(ctx.templates);
+            if (!mulai) return [];
+            const sudah = tfSudahDirekap(rekapKinerja, empId);
+            return tfDaftarTgl(mulai, ctx.hariIni).filter(t => !sudah.has(t)).map(t => tfHitungHari(ctx, t))
+                .filter(h => h.final && h.per !== 0 && h.orang.some(o => o.id === String(empId) && o.ikut))
+                .map(h => ({ tgl: h.tgl, n: h.n, targetNormal: h.targetNormal, tersedia: h.tersedia, batasAman: h.batasAman, selesai: h.selesai, status: h.status, per: h.per }));
+        };
+        const tfRincianRekap = (rekap) => {
+            const logs = safeArray(rekap?.targetFinishingLogs).filter(l => l && l.tgl).slice().sort((a, b) => String(a.tgl).localeCompare(String(b.tgl)));
+            return { logs, bonus: safeMoney(rekap?.targetBonus), potongan: safeMoney(rekap?.targetPotongan) };
+        };
+        const tfKetHari = (l) => `tim ${l.selesai}/${l.targetNormal} pcs · ${l.n} org${l.batasAman < l.targetNormal ? ` · barang ${l.tersedia}` : ''}`;
         // "2026-10" → "Okt 2026" (panjang: "Oktober 2026")
         const formatBulanPendek = (ym, panjang = false) => {
             const [y, m] = String(ym || '').split('-');
@@ -8819,7 +9093,7 @@ window.addEventListener('load',function(){
                 printWindow.focus();
         };
 
-        const ProduksiView = ({ orders, setOrders, employees, authUser, showToast, templates }) => {
+        const ProduksiView = ({ orders, setOrders, employees, authUser, showToast, templates, absensiRawLogs = [], absensiEdits = [] }) => {
             const [selectedOrder, setSelectedOrder] = useState(null);
             const [activeStage, setActiveStage] = useState('cutting');
             const [searchTerm, setSearchTerm] = useState('');
@@ -9584,6 +9858,7 @@ window.addEventListener('load',function(){
                         <button onClick={() => setActiveProductionTab('proses')} className="pb-2 px-1 font-bold text-sm border-b-2 border-blue-600 text-blue-600">Proses Produksi</button>
                         <button onClick={() => setActiveProductionTab('riwayat')} className="pb-2 px-1 font-bold text-sm border-b-2 border-transparent text-gray-500 hover:text-gray-700">Riwayat Produksi</button>
                     </div>
+                    <TfPapanProduksi orders={orders} employees={employees} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} />
                     <Card>
                         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
                             <div className="flex-1 min-w-0"><SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari ID order, klien, barang, status, deadline..." /></div>
@@ -21823,7 +22098,436 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             );
         };
 
-        const LaporanView = ({ orders, setOrders, employees, setEmployees, rekapKinerja, setRekapKinerja, invoices = [], setInvoices, showToast, templates, absensiRawLogs = [], absensiEdits = [], danaOperasional = [], purchaseNotes = [], expenses = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, absensiRawSync = 'idle', onRetryAbsensiRaw = null, bukaRekapDana = null }) => {
+        // ===== Tab Laporan Kinerja › 🎯 Target Finishing =====
+        const tfTglLabel = (tgl, panjang = false) => { const d = new Date(`${tgl}T00:00:00`); return isNaN(d.getTime()) ? String(tgl || '-') : d.toLocaleDateString('id-ID', panjang ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { weekday: 'short', day: 'numeric', month: 'short' }); };
+        const tfRpTanda = (n) => n > 0 ? `+${formatRupiah(n)}` : n < 0 ? `−${formatRupiah(Math.abs(n))}` : 'Rp 0';
+        const TF_STATUS = {
+            bonus: { t: 'Bonus', c: 'bg-green-100 text-green-800' },
+            potong: { t: 'Potongan', c: 'bg-red-100 text-red-800' },
+            aman: { t: 'Aman · barang habis', c: 'bg-sky-100 text-sky-800' },
+            pas: { t: 'Pas target', c: 'bg-amber-100 text-amber-800' },
+            bebas: { t: 'Potongan dibebaskan', c: 'bg-slate-100 text-slate-700' },
+            kosong: { t: 'Tidak ada barang', c: 'bg-slate-100 text-slate-600' },
+            tanpaOrang: { t: 'Tidak ada yang masuk', c: 'bg-slate-100 text-slate-600' },
+            nonaktif: { t: 'Belum aktif', c: 'bg-slate-100 text-slate-500' }
+        };
+        const TF_HADIR = {
+            penuh: { t: 'Masuk', c: 'bg-green-100 text-green-800' },
+            berjalan: { t: 'Belum scan pulang', c: 'bg-amber-100 text-amber-800' },
+            setengah: { t: '½ hari · tidak ikut', c: 'bg-sky-100 text-sky-800' },
+            lupa: { t: 'Lupa scan · belum dihitung', c: 'bg-red-100 text-red-800' },
+            tidak: { t: 'Tidak masuk', c: 'bg-slate-100 text-slate-500' }
+        };
+        const TfPill = ({ st, peta = TF_STATUS, extra = '' }) => { const s = peta[st] || { t: st, c: 'bg-slate-100 text-slate-600' }; return <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-black whitespace-nowrap ${s.c}`}>{s.t}{extra}</span>; };
+        // Papan ringkas "Tim Finishing hari ini" di Proses Produksi (penyemangat; hanya tampil bila target aktif)
+        const TfPapanProduksi = React.memo(({ orders, employees, templates, absensiRawLogs, absensiEdits }) => {
+            const hariIni = toLocalDateStr();
+            const aktif = !!tfAturanUntuk(templates, hariIni);
+            const h = React.useMemo(() => aktif ? tfHitungHari(tfSiapkan({ orders, employees, templates, absensiRawLogs, absensiEdits }), hariIni) : null, [aktif, orders, employees, templates, absensiRawLogs, absensiEdits, hariIni]);
+            if (!h || !h.aturan) return null;
+            const maks = Math.max(h.targetNormal * 1.4, h.selesai, h.tersedia, 1);
+            const pct = (v) => `${Math.min(100, v / maks * 100)}%`;
+            return (
+                <div data-tf-papan-produksi className="rounded-2xl border border-teal-200 bg-gradient-to-br from-teal-50 to-white px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <b className="text-teal-900 text-sm">🎯 Tim Finishing hari ini</b>
+                        {h.n === 0 ? <span className="text-xs text-slate-500">Belum ada yang scan masuk</span>
+                            : h.tersedia <= 0 ? <span className="text-xs text-slate-500">Belum ada barang di finishing</span>
+                            : h.selesai > h.targetNormal ? <span className="rounded-full bg-green-100 text-green-800 px-2 py-0.5 text-[11px] font-black">🎉 Lebih {h.selesai - h.targetNormal} pcs</span>
+                            : <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[11px] font-black">Kurang {h.targetNormal + 1 - h.selesai} pcs lagi → bonus</span>}
+                    </div>
+                    <div className="flex flex-wrap items-end gap-2 mt-1">
+                        <span data-tf-pp-selesai className="text-3xl font-black text-slate-900 leading-none tabular-nums">{h.selesai}</span>
+                        <span className="text-xs text-slate-500 pb-0.5">/ <b className="text-slate-800">{h.targetNormal}</b> pcs target · {h.n} orang · barang tersedia {h.tersedia}{h.batasAman < h.targetNormal && h.n > 0 ? ' (selesaikan semua = aman)' : ''}</span>
+                    </div>
+                    <div className="relative h-2.5 bg-slate-200 rounded-full overflow-hidden mt-2">
+                        <div className="absolute inset-y-0 left-0 bg-sky-200" style={{ width: pct(h.tersedia) }} />
+                        <div className="absolute inset-y-0 left-0 bg-teal-600 rounded-full" style={{ width: pct(h.selesai) }} />
+                        <div className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-slate-900" style={{ left: pct(h.targetNormal) }} />
+                    </div>
+                </div>
+            );
+        });
+        // Digambar ulang hanya bila datanya berganti (bukan setiap kali menu induk diperbarui)
+        const tfPropsSama = (a, b) => a.orders === b.orders && a.employees === b.employees && a.templates === b.templates && a.absensiRawLogs === b.absensiRawLogs && a.absensiEdits === b.absensiEdits && a.rekapKinerja === b.rekapKinerja && a.authUser === b.authUser;
+        const TargetFinishingTab = React.memo(({ orders, employees, templates, setTemplates, absensiRawLogs, absensiEdits, rekapKinerja, authUser, showToast }) => {
+            const bolehAtur = !!setTemplates && authUser?.role !== 'Karyawan';
+            const [sub, setSub] = useState('hariini');
+            const [bulan, setBulan] = useState(toLocalMonthStr());
+            const [bukaTgl, setBukaTgl] = useState(null);
+            const [alasanBebas, setAlasanBebas] = useState('');
+            const [pilihTambah, setPilihTambah] = useState('');
+            const [pakaiPerkiraan, setPakaiPerkiraan] = useState(false);
+            const [persenMasuk, setPersenMasuk] = useState('30');
+            const [semuaBarang, setSemuaBarang] = useState(false);
+            const ctx = React.useMemo(() => tfSiapkan({ orders, employees, templates, absensiRawLogs, absensiEdits }), [orders, employees, templates, absensiRawLogs, absensiEdits]);
+            const aturanKini = tfAturanUntuk(templates, ctx.hariIni);
+            const aturanTerakhir = (() => { const l = tfAturanList(templates); return l.length ? l[l.length - 1] : null; })();
+            const [form, setForm] = useState(() => { const a = tfNormAturan(aturanTerakhir && !aturanTerakhir.nonaktif ? aturanTerakhir : {}); return { perOrang: String(a.perOrang), bonusPcs: String(a.bonusPcs), potPcs: String(a.potPcs), batasPot: String(a.batasPot), jamSetengah: String(a.jamSetengah), jamBarang: a.jamBarang, lemburIkut: a.lemburIkut, mulai: toLocalDateStr() }; });
+            const hariIni = React.useMemo(() => tfHitungHari(ctx, ctx.hariIni), [ctx]);
+            const hariBulan = React.useMemo(() => {
+                const [y, m] = bulan.split('-').map(Number);
+                if (!y || !m) return [];
+                const dari = `${bulan}-01`;
+                const akhir = toLocalDateStr(new Date(y, m, 0));
+                const sampai = akhir < ctx.hariIni ? akhir : ctx.hariIni;
+                return tfDaftarTgl(dari, sampai).reverse().map(t => tfHitungHari(ctx, t));
+            }, [ctx, bulan]);
+            // Hari yang sudah direkap: tgl → Map(empId → { rekap, log })
+            const direkap = React.useMemo(() => {
+                const map = new Map();
+                safeArray(rekapKinerja).filter(isVisibleRecord).forEach(r => safeArray(r.targetFinishingLogs).forEach(l => {
+                    if (!l || !l.tgl) return;
+                    const m = map.get(l.tgl) || new Map();
+                    m.set(String(r.empId), { rekap: r, log: l });
+                    map.set(l.tgl, m);
+                }));
+                return map;
+            }, [rekapKinerja]);
+            const ringkasBulan = hariBulan.reduce((acc, h) => {
+                if (!h.final) return acc;
+                if (h.totalTim > 0) acc.bonus += h.totalTim; else acc.pot += h.totalTim;
+                if (h.status === 'bebas') acc.bebas++;
+                if (h.status === 'bonus') acc.hariBonus++;
+                if (h.status === 'potong') acc.hariPot++;
+                return acc;
+            }, { bonus: 0, pot: 0, bebas: 0, hariBonus: 0, hariPot: 0 });
+            const simpanHari = (tgl, ubah) => {
+                if (!bolehAtur) return;
+                setTemplates(prev => {
+                    const semua = { ...((prev && prev.targetFinishingHari) || {}) };
+                    const baru = ubah({ ...(semua[tgl] || {}) });
+                    const kosong = !baru.bebas && !safeArray(baru.tambah).length && !safeArray(baru.keluar).length;
+                    if (kosong) delete semua[tgl]; else semua[tgl] = baru;
+                    return { ...prev, targetFinishingHari: semua };
+                });
+            };
+            const nama = authUser?.name || authUser?.username || '-';
+            const bebaskan = (tgl) => {
+                const alasan = alasanBebas.trim();
+                if (!alasan) { showToast('Tulis alasannya dulu (mis. listrik padam, bahan belum datang).', 'error'); return; }
+                simpanHari(tgl, x => ({ ...x, bebas: { alasan, oleh: nama, at: new Date().toISOString() } }));
+                setAlasanBebas('');
+                showToast('Potongan hari ini dibebaskan.', 'success');
+            };
+            const batalBebas = (tgl) => simpanHari(tgl, x => { const { bebas, ...r } = x; return r; });
+            const ubahOrangHari = (tgl, empId, jenis) => simpanHari(tgl, x => {
+                const tambah = new Set(safeArray(x.tambah).map(String)), keluar = new Set(safeArray(x.keluar).map(String));
+                const id = String(empId);
+                if (jenis === 'tambah') { tambah.add(id); keluar.delete(id); }
+                else if (jenis === 'keluar') { keluar.add(id); tambah.delete(id); }
+                else { tambah.delete(id); keluar.delete(id); }
+                return { ...x, tambah: [...tambah], keluar: [...keluar] };
+            });
+            const simpanAturan = (nonaktif = false) => {
+                if (!bolehAtur) return;
+                const mulai = String(form.mulai || '');
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(mulai)) { showToast('Tanggal mulai berlaku belum benar.', 'error'); return; }
+                const a = nonaktif ? { nonaktif: true } : tfNormAturan({ perOrang: form.perOrang, bonusPcs: form.bonusPcs, potPcs: form.potPcs, batasPot: form.batasPot, jamSetengah: form.jamSetengah, jamBarang: form.jamBarang, lemburIkut: form.lemburIkut });
+                if (!nonaktif && !(a.perOrang > 0)) { showToast('Target per orang harus lebih dari 0.', 'error'); return; }
+                const terkunci = [...direkap.keys()].filter(t => t >= mulai).sort();
+                if (terkunci.length && !window.confirm(`Sudah ada rekap gaji yang memuat target mulai ${fmtTglStruk(terkunci[0])}. Rekap itu tidak berubah, tapi tampilan harinya bisa berbeda. Lanjut?`)) return;
+                const baru = { id: genId('TF-'), mulai, dibuat: new Date().toISOString(), oleh: nama, ...(nonaktif ? { nonaktif: true } : { perOrang: a.perOrang, bonusPcs: a.bonusPcs, potPcs: a.potPcs, batasPot: a.batasPot, jamSetengah: a.jamSetengah, jamBarang: a.jamBarang, lemburIkut: a.lemburIkut }) };
+                setTemplates(prev => ({ ...prev, targetFinishingAturan: [...safeArray(prev && prev.targetFinishingAturan).filter(x => !(x && x.mulai === mulai)), baru] }));
+                showToast(nonaktif ? `Target finishing dinonaktifkan mulai ${fmtTglStruk(mulai)}.` : `Aturan target disimpan, berlaku mulai ${fmtTglStruk(mulai)}.`, 'success');
+            };
+            const ubahAnggota = (empId, jenis) => {
+                if (!bolehAtur) return;
+                setTemplates(prev => {
+                    const ag = (prev && prev.targetFinishingAnggota) || {};
+                    const tambah = new Set(safeArray(ag.tambah).map(String)), keluar = new Set(safeArray(ag.keluar).map(String));
+                    const id = String(empId);
+                    if (jenis === 'tambah') { tambah.add(id); keluar.delete(id); }
+                    else if (jenis === 'keluar') { keluar.add(id); tambah.delete(id); }
+                    return { ...prev, targetFinishingAnggota: { tambah: [...tambah], keluar: [...keluar] } };
+                });
+            };
+            // ===== Barang & kebutuhan orang (keadaan sekarang) =====
+            const barang = React.useMemo(() => {
+                const rows = ctx.prod.daftar.map(d => {
+                    const siap = Math.max(0, d.srcTotal - d.finTotal);
+                    const sisa = Math.max(0, d.totalOrder - d.finTotal);
+                    return { order: d.order, siap, proses: d.sumber === null ? 0 : d.proses, sisa };
+                }).filter(r => r.siap > 0 || r.proses > 0)
+                    .sort((a, b) => String(a.order.deadline || '9999').localeCompare(String(b.order.deadline || '9999')));
+                return { rows, siap: rows.reduce((s, r) => s + r.siap, 0), proses: rows.reduce((s, r) => s + r.proses, 0) };
+            }, [ctx]);
+            const perOrangRek = (aturanKini || tfNormAturan(aturanTerakhir || {})).perOrang || TF_BAWAAN.perOrang;
+            const jmlAnggota = ctx.anggota.length;
+            const perkiraanMasuk = pakaiPerkiraan ? Math.round(barang.proses * Math.max(0, Math.min(100, Number(persenMasuk) || 0)) / 100) : 0;
+            const totalRek = barang.siap + perkiraanMasuk;
+            const butuh = perOrangRek > 0 ? totalRek / perOrangRek : 0;
+            const rekomendasi = totalRek > 0 ? Math.min(Math.max(1, jmlAnggota), Math.ceil(butuh)) : 0;
+            const besok = tfGeserTgl(ctx.hariIni, 1);
+            const prioritas = barang.rows.filter(r => r.siap > 0)[0];
+            const teksWa = `*Rencana Finishing ${tfTglLabel(besok)}*\n📦 Barang siap di finishing: ${barang.siap} pcs${pakaiPerkiraan && perkiraanMasuk > 0 ? ` (+ perkiraan ${perkiraanMasuk} pcs dari tahap sebelumnya)` : ''}\n👥 Disarankan masuk: *${rekomendasi} orang*\n🎯 Target tim: ${rekomendasi * perOrangRek} pcs${totalRek < rekomendasi * perOrangRek ? ` (barang ${totalRek} pcs → selesaikan semua = aman dari potongan)` : ''}${prioritas ? `\n⏰ Prioritas: ${prioritas.order.id} ${prioritas.order.client || ''}${prioritas.order.deadline ? ` (deadline ${fmtTglStruk(prioritas.order.deadline)})` : ''}` : ''}`;
+            const salinWa = async () => { try { await navigator.clipboard.writeText(teksWa); showToast('Pesan disalin. Tempel di WhatsApp.', 'success'); } catch (e) { window.prompt('Salin pesan:', teksWa); } };
+            const hargaFinishing = React.useMemo(() => safeArray(orders).filter(isVisibleOrder).filter(o => o.status !== 'Terkirim' && getActiveProductionStageIds(o).includes('finishing') && getProductionUnitPrice(o, 'finishing') > 0), [orders]);
+            const subBtn = (k, label) => <button key={k} type="button" data-tf-sub={k} onClick={() => setSub(k)} className={`px-3 py-1.5 rounded-full text-xs font-bold border ${sub === k ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>{label}</button>;
+            const papan = (h) => {
+                const a = h.aturan;
+                const maks = Math.max(h.targetNormal * 1.4, h.selesai, h.tersedia, 1);
+                const pct = (v) => `${Math.min(100, v / maks * 100)}%`;
+                const kurangBonus = h.targetNormal + 1 - h.selesai;
+                return (
+                    <div data-tf-papan className="rounded-2xl border border-teal-200 bg-gradient-to-br from-teal-50 to-white p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <b className="text-teal-900">🎯 Tim Finishing · {tfTglLabel(h.tgl, true)}</b>
+                            {a && h.n > 0 && h.tersedia > 0 && (h.selesai > h.targetNormal
+                                ? <span className="rounded-full bg-green-100 text-green-800 px-2 py-0.5 text-[11px] font-black">🎉 Lebih {h.selesai - h.targetNormal} pcs → {tfRpTanda(h.per)}/orang</span>
+                                : <span data-tf-kurang className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[11px] font-black">Kurang {kurangBonus} pcs lagi → mulai bonus</span>)}
+                        </div>
+                        {!a ? <p className="text-sm text-slate-500 mt-2">Target finishing belum aktif. Atur di bagian Pengaturan.</p> : (
+                            <>
+                                <div className="flex flex-wrap items-end gap-2 mt-2">
+                                    <span data-tf-selesai className="text-4xl font-black text-slate-900 leading-none tabular-nums">{h.selesai}</span>
+                                    <span className="text-sm text-slate-500 pb-1">/ <b data-tf-target className="text-slate-800">{h.targetNormal}</b> pcs target · <b>{h.n}</b> orang masuk · barang tersedia <b data-tf-tersedia>{h.tersedia}</b></span>
+                                </div>
+                                <div className="relative h-3 bg-slate-200 rounded-full overflow-hidden mt-2">
+                                    <div className="absolute inset-y-0 left-0 bg-sky-200" style={{ width: pct(h.tersedia) }} />
+                                    <div className="absolute inset-y-0 left-0 bg-teal-600 rounded-full" style={{ width: pct(h.selesai) }} />
+                                    <div className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-slate-900" style={{ left: pct(h.targetNormal) }} />
+                                </div>
+                                <div className="text-xs text-slate-500 mt-1.5">Tiap 1 pcs di atas {h.targetNormal} = {formatRupiah(a.bonusPcs)} untuk tim (dibagi rata).{h.batasAman < h.targetNormal && h.n > 0 ? <> Barang hanya {h.tersedia} pcs → selesaikan semua = <b>aman dari potongan</b>.</> : null}{h.selesaiLembur > 0 ? <> · {h.selesaiLembur} pcs saat lembur tidak dihitung.</> : null}</div>
+                            </>
+                        )}
+                    </div>
+                );
+            };
+            const orangList = (h) => (
+                <div className="divide-y divide-slate-100">
+                    {h.orang.filter(o => o.st !== 'tidak' || !o.bantu).map(o => {
+                        const rk = (direkap.get(h.tgl) || new Map()).get(o.id);
+                        return (
+                            <div key={o.id} data-tf-orang={o.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm">
+                                <div className="min-w-0"><b>{o.nama}</b>{o.bantu && <span className="ml-1 text-[11px] text-amber-700">(bantu)</span>}<div className="text-[11px] text-slate-500">{o.jamMasuk ? `Masuk ${o.jamMasuk}${o.jamPulang ? ` · Pulang ${o.jamPulang}` : ''}${o.menit ? ` · ${(o.menit / 60).toFixed(1).replace('.', ',')} jam` : ''}` : o.sumber === 'manual' ? 'gaji harian manual' : o.tambah ? 'ditambahkan admin' : '—'}</div></div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {o.keluar ? <span className="rounded-full bg-slate-100 text-slate-600 px-2 py-0.5 text-[11px] font-black">Dikeluarkan hari ini</span> : <TfPill st={o.st} peta={TF_HADIR} />}
+                                    {o.ikut && h.final && h.per !== 0 && <span className={`text-xs font-black ${h.per > 0 ? 'text-green-700' : 'text-red-700'}`}>{tfRpTanda(h.per)}</span>}
+                                    {rk && <span data-tf-terkunci title={`Rekap ${rk.rekap.id}`} className={`rounded-full px-2 py-0.5 text-[11px] font-black ${rk.log.per !== (o.ikut ? h.per : 0) ? 'bg-red-100 text-red-800' : 'bg-violet-100 text-violet-800'}`}>🔒 direkap {tfRpTanda(rk.log.per)}{rk.log.per !== (o.ikut ? h.per : 0) ? ` · sekarang ${tfRpTanda(o.ikut ? h.per : 0)}` : ''}</span>}
+                                    {bolehAtur && (o.tambah || o.keluar
+                                        ? <button type="button" onClick={() => ubahOrangHari(h.tgl, o.id, 'reset')} className="text-[11px] font-bold text-slate-600 underline">batalkan</button>
+                                        : o.ikut ? <button type="button" data-tf-keluarkan={o.id} onClick={() => ubahOrangHari(h.tgl, o.id, 'keluar')} className="text-[11px] font-bold text-slate-500 underline">keluarkan hari ini</button>
+                                        : (o.st === 'lupa' || o.st === 'tidak') ? <button type="button" data-tf-anggap={o.id} onClick={() => ubahOrangHari(h.tgl, o.id, 'tambah')} className="text-[11px] font-bold text-teal-700 underline">anggap masuk</button> : null)}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            );
+            const rincian = (h) => (
+                <div data-tf-rincian={h.tgl} className="grid gap-3 md:grid-cols-2 bg-slate-50 rounded-xl p-3 mt-1">
+                    <div>
+                        <div className="text-[11px] font-black uppercase tracking-wide text-slate-500 mb-1">Yang masuk (Absensi Finger)</div>
+                        {orangList(h)}
+                        {bolehAtur && (
+                            <div className="flex flex-wrap gap-2 mt-2">
+                                <select value={pilihTambah} onChange={e => setPilihTambah(e.target.value)} className="p-1.5 border rounded-lg text-xs bg-white">
+                                    <option value="">+ Tambah yang ikut bantu / tanpa finger…</option>
+                                    {ctx.semuaKaryawan.filter(e => !h.orang.some(o => o.id === String(e.id))).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                                </select>
+                                <button type="button" disabled={!pilihTambah} onClick={() => { ubahOrangHari(h.tgl, pilihTambah, 'tambah'); setPilihTambah(''); }} className={`px-3 py-1.5 rounded-lg text-xs font-bold text-white ${pilihTambah ? 'bg-teal-600 hover:bg-teal-700' : 'bg-slate-300'}`}>Tambah</button>
+                            </div>
+                        )}
+                    </div>
+                    <div className="space-y-3">
+                        <div>
+                            <div className="text-[11px] font-black uppercase tracking-wide text-slate-500 mb-1">Selesai (setor Finishing) per order</div>
+                            {h.perOrder.length === 0 ? <div className="text-xs text-slate-500">Belum ada setor finishing.</div> : h.perOrder.map(x => (
+                                <div key={x.order.id} className="flex justify-between gap-2 text-xs py-0.5"><span className="min-w-0 truncate">{x.order.id} · {x.order.client || '-'}</span><b className="tabular-nums whitespace-nowrap">{x.siang} pcs{x.lembur > 0 ? <span className="font-normal text-slate-500"> (+{x.lembur} lembur)</span> : null}</b></div>
+                            ))}
+                        </div>
+                        <div>
+                            <div className="text-[11px] font-black uppercase tracking-wide text-slate-500 mb-1">Barang tersedia hari itu ({h.tersedia} pcs)</div>
+                            {h.tersediaRinci.slice(0, 8).map(x => <div key={x.order.id} className="flex justify-between gap-2 text-xs py-0.5"><span className="min-w-0 truncate">{x.order.id} · {x.order.client || '-'}</span><b className="tabular-nums">{x.ada}</b></div>)}
+                            <div className="text-[11px] text-slate-500 mt-0.5">sisa di finishing pagi + setor tahap sebelumnya s.d. jam {h.aturan ? h.aturan.jamBarang : TF_BAWAAN.jamBarang}</div>
+                        </div>
+                        {bolehAtur && h.aturan && (h.bebas ? (
+                            <div className="text-xs bg-white border border-slate-200 rounded-lg p-2">🛡 Potongan dibebaskan: <b>{h.bebas.alasan}</b> <span className="text-slate-500">({h.bebas.oleh || '-'})</span> <button type="button" data-tf-batal-bebas onClick={() => batalBebas(h.tgl)} className="ml-1 font-bold text-red-700 underline">batalkan</button></div>
+                        ) : (
+                            <div className="flex flex-wrap gap-2">
+                                <input value={alasanBebas} onChange={e => setAlasanBebas(e.target.value)} data-tf-alasan placeholder="Alasan bebas potongan (listrik padam, mesin rusak…)" className="flex-1 min-w-0 p-1.5 border rounded-lg text-xs" />
+                                <button type="button" data-tf-bebaskan onClick={() => bebaskan(h.tgl)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300 hover:bg-slate-100">🛡 Bebaskan potongan</button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+            return (
+                <div className="space-y-4" data-tf-tab>
+                    <div className="flex flex-wrap gap-2">{subBtn('hariini', 'Hari Ini')}{subBtn('hari', 'Rekap per Hari')}{subBtn('barang', '📦 Barang & Kebutuhan Orang')}{subBtn('atur', 'Pengaturan')}</div>
+                    {!aturanKini && sub !== 'atur' && (
+                        <div className="rounded-xl border border-amber-300 bg-amber-50 text-amber-900 text-sm px-4 py-3">Target finishing {tfMulaiPertama(templates) ? 'tidak aktif hari ini' : 'belum diaktifkan'}. {bolehAtur ? <button type="button" onClick={() => setSub('atur')} className="font-bold underline">Atur di Pengaturan ›</button> : 'Hubungi admin.'}</div>
+                    )}
+                    {hargaFinishing.length > 0 && bolehAtur && (
+                        <div data-tf-harga-warn className="rounded-xl border border-red-200 bg-red-50 text-red-900 text-xs px-4 py-2.5">⚠️ {hargaFinishing.length} order punya <b>harga Finishing per pcs</b> ({hargaFinishing.slice(0, 3).map(o => o.id).join(', ')}{hargaFinishing.length > 3 ? ', …' : ''}). Bila tim finishing digaji harian, kosongkan harga Finishing di Edit Order supaya nama pencatat setor tidak ikut dapat upah borongan.</div>
+                    )}
+
+                    {sub === 'hariini' && (
+                        <div className="grid gap-4 lg:grid-cols-2">
+                            {papan(hariIni)}
+                            <Card>
+                                <div className="text-[11px] font-black uppercase tracking-wide text-slate-500 mb-1">Tim hari ini</div>
+                                {orangList(hariIni)}
+                                {hariIni.berjalan && <div className="text-[11px] text-slate-500 mt-2">Hari ini belum final: dihitung dari yang sudah scan masuk. Bonus/potongan dihitung setelah semua scan pulang.</div>}
+                            </Card>
+                        </div>
+                    )}
+
+                    {sub === 'hari' && (
+                        <div className="space-y-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <input type="month" value={bulan} onChange={e => { setBulan(e.target.value || toLocalMonthStr()); setBukaTgl(null); }} className="p-2 border rounded-lg text-sm" />
+                                <span className="text-xs text-slate-500">Klik tanggal untuk melihat siapa yang masuk, setor per order, dan membebaskan potongan.</span>
+                            </div>
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                <Card><div className="text-xs font-bold text-slate-500">Bonus tim</div><div data-tf-total-bonus className="text-xl font-black text-green-700">{formatRupiah(ringkasBulan.bonus)}</div><div className="text-[11px] text-slate-500">{ringkasBulan.hariBonus} hari</div></Card>
+                                <Card><div className="text-xs font-bold text-slate-500">Potongan tim</div><div data-tf-total-pot className="text-xl font-black text-red-700">{ringkasBulan.pot ? `−${formatRupiah(-ringkasBulan.pot)}` : 'Rp 0'}</div><div className="text-[11px] text-slate-500">{ringkasBulan.hariPot} hari</div></Card>
+                                <Card><div className="text-xs font-bold text-slate-500">Bersih</div><div className="text-xl font-black">{tfRpTanda(ringkasBulan.bonus + ringkasBulan.pot)}</div></Card>
+                                <Card><div className="text-xs font-bold text-slate-500">Hari dibebaskan</div><div className="text-xl font-black">{ringkasBulan.bebas}</div></Card>
+                            </div>
+                            <Card className="p-0">
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-sm min-w-[760px]">
+                                        <thead className="bg-slate-50 text-slate-500 text-xs"><tr><th className="p-2 text-left">Tanggal</th><th className="p-2 text-left">Masuk penuh</th><th className="p-2 text-right">Target</th><th className="p-2 text-right">Tersedia</th><th className="p-2 text-right">Selesai</th><th className="p-2 text-left">Hasil</th><th className="p-2 text-right">Per orang</th></tr></thead>
+                                        <tbody>
+                                            {hariBulan.map(h => (
+                                                <React.Fragment key={h.tgl}>
+                                                    <tr data-tf-hari={h.tgl} onClick={() => setBukaTgl(bukaTgl === h.tgl ? null : h.tgl)} className={`border-t cursor-pointer hover:bg-slate-50 ${bukaTgl === h.tgl ? 'bg-teal-50' : ''}`}>
+                                                        <td className="p-2 whitespace-nowrap font-bold">{bukaTgl === h.tgl ? '▾' : '▸'} {tfTglLabel(h.tgl)}</td>
+                                                        <td className="p-2 text-xs"><b>{h.n}</b> org{h.n ? ` · ${h.orang.filter(o => o.ikut).map(o => o.nama).join(', ')}` : ''}</td>
+                                                        <td className="p-2 text-right tabular-nums">{h.aturan ? h.targetNormal : '-'}</td>
+                                                        <td className="p-2 text-right tabular-nums">{h.tersedia}</td>
+                                                        <td className="p-2 text-right tabular-nums font-black">{h.selesai}{h.selesaiLembur ? <span className="block text-[10px] font-normal text-slate-500">+{h.selesaiLembur} lembur</span> : null}</td>
+                                                        <td className="p-2">{h.final || !h.aturan ? <TfPill st={h.status} /> : <span className="inline-block rounded-full px-2 py-0.5 text-[11px] font-black bg-amber-100 text-amber-800">Berjalan</span>}{h.bebas && h.status !== 'bebas' ? <span className="ml-1 text-[11px]">🛡</span> : null}</td>
+                                                        <td data-tf-per={h.tgl} className={`p-2 text-right tabular-nums font-black ${h.per > 0 ? 'text-green-700' : h.per < 0 ? 'text-red-700' : 'text-slate-400'}`}>{h.final ? tfRpTanda(h.per) : '-'}</td>
+                                                    </tr>
+                                                    {bukaTgl === h.tgl && <tr><td colSpan="7" className="p-2">{rincian(h)}</td></tr>}
+                                                </React.Fragment>
+                                            ))}
+                                            {hariBulan.length === 0 && <tr><td colSpan="7" className="p-6 text-center text-slate-500 italic">Belum ada hari di bulan ini.</td></tr>}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </Card>
+                        </div>
+                    )}
+
+                    {sub === 'barang' && (
+                        <div className="space-y-3">
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                                <Card><div className="text-[11px] font-black uppercase text-slate-500">Siap di finishing</div><div data-tf-siap className="text-2xl font-black">{barang.siap} pcs</div><div className="text-[11px] text-slate-500">sudah disetor tahap sebelumnya, belum selesai finishing</div></Card>
+                                <Card><div className="text-[11px] font-black uppercase text-slate-500">Masih di tahap sebelumnya</div><div data-tf-proses className="text-2xl font-black">{barang.proses} pcs</div><div className="text-[11px] text-slate-500">sedang dikerjakan (Jahit / Kancing), menyusul</div></Card>
+                                <Card><div className="text-[11px] font-black uppercase text-slate-500">Anggota tim</div><div className="text-2xl font-black">{jmlAnggota} orang</div><div className="text-[11px] text-slate-500 truncate">{ctx.anggota.map(e => e.name).join(', ') || '-'}</div></Card>
+                                <Card className="border-2 border-teal-500 bg-teal-50"><div className="text-[11px] font-black uppercase text-teal-800">Rekomendasi masuk besok</div><div data-tf-rekomendasi className="text-2xl font-black text-teal-700">{rekomendasi} orang</div><div className="text-[11px] text-slate-600">{totalRek} pcs ÷ {perOrangRek} pcs/orang{Math.ceil(butuh) > jmlAnggota && jmlAnggota > 0 ? ' · melebihi anggota tim' : ''}</div></Card>
+                            </div>
+                            <div className="grid gap-3 lg:grid-cols-3">
+                                <Card className="lg:col-span-2 p-0">
+                                    <div className="px-4 pt-3 text-[11px] font-black uppercase tracking-wide text-slate-500">Rincian per order (urut deadline)</div>
+                                    <div className="overflow-x-auto"><table className="w-full text-sm min-w-[520px]">
+                                        <thead className="text-xs text-slate-500"><tr><th className="p-2 text-left">Order</th><th className="p-2 text-left">Deadline</th><th className="p-2 text-right">Siap finishing</th><th className="p-2 text-right">Tahap sebelumnya</th><th className="p-2 text-right">Sisa order</th></tr></thead>
+                                        <tbody>
+                                            {(semuaBarang ? barang.rows : barang.rows.slice(0, 25)).map(r => { const sh = sisaHariKe(r.order.deadline); return (
+                                                <tr key={r.order.id} data-tf-barang-order={r.order.id} className="border-t">
+                                                    <td className="p-2"><b>{r.order.id}</b><div className="text-[11px] text-slate-500">{r.order.client || '-'} · {r.order.type || '-'}</div></td>
+                                                    <td className="p-2 whitespace-nowrap">{r.order.deadline ? <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-black ${sh <= 1 ? 'bg-red-100 text-red-800' : sh <= 3 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>{fmtTglStruk(r.order.deadline)}</span> : '-'}{Number.isFinite(sh) ? <div className="text-[10px] text-slate-500">{sh < 0 ? `lewat ${-sh} hari` : sh === 0 ? 'hari ini' : sh === 1 ? 'besok' : `${sh} hari lagi`}</div> : null}</td>
+                                                    <td className="p-2 text-right font-black tabular-nums">{r.siap || '-'}</td>
+                                                    <td className="p-2 text-right tabular-nums">{r.proses || '-'}</td>
+                                                    <td className="p-2 text-right tabular-nums">{r.sisa}</td>
+                                                </tr>
+                                            ); })}
+                                            {barang.rows.length === 0 && <tr><td colSpan="5" className="p-6 text-center text-slate-500 italic">Tidak ada barang menunggu finishing.</td></tr>}
+                                            {!semuaBarang && barang.rows.length > 25 && <tr><td colSpan="5" className="p-2 text-center"><button type="button" data-tf-barang-semua onClick={() => setSemuaBarang(true)} className="text-xs font-bold text-teal-700 underline">Tampilkan semua ({barang.rows.length} order)</button></td></tr>}
+                                        </tbody>
+                                    </table></div>
+                                </Card>
+                                <Card>
+                                    <div className="text-[11px] font-black uppercase tracking-wide text-slate-500 mb-2">Hitungan rekomendasi</div>
+                                    <div className="text-sm space-y-1">
+                                        <div className="flex justify-between"><span>Barang siap</span><b>{barang.siap} pcs</b></div>
+                                        {pakaiPerkiraan && <div className="flex justify-between"><span>Perkiraan masuk ({persenMasuk || 0}%)</span><b>+{perkiraanMasuk} pcs</b></div>}
+                                        <div className="flex justify-between"><span>÷ target {perOrangRek} pcs/orang</span><b>{butuh.toLocaleString('id-ID', { maximumFractionDigits: 1 })} → {rekomendasi} orang</b></div>
+                                        {rekomendasi > 1 && totalRek > (rekomendasi - 1) * perOrangRek && <div className="text-xs text-slate-500">Alternatif <b>{rekomendasi - 1} orang</b>: target {(rekomendasi - 1) * perOrangRek} pcs → bila semua barang selesai, lebih {totalRek - (rekomendasi - 1) * perOrangRek} pcs = peluang bonus (lebih berat).</div>}
+                                    </div>
+                                    <label className="flex items-start gap-2 text-xs mt-3"><input type="checkbox" checked={pakaiPerkiraan} onChange={e => setPakaiPerkiraan(e.target.checked)} className="mt-0.5" /> <span>Ikut hitung perkiraan barang masuk dari tahap sebelumnya: <input type="number" min="0" max="100" value={persenMasuk} onChange={e => setPersenMasuk(e.target.value)} className="w-14 p-1 border rounded text-right" />%</span></label>
+                                    <div className="mt-3 bg-green-50 border border-green-200 rounded-lg p-2 text-xs whitespace-pre-line" data-tf-wa>{teksWa}</div>
+                                    <button type="button" onClick={salinWa} className="mt-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-green-600 hover:bg-green-700 text-white">📋 Salin pesan WA</button>
+                                    <div className="text-[11px] text-slate-500 mt-2">Saran saja — tidak mengubah absensi atau gaji.</div>
+                                </Card>
+                            </div>
+                        </div>
+                    )}
+
+                    {sub === 'atur' && (
+                        <div className="grid gap-4 lg:grid-cols-2">
+                            <Card>
+                                <h3 className="font-black text-slate-800 mb-1">Aturan target</h3>
+                                <p className="text-xs text-slate-500 mb-3">Perubahan berlaku mulai tanggal yang dipilih; hari sebelumnya tetap memakai aturan lama. Bonus & potongan dibagi rata ke yang masuk penuh.</p>
+                                {[
+                                    ['perOrang', 'Target per orang masuk', 'pcs'], ['bonusPcs', 'Bonus tiap 1 pcs lebih', 'Rp'], ['potPcs', 'Potongan tiap 1 pcs kurang', 'Rp'],
+                                    ['batasPot', 'Batas potongan per orang per hari (0 = tanpa batas)', 'Rp'], ['jamSetengah', 'Kerja kurang dari … jam = setengah hari (tidak ikut)', 'jam']
+                                ].map(([k, label, sat]) => (
+                                    <label key={k} className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b border-dashed border-slate-200 text-sm">
+                                        <span className="font-bold text-slate-700">{label}</span>
+                                        <span className="flex items-center gap-1">{sat === 'Rp' && <span className="text-xs text-slate-500">Rp</span>}<input data-tf-atur={k} type="number" min="0" disabled={!bolehAtur} value={form[k]} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} className="w-24 p-1.5 border rounded-lg text-right" />{sat !== 'Rp' && <span className="text-xs text-slate-500">{sat}</span>}</span>
+                                    </label>
+                                ))}
+                                <label className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b border-dashed border-slate-200 text-sm">
+                                    <span className="font-bold text-slate-700">Barang dari tahap sebelumnya yang masuk setelah jam ini dihitung untuk besok</span>
+                                    <input data-tf-atur="jamBarang" type="time" disabled={!bolehAtur} value={form.jamBarang} onChange={e => setForm(f => ({ ...f, jamBarang: e.target.value }))} className="p-1.5 border rounded-lg" />
+                                </label>
+                                <label className="flex items-start gap-2 py-2 border-b border-dashed border-slate-200 text-sm">
+                                    <input data-tf-atur="lemburIkut" type="checkbox" disabled={!bolehAtur} checked={!!form.lemburIkut} onChange={e => setForm(f => ({ ...f, lemburIkut: e.target.checked }))} className="mt-1" />
+                                    <span><b className="text-slate-700">Setor saat lembur ikut target</b><span className="block text-xs text-slate-500">Bawaan: tidak (setor sesudah jam mulai lembur {templates?.absensiLemburMulai || '18:00'} sudah dibayar lembur).</span></span>
+                                </label>
+                                <label className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                                    <span className="font-bold text-slate-700">Berlaku mulai</span>
+                                    <input data-tf-atur="mulai" type="date" disabled={!bolehAtur} value={form.mulai} onChange={e => setForm(f => ({ ...f, mulai: e.target.value }))} className="p-1.5 border rounded-lg" />
+                                </label>
+                                {bolehAtur && <div className="flex flex-wrap gap-2 mt-2">
+                                    <button type="button" data-tf-simpan onClick={() => simpanAturan(false)} className="px-4 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm">{aturanKini ? 'Simpan perubahan' : 'Aktifkan target'}</button>
+                                    {aturanKini && <button type="button" data-tf-nonaktif onClick={() => simpanAturan(true)} className="px-4 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold text-sm">Nonaktifkan mulai tanggal ini</button>}
+                                </div>}
+                                {tfAturanList(templates).length > 0 && (
+                                    <div className="mt-4">
+                                        <div className="text-[11px] font-black uppercase tracking-wide text-slate-500 mb-1">Riwayat aturan</div>
+                                        {tfAturanList(templates).slice().reverse().map(a => (
+                                            <div key={a.id || a.mulai} className="text-xs py-1 border-b border-slate-100">{fmtTglStruk(a.mulai)} · {a.nonaktif ? <b>dinonaktifkan</b> : <>{a.perOrang} pcs/org · +{formatRupiah(a.bonusPcs)} / −{formatRupiah(a.potPcs)} per pcs · batas {formatRupiah(a.batasPot)} · &lt;{a.jamSetengah} jam · barang s.d. {a.jamBarang}{a.lemburIkut ? ' · lembur ikut' : ''}</>}<span className="text-slate-400"> · {a.oleh || '-'}</span></div>
+                                        ))}
+                                    </div>
+                                )}
+                            </Card>
+                            <Card>
+                                <h3 className="font-black text-slate-800 mb-1">Anggota tim finishing</h3>
+                                <p className="text-xs text-slate-500 mb-2">Otomatis karyawan divisi Finishing (status aktif). Bisa ditambah karyawan lain yang rutin bantu, atau dikeluarkan.</p>
+                                {safeArray(employees).filter(isVisibleRecord).filter(e => getEmployeeDivisions(e).includes('Finishing') || safeArray(templates?.targetFinishingAnggota?.tambah).map(String).includes(String(e.id))).map(e => {
+                                    const ikut = ctx.anggota.some(x => String(x.id) === String(e.id));
+                                    return (
+                                        <div key={e.id} data-tf-anggota={e.id} className="flex items-center justify-between gap-2 py-1.5 border-b border-slate-100 text-sm">
+                                            <span><b>{e.name}</b> <span className="text-[11px] text-slate-500">{getEmployeeDivisions(e).join(', ')}{e.fingerPin ? ` · PIN ${e.fingerPin}` : ' · tanpa finger'}{String(e.status || '').toLowerCase() === 'nonaktif' ? ' · nonaktif' : ''}</span></span>
+                                            {bolehAtur ? <button type="button" onClick={() => ubahAnggota(e.id, ikut ? 'keluar' : 'tambah')} className={`px-2 py-1 rounded-lg text-xs font-bold border ${ikut ? 'bg-green-50 border-green-300 text-green-800' : 'bg-white border-slate-300 text-slate-500'}`}>{ikut ? '✓ Anggota' : 'Bukan anggota'}</button> : <span className="text-xs">{ikut ? '✓' : '-'}</span>}
+                                        </div>
+                                    );
+                                })}
+                                {bolehAtur && (
+                                    <select value="" onChange={e => { if (e.target.value) ubahAnggota(e.target.value, 'tambah'); }} className="mt-2 w-full p-2 border rounded-lg text-sm text-slate-600 bg-white">
+                                        <option value="">+ Tambah anggota dari divisi lain…</option>
+                                        {safeArray(employees).filter(isVisibleRecord).filter(e => !ctx.anggota.some(x => String(x.id) === String(e.id)) && !getEmployeeDivisions(e).includes('Finishing')).map(e => <option key={e.id} value={e.id}>{e.name} · {getEmployeeDivisions(e).join(', ')}</option>)}
+                                    </select>
+                                )}
+                                <div className="mt-4 text-xs text-slate-600 bg-slate-50 rounded-lg p-3 space-y-1">
+                                    <div>• <b>Masuk penuh</b> = scan masuk & pulang, kerja ≥ batas jam setengah hari.</div>
+                                    <div>• <b>Selesai</b> = setor tahap Finishing hari itu (semua order). Nama pencatat tidak berpengaruh.</div>
+                                    <div>• <b>Bonus</b> bila selesai &gt; target normal. <b>Potongan</b> hanya bila selesai &lt; yang lebih kecil dari target & barang tersedia.</div>
+                                    <div>• Masuk ke Rekap Gaji (gaji kotor) → Buku Kas saat dibayar → Laporan Keuangan (beban gaji). Tidak masuk Biaya/HPP order.</div>
+                                </div>
+                            </Card>
+                        </div>
+                    )}
+                </div>
+            );
+        }, tfPropsSama);
+        const LaporanView = ({ orders, setOrders, employees, setEmployees, rekapKinerja, setRekapKinerja, invoices = [], setInvoices, showToast, templates, setTemplates = null, absensiRawLogs = [], absensiEdits = [], danaOperasional = [], purchaseNotes = [], expenses = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, absensiRawSync = 'idle', onRetryAbsensiRaw = null, bukaRekapDana = null }) => {
             const [modalData, setModalData] = useState(null);
             const [deleteRekapConfirmId, setDeleteRekapConfirmId] = useState(null);
             const [restoreRekapConfirmId, setRestoreRekapConfirmId] = useState(null);
@@ -22648,6 +23352,16 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 }
                 const flatBHInvoices = Object.values(bhInvoicesByMonth).flat();
                 const hasBHData = flatBHInvoices.length > 0;
+                // Target tim finishing: hari final yang belum direkap (hanya untuk anggota tim / yang pernah ditambahkan ke tim)
+                let targetDays = [];
+                if (emp && tfMulaiPertama(templates)) {
+                    const hariSet = (templates && templates.targetFinishingHari) || {};
+                    const relevan = tfAnggotaTim(employees, templates).some(e => String(e.id) === String(empId))
+                        || Object.values(hariSet).some(x => safeArray(x && x.tambah).map(String).includes(String(empId)));
+                    if (relevan) {
+                        try { targetDays = tfHariBelumDirekap(tfSiapkan({ orders, employees, templates, absensiRawLogs, absensiEdits }), empId, rekapKinerja); } catch (e) { console.error('[target finishing]', e); targetDays = []; }
+                    }
+                }
                 // Rekap ulang sesudah "Edit Rekap": pakai lagi tanggal rekap yang dikembalikan (bila belum diganti rekap baru)
                 const tglDariEdit = (() => {
                     const milikEmp = safeArray(rekapKinerja).filter(r => r && String(r.empId) === String(empId));
@@ -22657,7 +23371,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     const sudahDiganti = milikEmp.some(r => isVisibleRecord(r) && String(waktuRekapDibuat(r)) > String(dikembalikan.deletedAt || ''));
                     return sudahDiganti || dikembalikan.dateProcessed > toLocalDateStr() ? '' : dikembalikan.dateProcessed;
                 })();
-                setModalData({ empId, tglDariEdit, allItems: items || [], selectedKeys, selectedDailyKeys, selectedOvertimeKeys, selectedMarketingKeys, autoPreviewLogs: previewLogs, absensiWarnings: warnings, bagiHasilDireksiAmount: 0, bagiHasilDireksiSelected: hasBHData && bagiHasilDireksiSelectedKeys.size > 0, bagiHasilDireksiSelectedKeys, bagiHasilDireksiMonth: '', bagiHasilDireksiMonths: [], bagiHasilDireksiInvoicesByMonth: bhInvoicesByMonth, bagiHasilDireksiInvoices: flatBHInvoices, totalInvoiceBulan: flatBHInvoices.reduce((s, inv) => s + getInvoiceTotals(inv).total, 0) });
+                setModalData({ empId, tglDariEdit, targetDays, selectedTargetKeys: new Set(targetDays.map(d => d.tgl)), allItems: items || [], selectedKeys, selectedDailyKeys, selectedOvertimeKeys, selectedMarketingKeys, autoPreviewLogs: previewLogs, absensiWarnings: warnings, bagiHasilDireksiAmount: 0, bagiHasilDireksiSelected: hasBHData && bagiHasilDireksiSelectedKeys.size > 0, bagiHasilDireksiSelectedKeys, bagiHasilDireksiMonth: '', bagiHasilDireksiMonths: [], bagiHasilDireksiInvoicesByMonth: bhInvoicesByMonth, bagiHasilDireksiInvoices: flatBHInvoices, totalInvoiceBulan: flatBHInvoices.reduce((s, inv) => s + getInvoiceTotals(inv).total, 0) });
                 setSelectedItemKeys(new Set());
                 // Kasbon dari lebih bayar komisi otomatis diisikan sebagai potongan (masih bisa diubah)
                 const kasbonLebih = getEmployeeCashAdvances(emp).filter(isKasbonLebihBayar).filter(k => getCashAdvanceRemaining(k) > 0);
@@ -22769,7 +23483,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const hasAnyOvertimeSelected = (modalData?.selectedOvertimeKeys?.size || 0) > 0;
                 const hasAnyMarketingSelected = (modalData?.selectedMarketingKeys?.size || 0) > 0;
                 const hasAnyBagiHasilDireksi = modalBagiHasilDireksiAmount > 0;
-                if (selectedItems.length === 0 && !hasAnyDailySelected && !hasAnyOvertimeSelected && !hasAnyMarketingSelected && !hasAnyBagiHasilDireksi) {
+                const targetDipilih = safeArray(modalData?.targetDays).filter(d => modalData?.selectedTargetKeys?.has(d.tgl));
+                if (selectedItems.length === 0 && !hasAnyDailySelected && !hasAnyOvertimeSelected && !hasAnyMarketingSelected && !hasAnyBagiHasilDireksi && targetDipilih.length === 0) {
                     showToast("Pilih minimal 1 item untuk direkap.", "error");
                     setIsRekapProcessing(false);
                     return;
@@ -22799,7 +23514,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const marketingAlreadyReported = (modalData.selectedMarketingKeys?.size || 0) > 0 && safeArray(safeInvoicesForReport).filter(isVisibleRecord).some(inv => {
                     return modalData.selectedMarketingKeys?.has(String(inv.id)) && inv.commissionRekapId && String(inv.commissionRekapId).trim() !== '';
                 });
-                if (alreadyReported || manualAlreadyReported || dailyAlreadyReported || marketingAlreadyReported) {
+                // Guard tambahan: hari target finishing yang sudah masuk rekap lain
+                const targetSudah = tfSudahDirekap(rekapKinerja, modalData.empId);
+                const targetAlreadyReported = targetDipilih.some(d => targetSudah.has(d.tgl));
+                if (alreadyReported || manualAlreadyReported || dailyAlreadyReported || marketingAlreadyReported || targetAlreadyReported) {
                     showToast("Beberapa item sudah pernah direkap. Tutup modal dan coba lagi.", "error");
                     setIsRekapProcessing(false);
                     return;
@@ -22869,7 +23587,14 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const selectedBHMonths = Object.entries(modalData?.bagiHasilDireksiInvoicesByMonth || {})
                     .filter(([, invs]) => invs.some(inv => (modalData?.bagiHasilDireksiSelectedKeys || new Set()).has(String(inv.id))))
                     .map(([m]) => m).sort();
-                const grossSalary = selectedWage + dailySalary + overtimeSalary + marketingCommission + bonusSal + bagiHasilDireksiAmt;
+                const targetBonus = targetDipilih.filter(d => d.per > 0).reduce((t, d) => t + d.per, 0);
+                const targetPotongan = targetDipilih.filter(d => d.per < 0).reduce((t, d) => t - d.per, 0);
+                const grossSalary = selectedWage + dailySalary + overtimeSalary + marketingCommission + bonusSal + bagiHasilDireksiAmt + targetBonus - targetPotongan;
+                if (grossSalary < 0) {
+                    showToast(`Potongan target finishing (${formatRupiah(targetPotongan)}) lebih besar dari pendapatan yang direkap. Centang gaji harian juga, atau lepas sebagian hari potongan.`, "error");
+                    setIsRekapProcessing(false);
+                    return;
+                }
                 if (grossSalary === 0 && !window.confirm(`Rekap ini bernilai Rp 0 untuk ${empForRekap.name}. Tetap simpan?`)) {
                     setIsRekapProcessing(false);
                     return;
@@ -22914,6 +23639,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     ...(bagiHasilDireksiAmt > 0 ? { bagiHasilDireksiInvoiceIds: Object.values(modalData?.bagiHasilDireksiInvoicesByMonth || {}).flat().filter(inv => (modalData?.bagiHasilDireksiSelectedKeys || new Set()).has(String(inv.id))).map(inv => String(inv.id)) } : {}),
                     bonusSalary: bonusSal,
                     bonusNote: bonusNote || '',
+                    ...(targetDipilih.length ? { targetFinishingLogs: targetDipilih.map(d => ({ ...d })), targetBonus, targetPotongan } : {}),
                     cashAdvanceDeduction: deduction,
                     cashAdvanceDeductionNote: cashAdvanceDeductionNote || '',
                     netSalary,
@@ -23039,6 +23765,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 if (commission  > 0) incomeLines.push(`• Komisi marketing: *${rpWa(commission)}*`);
                 { const adjWa = getRekapKomisiPenyesuaian(rekap).reduce((t, p) => t + safeMoney(p.total), 0); if (Math.round(adjWa) !== 0) incomeLines.push(`   (termasuk penyesuaian komisi ${adjWa > 0 ? '+' : '−'}${rpWa(Math.abs(Math.round(adjWa)))})`); }
                 if (bonusSal    > 0) incomeLines.push(`• Apresiasi kinerja${rekap.bonusNote ? ` (${rekap.bonusNote})` : ''}: *${rpWa(bonusSal)}*`);
+                { const tf = tfRincianRekap(rekap);
+                  if (tf.bonus > 0) incomeLines.push(`• 🎯 Bonus target tim finishing: *${rpWa(tf.bonus)}*`);
+                  if (tf.potongan > 0) incomeLines.push(`• 🎯 Potongan target tim finishing: *−${rpWa(tf.potongan)}*`);
+                  if (tf.logs.length) incomeLines.push(...tf.logs.map(l => `   ${tglWa(l.tgl)}: ${l.selesai}/${l.targetNormal} pcs → ${l.per > 0 ? '+' : '−'}${rpWa(Math.abs(l.per))}`)); }
                 const jmlKomponen = incomeLines.filter(l => l.startsWith('•')).length;
 
                 const incomeSection = jmlKomponen > 1
@@ -23517,11 +24247,17 @@ ${getRekapShareLink(rekap)}
                     .filter(inv => selKeys.has(String(inv.id)))
                     .reduce((sum, inv) => sum + Math.round(getInvoiceTotals(inv).productionTotal * bhNilai / 100), 0);
             })();
-            const modalPrintableGross = modalSelectedWage + modalDailySalary + modalOvertimeSalary + modalMarketingCommission + modalBonusSalary + modalBagiHasilDireksiAmount;
+            const modalHarianSaja = !!modalEmployee && !getEmployeeSalaryTypes(modalEmployee).includes('Produksi');
+            const modalSetorTanpaUpah = modalHarianSaja ? safeArray(modalData?.allItems).filter(item => !item.isManual && !(Math.round(item.wageTotal) > 0)) : [];
+            const modalTargetDays = safeArray(modalData?.targetDays);
+            const modalTargetDipilih = modalTargetDays.filter(d => modalData?.selectedTargetKeys?.has(d.tgl));
+            const modalTargetBonus = modalTargetDipilih.filter(d => d.per > 0).reduce((t, d) => t + d.per, 0);
+            const modalTargetPotongan = modalTargetDipilih.filter(d => d.per < 0).reduce((t, d) => t - d.per, 0);
+            const modalPrintableGross = modalSelectedWage + modalDailySalary + modalOvertimeSalary + modalMarketingCommission + modalBonusSalary + modalBagiHasilDireksiAmount + modalTargetBonus - modalTargetPotongan;
             const modalGrossSalary = modalPrintableGross;
             const modalDeduction = Math.min(safeMoney(cashAdvanceDeduction), modalGrossSalary, modalCashAdvanceSummary.remaining);
             const modalHasPrintableIncome = modalPrintableGross > 0;
-            const modalHasAnySelected = modalSelectedItems.length > 0 || (modalData?.selectedDailyKeys?.size || 0) > 0 || (modalData?.selectedOvertimeKeys?.size || 0) > 0 || (modalData?.selectedMarketingKeys?.size || 0) > 0 || modalBagiHasilDireksiAmount > 0;
+            const modalHasAnySelected = modalSelectedItems.length > 0 || (modalData?.selectedDailyKeys?.size || 0) > 0 || (modalData?.selectedOvertimeKeys?.size || 0) > 0 || (modalData?.selectedMarketingKeys?.size || 0) > 0 || modalBagiHasilDireksiAmount > 0 || modalTargetDipilih.length > 0;
             // Tanggal pekerjaan terakhir yang ikut direkap (produksi, manual, harian/lembur, invoice komisi) → saran & peringatan tanggal rekap
             const modalTglKerjaTerakhir = (() => {
                 if (!modalData) return '';
@@ -23535,6 +24271,7 @@ ${getRekapShareLink(rekap)}
                 });
                 [...selectedDailyLogs, ...selectedOvertimeLogs].forEach(log => catat(log.absensiDateTo || log.date));
                 selectedMarketingInvoices.forEach(inv => catat(inv.date));
+                modalTargetDipilih.forEach(d => catat(d.tgl));
                 return maks;
             })();
             const modalHariIni = toLocalDateStr();
@@ -23664,6 +24401,8 @@ ${getRekapShareLink(rekap)}
                 overtime: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.overtimeSalary), 0),
                 commission: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.marketingCommission), 0),
                 bonus: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.bonusSalary), 0),
+                targetBonus: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.targetBonus), 0),
+                targetPotongan: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.targetPotongan), 0),
                 bagiHasil: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.bagiHasilDireksiAmount), 0),
                 kasbon: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.cashAdvanceDeduction), 0),
                 net: visibleRekaps.reduce((sum, r) => sum + getRekapNet(r), 0)
@@ -23881,10 +24620,11 @@ ${getRekapShareLink(rekap)}
                             {onRetryAbsensiRaw && <button type="button" onClick={onRetryAbsensiRaw} className="bg-white border border-red-300 text-red-700 px-3 py-1 rounded-lg">Coba lagi</button>}
                         </div>
                     )}
-                    <div className="flex gap-4 border-b border-gray-200 pb-2">
+                    <div className="flex gap-4 border-b border-gray-200 pb-2 overflow-x-auto whitespace-nowrap [&>button]:shrink-0">
                         <button onClick={() => setActiveReportTab('input')} className={`pb-2 px-1 font-bold text-sm border-b-2 transition-colors ${activeReportTab === 'input' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Input Kinerja</button>
                         <button onClick={() => setActiveReportTab('rekap')} className={`pb-2 px-1 font-bold text-sm border-b-2 transition-colors ${activeReportTab === 'rekap' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Rekap Kinerja</button>
                         <button onClick={() => setActiveReportTab('ranking')} className={`pb-2 px-1 font-bold text-sm border-b-2 transition-colors ${activeReportTab === 'ranking' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>🏆 Ranking Produksi</button>
+                        <button data-tab-target-finishing onClick={() => setActiveReportTab('target')} className={`pb-2 px-1 font-bold text-sm border-b-2 transition-colors ${activeReportTab === 'target' ? 'border-teal-600 text-teal-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>🎯 Target Finishing</button>
                     </div>
                     {rekapBaruInfo && rekapBaruMasihAda && (
                         <div data-rk-baru-info className="flex flex-wrap items-center justify-between gap-2 bg-violet-50 border border-violet-300 text-violet-900 rounded-xl px-4 py-2.5 text-sm">
@@ -23897,7 +24637,7 @@ ${getRekapShareLink(rekap)}
                             </span>
                         </div>
                     )}
-                    <Card>
+                    {activeReportTab !== 'target' && <Card>
                         <div className="flex flex-col sm:flex-row gap-3">
                             <div className="flex-1">
                                 <SearchField value={searchInput} onChange={setSearchInput} placeholder="Cari karyawan, divisi, order, instansi, jenis produksi, tahap, tanggal, status, kasbon, catatan..." />
@@ -23913,8 +24653,10 @@ ${getRekapShareLink(rekap)}
                                 </span>
                             </button>
                         </div>
-                    </Card>
-                    {activeReportTab === 'input' ? (
+                    </Card>}
+                    {activeReportTab === 'target' ? (
+                        <TargetFinishingTab orders={orders} employees={employees} templates={templates} setTemplates={setTemplates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} rekapKinerja={rekapKinerja} authUser={authUser} showToast={showToast} />
+                    ) : activeReportTab === 'input' ? (
                     <div className="space-y-6">
                         <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
                             <div className="bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl p-4 text-white shadow-sm">
@@ -24089,6 +24831,7 @@ ${getRekapShareLink(rekap)}
                             <Card><h3 className="text-xs font-bold text-gray-500">Lembur Harian</h3><p className="text-xl font-black text-purple-700">{formatRupiah(rekapSummary.overtime)}</p></Card>
                             <Card><h3 className="text-xs font-bold text-gray-500">Komisi Marketing</h3><p className="text-xl font-black text-purple-700">{formatRupiah(rekapSummary.commission)}</p></Card>
                             {rekapSummary.bonus > 0 && <Card><h3 className="text-xs font-bold text-gray-500">Bonus Kinerja</h3><p className="text-xl font-black text-yellow-700">{formatRupiah(rekapSummary.bonus)}</p></Card>}
+                            {(rekapSummary.targetBonus > 0 || rekapSummary.targetPotongan > 0) && <Card><h3 className="text-xs font-bold text-gray-500">🎯 Target Finishing</h3><p data-rk-sum-target className="text-xl font-black text-teal-700">{tfRpTanda(rekapSummary.targetBonus - rekapSummary.targetPotongan)}</p><p className="text-[11px] text-gray-500">bonus {formatRupiah(rekapSummary.targetBonus)} · potongan {formatRupiah(rekapSummary.targetPotongan)}</p></Card>}
                             {rekapSummary.bagiHasil > 0 && <Card><h3 className="text-xs font-bold text-gray-500">Bagi Hasil</h3><p className="text-xl font-black text-amber-700">{formatRupiah(rekapSummary.bagiHasil)}</p></Card>}
                             <Card><h3 className="text-xs font-bold text-gray-500">Kasbon Dipotong</h3><p className="text-xl font-black text-orange-700">{formatRupiah(rekapSummary.kasbon)}</p></Card>
                             <Card><h3 className="text-xs font-bold text-gray-500">Gaji Bersih</h3><p className="text-xl font-black text-blue-700">{formatRupiah(rekapSummary.net)}</p></Card>
@@ -24558,6 +25301,8 @@ ${getRekapShareLink(rekap)}
                                                     <tbody>
                                                         {(modalData.allItems||[]).map((item,idx) => {
                                                             const isSelected = modalData.selectedKeys?.has(getRekapItemKey(item));
+                                                            // Karyawan harian (mis. pencatat setor tim finishing): setor tanpa upah diringkas jadi satu baris di bawah
+                                                            if (modalHarianSaja && !item.isManual && !(Math.round(item.wageTotal) > 0)) return null;
                                                             return (
                                                                 <tr key={`${item.orderId}-${item.stage}-${idx}`} className={`border-t ${isSelected?'bg-green-50':''}`}>
                                                                     <td className="py-2 px-3 text-center"><input type="checkbox" className="w-3.5 h-3.5 rounded" checked={!!isSelected} onChange={()=>toggleModalRekapItem(item)}/></td>
@@ -24570,6 +25315,15 @@ ${getRekapShareLink(rekap)}
                                                                 </tr>
                                                             );
                                                         })}
+                                                        {modalSetorTanpaUpah.length > 0 && (
+                                                            <tr data-rk-setor-nol className="border-t bg-slate-50 text-slate-600">
+                                                                <td className="py-2 px-3 text-center">✓</td>
+                                                                <td colSpan="3" className="py-2 px-3">Setor tanpa upah (karyawan harian) · {modalSetorTanpaUpah.length} baris — ikut ditandai sudah direkap</td>
+                                                                <td className="py-2 px-3 text-right font-bold">{modalSetorTanpaUpah.reduce((t, i) => t + (parseInt(i.qty) || 0), 0)} pcs</td>
+                                                                <td></td>
+                                                                <td className="py-2 px-3 text-right font-black">{formatRupiah(0)}</td>
+                                                            </tr>
+                                                        )}
                                                         <tr className="bg-green-100 font-bold border-t-2">
                                                             <td colSpan="4" className="py-2 px-3 text-right">Total Gaji Produksi</td>
                                                             <td className="py-2 px-3 text-right">{modalSelectedTotal} pcs</td>
@@ -24611,6 +25365,30 @@ ${getRekapShareLink(rekap)}
                                                 <tbody>
                                                     {modalAllOvertimeLogs.map((log,idx)=>{const t=getDailySalaryLogTotal(log);const isSel=modalData?.selectedOvertimeKeys?.has(String(log.id||log.date));const isAuto=!!log._isAutoPreview;const _dayNamesOt=['Minggu','Senin','Selasa','Rabu','Kamis','Jumat','Sabtu'];return(<tr key={`ot-${idx}`} className={`border-t ${isSel?'bg-sky-50':''}`}><td className="py-2 px-3 text-center"><input type="checkbox" className="w-3.5 h-3.5 rounded" checked={!!isSel} onChange={()=>toggleModalOvertimeItem(log)}/></td><td className="py-2 px-3"><div>{log.date||'-'}</div>{log.date&&<div className="text-[10px] text-sky-400 font-semibold">{_dayNamesOt[new Date(log.date+'T00:00:00').getDay()]}</div>}</td><td className="py-2 px-3"><div className="flex flex-wrap items-center gap-1">{isAuto&&<span className="text-[10px] font-black bg-amber-100 text-amber-700 border border-amber-300 rounded px-1.5 py-0.5 leading-none">AUTO</span>}<span>{log.note||'Lembur'}</span></div></td><td className="py-2 px-3 text-right">{log.overtimeCount||0}x</td><td className="py-2 px-3 text-right">{formatRupiah(log.overtimeRate)}</td><td className="py-2 px-3 text-right font-black text-sky-700">{formatRupiah(t.overtime)}</td></tr>);})}
                                                     <tr className="bg-sky-100 font-bold border-t-2"><td colSpan="5" className="py-2 px-3 text-right">Total Gaji Lembur</td><td className="py-2 px-3 text-right text-sky-800">{formatRupiah(modalOvertimeSalary)}</td></tr>
+                                                </tbody>
+                                            </table></div>
+                                        </div>
+                                    )}
+
+                                    {/* Bonus / potongan target tim finishing */}
+                                    {modalTargetDays.length>0 && (
+                                        <div data-rk-target className="border border-teal-200 rounded-lg overflow-hidden">
+                                            <div className="bg-teal-600 text-white px-4 py-2 flex items-center justify-between gap-2">
+                                                <span className="font-black text-sm">🎯 Target Tim Finishing</span>
+                                                <span className="text-sm font-bold bg-white/20 px-2 py-0.5 rounded">{tfRpTanda(modalTargetBonus - modalTargetPotongan)}</span>
+                                            </div>
+                                            <div className="overflow-x-auto"><table className="w-full text-xs min-w-[460px]">
+                                                <thead className="bg-teal-50 text-teal-900"><tr><th className="py-2 px-3 text-center w-8"><input type="checkbox" className="w-3.5 h-3.5 rounded" checked={modalTargetDays.every(d => modalData?.selectedTargetKeys?.has(d.tgl))} onChange={e => { const on = e.target.checked; setModalData(prev => ({ ...prev, selectedTargetKeys: new Set(on ? modalTargetDays.map(d => d.tgl) : []) })); }} /></th><th className="py-2 px-3 text-left">Tanggal</th><th className="py-2 px-3 text-left">Hasil tim</th><th className="py-2 px-3 text-right">Bagian karyawan</th></tr></thead>
+                                                <tbody>
+                                                    {modalTargetDays.map(d => { const isSel = modalData?.selectedTargetKeys?.has(d.tgl); return (
+                                                        <tr key={d.tgl} data-rk-target-hari={d.tgl} className={`border-t ${isSel ? 'bg-teal-50' : ''}`}>
+                                                            <td className="py-2 px-3 text-center"><input type="checkbox" className="w-3.5 h-3.5 rounded" checked={!!isSel} onChange={() => setModalData(prev => { const next = new Set(prev?.selectedTargetKeys || []); if (next.has(d.tgl)) next.delete(d.tgl); else next.add(d.tgl); return { ...prev, selectedTargetKeys: next }; })} /></td>
+                                                            <td className="py-2 px-3 whitespace-nowrap">{tfTglLabel(d.tgl)}</td>
+                                                            <td className="py-2 px-3">{tfKetHari(d)}<span className={`ml-1 font-bold ${d.per > 0 ? 'text-green-700' : 'text-red-700'}`}>{d.per > 0 ? `lebih ${d.selesai - d.targetNormal}` : `kurang ${d.batasAman - d.selesai}`} pcs</span></td>
+                                                            <td className={`py-2 px-3 text-right font-black ${d.per > 0 ? 'text-green-700' : 'text-red-700'}`}>{tfRpTanda(d.per)}</td>
+                                                        </tr>
+                                                    ); })}
+                                                    <tr className="bg-teal-100 font-bold border-t-2"><td colSpan="3" className="py-2 px-3 text-right">Bonus {formatRupiah(modalTargetBonus)} · Potongan {formatRupiah(modalTargetPotongan)}</td><td className="py-2 px-3 text-right text-teal-800">{tfRpTanda(modalTargetBonus - modalTargetPotongan)}</td></tr>
                                                 </tbody>
                                             </table></div>
                                         </div>
@@ -24783,6 +25561,8 @@ ${getRekapShareLink(rekap)}
                                                 {modalMarketingCommission>0 && <div className="flex justify-between"><span className="text-gray-600">Komisi Marketing</span><span className="font-bold text-purple-700">{formatRupiah(modalMarketingCommission)}</span></div>}
                                                 {modalBagiHasilDireksiAmount>0 && <div className="flex justify-between"><span className="text-gray-600">Bagi Hasil Direksi</span><span className="font-bold text-amber-700">{formatRupiah(modalBagiHasilDireksiAmount)}</span></div>}
                                                 {modalBonusSalary>0 && <div className="flex justify-between"><span className="text-gray-600">Bonus Kinerja</span><span className="font-bold text-yellow-700">{formatRupiah(modalBonusSalary)}</span></div>}
+                                                {modalTargetBonus>0 && <div className="flex justify-between"><span className="text-gray-600">Bonus Target Finishing</span><span data-rk-target-bonus className="font-bold text-green-700">+{formatRupiah(modalTargetBonus)}</span></div>}
+                                                {modalTargetPotongan>0 && <div className="flex justify-between"><span className="text-gray-600">Potongan Target Finishing</span><span data-rk-target-pot className="font-bold text-red-600">- {formatRupiah(modalTargetPotongan)}</span></div>}
                                                 <div className="flex justify-between border-t border-blue-200 pt-1.5"><span className="font-bold">Total Bruto</span><span className="font-black">{formatRupiah(modalGrossSalary)}</span></div>
                                                 {modalDeduction>0 && <div className="flex justify-between"><span className="text-gray-600">Potongan Kasbon</span><span className="font-bold text-red-600">- {formatRupiah(modalDeduction)}</span></div>}
                                                 <div className="flex justify-between border-t-2 border-blue-400 pt-2 text-base"><span className="font-black text-blue-900">Total Gaji Bersih</span><span className="font-black text-blue-700">{formatRupiah(Math.max(0,modalGrossSalary-modalDeduction))}</span></div>
@@ -25290,7 +26070,8 @@ ${getRekapShareLink(rekap)}
                                                 const mktComm = safeMoney(rekap.marketingCommission);
                                                 const bonusSal = safeMoney(rekap.bonusSalary);
                                                 const bhAmt = safeMoney(rekap.bagiHasilDireksiAmount);
-                                                const hasMultiple = [prodSalary, dailySal, overtimeSal, mktComm, bonusSal, bhAmt].filter(v => v > 0).length > 1;
+                                                const tfB = safeMoney(rekap.targetBonus), tfP = safeMoney(rekap.targetPotongan);
+                                                const hasMultiple = [prodSalary, dailySal, overtimeSal, mktComm, bonusSal, bhAmt, tfB, tfP].filter(v => v > 0).length > 1;
                                                 if (!hasMultiple) return null;
                                                 return (
                                                     <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
@@ -25302,6 +26083,8 @@ ${getRekapShareLink(rekap)}
                                                             {mktComm > 0 && <span className="bg-purple-50 border border-purple-100 rounded-lg px-2 py-1">Komisi: <b className="text-purple-700">{formatRupiah(mktComm)}</b></span>}
                                                             {bonusSal > 0 && <span className="bg-yellow-50 border border-yellow-200 rounded-lg px-2 py-1">Bonus: <b className="text-yellow-700">{formatRupiah(bonusSal)}</b></span>}
                                                             {bhAmt > 0 && <span className="bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">Bagi Hasil: <b className="text-amber-700">{formatRupiah(bhAmt)}</b></span>}
+                                                            {tfB > 0 && <span data-rk-detail-tf-bonus className="bg-teal-50 border border-teal-200 rounded-lg px-2 py-1">Bonus target: <b className="text-teal-700">+{formatRupiah(tfB)}</b></span>}
+                                                            {tfP > 0 && <span data-rk-detail-tf-pot className="bg-red-50 border border-red-200 rounded-lg px-2 py-1">Potongan target: <b className="text-red-700">−{formatRupiah(tfP)}</b></span>}
                                                             <span className="text-gray-400">=</span>
                                                             <span className="bg-green-50 border border-green-200 rounded-lg px-2 py-1">Bruto: <b className="text-green-700">{formatRupiah(grossSalary)}</b></span>
                                                         </div>
@@ -25326,6 +26109,14 @@ ${getRekapShareLink(rekap)}
                                             })()}
                                             {rekap.cashAdvanceDeductionNote && (
                                                 <div className="bg-amber-50 border border-amber-100 rounded-xl p-3 text-xs text-amber-800"><span className="font-bold">Catatan Kasbon:</span> {rekap.cashAdvanceDeductionNote}</div>
+                                            )}
+                                            {tfRincianRekap(rekap).logs.length > 0 && (
+                                                <div data-rk-detail-target className="border border-teal-200 rounded-xl overflow-hidden text-sm">
+                                                    <div className="px-3 py-2 bg-teal-50 font-bold text-teal-900">🎯 Target Tim Finishing</div>
+                                                    {tfRincianRekap(rekap).logs.map(l => (
+                                                        <div key={l.tgl} className="flex justify-between gap-3 px-3 py-1.5 border-t border-teal-100"><span className="min-w-0">{tfTglLabel(l.tgl)}<span className="block text-[11.5px] text-gray-500">{tfKetHari(l)}</span></span><b className={`whitespace-nowrap ${l.per > 0 ? 'text-green-700' : 'text-red-700'}`}>{tfRpTanda(l.per)}</b></div>
+                                                    ))}
+                                                </div>
                                             )}
                                             <div>
                                                 <div className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Detail Pekerjaan ({(rekap.items || []).length} item)</div>
@@ -27575,6 +28366,9 @@ ${getRekapShareLink(rekap)}
             else if (safeMoney(rekap.overtimeSalary) > 0) ringkas.push({ c: 'cL', ik: '⏱', judul: 'Lembur', ket: '', nilai: rp(rekap.overtimeSalary), v: safeMoney(rekap.overtimeSalary) });
             if (bonus > 0) ringkas.push({ c: 'cA', ik: '★', judul: 'Apresiasi Kinerja', ket: rekap.bonusNote || '', nilai: rp(bonus), v: bonus });
             if (bagiHasil > 0) ringkas.push({ c: 'cB', ik: '🤝', judul: 'Bagi Hasil Direksi', ket: bulanBagiHasil.map(m => formatBulanPendek(m)).join(', '), nilai: rp(bagiHasil), v: bagiHasil });
+            const tfR = tfRincianRekap(rekap);
+            if (tfR.bonus > 0) ringkas.push({ c: 'cP', ik: '🎯', judul: 'Bonus Target Tim', ket: `${tfR.logs.filter(l => l.per > 0).length} hari tembus target`, nilai: `+${rp(tfR.bonus)}`, v: tfR.bonus });
+            if (tfR.potongan > 0) ringkas.push({ c: 'cM', ik: '🎯', judul: 'Potongan Target Tim', ket: `${tfR.logs.filter(l => l.per < 0).length} hari di bawah target`, nilai: `−${rp(tfR.potongan)}`, v: -tfR.potongan });
             // Selisih dengan Total Pendapatan (data lama / pembulatan): tampilkan agar ringkasan tetap cocok dengan total
             const selisihLain = Math.round(gross - ringkas.reduce((t, r) => t + r.v, 0));
             if (Math.abs(selisihLain) > 1) ringkas.push({ c: selisihLain < 0 ? 'cM' : 'cP', ik: '±', judul: 'Lain-lain', ket: 'penyesuaian lain', nilai: rpTanda(selisihLain), v: selisihLain });
@@ -27671,6 +28465,14 @@ ${getRekapShareLink(rekap)}
                             <Det cls="dL" bagian="lembur" judul="⏱ Rincian Lembur" total={rp(totalLembur)}>
                                 {lemburLogs.map((log, i) => (
                                     <Baris key={i} awal={i === 0} kiri={tglPendek(log.date)} kecil={`${fmtJam(log.overtimeCount)} jam${log.note && !/^(lembur|hadir|gaji harian)\b/i.test(String(log.note).trim()) ? ` · ${log.note}` : ''}`} nilai={rp(getDailySalaryLogTotal(log).overtime)} />
+                                ))}
+                            </Det>
+                        )}
+
+                        {tfR.logs.length > 0 && (
+                            <Det cls="dH" bagian="target" judul="🎯 Target Tim Finishing" total={rpTanda(tfR.bonus - tfR.potongan)}>
+                                {tfR.logs.map((l, i) => (
+                                    <Baris key={i} awal={i === 0} kiri={tglPendek(l.tgl)} kecil={tfKetHari(l)} nilai={rpTanda(l.per)} warna={l.per < 0 ? 'red' : 'grn'} />
                                 ))}
                             </Det>
                         )}
@@ -28952,6 +29754,7 @@ ${getRekapShareLink(rekap)}
                         ${productionRows.length > 0 ? sectionRows('Gaji Produksi', productionRows) : ''}
                         ${dailyRows.length > 0 ? sectionRows('Gaji Harian', dailyRows) : ''}
                         ${overtimeRows.length > 0 ? sectionRows('Lembur', overtimeRows) : ''}
+                        ${(() => { const tf = tfRincianRekap(data); return tf.logs.length ? sectionRows('Target Tim Finishing', tf.logs.map(l => `<div class="item-row"><span><b>${fmtTglStruk(l.tgl)}</b><small>${tfKetHari(l)}</small></span><span>${l.per > 0 ? '+' : '-'}${formatReceiptMoney(Math.abs(l.per))}</span></div>`)) : ''; })()}
                         ${safeMoney(data.bonusSalary) > 0 ? `<div class="bonus-box"><div class="bonus-head">★ APRESIASI KINERJA ★</div><div class="bonus-amount">${formatReceiptMoney(data.bonusSalary || 0)}</div>${data.bonusNote ? `<div class="bonus-note">${String(data.bonusNote).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))}</div>` : ''}<div class="bonus-thanks">Terima kasih atas dedikasi dan kerja kerasnya. Terus semangat memberikan yang terbaik!</div></div>` : ''}
                         ${safeMoney(data.bagiHasilDireksiAmount) > 0 ? sectionRows('Bagi Hasil Direksi', [`<div class="item-row"><span><b>Periode ${data.bagiHasilDireksiMonth || '-'}</b></span><span style="color:#b45309;font-weight:700">${formatReceiptMoney(data.bagiHasilDireksiAmount || 0)}</span></div>`]) : ''}
                         ${safeMoney(data.cashAdvanceDeduction) > 0 ? sectionRows('Potongan - Kasbon', [`<div class="item-row"><span><b>Bayar kasbon sekarang</b><small>Sisa kasbon setelah cetak: ${formatReceiptMoney(Math.max(0, safeMoney(data.employeeCashAdvanceSnapshot?.remaining) - safeMoney(data.cashAdvanceDeduction)))}</small></span><span>${formatReceiptMoney(data.cashAdvanceDeduction || 0)}</span></div>`]) : ''}
@@ -28959,6 +29762,8 @@ ${getRekapShareLink(rekap)}
                         <div class="total-box">
                             <div class="total-row"><span>Total Pendapatan</span><span class="font-bold">${formatReceiptMoney(data.grossSalary || data.totalWage || 0)}</span></div>
                             ${safeMoney(data.bonusSalary) > 0 ? `<div class="total-sub">★ termasuk apresiasi kinerja ${formatReceiptMoney(data.bonusSalary || 0)}</div>` : ''}
+                            ${safeMoney(data.targetBonus) > 0 ? `<div class="total-sub" style="display:flex;justify-content:space-between"><span>· termasuk bonus target tim finishing</span><span>+${formatReceiptMoney(data.targetBonus)}</span></div>` : ''}
+                            ${safeMoney(data.targetPotongan) > 0 ? `<div class="total-sub" style="display:flex;justify-content:space-between"><span>· potongan target tim finishing sudah dikurangkan</span><span>-${formatReceiptMoney(data.targetPotongan)}</span></div>` : ''}
                             ${susunanHarian.potonganJam !== 0 ? `<div class="total-sub" style="display:flex;justify-content:space-between"><span>· potongan jam sudah dikurangkan</span><span>${uangBertanda(susunanHarian.potonganJam)}</span></div>` : ''}
                             <div class="total-row"><span>Potongan Kasbon</span><span class="font-bold">${formatReceiptMoney(data.cashAdvanceDeduction || 0)}</span></div>
                             <div class="total-row grand-total"><span>Total Diterima</span><span>${formatReceiptMoney(data.netSalary ?? Math.max(0, safeMoney(data.grossSalary ?? data.totalWage) - safeMoney(data.cashAdvanceDeduction)))}</span></div>
@@ -41061,8 +41866,8 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
-                                {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
-                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
+                                {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} /></div>}
+                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} setTemplates={updateTemplates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expenses} setExpenses={updateExpenses} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}

@@ -293,6 +293,20 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   Driver & Tarif memakai Google; bila kode kosong/ditolak/kuota habis otomatis kembali ke OpenStreetMap (gratis). Di Google
   Cloud aktifkan Maps JavaScript API, Places API (New), Routes API; batasi kode ke `https://konveksisimpati.com/*`.
   Link driver punya tombol **🧭 Rute ke ambil / tujuan** (link Google Maps biasa, tanpa kode & kuota).
+- **Target Tim Finishing (bonus & potongan per pcs)** — Laporan Kinerja › tab **🎯 Target Finishing**
+  (`TargetFinishingTab`, fungsi `tf*`). Target normal = target per orang × karyawan **masuk penuh** (scan masuk & pulang,
+  kerja ≥ batas jam setengah hari; jam dihitung sama dengan gaji harian otomatis lewat `jamMasukPulangAbsensi`).
+  Pcs selesai = **Setor tahap Finishing** hari itu (semua order; setor sesudah jam mulai lembur tidak ikut kecuali diatur).
+  Batas aman potongan = yang lebih kecil dari target normal & **barang tersedia** (sisa di finishing pagi + setor tahap
+  asal s.d. jam batas, `tfTersedia`). Bonus bila selesai > target normal; potongan bila selesai < batas aman (maks per
+  orang/hari), **tim dibagi rata** & dibulatkan ke bawah Rp 100. Tombol "Bebaskan potongan" + alasan, tambah/keluarkan orang
+  per hari. Pengaturan di `templates.targetFinishingAturan` (berlaku mulai tanggal), `targetFinishingAnggota`,
+  `targetFinishingHari`. Masuk ke **Rekap Gaji** sebagai baris terpisah (`targetFinishingLogs`, `targetBonus`,
+  `targetPotongan` → ikut `grossSalary`, Buku Kas saat dibayar, Laporan Keuangan beban gaji; tidak ke Biaya/HPP order),
+  tampil di nota, link slip, WA & rincian rekap. Hari yang sudah direkap dikunci (🔒). Sub-tab **📦 Barang & Kebutuhan
+  Orang**: barang siap di finishing, yang masih di tahap sebelumnya, rekomendasi jumlah orang masuk besok + salin WA.
+  Papan "Tim Finishing hari ini" juga tampil di Proses Produksi. Setor tanpa upah milik karyawan harian diringkas jadi
+  satu baris di modal rekap (tetap ditandai sudah direkap).
 - **Biaya — nota per item & beberapa foto bukti**: tiap baris item bisa diberi foto nota sendiri (`items[i].fotoNota`);
   `fotoNota` lama di tingkat biaya tetap tampil sebagai "Nota umum". Pembayaran tetap satu untuk total biaya; satu
   pembayaran boleh punya sampai 3 foto bukti (`proofImage` = foto pertama, `buktiLain[]` = sisanya; `fotoBuktiBayar`).
