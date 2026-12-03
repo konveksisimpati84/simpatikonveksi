@@ -530,6 +530,34 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
 - **Riwayat servis**: di Biaya kategori Perawatan & Servis Mesin atau Perawatan Kendaraan ada pilihan **Untuk aset** (`expense.asetId`). Riwayatnya tampil di detail aset.
 - **Cetak label** kode aset (3 kolom per baris di A4) untuk ditempel di mesin.
 
+## Pembukuan — Tahap 3C (Investor, Jurnal Manual, Tutup Buku)
+
+- **Investor → Laporan Keuangan**: setiap investor punya tombol **Masuk Laporan Keuangan** (`investor.masukLaporan`, bawaan mati) dan pilihan "Modal diterima di" Bank BCA / Kas Tunai (`akunModal`).
+  - Kalau hidup:
+    - modal = Pinjaman Investor (2-2100) dan kas masuk di tanggal mulai;
+    - catatan bagi hasil = Beban Bagi Hasil Investor (8-3000, beban di luar usaha) dan Hutang Bagi Hasil (2-2200);
+    - masuk Neraca, Laba Rugi, Buku Kas, dan Arus Kas.
+  - Kalau mati: laporan tidak terpengaruh.
+- **Catat Pelunasan** (`investor.pelunasan = [{ id, tanggal, nominal, akun, catatan }]`):
+  - boleh bertahap; melunasi bagi hasil dulu, lalu pokok;
+  - tidak boleh melebihi sisa;
+  - investor otomatis lunas saat sisanya 0;
+  - pelunasan bisa dihapus.
+  - Untuk investor yang masuk laporan, "Tandai Lunas" lama diganti Catat Pelunasan.
+- **Jurnal Manual** (Laporan Keuangan › Neraca & Laporan › Jurnal Manual, tambah/hapus khusus Admin; `templates.jurnalManual`):
+  - untuk koreksi yang tidak punya menu, misalnya selisih kas;
+  - debit harus sama dengan kredit;
+  - tidak bisa sebelum tanggal mulai atau di bulan yang sudah ditutup;
+  - masuk Laba Rugi, Neraca, Buku Kas (bila menyentuh kas), dan Arus Kas.
+- **Tutup Buku** (`templates.tutupBuku = { sampai: 'YYYY-MM', rekKoran, riwayat }`), tutup/buka khusus Admin:
+  - Bulan ditutup berurutan mulai bulan Mulai Pembukuan. Bulan berjalan belum bisa ditutup.
+  - Pemeriksaan wajib: Neraca seimbang dan semua biaya bulan itu punya kategori.
+  - Peringatan (tidak wajib): pembelian aset belum didaftarkan, tagihan belum dibayar, saldo BCA dibanding rekening koran.
+  - Setelah ditutup, transaksi bertanggal bulan itu atau sebelumnya ditolak di menu Biaya, Pembelian Bahan, Invoice & pembayaran, DP klien, Bagi Hasil Promosi, rekap gaji & pembayarannya, kasbon, SIJEK, Dana Operasional, Investor (yang masuk laporan), Aset Tetap, dan Jurnal Manual.
+  - Mulai Pembukuan / saldo awal ikut terkunci. Sesuaikan Kategori Lama dan Koreksi Akun tidak menyentuh bulan tertutup.
+  - Pemeriksa: `tglTerkunci()` / `tolakTerkunci()`.
+  - Perangkat yang belum di-refresh (versi lama) belum mengenal kunci ini.
+
 ## Export Excel (.xlsx)
 
 Tombol **⬇ Excel** ada di 6 menu: Daftar Biaya, Daftar Invoice, Nota Pembelian Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK.
@@ -558,6 +586,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Pembukuan Tahap 3C: Investor masuk laporan + Catat Pelunasan, Jurnal Manual, Tutup Buku (kunci di semua menu)
 - ✅ Pembukuan Tahap 3B: Aset Tetap (penyusutan otomatis, daftarkan dari Biaya, jual/rusak, riwayat servis, cetak label)
 - ✅ Pembukuan Tahap 3A: jurnal otomatis, Mulai Pembukuan, Neraca, Arus Kas, Neraca Saldo, Buku Besar, posisi keuangan di Dashboard
 - ✅ Bawaan Bank BCA di Biaya & gaji driver + alat Koreksi Akun (Kas Tunai → Bank BCA) untuk data lama
