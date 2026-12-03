@@ -459,6 +459,32 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - Dashboard, tab L/R, grafik, dan cetakan memakai satu perhitungan yang sama.
 - Posisi kewajiban kini juga menampilkan hutang vendor, hutang biaya, gaji belum dibayar, dan komisi belum direkap.
 
+## Pembukuan — Tahap 2 (Kas Tunai / Bank BCA / Dana Op.)
+
+- **Dibayar dari** (uang keluar) satu pilihan: 💵 Kas Tunai / 🏦 Bank BCA / 💼 Dana Op. karyawan (dengan sisa dananya). Ada di:
+  - Pembelian Bahan (Catat Bayar & termin di form nota);
+  - Biaya (saat input & Catat Pembayaran);
+  - Rekap gaji (Laporan Kinerja) dan Kasbon karyawan;
+  - SIJEK (bayar gaji driver & kasbon driver);
+  - Bagi Hasil Promosi.
+- **Diterima di** (uang masuk): Bayar invoice, DP invoice, Saldo DP klien, dan pemasukan Biaya. Cara Tunai → Kas Tunai; Transfer / QRIS / Debit → Bank BCA.
+- Dana Operasional: "Dikirim dari" Bank BCA / Kas Tunai; sisa dana dikembalikan ke Bank BCA / Kas Tunai.
+- Tidak ada kolom lama yang dihapus. Akun dibaca dari data yang sudah ada (`method`, `dari`, `operasionalKaryawanId`), jadi data lama otomatis terpetakan dan perangkat lama tetap bisa membaca. Pembayaran baru juga menyimpan `kasAkun: 'tunai' | 'bca' | 'dana'`.
+- **Buku Kas per akun** (Laporan Keuangan):
+  - tabel saldo Awal / Masuk / Keluar / Pindah dana / Akhir untuk tiap akun;
+  - kolom Akun di tabel dan di cetakan;
+  - tombol filter akun.
+  - Transfer dana operasional dan pengembaliannya dicatat sebagai **pindah dana**, sehingga total kas tidak berubah. Dana Op. minus berarti talangan karyawan yang belum diganti.
+- Dashboard menampilkan saldo hari ini per akun.
+- **Saldo kas awal** diisi terpisah: Kas Tunai + Bank BCA (`templates.saldoKasAwal = { tanggal, nominal, tunai, bca }`). Data lama yang hanya berisi satu angka dianggap seluruhnya di Bank BCA sampai diubah.
+- **Kategori lengkap**: ditambah 22 kategori. Kategori yang diatur khusus:
+  - HPP: Kemasan & Packing, Bahan Sablon & Bordir, Upah Tenaga Lepas, Ongkos Angkut Bahan;
+  - beban di luar usaha: Bunga & Biaya Pinjaman;
+  - aset: Beli Kendaraan / Komputer & Elektronik / Perabot & Renovasi;
+  - bukan biaya: **Bayar Cicilan Pokok Pinjaman**;
+  - pendapatan: Pendapatan Jasa dan Bunga & Bagi Hasil Bank.
+- Saran otomatis diperluas. Barang "Beli …" di bawah Rp 1.000.000 disarankan masuk Peralatan Kecil.
+
 ## Export Excel (.xlsx)
 
 Tombol **⬇ Excel** ada di 6 menu: Daftar Biaya, Daftar Invoice, Nota Pembelian Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK.
@@ -487,6 +513,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Pembukuan Tahap 2: "Dibayar dari / Diterima di" (Kas Tunai / Bank BCA / Dana Op.) di semua form bayar, Buku Kas & saldo per akun, saldo kas awal Tunai + BCA, daftar kategori lengkap
 - ✅ Pembukuan Tahap 1: kategori Biaya wajib + Sesuaikan Kategori Lama, divisi Produksi/Kantor, kunci hapus nota/biaya yang sudah dibayar, Laba Rugi akrual (+ Basis Kas)
 - ✅ Tambah: Export Excel (.xlsx) bergaris dengan kop & TOTAL ikut filter di Biaya, Invoice, Nota Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK
 - ✅ Fix: Komisi marketing tidak lagi menghitung saldo klien yang di-link ke invoice
