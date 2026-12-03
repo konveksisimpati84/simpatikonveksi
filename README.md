@@ -437,6 +437,28 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
 
 ---
 
+## Pembukuan — Tahap 1 (kategori & Laba Rugi akrual)
+
+- **Kategori Biaya wajib** dipilih dari daftar resmi (bisa diketik untuk mencari, tidak bisa membuat teks bebas). Setiap kategori terhubung ke kelompok laporan:
+  - HPP (Bahan Pembantu, Maklun) · Beban operasional (Listrik, Sewa, BBM, dll.)
+  - **Bukan biaya**: Beli Mesin & Peralatan (aset, minimal Rp 1.000.000) dan Diambil Pemilik (Prive, khusus Admin)
+  - Uang masuk: Pendapatan (Penjualan tunai, Jual sisa kain) · **Bukan pendapatan**: Modal Masuk (khusus Admin), Pinjaman, Pelunasan Piutang Lama, Refund dari Vendor (mengurangi biaya)
+- **Kategori per item** untuk satu nota berisi barang beda jenis. Admin bisa menambah kategori baru (`templates.kategoriBiayaTambahan`).
+- **Sesuaikan Kategori Lama** (Admin, menu Biaya): kategori lama yang diketik bebas dipasangkan ke kategori resmi dengan saran otomatis. Nama lama disimpan di `templates.kategoriLamaArsip` dan bisa diurungkan.
+- **Divisi Produksi/Kantor** (Data Master › Divisi, Admin). Bawaannya Marketing, Administrasi, Direktur, dan Komisaris = Kantor.
+  - Gaji harian/lembur/bonus divisi Kantor masuk **Gaji Kantor (Beban Usaha)**.
+  - Upah borongan dari setoran produksi selalu masuk **Upah Produksi (HPP)**.
+- **Kunci hapus**: nota bahan dan biaya yang sudah ada pembayarannya tidak bisa dihapus sebelum pembayarannya dihapus.
+- **Laba Rugi akrual** (bawaan), dengan tombol **Basis Kas**:
+  - pendapatan dihitung di tanggal invoice;
+  - bahan dihitung di tanggal nota dengan nilai penuh;
+  - biaya dihitung di tanggal biaya;
+  - gaji dihitung di tanggal rekap;
+  - komisi dihitung di tanggal invoice (komisi yang sudah direkap dibagi ke invoice-invoicenya).
+  - Prive, beli mesin, modal, pinjaman, dan pelunasan piutang lama tidak dihitung laba. Dana operasional yang dinolkan dan tidak kembali dihitung sebagai beban.
+  - Dashboard, tab L/R, grafik, dan cetakan memakai satu perhitungan yang sama.
+- Posisi kewajiban kini juga menampilkan hutang vendor, hutang biaya, gaji belum dibayar, dan komisi belum direkap.
+
 ## Export Excel (.xlsx)
 
 Tombol **⬇ Excel** ada di 6 menu: Daftar Biaya, Daftar Invoice, Nota Pembelian Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK.
@@ -465,6 +487,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Pembukuan Tahap 1: kategori Biaya wajib + Sesuaikan Kategori Lama, divisi Produksi/Kantor, kunci hapus nota/biaya yang sudah dibayar, Laba Rugi akrual (+ Basis Kas)
 - ✅ Tambah: Export Excel (.xlsx) bergaris dengan kop & TOTAL ikut filter di Biaya, Invoice, Nota Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK
 - ✅ Fix: Komisi marketing tidak lagi menghitung saldo klien yang di-link ke invoice
 - ✅ Fix: ID record menggunakan suffix random untuk mencegah collision multi-user

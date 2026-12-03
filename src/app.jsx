@@ -264,6 +264,10 @@
         // Akses gaji Direksi (Direktur/Komisaris) & Marketing: akun Admin lama yang belum pernah diatur otomatis punya,
         // selain itu harus dicentang di Master Akun. Akses Edit otomatis termasuk Lihat.
         const SENSITIVE_SALARY_DIVISIONS = ['Direktur', 'Komisaris', 'Marketing'];
+        // Divisi "Kantor": gajinya masuk Beban Usaha (Gaji Kantor), bukan Upah Produksi (HPP). Diatur Admin di Data Master › Divisi.
+        const DIVISI_SEMUA = ['Cutting', 'Sablon/Bordir', 'Jahit', 'Pasang Kancing', 'Finishing', 'Marketing', 'Administrasi', 'Direktur', 'Komisaris'];
+        const DIVISI_KANTOR_BAWAAN = ['Marketing', 'Administrasi', 'Direktur', 'Komisaris'];
+        const getDivisiKantor = (templates) => Array.isArray(templates && templates.divisiKantor) ? templates.divisiKantor : DIVISI_KANTOR_BAWAAN;
         const hasGajiSensitifEdit = (account) => !!account && !account.isDeleted && (account.gajiSensitifEdit === true || (account.gajiSensitifEdit == null && account.role === 'Admin'));
         const hasGajiSensitifLihat = (account) => hasGajiSensitifEdit(account) || (!!account && !account.isDeleted && (account.gajiSensitifLihat === true || (account.gajiSensitifLihat == null && account.role === 'Admin')));
         // Akses khusus "Kelola Dana Operasional": tambah/ubah/hapus transfer, talangan, penyesuaian & daftar karyawan.
@@ -2021,47 +2025,146 @@
             );
         };
         // Kotak Kategori Biaya: dropdown (sering dipakai + pilihan lain) dan tetap bisa ketik sendiri
-        const PilihKategoriBiaya = ({ value = '', onChange, tetap = [], riwayat = [], aksen = 'red' }) => {
+        // ===== Kategori Biaya resmi (pembukuan tahap 1) =====
+        // Setiap kategori terhubung ke satu kelompok laporan keuangan:
+        //   hpp = Harga Pokok Produksi · beban = Beban Usaha · aset / prive = uang keluar yang BUKAN biaya
+        //   pend = pendapatan · modal / pinjaman / piutang = uang masuk yang BUKAN pendapatan · kontra = mengurangi biaya (refund)
+        // a = kode akun (dipakai Laporan Keuangan tahap berikutnya). admin = hanya akun Admin yang boleh memilih.
+        const KATEGORI_BIAYA_BAWAAN = {
+            keluar: [
+                { n: 'Bahan Pembantu', x: 'benang, kancing, resleting, aksesoris, lakban, plastik', g: 'hpp', a: '5-1100' },
+                { n: 'Maklun / Jasa Luar', x: 'sablon, bordir, jahit di luar', g: 'hpp', a: '5-3000' },
+                { n: 'Listrik', x: 'token, PLN', g: 'beban', a: '6-2100' },
+                { n: 'Air', x: 'PDAM, air galon', g: 'beban', a: '6-2200' },
+                { n: 'Sewa Tempat', g: 'beban', a: '6-2300' },
+                { n: 'Internet & Telepon', x: 'wifi, pulsa, paket data', g: 'beban', a: '6-2400' },
+                { n: 'BBM & Transport', x: 'bensin, solar, parkir, tol, servis motor kirim', g: 'beban', a: '6-2500' },
+                { n: 'ATK & Perlengkapan Kantor', x: 'kertas, tinta, alat tulis', g: 'beban', a: '6-2600' },
+                { n: 'Makan & Minum', x: 'konsumsi, snack', g: 'beban', a: '6-2700' },
+                { n: 'Ongkos Kirim / Ekspedisi', x: 'JNE, J&T, kargo', g: 'beban', a: '6-2800' },
+                { n: 'Perawatan & Servis Mesin', x: 'servis, sparepart, jarum mesin', g: 'beban', a: '6-2900' },
+                { n: 'Selisih Kas', x: 'uang kurang / lebih saat dicocokkan', g: 'beban', a: '6-2995' },
+                { n: 'Lain-lain', g: 'beban', a: '6-2990' },
+                { n: 'Beli Mesin & Peralatan', x: 'jadi aset, minimal Rp 1.000.000', g: 'aset', a: '1-2100' },
+                { n: 'Diambil Pemilik (Prive)', x: 'mengurangi modal, bukan biaya', g: 'prive', a: '3-2000', admin: true }
+            ],
+            masuk: [
+                { n: 'Penjualan Tunai (tanpa invoice)', g: 'pend', a: '4-1000' },
+                { n: 'Jual Sisa Kain / Perca', g: 'pend', a: '4-9000' },
+                { n: 'Pendapatan Lain', g: 'pend', a: '4-9000' },
+                { n: 'Modal Masuk dari Pemilik', x: 'menambah modal, bukan pendapatan', g: 'modal', a: '3-1000', admin: true },
+                { n: 'Pinjaman Diterima', x: 'bukan pendapatan', g: 'pinjaman', a: '2-3000' },
+                { n: 'Pelunasan Piutang Lama', x: 'tagihan sebelum memakai aplikasi', g: 'piutang', a: '1-1400' },
+                { n: 'Refund dari Vendor', x: 'mengurangi biaya', g: 'kontra', a: '6-2990' }
+            ]
+        };
+        const KELOMPOK_KATEGORI_LABEL = { hpp: 'HPP · biaya produksi', beban: 'Beban operasional', aset: 'Bukan biaya', prive: 'Bukan biaya', pend: 'Pendapatan', modal: 'Bukan pendapatan', pinjaman: 'Bukan pendapatan', piutang: 'Bukan pendapatan', kontra: 'Bukan pendapatan' };
+        const AKUN_KATEGORI_TAMBAHAN = { hpp: '5-1900', beban: '6-2990', pend: '4-9000' };
+        const BATAS_NILAI_ASET = 1000000;
+        const normKategori = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+        const jenisKategoriBiaya = (e) => (e && e.type === 'Uang Masuk') ? 'masuk' : 'keluar';
+        const daftarKategoriBiaya = (jenis, templates) => [
+            ...KATEGORI_BIAYA_BAWAAN[jenis === 'masuk' ? 'masuk' : 'keluar'],
+            ...safeArray(templates && templates.kategoriBiayaTambahan).filter(k => k && !k.isDeleted && k.n && (k.jenis || 'keluar') === (jenis === 'masuk' ? 'masuk' : 'keluar'))
+        ];
+        const infoKategoriBiaya = (nama, jenis, templates) => {
+            const q = normKategori(nama);
+            if (!q) return null;
+            return daftarKategoriBiaya(jenis, templates).find(k => normKategori(k.n) === q) || null;
+        };
+        const nilaiItemBiaya = (it) => Math.round(safeMoney(it && it.qty) * safeMoney(it && it.price));
+        // Bagian nilai satu transaksi per kategori: [{ info, nama, porsi }] — porsi (0–1) dari total setelah diskon
+        const bagianKategoriBiaya = (e, templates) => {
+            const jenis = jenisKategoriBiaya(e);
+            if (e && e.kategoriPerItem && jenis === 'keluar') {
+                const items = safeArray(e.items).filter(Boolean);
+                const tot = items.reduce((s, it) => s + nilaiItemBiaya(it), 0);
+                if (tot > 0) {
+                    const peta = new Map();
+                    items.forEach(it => {
+                        const v = nilaiItemBiaya(it);
+                        if (v <= 0) return;
+                        const nama = String(it.kategori || '').trim();
+                        const k = normKategori(nama);
+                        const x = peta.get(k) || { info: infoKategoriBiaya(nama, jenis, templates), nama, porsi: 0 };
+                        x.porsi += v / tot;
+                        peta.set(k, x);
+                    });
+                    return [...peta.values()];
+                }
+            }
+            return [{ info: infoKategoriBiaya(e && e.category, jenis, templates), nama: String((e && e.category) || '').trim(), porsi: 1 }];
+        };
+        const kategoriBiayaLengkap = (e, templates) => bagianKategoriBiaya(e, templates).every(b => !!b.info);
+        // Label kategori untuk tampilan & Excel (kategori per item: "A + B")
+        const labelKategoriBiaya = (e, templates) => {
+            if (!(e && e.kategoriPerItem && jenisKategoriBiaya(e) === 'keluar')) return String((e && e.category) || '').trim();
+            return [...new Set(bagianKategoriBiaya(e, templates).map(b => b.info ? b.info.n : (b.nama || 'belum dikategorikan')))].join(' + ');
+        };
+        // Kotak pilih kategori Biaya: WAJIB dari daftar resmi, bisa diketik untuk mencari, tidak bisa membuat kategori baru.
+        // Kategori khusus Admin (Prive, Modal Masuk) tampil terkunci untuk akun lain.
+        const PilihKategoriBiaya = ({ value = '', onChange, jenis = 'keluar', templates = null, isAdmin = false, riwayat = [], aksen = 'red', salah = '', idx = null, kecil = false, onTambah = null }) => {
             const [buka, setBuka] = React.useState(false);
-            const [ketik, setKetik] = React.useState(false);
+            const [cari, setCari] = React.useState('');
             const tutupRef = React.useRef(null);
-            const q = ketik ? String(value || '').trim().toLowerCase() : '';
-            const cocok = (k) => !q || k.toLowerCase().includes(q);
-            const sering = riwayat.filter(r => cocok(r.k));
-            const kunciSering = new Set(riwayat.map(r => r.k.toLowerCase()));
-            const lain = tetap.filter(k => !kunciSering.has(k.toLowerCase()) && cocok(k));
-            const ada = q && [...tetap, ...riwayat.map(r => r.k)].some(k => k.toLowerCase() === q);
-            const pilih = (k) => { clearTimeout(tutupRef.current); onChange(k); setBuka(false); setKetik(false); };
+            const daftar = daftarKategoriBiaya(jenis, templates);
+            const info = infoKategoriBiaya(value, jenis, templates);
+            const teksLama = String(value || '').trim();
+            const lama = !!teksLama && !info;
+            const q = normKategori(cari);
+            const cocok = (k) => !q || normKategori(k.n).includes(q) || normKategori(k.x).includes(q);
+            const kunciRiwayat = new Set();
+            const sering = q ? [] : safeArray(riwayat).map(n => daftar.find(k => normKategori(k.n) === normKategori(n))).filter(k => k && !kunciRiwayat.has(k.n) && kunciRiwayat.add(k.n)).slice(0, 5);
+            const hasil = daftar.filter(cocok);
+            const bolehPilih = (k) => !(k.admin && !isAdmin);
+            const pilih = (k) => { if (!bolehPilih(k)) return; clearTimeout(tutupRef.current); onChange(k.n); setBuka(false); setCari(''); };
+            const tutup = () => { setBuka(false); setCari(''); };
             const hover = aksen === 'red' ? 'hover:bg-red-50' : 'hover:bg-green-50';
-            const terpilih = (k) => String(value || '').trim().toLowerCase() === k.toLowerCase();
-            const Opsi = ({ k, n }) => (
-                <div data-kategori-opsi={k} onClick={() => pilih(k)} className={`px-3 py-2 flex justify-between gap-2 cursor-pointer border-t border-gray-50 ${hover} ${terpilih(k) ? 'font-bold' : ''}`}>
-                    <span className="min-w-0 break-words">{terpilih(k) ? '✓ ' : ''}{k}</span>{n ? <span className="text-xs text-gray-400 shrink-0">{n}×</span> : null}
-                </div>
-            );
+            const grup = [];
+            hasil.forEach(k => { const g = KELOMPOK_KATEGORI_LABEL[k.g] || 'Lainnya'; const last = grup[grup.length - 1]; if (last && last.g === g) last.list.push(k); else grup.push({ g, list: [k] }); });
+            const Opsi = ({ k, pre = '' }) => {
+                const kunci = !bolehPilih(k);
+                const dipilih = info && info.n === k.n;
+                return (
+                    <div data-kategori-opsi={k.n} data-kategori-terkunci={kunci ? '1' : undefined} onClick={() => pilih(k)} title={kunci ? 'Hanya akun Admin yang bisa memilih kategori ini' : ''}
+                        className={`px-3 py-2 flex justify-between gap-2 border-t border-gray-50 ${kunci ? 'opacity-50 cursor-not-allowed' : `cursor-pointer ${hover}`} ${dipilih ? 'font-bold' : ''}`}>
+                        <span className="min-w-0 break-words">{dipilih ? '✓ ' : ''}{k.n}{k.x ? <span className="block text-[11px] font-normal text-gray-400">{k.x}</span> : null}</span>
+                        <span className="text-[11px] text-gray-400 shrink-0">{kunci ? '🔒 khusus Admin' : pre}</span>
+                    </div>
+                );
+            };
+            const pilihPertama = () => { const k = hasil.find(bolehPilih); if (k) pilih(k); };
             return (
-                <div data-kategori-biaya>
+                <div data-kategori-biaya={idx == null ? '' : idx}>
                     <div className="relative">
-                        <input data-kategori-in className="w-full pl-3 pr-14 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none transition"
-                            placeholder="Pilih atau ketik kategori — boleh dikosongkan" autoComplete="off" value={value}
-                            onFocus={() => { clearTimeout(tutupRef.current); setBuka(true); setKetik(false); }}
-                            onClick={() => { if (!buka) { clearTimeout(tutupRef.current); setBuka(true); setKetik(false); } }}
-                            onChange={e => { onChange(e.target.value); setKetik(true); setBuka(true); }}
-                            onKeyDown={e => { if (e.key === 'Enter' && buka) { e.preventDefault(); setBuka(false); setKetik(false); } else if (e.key === 'Escape') { setBuka(false); setKetik(false); } }}
-                            onBlur={() => { tutupRef.current = setTimeout(() => { setBuka(false); setKetik(false); }, 180); }} />
-                        {value ? <button type="button" data-kategori-hapus onMouseDown={e => e.preventDefault()} onClick={() => pilih('')} title="Kosongkan" className="absolute right-8 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 text-xs font-black px-1">✕</button> : null}
+                        <input data-kategori-in={idx == null ? '' : idx}
+                            className={`w-full ${kecil ? 'pl-2.5 pr-12 py-1.5 text-xs rounded-lg' : 'pl-3 pr-14 py-2.5 text-sm rounded-xl'} border outline-none transition focus:ring-2 focus:ring-blue-300 ${salah || lama ? 'border-red-400 bg-red-50' : info ? 'border-gray-200 bg-white' : 'border-gray-200'}`}
+                            placeholder="🔎 Pilih kategori — ketik untuk mencari" autoComplete="off"
+                            value={buka ? cari : (info ? info.n : teksLama)}
+                            onFocus={() => { clearTimeout(tutupRef.current); setBuka(true); setCari(''); }}
+                            onClick={() => { if (!buka) { clearTimeout(tutupRef.current); setBuka(true); setCari(''); } }}
+                            onChange={e => { setCari(e.target.value); setBuka(true); }}
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (buka) pilihPertama(); } else if (e.key === 'Escape') tutup(); }}
+                            onBlur={() => { tutupRef.current = setTimeout(tutup, 180); }} />
+                        {(info || lama) && !buka ? <button type="button" data-kategori-hapus onMouseDown={e => e.preventDefault()} onClick={() => onChange('')} title="Kosongkan" className="absolute right-8 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 text-xs font-black px-1">✕</button> : null}
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none">▾</span>
                     </div>
                     {buka && (
-                        <div data-kategori-daftar className="mt-1 border border-gray-200 rounded-xl bg-white shadow-sm max-h-64 overflow-y-auto text-sm" onMouseDown={e => e.preventDefault()}>
-                            {sering.length > 0 && <div className="px-3 py-1.5 text-[10px] font-black tracking-widest text-gray-400 bg-gray-50">SERING DIPAKAI</div>}
-                            {sering.map(r => <Opsi key={'s:' + r.k} k={r.k} n={r.n} />)}
-                            {lain.length > 0 && <div className="px-3 py-1.5 text-[10px] font-black tracking-widest text-gray-400 bg-gray-50 border-t border-gray-100">PILIHAN LAIN</div>}
-                            {lain.map(k => <Opsi key={'l:' + k} k={k} />)}
-                            {q && !ada && <div data-kategori-baru onClick={() => pilih(String(value || '').trim())} className={`px-3 py-2 cursor-pointer border-t border-gray-100 font-bold ${aksen === 'red' ? 'text-red-700' : 'text-green-700'} ${hover}`}>＋ Pakai "{String(value || '').trim()}"</div>}
-                            {!sering.length && !lain.length && !q && <div className="px-3 py-2 text-gray-400">Belum ada pilihan.</div>}
+                        <div data-kategori-daftar className="relative z-20 mt-1 border border-gray-200 rounded-xl bg-white shadow-lg max-h-72 overflow-y-auto text-sm" onMouseDown={e => e.preventDefault()}>
+                            {sering.length > 0 && <div className="px-3 py-1.5 text-[10px] font-black tracking-widest text-gray-400 bg-gray-50 sticky top-0">SERING DIPAKAI</div>}
+                            {sering.map(k => <Opsi key={'s:' + k.n} k={k} />)}
+                            {grup.map(gr => (
+                                <React.Fragment key={gr.g}>
+                                    <div className="px-3 py-1.5 text-[10px] font-black tracking-widest text-gray-400 bg-gray-50 border-t border-gray-100 uppercase">{gr.g}</div>
+                                    {gr.list.map(k => <Opsi key={'k:' + k.n} k={k} />)}
+                                </React.Fragment>
+                            ))}
+                            {hasil.length === 0 && <div data-kategori-kosong className="px-3 py-2 text-gray-500">Tidak ada kategori “{cari.trim()}”.{isAdmin ? '' : ' Kategori baru hanya bisa ditambah Admin.'}</div>}
+                            {isAdmin && onTambah && <div data-kategori-tambah onClick={() => { tutup(); onTambah(cari.trim()); }} className="px-3 py-2 cursor-pointer border-t border-gray-100 font-bold text-blue-700 hover:bg-blue-50">＋ Tambah kategori baru{cari.trim() ? ` “${cari.trim()}”` : ''} (Admin)</div>}
                         </div>
                     )}
+                    {salah ? <div data-kategori-salah className="text-xs font-bold text-red-600 mt-1">⚠ {salah}</div>
+                        : lama ? <div data-kategori-lama className="text-xs font-bold text-red-600 mt-1">⚠ Kategori lama “{teksLama}” tidak ada di daftar — pilih kategori baru.</div> : null}
                 </div>
             );
         };
@@ -12114,7 +12217,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 setInstansiComboState({});
                                                 setNoteFormOpen(true);
                                             }} className="px-3.5 py-1.5 text-xs font-bold rounded-lg border transition-colors" style={{ color: '#1B4F72', background: '#EFF6FF', borderColor: '#BFDBFE' }}>✏️ Edit</button>
-                                            <button onClick={() => { if (window.confirm('Hapus nota ini?')) {
+                                            <button data-nota-hapus={note.id} onClick={() => { if (notePaid(note) > 0) { showToast(`Nota ini sudah ada pembayaran ${formatRupiah(notePaid(note))}. Hapus dulu pembayarannya lewat Edit, baru notanya bisa dihapus.`, 'error'); return; } if (window.confirm('Hapus nota ini?')) {
                                                 const ts = new Date().toISOString();
                                                 const linkedOrderIds = new Set(safeArray(note.items).map(it => it.orderId).filter(Boolean));
                                                 const nextNotes = safeArray(purchaseNotes).map(n => n.id === note.id ? { ...n, isDeleted: true, _syncUpdatedAt: ts } : n);
@@ -13874,11 +13977,183 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             );
         };
 
-        const BiayaView = ({ expenses, setExpenses, showToast, templates, kartuKredit, setKartuKredit, transaksiKartu, setTransaksiKartu, employees, danaOperasional, purchaseNotes, rekapKinerja = [], bagiHasilPromosi = [], bukaBiayaDana = null, lihatSelisihKas = true, isAdmin = true, orders = [], namaPencetak = '' }) => {
+        // ===== Sesuaikan Kategori Lama (Admin, sekali pakai) =====
+        // Kategori lama yang dulu diketik bebas dipasangkan ke kategori resmi. Saran otomatis dari nama kategori & isi item.
+        // Nama lama disimpan di templates.kategoriLamaArsip { [idBiaya]: { c, p } } agar bisa diurungkan.
+        const ATURAN_SARAN_KATEGORI = {
+            keluar: [
+                [/selisih/, 'Selisih Kas'],
+                [/(servis|service|perbaikan|sparepart|spare part|jarum mesin|dinamo|teknisi|onderdil)/, 'Perawatan & Servis Mesin'],
+                [/(bbm|bensin|solar|pertalite|pertamax|parkir|\btol\b|ojek|gojek|grab|transport|\boli\b)/, 'BBM & Transport'],
+                [/(listrik|token|\bpln\b)/, 'Listrik'],
+                [/(\bair\b|pdam|galon)/, 'Air'],
+                [/sewa/, 'Sewa Tempat'],
+                [/(internet|wifi|wi-fi|telepon|\btelp\b|pulsa|indihome|paket data|kuota)/, 'Internet & Telepon'],
+                [/(\batk\b|kertas|tinta|alat tulis|fotocopy|fotokopi|pulpen|spidol)/, 'ATK & Perlengkapan Kantor'],
+                [/(makan|minum|konsumsi|snack|kopi|nasi)/, 'Makan & Minum'],
+                [/(ongkir|ekspedisi|pengiriman|\bjne\b|j&t|\bjnt\b|kargo|cargo)/, 'Ongkos Kirim / Ekspedisi'],
+                [/(sablon|bordir|maklun|jasa jahit|\bcmt\b)/, 'Maklun / Jasa Luar'],
+                [/(benang|kancing|resleting|risleting|aksesoris|perlengkapan jahit|lakban|plastik|label|karet|furing|interlining|kain keras|packing)/, 'Bahan Pembantu'],
+                [/(mesin jahit|mesin obras|mesin bordir|mesin potong|mesin press|kompresor|laptop|komputer)/, 'Beli Mesin & Peralatan'],
+                [/prive|pribadi/, 'Diambil Pemilik (Prive)']
+            ],
+            masuk: [
+                [/(perca|sisa kain|majun)/, 'Jual Sisa Kain / Perca'],
+                [/modal/, 'Modal Masuk dari Pemilik'],
+                [/(pinjam|hutang)/, 'Pinjaman Diterima'],
+                [/(refund|retur|pengembalian)/, 'Refund dari Vendor'],
+                [/(penjualan|jual)/, 'Penjualan Tunai (tanpa invoice)']
+            ]
+        };
+        const saranKategoriDariTeks = (teks, jenis, nilai = 0) => {
+            const t = normKategori(teks);
+            if (!t) return '';
+            for (const [re, nama] of ATURAN_SARAN_KATEGORI[jenis] || []) {
+                if (!re.test(t)) continue;
+                if (nama === 'Beli Mesin & Peralatan' && nilai > 0 && nilai < BATAS_NILAI_ASET) continue;
+                return nama;
+            }
+            return '';
+        };
+        const SesuaikanKategoriLama = ({ expenses, setExpenses, templates, setTemplates, showToast, onTutup }) => {
+            const arsip = (templates && templates.kategoriLamaArsip && typeof templates.kategoriLamaArsip === 'object') ? templates.kategoriLamaArsip : {};
+            const calon = React.useMemo(() => safeArray(expenses).filter(isVisibleRecord).filter(e => !kategoriBiayaLengkap(e, templates)), [expenses, templates]);
+            const grup = React.useMemo(() => {
+                const peta = new Map();
+                calon.forEach(e => {
+                    const jenis = jenisKategoriBiaya(e);
+                    const nama = e.kategoriPerItem && jenis === 'keluar' ? '(kategori per item belum lengkap)' : (String(e.category || '').trim().replace(/\s+/g, ' ') || '(tanpa kategori)');
+                    const kunci = jenis + '|' + normKategori(nama);
+                    const g = peta.get(kunci) || { kunci, jenis, nama, ejaan: new Map(), list: [], total: 0 };
+                    g.ejaan.set(nama, (g.ejaan.get(nama) || 0) + 1);
+                    g.list.push(e); g.total += safeMoney(e.amount);
+                    peta.set(kunci, g);
+                });
+                return [...peta.values()].map(g => {
+                    const saran = /^\(/.test(g.nama) || /^lain/.test(normKategori(g.nama)) || /piutang/.test(normKategori(g.nama)) ? '' : saranKategoriDariTeks(g.nama, g.jenis);
+                    return { ...g, label: [...g.ejaan.keys()].join(' · '), saran, cek: /piutang/.test(normKategori(g.nama)) };
+                }).sort((a, b) => (a.jenis === b.jenis ? 0 : a.jenis === 'keluar' ? -1 : 1) || b.list.length - a.list.length);
+            }, [calon]);
+            const [pilihGrup, setPilihGrup] = React.useState({});
+            const [perTrx, setPerTrx] = React.useState({});
+            const [pilihTrx, setPilihTrx] = React.useState({});
+            const [konfirmUrung, setKonfirmUrung] = React.useState(false);
+            const modePerTrx = (g) => perTrx[g.kunci] != null ? perTrx[g.kunci] : !g.saran;
+            const saranTrx = (e, g) => saranKategoriDariTeks([g.nama, getExpenseItemsTitle(e), safeArray(e.items).map(it => it && it.desc).join(' '), e.party, e.note].join(' '), g.jenis, safeMoney(e.amount));
+            const pilihanUntuk = (e, g) => modePerTrx(g) ? (pilihTrx[e.id] != null ? pilihTrx[e.id] : saranTrx(e, g)) : (pilihGrup[g.kunci] != null ? pilihGrup[g.kunci] : g.saran);
+            const hasil = calon.map(e => { const g = grup.find(x => x.list.includes(e)); const nama = g ? pilihanUntuk(e, g) : ''; return { e, g, nama, info: nama ? infoKategoriBiaya(nama, g ? g.jenis : 'keluar', templates) : null }; });
+            const belum = hasil.filter(x => !x.info).length;
+            const dampak = hasil.reduce((d, x) => {
+                if (!x.info) return d;
+                const v = safeMoney(x.e.amount);
+                if (x.g.jenis === 'keluar' && ['aset', 'prive'].includes(x.info.g)) d.biayaTurun += v;
+                if (x.g.jenis === 'masuk' && ['modal', 'pinjaman', 'piutang'].includes(x.info.g)) d.pendTurun += v;
+                if (x.g.jenis === 'masuk' && x.info.g === 'kontra') { d.pendTurun += v; d.biayaTurun += v; }
+                return d;
+            }, { biayaTurun: 0, pendTurun: 0 });
+            const simpan = () => {
+                if (belum) return;
+                const now = new Date().toISOString();
+                const peta = new Map(hasil.map(x => [String(x.e.id), x.info.n]));
+                const arsipBaru = { ...arsip };
+                hasil.forEach(x => { const id = String(x.e.id); if (!arsipBaru[id]) arsipBaru[id] = { c: String(x.e.category || ''), p: !!x.e.kategoriPerItem }; });
+                setExpenses(prev => safeArray(prev).map(e => peta.has(String(e.id)) ? { ...e, category: peta.get(String(e.id)), kategoriPerItem: false, _syncUpdatedAt: now } : e));
+                if (setTemplates) setTemplates(prev => ({ ...(prev || {}), kategoriLamaArsip: arsipBaru }));
+                showToast(`${hasil.length} transaksi memakai kategori baru. Nama lama disimpan (bisa diurungkan).`, 'success');
+                onTutup && onTutup();
+            };
+            const urungkan = () => {
+                const now = new Date().toISOString();
+                setExpenses(prev => safeArray(prev).map(e => arsip[String(e.id)] ? { ...e, category: arsip[String(e.id)].c, kategoriPerItem: !!arsip[String(e.id)].p, _syncUpdatedAt: now } : e));
+                if (setTemplates) setTemplates(prev => { const { kategoriLamaArsip, ...rest } = prev || {}; return rest; });
+                showToast('Penyesuaian kategori diurungkan — kategori lama dipulihkan.', 'success');
+                setKonfirmUrung(false);
+                onTutup && onTutup();
+            };
+            const Opsi = ({ jenis, value, onChange, data }) => (
+                <select {...data} value={value || ''} onChange={e => onChange(e.target.value)} className={`w-full px-2 py-1.5 border rounded-lg text-sm bg-white ${value ? 'border-gray-300' : 'border-amber-400 bg-amber-50'}`}>
+                    <option value="">— pilih kategori —</option>
+                    {[...new Set(daftarKategoriBiaya(jenis, templates).map(k => KELOMPOK_KATEGORI_LABEL[k.g]))].map(gl => (
+                        <optgroup key={gl} label={gl}>{daftarKategoriBiaya(jenis, templates).filter(k => KELOMPOK_KATEGORI_LABEL[k.g] === gl).map(k => <option key={k.n} value={k.n}>{k.n}</option>)}</optgroup>
+                    ))}
+                </select>
+            );
+            const jumlahArsip = Object.keys(arsip).length;
+            return (
+                <div className="fixed inset-0 z-[120] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" data-kategori-lama-panel>
+                    <div className="bg-white w-full sm:max-w-3xl rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[94vh] flex flex-col">
+                        <div className="flex items-center justify-between gap-2 px-5 py-3 bg-indigo-700 text-white rounded-t-2xl">
+                            <b>🔁 Sesuaikan Kategori Lama</b>
+                            <button type="button" onClick={onTutup} className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 font-black">✕</button>
+                        </div>
+                        <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-sm">
+                            {calon.length === 0 ? (
+                                <div data-kategori-lama-selesai className="rounded-xl bg-green-50 border border-green-200 px-3 py-2 text-green-800">✓ Semua transaksi sudah memakai kategori resmi.</div>
+                            ) : (<>
+                                <p className="text-gray-600">Ada <b>{calon.length} transaksi</b> dengan kategori lama / kosong. Pilih kategori barunya — saran otomatis sudah diisi, mohon dicek. Nominal tidak berubah, hanya kategorinya.</p>
+                                <div className="flex flex-wrap gap-1.5 text-xs font-bold">
+                                    <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">{grup.length} kategori lama</span>
+                                    <span data-kategori-lama-belum={belum} className={`px-2 py-0.5 rounded-full ${belum ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-700'}`}>{belum ? `⚠ ${belum} transaksi belum dipilih` : '✓ semua sudah dipilih'}</span>
+                                </div>
+                                <div className="divide-y divide-gray-100 border border-gray-200 rounded-xl">
+                                    {grup.map(g => { const pt = modePerTrx(g); return (
+                                        <div key={g.kunci} data-kategori-lama-grup={g.nama} className={`p-3 ${g.jenis === 'masuk' ? 'bg-green-50/40' : ''}`}>
+                                            <div className="flex flex-wrap items-start gap-2">
+                                                <div className="min-w-0 flex-1">
+                                                    <b className="break-words">{g.jenis === 'masuk' ? '💰 ' : ''}{g.label}</b>
+                                                    <div className="text-xs text-gray-500">{g.list.length} transaksi · {formatRupiah(g.total)}{g.jenis === 'masuk' ? ' · uang masuk' : ''}</div>
+                                                    {g.cek && <div className="text-xs text-amber-800 mt-0.5">⚠ Kalau ini pelunasan invoice yang juga sudah dicatat lunas di menu Invoice, uangnya terhitung dua kali — cek satu per satu.</div>}
+                                                </div>
+                                                <div className="w-full sm:w-64">
+                                                    {pt ? <div className="text-xs text-gray-600 py-1.5">Dipilih per transaksi ↓</div>
+                                                        : <Opsi jenis={g.jenis} value={pilihGrup[g.kunci] != null ? pilihGrup[g.kunci] : g.saran} onChange={v => setPilihGrup(x => ({ ...x, [g.kunci]: v }))} data={{ 'data-kategori-lama-pilih': g.nama }} />}
+                                                    <button type="button" data-kategori-lama-pertrx={g.nama} onClick={() => setPerTrx(x => ({ ...x, [g.kunci]: !pt }))} className="text-[11px] font-bold text-indigo-700 mt-1">{pt ? 'Pakai satu kategori untuk semua' : 'Pilih per transaksi ›'}</button>
+                                                </div>
+                                            </div>
+                                            {pt && <div className="mt-2 space-y-1.5">{g.list.map(e => (
+                                                <div key={e.id} className="flex flex-wrap items-center gap-2 pl-2 border-l-2 border-indigo-100">
+                                                    <div className="min-w-0 flex-1 text-xs"><span className="text-gray-400 font-mono">{e.date}</span> · {e.party || '-'} · <i>{getExpenseItemsTitle(e) || e.note || '-'}</i> · <b>{formatRupiah(e.amount)}</b></div>
+                                                    <div className="w-full sm:w-64"><Opsi jenis={g.jenis} value={pilihanUntuk(e, g)} onChange={v => setPilihTrx(x => ({ ...x, [e.id]: v }))} data={{ 'data-kategori-lama-trx': e.id }} /></div>
+                                                </div>
+                                            ))}</div>}
+                                        </div>
+                                    ); })}
+                                </div>
+                                <div data-kategori-lama-dampak className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-slate-700">
+                                    <b>Dampak ke Laporan Keuangan:</b>
+                                    {dampak.pendTurun > 0 ? <div>• Pendapatan berkurang {formatRupiah(dampak.pendTurun)} — modal / pinjaman / pelunasan piutang lama / refund tidak lagi dihitung pendapatan.</div> : null}
+                                    {dampak.biayaTurun > 0 ? <div>• Biaya berkurang {formatRupiah(dampak.biayaTurun)} — beli mesin, prive{dampak.pendTurun ? ', refund' : ''} tidak lagi dihitung biaya.</div> : null}
+                                    {!dampak.pendTurun && !dampak.biayaTurun ? <div>• Laba tidak berubah; hanya pengelompokan biaya yang lebih rapi.</div> : null}
+                                </div>
+                            </>)}
+                            {jumlahArsip > 0 && (
+                                <div className="rounded-xl border border-gray-200 px-3 py-2 text-xs text-gray-600">
+                                    {jumlahArsip} transaksi pernah disesuaikan. {konfirmUrung
+                                        ? <span>Yakin kembalikan ke kategori lama? <button type="button" data-kategori-lama-urung-ya onClick={urungkan} className="font-bold text-red-700 ml-1">Ya, urungkan</button> <button type="button" onClick={() => setKonfirmUrung(false)} className="font-bold ml-2">Batal</button></span>
+                                        : <button type="button" data-kategori-lama-urung onClick={() => setKonfirmUrung(true)} className="font-bold text-indigo-700">↶ Urungkan penyesuaian</button>}
+                                </div>
+                            )}
+                        </div>
+                        {calon.length > 0 && (
+                            <div className="px-4 sm:px-5 py-3 border-t border-gray-100 flex items-center gap-2">
+                                <span className="text-xs text-gray-500 flex-1">Sebaiknya dijalankan saat admin lain tidak sedang input biaya.</span>
+                                <button type="button" data-kategori-lama-simpan disabled={!!belum} onClick={simpan} className="px-4 py-2 rounded-xl font-black text-white bg-indigo-700 disabled:opacity-40">Simpan{belum ? ` (${belum} belum)` : ''}</button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+        const BiayaView = ({ expenses, setExpenses, showToast, templates, setTemplates = null, kartuKredit, setKartuKredit, transaksiKartu, setTransaksiKartu, employees, danaOperasional, purchaseNotes, rekapKinerja = [], bagiHasilPromosi = [], bukaBiayaDana = null, lihatSelisihKas = true, isAdmin = true, orders = [], namaPencetak = '' }) => {
             const [biayaSubTab, setBiayaSubTab] = useState('biaya');
             const emptyItem = () => ({ id: genId('BI-'), desc: '', qty: '1', unit: 'pcs', price: '' });
             // payMode/payAmount/payDate/payMethod/payDana: isian pembayaran saat input (tidak ikut disimpan sebagai kolom)
-            const emptyForm = { date: toLocalDateStr(), type: 'Uang Keluar', category: '', items: [emptyItem()], method: 'Tunai', party: '', note: '', discountType: 'Rp', discountValue: '', payMode: 'belum', payAmount: '', payDate: '', payMethod: '', payDana: '', payBukti: '', fotoNota: '' };
+            const emptyForm = { date: toLocalDateStr(), type: 'Uang Keluar', category: '', kategoriPerItem: false, items: [emptyItem()], method: 'Tunai', party: '', note: '', discountType: 'Rp', discountValue: '', payMode: 'belum', payAmount: '', payDate: '', payMethod: '', payDana: '', payBukti: '', fotoNota: '' };
+            // Pesan salah kategori di form: { umum: '', item: { [idx]: '' } }
+            const [salahKat, setSalahKat] = useState({ umum: '', item: {} });
+            // Admin: tambah kategori baru { jenis, n, g } | null
+            const [katBaru, setKatBaru] = useState(null);
+            const [kategoriLamaBuka, setKategoriLamaBuka] = useState(false);
             const emptyPayForm = { date: toLocalDateStr(), amount: '', method: 'Tunai', note: '', operasionalKaryawanId: '', proofImage: '' };
             const [form, setForm] = useState(emptyForm);
             const [editId, setEditId] = useState(null);
@@ -14029,6 +14304,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             });
             const totalIn = visibleExpenses.filter(item => item.type === 'Uang Masuk').reduce((sum, item) => sum + safeMoney(item.amount), 0);
             const totalOut = visibleExpenses.filter(item => item.type === 'Uang Keluar').reduce((sum, item) => sum + safeMoney(item.amount), 0);
+            // Rincian kartu: bagian yang BUKAN biaya / BUKAN pendapatan (prive, beli mesin, modal, pinjaman, pelunasan piutang lama, refund)
+            const bagianBukan = (jenis) => visibleExpenses.filter(item => (item.type === 'Uang Masuk') === (jenis === 'masuk')).reduce((sum, item) => sum + bagianKategoriBiaya(item, templates).reduce((t, b) => t + (b.info && !['hpp', 'beban', 'pend'].includes(b.info.g) ? safeMoney(item.amount) * b.porsi : 0), 0), 0);
+            const outBukanBiaya = Math.round(bagianBukan('keluar'));
+            const inBukanPendapatan = Math.round(bagianBukan('masuk'));
+            const jmlBelumKategori = allExpenses.filter(item => !kategoriBiayaLengkap(item, templates)).length;
             // Daftar dibagi per halaman; total di atas tetap dihitung dari semua data yang tersaring
             const { page: expPage, setPage: setExpPage, totalPages: expTotalPages, paged: pagedExpenses, total: expTotal } = usePagination(visibleExpenses, 20, `${searchTerm}|${typeFilter}|${payStatusFilter}|${monthFilter}|${tglDari}|${tglSampai}|${sumberFilter}`);
             // Ringkasan "Total pencarian": tampil bila ada kata yang dicari atau sumber dana dipilih
@@ -14085,7 +14365,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No', w: 16 }, { h: 'Kategori', w: 16 }, { h: 'Nama / Uraian', w: 28 }, { h: 'Penerima', w: 18 },
                     { h: 'Uang Keluar', t: 'uang', w: 14, sum: true }, { h: 'Uang Masuk', t: 'uang', w: 14, sum: true }, { h: 'Dibayar', t: 'uang', w: 14, sum: true }, { h: 'Sisa', t: 'uang', w: 13, sum: true },
                     { h: 'Status', w: 16 }, { h: 'Metode', w: 10 }, { h: 'Sumber dana', w: 18 }, { h: 'Lampiran', w: 15 }, { h: 'Catatan', w: 24 }],
-                    baris: rows.map(x => { const b = xlBiaya(x); return [x.date, x.id, x.category || '', getExpenseItemsTitle(x) || getExpenseLabel(x), x.party || '', b.masuk ? 0 : b.total, b.masuk ? b.total : 0, b.paid, b.sisa, getExpenseStatus(x), x.method || '', xlSumberBiaya(x), xlLampiranBiaya(x), x.note || '']; }) }) },
+                    baris: rows.map(x => { const b = xlBiaya(x); return [x.date, x.id, labelKategoriBiaya(x, templates) || '', getExpenseItemsTitle(x) || getExpenseLabel(x), x.party || '', b.masuk ? 0 : b.total, b.masuk ? b.total : 0, b.paid, b.sisa, getExpenseStatus(x), x.method || '', xlSumberBiaya(x), xlLampiranBiaya(x), x.note || '']; }) }) },
                 { k: 'item', label: 'Rincian item', ket: 'uraian, qty, harga, subtotal, untuk order / instansi', buat: (rows) => ({ nama: 'Biaya - Rincian Item', judul: 'RINCIAN ITEM BIAYA', kolom: [
                     { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Biaya', w: 16 }, { h: 'Jenis', w: 12 }, { h: 'Uraian', w: 28 }, { h: 'Qty', t: 'angka', w: 8, sum: true }, { h: 'Satuan', w: 9 },
                     { h: 'Harga', t: 'uang', w: 13 }, { h: 'Subtotal', t: 'uang', w: 14, sum: true }, { h: 'Untuk Order / Instansi', w: 24 }, { h: 'Penerima', w: 18 }],
@@ -14213,7 +14493,32 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     ? Math.round(gross * safeMoney(formData.discountValue) / 100)
                     : safeMoney(formData.discountValue);
                 const amount = Math.max(0, gross - discountAmt);
-                if (!getExpenseItemsTitle(formData) && !String(formData.category || '').trim()) return showToast("Isi uraian item — nama transaksi diambil dari uraian item.", "error");
+                if (!getExpenseItemsTitle(formData)) return showToast("Isi uraian item — nama transaksi diambil dari uraian item.", "error");
+                // Kategori WAJIB dari daftar resmi (per transaksi, atau per item bila dipilih)
+                {
+                    const jenisK = formData.type === 'Uang Masuk' ? 'masuk' : 'keluar';
+                    const perItem = !!formData.kategoriPerItem && jenisK === 'keluar';
+                    const salah = { umum: '', item: {} };
+                    const cekKat = (nama) => {
+                        const info = infoKategoriBiaya(nama, jenisK, templates);
+                        if (!String(nama || '').trim()) return 'Pilih kategori dulu sebelum menyimpan.';
+                        if (!info) return 'Kategori lama — pilih kategori dari daftar.';
+                        if (info.admin && !isAdmin) return `Kategori “${info.n}” hanya bisa dipilih akun Admin.`;
+                        return '';
+                    };
+                    if (perItem) {
+                        (formData.items || []).forEach((it, i) => { if (nilaiItemBiaya(it) <= 0 && !String(it.desc || '').trim()) return; const m = cekKat(it.kategori); if (m) salah.item[i] = m; });
+                    } else {
+                        salah.umum = cekKat(formData.category);
+                    }
+                    // Beli mesin & peralatan: hanya untuk barang senilai minimal Rp 1.000.000 (di bawah itu tetap biaya biasa)
+                    const asetKecil = perItem
+                        ? (formData.items || []).some(it => { const inf = infoKategoriBiaya(it.kategori, jenisK, templates); return inf && inf.g === 'aset' && nilaiItemBiaya(it) < BATAS_NILAI_ASET; })
+                        : (() => { const inf = infoKategoriBiaya(formData.category, jenisK, templates); return inf && inf.g === 'aset' && gross < BATAS_NILAI_ASET; })();
+                    if (asetKecil && !salah.umum) salah.umum = `“Beli Mesin & Peralatan” hanya untuk barang minimal ${formatRupiah(BATAS_NILAI_ASET)}. Barang lebih murah pakai kategori biaya (mis. Perawatan & Servis Mesin atau Lain-lain).`;
+                    setSalahKat(salah);
+                    if (salah.umum || Object.keys(salah.item).length) return showToast(salah.umum || 'Pilih kategori untuk setiap item.', 'error');
+                }
                 if (gross <= 0) return showToast("Total nominal harus lebih dari 0. Isi qty dan harga setiap item.", "error");
                 if (discountAmt > gross + 0.01) return showToast(`Diskon (${formatRupiah(discountAmt)}) lebih besar dari total item (${formatRupiah(gross)}). Periksa kembali diskonnya.`, "error");
                 const now = new Date().toISOString();
@@ -14231,9 +14536,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const paid = payments.reduce((s, p) => s + safeMoney(p.amount), 0);
                 const paymentStatus = formData.type === 'Uang Masuk' ? 'Lunas' : (paid <= 0 ? 'Belum Dibayar' : paid >= amount - 0.01 ? 'Lunas' : 'Dibayar Sebagian');
                 // Foto nota dari form; kode link share lama tetap dipakai saat diedit (link yang sudah dikirim tetap berlaku)
-                const row = { ...formData, amount, grossAmount: gross, discountAmount: discountAmt, items, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), ...(existing && existing.sumberPosisi ? { sumberPosisi: true } : {}), _syncUpdatedAt: now };
+                const perItemSimpan = !!formData.kategoriPerItem && formData.type !== 'Uang Masuk';
+                const itemsSimpan = items.map(it => { if (perItemSimpan) return it; const { kategori, ...sisa } = it; return sisa; });
+                const row = { ...formData, kategoriPerItem: perItemSimpan, category: perItemSimpan ? '' : formData.category, amount, grossAmount: gross, discountAmount: discountAmt, items: itemsSimpan, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), ...(existing && existing.sumberPosisi ? { sumberPosisi: true } : {}), _syncUpdatedAt: now };
                 setExpenses(prev => editId ? (prev || []).map(item => String(item.id) === String(editId) ? row : item) : [row, ...(prev || [])]);
-                setForm(emptyForm); setEditId(null);
+                setForm(emptyForm); setEditId(null); setSalahKat({ umum: '', item: {} });
                 showToast(editId ? "Data biaya diperbarui." : "Data biaya ditambahkan.", "success");
             };
 
@@ -14241,7 +14548,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 setEditId(item.id);
                 const hasIt = item.items && item.items.length > 0;
                 const ei = hasIt ? item.items : [{ id: genId('BI-'), desc: item.category || '', qty: '1', unit: '', price: String(safeMoney(item.grossAmount || item.amount)) }];
-                setForm({ ...emptyForm, date: item.date || emptyForm.date, type: item.type || 'Uang Keluar', category: item.category || '', items: ei, method: item.method || 'Tunai', party: item.party || '', note: item.note || '', discountType: item.discountType || 'Rp', discountValue: item.discountValue || '', fotoNota: item.fotoNota || '' });
+                setSalahKat({ umum: '', item: {} });
+                setForm({ ...emptyForm, date: item.date || emptyForm.date, type: item.type || 'Uang Keluar', category: item.category || '', kategoriPerItem: !!item.kategoriPerItem && item.type !== 'Uang Masuk', items: ei, method: item.method || 'Tunai', party: item.party || '', note: item.note || '', discountType: item.discountType || 'Rp', discountValue: item.discountValue || '', fotoNota: item.fotoNota || '' });
                 setDetailId(null);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             };
@@ -14260,6 +14568,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             }, [bukaBiayaDana && bukaBiayaDana.t]);
 
             const handleDelete = (id) => {
+                const it = allExpenses.find(x => String(x.id) === String(id));
+                if (it && it.type !== 'Uang Masuk' && getExpensePaid(it) > 0) { showToast('Biaya yang sudah dibayar tidak bisa dihapus. Hapus pembayarannya dulu.', 'error'); return; }
                 const now = new Date().toISOString();
                 setExpenses(prev => (prev || []).map(item => String(item.id) === String(id) ? { ...item, isDeleted: true, deletedAt: now, _syncUpdatedAt: now } : item));
                 showToast("Data biaya dihapus.", "success");
@@ -14399,31 +14709,37 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     {biayaSubTab === 'kartu_kredit' && <KartuKreditView kartuKredit={kartuKredit} setKartuKredit={setKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={setTransaksiKartu} showToast={showToast} />}
                     {biayaSubTab === 'harga' && <DaftarHargaPanel jenis="biaya" entri={entriHargaBiaya} templates={templates} namaPencetak={namaPencetak} showToast={showToast} />}
                     {biayaSubTab === 'biaya' && <>
+                    {jmlBelumKategori > 0 && (
+                        <div data-biaya-kategori-lama-banner={jmlBelumKategori} className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+                            <span className="flex-1 min-w-0">⚠ <b>{jmlBelumKategori} transaksi</b> memakai kategori lama / belum dikategorikan. Di Laporan Keuangan sementara dihitung sebagai beban “Belum dikategorikan”.</span>
+                            {isAdmin && setTemplates
+                                ? <button type="button" data-biaya-kategori-lama-buka onClick={() => setKategoriLamaBuka(true)} className="px-3 py-1.5 rounded-lg bg-indigo-700 text-white font-bold text-xs">🔁 Sesuaikan sekarang</button>
+                                : <span className="text-xs">Minta Admin membuka “Sesuaikan Kategori Lama”.</span>}
+                        </div>
+                    )}
+                    {jmlBelumKategori === 0 && isAdmin && setTemplates && templates && templates.kategoriLamaArsip && Object.keys(templates.kategoriLamaArsip).length > 0 && (
+                        <div className="text-right"><button type="button" data-biaya-kategori-lama-buka onClick={() => setKategoriLamaBuka(true)} className="text-xs font-bold text-indigo-700">🔁 Penyesuaian kategori lama (lihat / urungkan)</button></div>
+                    )}
+                    {kategoriLamaBuka && <SesuaikanKategoriLama expenses={expenses} setExpenses={setExpenses} templates={templates} setTemplates={setTemplates} showToast={showToast} onTutup={() => setKategoriLamaBuka(false)} />}
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                        <Card className="border-l-4 border-l-green-500"><h3 className="text-sm font-bold text-gray-500">Kas Masuk</h3><p className="text-2xl font-black text-green-700 mt-2">{formatRupiah(totalIn)}</p></Card>
-                        <Card className="border-l-4 border-l-red-500"><h3 className="text-sm font-bold text-gray-500">Kas Keluar</h3><p className="text-2xl font-black text-red-700 mt-2">{formatRupiah(totalOut)}</p></Card>
+                        <Card className="border-l-4 border-l-green-500"><h3 className="text-sm font-bold text-gray-500">Kas Masuk</h3><p className="text-2xl font-black text-green-700 mt-2">{formatRupiah(totalIn)}</p>{inBukanPendapatan > 0 && <p data-biaya-kartu-bukan-pendapatan className="text-xs text-gray-500 mt-1">Pendapatan {formatRupiah(totalIn - inBukanPendapatan)} · bukan pendapatan {formatRupiah(inBukanPendapatan)} (modal, pinjaman, dll.)</p>}</Card>
+                        <Card className="border-l-4 border-l-red-500"><h3 className="text-sm font-bold text-gray-500">Kas Keluar</h3><p className="text-2xl font-black text-red-700 mt-2">{formatRupiah(totalOut)}</p>{outBukanBiaya > 0 && <p data-biaya-kartu-bukan-biaya className="text-xs text-gray-500 mt-1">Biaya usaha {formatRupiah(totalOut - outBukanBiaya)} · bukan biaya {formatRupiah(outBukanBiaya)} (prive, beli mesin)</p>}</Card>
                         <Card className="border-l-4 border-l-blue-500"><h3 className="text-sm font-bold text-gray-500">Saldo</h3><p className="text-2xl font-black text-blue-700 mt-2">{formatRupiah(totalIn - totalOut)}</p></Card>
                     </div>
                     {(() => {
                         const isKeluar = form.type === 'Uang Keluar';
-                        const categoryChips = isKeluar
-                            ? ['Listrik','Air','Sewa Tempat','ATK','Makan & Minum','BBM','Telepon','Internet','Pengiriman','Lainnya']
-                            : ['Penjualan','Piutang Cair','Modal Masuk','Refund','Lainnya'];
-                        // Kategori yang pernah dipakai (jenis yang sama, tanpa catatan selisih kas): tersering di atas, ejaan terbanyak dipakai
+                        const jenisForm = isKeluar ? 'keluar' : 'masuk';
+                        const perItemForm = isKeluar && !!form.kategoriPerItem;
+                        // Kategori resmi yang sering dipakai (jenis yang sama): tersering di atas
                         const kategoriRiwayat = (() => {
                             const peta = new Map();
                             allExpenses.forEach(e => {
-                                if (e.sumberPosisi || (e.type === 'Uang Masuk') !== !isKeluar) return;
-                                const k = String(e.category || '').trim().replace(/\s+/g, ' ');
-                                if (!k) return;
-                                const kunci = k.toLowerCase();
-                                const x = peta.get(kunci) || { n: 0, ejaan: new Map() };
-                                x.n += 1; x.ejaan.set(k, (x.ejaan.get(k) || 0) + 1);
-                                peta.set(kunci, x);
+                                if ((e.type === 'Uang Masuk') !== !isKeluar) return;
+                                bagianKategoriBiaya(e, templates).forEach(b => { if (b.info) peta.set(b.info.n, (peta.get(b.info.n) || 0) + 1); });
                             });
-                            return [...peta.values()].map(x => ({ k: [...x.ejaan.entries()].sort((a, b) => b[1] - a[1])[0][0], n: x.n }))
-                                .sort((a, b) => b.n - a.n || a.k.localeCompare(b.k, 'id')).slice(0, 12);
+                            return [...peta.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 5);
                         })();
+                        const tambahKategori = (teks) => setKatBaru({ jenis: jenisForm, n: teks || '', g: isKeluar ? 'beban' : 'pend' });
                         const accentBg  = isKeluar ? 'bg-red-600'   : 'bg-green-600';
                         const accentBdr = isKeluar ? 'border-red-200' : 'border-green-200';
                         const accentTxt = isKeluar ? 'text-red-700'  : 'text-green-700';
@@ -14445,7 +14761,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 <div className="flex items-center gap-1 bg-white border border-gray-200 rounded-xl p-1 shadow-sm flex-shrink-0">
                                     {['Uang Keluar','Uang Masuk'].map(t => (
                                         <button key={t} type="button"
-                                            onClick={() => setForm(f => ({ ...f, type: t }))}
+                                            onClick={() => { setSalahKat({ umum: '', item: {} }); setForm(f => ({ ...f, type: t, category: infoKategoriBiaya(f.category, t === 'Uang Masuk' ? 'masuk' : 'keluar', templates) ? f.category : '', kategoriPerItem: t === 'Uang Masuk' ? false : f.kategoriPerItem })); }}
                                             className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${form.type === t ? (t === 'Uang Keluar' ? 'bg-red-600 text-white shadow' : 'bg-green-600 text-white shadow') : 'text-gray-400 hover:bg-gray-100'}`}>
                                             {t === 'Uang Keluar' ? '↑ Keluar' : '↓ Masuk'}
                                         </button>
@@ -14472,10 +14788,27 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     </div>
                                 </div>
 
-                                {/* Row 2: Kategori (opsional, dropdown + ketik sendiri) — nama transaksi otomatis dari uraian item */}
-                                <div>
-                                    <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Kategori <span className="normal-case font-normal text-gray-300">· opsional</span></label>
-                                    <PilihKategoriBiaya value={form.category || ''} onChange={v => setForm(f => ({ ...f, category: v }))} tetap={categoryChips} riwayat={kategoriRiwayat} aksen={isKeluar ? 'red' : 'green'} />
+                                {/* Row 2: Kategori WAJIB dari daftar resmi (bisa dicari) — per transaksi, atau per item untuk nota campuran */}
+                                <div data-biaya-kategori-blok>
+                                    <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Kategori <span className="text-red-500">*</span> <span className="normal-case font-normal text-gray-400">· wajib, menentukan masuk laporan keuangan bagian mana</span></label>
+                                    {perItemForm
+                                        ? <div data-biaya-kategori-per-item-info className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">Kategori dipilih <b>per item</b> di Rincian Item di bawah.</div>
+                                        : <PilihKategoriBiaya value={form.category || ''} onChange={v => { setSalahKat(x => ({ ...x, umum: '' })); setForm(f => ({ ...f, category: v })); }} jenis={jenisForm} templates={templates} isAdmin={isAdmin} riwayat={kategoriRiwayat} aksen={isKeluar ? 'red' : 'green'} salah={salahKat.umum} onTambah={setTemplates ? tambahKategori : null} />}
+                                    {perItemForm && salahKat.umum ? <div data-kategori-salah className="text-xs font-bold text-red-600 mt-1">⚠ {salahKat.umum}</div> : null}
+                                    {isKeluar && (
+                                        <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-gray-600 cursor-pointer select-none">
+                                            <input type="checkbox" data-biaya-kategori-per-item checked={perItemForm} onChange={e => { const on = e.target.checked; setSalahKat({ umum: '', item: {} }); setForm(f => ({ ...f, kategoriPerItem: on, items: (f.items || []).map(it => on ? { ...it, kategori: it.kategori || (infoKategoriBiaya(f.category, 'keluar', templates) ? f.category : '') } : it), category: on ? f.category : (f.category || ((f.items || []).map(it => it.kategori).find(k => infoKategoriBiaya(k, 'keluar', templates)) || '')) })); }} />
+                                            Kategori per item <span className="text-gray-400">(satu nota berisi barang beda jenis)</span>
+                                        </label>
+                                    )}
+                                    {(() => { const inf = !perItemForm && infoKategoriBiaya(form.category, jenisForm, templates); if (!inf) return null;
+                                        const ket = inf.g === 'prive' ? 'Prive: saldo berkurang, laba TIDAK berkurang — mengurangi modal pemilik.'
+                                            : inf.g === 'modal' ? 'Modal masuk: saldo bertambah, BUKAN pendapatan — menambah modal pemilik.'
+                                            : inf.g === 'aset' ? `Pembelian aset: tidak dihitung biaya bulan ini (nanti disusutkan tiap bulan). Minimal ${formatRupiah(BATAS_NILAI_ASET)}.`
+                                            : inf.g === 'pinjaman' ? 'Pinjaman: saldo bertambah, BUKAN pendapatan.'
+                                            : inf.g === 'piutang' ? 'Pelunasan tagihan lama: saldo bertambah, tidak dihitung pendapatan lagi.'
+                                            : inf.g === 'kontra' ? 'Refund: mengurangi biaya, bukan pendapatan.' : '';
+                                        return ket ? <div data-biaya-kategori-ket={inf.g} className="mt-1.5 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-1.5">{inf.admin ? '🔒 ' : ''}{ket}</div> : null; })()}
                                 </div>
 
                                 {/* Row 3: Catatan */}
@@ -14529,7 +14862,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <td className="px-3 py-1.5 text-right font-bold text-gray-700 font-variant-numeric tabular-nums">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</td>
                                                         <td className="px-1 py-1.5 text-center"><button type="button" onClick={() => removeItem(idx)} disabled={form.items.length <= 1} className="text-red-300 hover:text-red-500 font-black text-base leading-none disabled:opacity-20 transition-colors">✕</button></td>
                                                     </tr>
-                                                    <tr><td colSpan="6" className="px-2 pb-2 pt-0"><div className="flex flex-wrap items-center gap-2">{form.type !== 'Uang Masuk' && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'pc')}</div></td></tr>
+                                                    <tr><td colSpan="6" className="px-2 pb-2 pt-0"><div className="flex flex-wrap items-center gap-2">{perItemForm && <div className="w-full sm:w-72"><PilihKategoriBiaya kecil idx={'pc' + idx} value={it.kategori || ''} onChange={v => { setSalahKat(x => { const item = { ...x.item }; delete item[idx]; return { ...x, item }; }); updateItem(idx, 'kategori', v); }} jenis="keluar" templates={templates} isAdmin={isAdmin} riwayat={kategoriRiwayat} salah={salahKat.item[idx] || ''} onTambah={setTemplates ? tambahKategori : null} /></div>}{form.type !== 'Uang Masuk' && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'pc')}</div></td></tr>
                                                 </React.Fragment>))}
                                             </tbody>
                                             <tfoot>
@@ -14564,7 +14897,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <input type="number" min="0" className="w-full px-2 py-2 border border-gray-200 rounded-lg text-sm text-right focus:ring-1 focus:ring-blue-300 outline-none" placeholder="0" value={it.price} onChange={e => updateItem(idx, 'price', e.target.value)} />
                                                     </label>
                                                 </div>
-                                                <div className="pl-7 flex flex-wrap items-center gap-2">{form.type !== 'Uang Masuk' && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'hp')}</div>
+                                                <div className="pl-7 flex flex-wrap items-center gap-2">{perItemForm && <div className="w-full sm:w-72"><PilihKategoriBiaya kecil idx={'hp' + idx} value={it.kategori || ''} onChange={v => { setSalahKat(x => { const item = { ...x.item }; delete item[idx]; return { ...x, item }; }); updateItem(idx, 'kategori', v); }} jenis="keluar" templates={templates} isAdmin={isAdmin} riwayat={kategoriRiwayat} salah={salahKat.item[idx] || ''} onTambah={setTemplates ? tambahKategori : null} /></div>}{form.type !== 'Uang Masuk' && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'hp')}</div>
                                                 <div className="flex justify-between items-center pl-7 text-sm">
                                                     <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wide">Subtotal</span>
                                                     <span className="font-bold text-gray-700 tabular-nums">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</span>
@@ -14771,7 +15104,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     // Tanda tambahan: dana operasional, foto, dan baris rincian yang cocok dengan pencarian
                                     const tautanItem = tautanBiaya(item);
                                     const sisaUmum = Math.round(safeMoney(item.amount) - tautanItem.reduce((t, x) => t + x.nilai, 0));
+                                    const bagianKat = bagianKategoriBiaya(item, templates);
                                     const tandaBaris = (<>
+                                        {bagianKat.map((b, bi) => { const g = b.info ? b.info.g : ''; const warna = !b.info ? 'text-red-700 bg-red-50 border-red-200' : g === 'hpp' ? 'text-amber-800 bg-amber-50 border-amber-200' : g === 'beban' ? 'text-sky-800 bg-sky-50 border-sky-200' : g === 'pend' ? 'text-green-800 bg-green-50 border-green-200' : 'text-fuchsia-800 bg-fuchsia-50 border-fuchsia-200';
+                                            const ekor = !b.info ? '' : g === 'prive' ? ' · bukan biaya (prive)' : g === 'aset' ? ' · bukan biaya (aset)' : (g === 'modal' || g === 'pinjaman' || g === 'piutang') ? ' · bukan pendapatan' : g === 'kontra' ? ' · mengurangi biaya' : '';
+                                            return <span key={'k' + bi} data-biaya-kategori-chip={b.info ? b.info.g : 'belum'} className={`inline-block mt-0.5 mr-1 text-[10px] font-bold border rounded-full px-2 py-0.5 ${warna}`}>{b.info ? b.info.n + ekor : `⚠ ${b.nama ? `“${b.nama}” (kategori lama)` : 'belum dikategorikan'}`}</span>; })}
                                         {tautanItem.map(x => { const o = x.orderId ? safeArray(orders).find(z => String(z.id) === x.orderId) : null; return <span key={x.kunci} data-biaya-tautan-chip={x.orderId || x.instansi} className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-violet-800 bg-violet-50 border border-violet-200 rounded-full px-2 py-0.5">🔗 {x.orderId ? `${x.orderId}${o && o.client ? ` · ${o.client}` : ''}` : `🏫 ${x.instansi}`} · {formatRupiah(Math.round(x.nilai))}</span>; })}
                                         {tautanItem.length > 0 && sisaUmum > 0 && <span data-biaya-tautan-umum className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-gray-600 bg-white/70 border border-gray-200 rounded-full px-2 py-0.5">Umum · {formatRupiah(sisaUmum)}</span>}
                                         {namaDana.length > 0 && <span data-biaya-dana-badge className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2 py-0.5">💼 Dana ops: {namaDana.join(', ')}</span>}
@@ -14806,7 +15143,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     {<button onClick={() => startEdit(item)} title="Edit" className="p-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-600 border border-purple-100 transition-colors"><IconEdit /></button>}
                                                     <button onClick={() => printReceipt(item)} title="Cetak" className="p-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 transition-colors"><IconPrinter /></button>
                                                     {bisaLinkBiaya(item) && <button type="button" data-biaya-link={item.id} onClick={() => bukaKirimBiaya(item)} title="Link share & kirim WhatsApp" className="px-2 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 border border-green-200 transition-colors text-xs font-bold leading-none">🔗</button>}
-                                                    {<button onClick={() => setDeleteConfirmId(item.id)} title="Hapus" className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 transition-colors"><IconTrash /></button>}
+                                                    {<button data-biaya-hapus={item.id} onClick={() => setDeleteConfirmId(item.id)} title="Hapus" className="p-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 border border-red-100 transition-colors"><IconTrash /></button>}
                                                 </div>
                                             </div>
                                             <div data-hp-kartu="biaya" className={`md:hidden px-4 py-3 border-b border-gray-100 last:border-b-0 border-l-4 ${borderColor} ${rowBg}`}>
@@ -14826,7 +15163,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     {<button onClick={() => startEdit(item)} title="Edit" className={`${HP_AKSI_BTN} border bg-purple-50 hover:bg-purple-100 text-purple-600 border-purple-200`}><IconEdit /> Edit</button>}
                                                     <button onClick={() => printReceipt(item)} title="Cetak" className={`${HP_AKSI_BTN} border bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200`}><IconPrinter /> Cetak</button>
                                                     {bisaLinkBiaya(item) && <button type="button" data-biaya-link-hp={item.id} onClick={() => bukaKirimBiaya(item)} title="Link share & kirim WhatsApp" className={`${HP_AKSI_BTN} border bg-green-50 hover:bg-green-100 text-green-700 border-green-200`}><span className="text-sm leading-none">🔗</span> Link</button>}
-                                                    {<button onClick={() => setDeleteConfirmId(item.id)} title="Hapus" className={`${HP_AKSI_HAPUS} border bg-red-50 hover:bg-red-100 text-red-600 border-red-200`}><IconTrash /></button>}
+                                                    {<button data-biaya-hapus-hp={item.id} onClick={() => setDeleteConfirmId(item.id)} title="Hapus" className={`${HP_AKSI_HAPUS} border bg-red-50 hover:bg-red-100 text-red-600 border-red-200`}><IconTrash /></button>}
                                                 </div>
                                             </div>
                                         </React.Fragment>
@@ -14838,8 +15175,48 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     </Card>
                     </>}
                 </div>
-            {deleteConfirmId && (
-                    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4">
+            {deleteConfirmId && (() => { const del = allExpenses.find(x => String(x.id) === String(deleteConfirmId)); const sudahBayar = del && del.type !== 'Uang Masuk' ? getExpensePaid(del) : 0; return sudahBayar > 0 ? (
+                    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4" data-biaya-hapus-tolak>
+                        <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-xl">
+                            <h3 className="font-bold text-gray-800 mb-2">Tidak bisa dihapus</h3>
+                            <p className="text-sm text-gray-600 mb-2">Biaya ini sudah ada pembayaran <b>{formatRupiah(sudahBayar)}</b>.</p>
+                            <p className="text-sm text-gray-600 mb-4">Hapus dulu pembayarannya di <b>Rincian</b> (ikon mata), baru biayanya bisa dihapus. Ini menjaga Buku Kas &amp; laporan bulan lalu tidak berubah tanpa disadari.</p>
+                            <div className="flex justify-end gap-2">
+                                <button onClick={() => { const it = del; setDeleteConfirmId(null); if (it) openDetail(it); }} className="px-4 py-2 text-blue-700 hover:bg-blue-50 rounded-lg font-bold">Buka Rincian</button>
+                                <button onClick={() => setDeleteConfirmId(null)} className="px-4 py-2 bg-gray-800 text-white rounded-lg font-bold">Mengerti</button>
+                            </div>
+                        </div>
+                    </div>
+                ) : null; })()}
+            {katBaru && (
+                    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4" data-kategori-baru-modal>
+                        <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-xl space-y-3">
+                            <h3 className="font-bold text-gray-800">Tambah kategori {katBaru.jenis === 'masuk' ? 'uang masuk' : 'uang keluar'}</h3>
+                            <input data-kategori-baru-nama autoFocus value={katBaru.n} onChange={e => setKatBaru(k => ({ ...k, n: e.target.value }))} placeholder="Nama kategori, mis. Plastik Packing" className="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm" />
+                            <select data-kategori-baru-kelompok value={katBaru.g} onChange={e => setKatBaru(k => ({ ...k, g: e.target.value }))} className="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm bg-white">
+                                {katBaru.jenis === 'masuk' ? <option value="pend">Pendapatan</option> : <>
+                                    <option value="beban">Beban operasional (mengurangi laba)</option>
+                                    <option value="hpp">HPP · biaya produksi (mengurangi laba kotor)</option>
+                                </>}
+                            </select>
+                            <p className="text-xs text-gray-500">Kategori baru langsung muncul di pilihan Biaya untuk semua perangkat.</p>
+                            <div className="flex justify-end gap-2">
+                                <button onClick={() => setKatBaru(null)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">Batal</button>
+                                <button data-kategori-baru-simpan onClick={() => {
+                                    const n = String(katBaru.n || '').trim().replace(/\s+/g, ' ');
+                                    if (!n) return showToast('Isi nama kategori.', 'error');
+                                    if (infoKategoriBiaya(n, katBaru.jenis, templates)) return showToast('Nama kategori sudah ada.', 'error');
+                                    if (!setTemplates || !isAdmin) return showToast('Hanya Admin yang bisa menambah kategori.', 'error');
+                                    setTemplates(prev => ({ ...(prev || {}), kategoriBiayaTambahan: [...safeArray(prev && prev.kategoriBiayaTambahan), { id: genId('KAT-'), n, g: katBaru.g, jenis: katBaru.jenis, a: AKUN_KATEGORI_TAMBAHAN[katBaru.g] || '6-2990', dibuat: new Date().toISOString() }] }));
+                                    showToast(`Kategori “${n}” ditambahkan.`, 'success');
+                                    setKatBaru(null);
+                                }} className="px-4 py-2 bg-blue-600 text-white rounded-lg font-bold">Simpan</button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+            {deleteConfirmId && !((() => { const del = allExpenses.find(x => String(x.id) === String(deleteConfirmId)); return del && del.type !== 'Uang Masuk' ? getExpensePaid(del) : 0; })() > 0) && (
+                    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4" data-biaya-hapus-konfirmasi>
                         <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-xl">
                             <h3 className="font-bold text-gray-800 mb-2">Hapus Data Biaya?</h3>
                             <p className="text-sm text-gray-600 mb-4">Data biaya ini akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.</p>
@@ -15304,8 +15681,41 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 
         // Menu Data Master: tab yang muncul mengikuti izin akun; tab yang sudah dibuka tetap tersimpan (isian form tidak hilang saat pindah tab)
         const DATA_MASTER_TAB_KEY = 'simpati_data_master_tab';
-        const DataMasterView = ({ izin = [], karyawanProps, klienProps, purchaseNotes, onLihatNotaVendor }) => {
-            const tabs = DATA_MASTER_TABS.filter(t => izin.includes(t.izin));
+        // Data Master › Divisi: tandai divisi Produksi atau Kantor (Admin)
+        const DivisiPanel = ({ templates, setTemplates, showToast }) => {
+            const kantor = getDivisiKantor(templates);
+            const ubah = (d, jadiKantor) => {
+                const next = jadiKantor ? [...new Set([...kantor, d])] : kantor.filter(x => x !== d);
+                setTemplates(prev => ({ ...(prev || {}), divisiKantor: next }));
+                showToast && showToast(`${d} → ${jadiKantor ? 'Kantor (Beban Usaha)' : 'Produksi (HPP)'}`, 'success');
+            };
+            return (
+                <div data-divisi-panel className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-3">
+                    <div>
+                        <h3 className="font-bold text-gray-800">Divisi: Produksi atau Kantor</h3>
+                        <p className="text-sm text-gray-500">Menentukan gaji karyawan masuk bagian mana di Laporan Keuangan. Cara rekap gaji di Laporan Kinerja tetap sama.</p>
+                    </div>
+                    <div className="divide-y divide-gray-100 border border-gray-100 rounded-xl">
+                        {DIVISI_SEMUA.map(d => { const isK = kantor.includes(d); return (
+                            <div key={d} data-divisi-baris={d} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                                <b className="text-sm">{d}</b>
+                                <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-xs font-bold">
+                                    <button type="button" data-divisi-produksi={d} onClick={() => isK && ubah(d, false)} className={`px-3 py-1.5 ${!isK ? 'bg-amber-600 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>🏭 Produksi (HPP)</button>
+                                    <button type="button" data-divisi-kantor={d} onClick={() => !isK && ubah(d, true)} className={`px-3 py-1.5 ${isK ? 'bg-sky-700 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'}`}>🏢 Kantor (Beban Usaha)</button>
+                                </div>
+                            </div>
+                        ); })}
+                    </div>
+                    <div className="text-xs text-gray-500 space-y-1">
+                        <p>• Upah borongan/per pcs dari setoran produksi selalu masuk <b>Upah Produksi</b>, walaupun karyawannya divisi kantor.</p>
+                        <p>• Gaji harian, lembur, dan bonus karyawan divisi <b>Kantor</b> masuk <b>Gaji Kantor</b>. Komisi marketing &amp; bagi hasil direksi tetap baris sendiri.</p>
+                        <p>• Driver SIJEK selalu masuk Beban Usaha (Gaji Driver).</p>
+                    </div>
+                </div>
+            );
+        };
+        const DataMasterView = ({ izin = [], karyawanProps, klienProps, purchaseNotes, onLihatNotaVendor, isAdmin = false, templates = null, setTemplates = null, showToast = null }) => {
+            const tabs = [...DATA_MASTER_TABS.filter(t => izin.includes(t.izin)), ...(isAdmin && setTemplates ? [{ id: 'divisi', label: 'Divisi', icon: '🏷️' }] : [])];
             const [tab, setTab] = useState(() => { try { return localStorage.getItem(DATA_MASTER_TAB_KEY) || ''; } catch (e) { return ''; } });
             const reqKasbon = karyawanProps && karyawanProps.bukaKasbonReq;
             useEffect(() => { if (reqKasbon && reqKasbon.id && tabs.some(t => t.id === 'karyawan')) setTab('karyawan'); }, [reqKasbon && reqKasbon.t]);
@@ -15333,6 +15743,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     {tampil('karyawan') && <div data-dm-isi="karyawan" hidden={aktif !== 'karyawan'}><KaryawanView {...karyawanProps} /></div>}
                     {tampil('klien') && <div data-dm-isi="klien" hidden={aktif !== 'klien'}><ClientsView {...klienProps} /></div>}
                     {tampil('vendor') && <div data-dm-isi="vendor" hidden={aktif !== 'vendor'}><VendorPanel purchaseNotes={purchaseNotes} onLihatNota={onLihatNotaVendor} /></div>}
+                    {tampil('divisi') && <div data-dm-isi="divisi" hidden={aktif !== 'divisi'}><DivisiPanel templates={templates} setTemplates={setTemplates} showToast={showToast} /></div>}
                 </div>
             );
         };
@@ -20050,6 +20461,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const [divisionFilter, setDivisionFilter] = useState('Semua');
             const [cashAdvanceStatusFilter, setCashAdvanceStatusFilter] = useState('Semua');
             const [activeFinanceTab, setActiveFinanceTab] = useState('dashboard');
+            // Dasar Laba Rugi: 'akrual' (bawaan, seperti Accurate/Kledo) atau 'kas' (uang yang benar-benar masuk/keluar)
+            const [basisLR, setBasisLR] = useState('akrual');
             const [saldoForm, setSaldoForm] = useState(null); // { tanggal, nominal } saat mengisi/mengubah saldo kas awal
             const [instansiBuka, setInstansiBuka] = useState(() => new Set()); // Biaya per Instansi: grup yang dibuka
             const [urutInstansi, setUrutInstansi] = useState('terbaru');
@@ -20130,9 +20543,20 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         bagiHasilDireksiSalary: safeMoney(rekap.bagiHasilDireksiAmount || 0),
                         items: rekap.items || [],
                         payments: rekap.payments,
-                        paymentStatus: rekap.paymentStatus
+                        paymentStatus: rekap.paymentStatus,
+                        // Pembagian untuk Laba Rugi: upah borongan (setoran) selalu produksi; gaji harian/lembur/bonus divisi Kantor → Gaji Kantor
+                        ...(() => {
+                            const gross = safeMoney(rekap.grossSalary ?? rekap.totalWage);
+                            const sisa = Math.max(0, gross - safeMoney(rekap.marketingCommission || 0) - safeMoney(rekap.bagiHasilDireksiAmount || 0));
+                            const prodSal = rekap.productionSalary != null ? safeMoney(rekap.productionSalary) : null;
+                            const divUtama = String((emp && (emp.division || getEmployeeDivisions(emp)[0])) || String(rekap.division || '').split(',')[0] || '').trim();
+                            const kantor = getDivisiKantor(templates).includes(divUtama);
+                            const kantorPart = kantor ? (prodSal != null ? Math.max(0, sisa - prodSal) : sisa) : 0;
+                            return { prodPart: sisa - kantorPart, kantorPart };
+                        })(),
+                        mktInvoiceIds: safeArray(rekap.marketingInvoiceIds).map(String)
                     };
-                }), [rekapKinerja, employees, canViewSens]);
+                }), [rekapKinerja, employees, canViewSens, templates && templates.divisiKantor]);
             // Kasbon karyawan yang sudah DIHAPUS tetap dihitung: uangnya benar-benar sudah keluar (Buku Kas) & sisanya masih piutang
             const allCashAdvanceRows = React.useMemo(() => safeFinanceEmployees.filter(e => e && e.id != null).flatMap(emp => getEmployeeCashAdvances(emp).map(item => ({
                 id: (!canViewSens && isSensitiveSalaryEmp(emp)) ? '-' : `${emp.id}-${item.id}`,
@@ -20276,7 +20700,6 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             // AKUNTANSI STANDAR
             // Pendapatan = pembayaran invoice + saldo DP yang dipakai invoice + pemasukan manual.
             // Setoran saldo DP sendiri bukan pendapatan (kewajiban) — hanya masuk Buku Kas.
-            const totalPendapatan = totalInvoiceIncome + totalLinkedDpIncome + totalManualIncome;
             // Sisa dana operasional yang dinolkan & tidak kembali = uang keluar (Buku Kas)
             const danaHilangBaris = safeArray(danaOperasional).filter(d => d && !d.isDeleted && d.type === 'penyelesaian' && d.kembali === 'tidak')
                 .map(d => ({ date: d.tanggal || '-', ref: d.id || '-', sumber: 'Dana operasional dinolkan', ket: `${d.karyawanNama || '-'}${d.keterangan ? ' · ' + d.keterangan : ''}`, nominal: safeMoney(d.nominal) }));
@@ -20307,7 +20730,6 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             // Beban L/R: kasbon = piutang karyawan (aset), bukan biaya — tidak masuk beban.
             // totalWage menggunakan grossSalary (biaya tenaga kerja penuh, sebelum potongan kasbon).
             // bagiHasilDireksi sudah termasuk dalam totalWage (via grossSalary rekap) — tidak perlu ditambahkan lagi
-            const totalBeban = totalMaterialPaid + totalWage + totalOperationalExpense + totalMarketingCommission + totalBagiHasilPromosiPaid + totalDriverWage;
             // Buku Kas = arus kas keluar nyata: pakai totalCashWage (netSalary) + kasbon yang diberikan
             // Buku Kas Keluar = hanya pembayaran yang benar-benar dilakukan, per TANGGAL BAYAR.
             // Data lama tanpa catatan pembayaran (sebelum fitur bayar ada) tetap dianggap lunas pada tanggalnya.
@@ -20324,6 +20746,121 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const isLegacy = !Array.isArray(r.payments);
                 return (isLegacy || r.paymentStatus === 'lunas') ? [{ date: r.date, amount: r.netSalary }] : [];
             };
+            // ===== Laba Rugi: AKRUAL (bawaan, seperti Accurate/Kledo) atau BASIS KAS =====
+            // Akrual: pendapatan di tanggal invoice; bahan di tanggal nota (nilai penuh, sisa = hutang vendor); biaya di tanggal biaya;
+            //   gaji di tanggal rekap; komisi di tanggal invoice (komisi yang sudah direkap dibagi ke invoice-invoicenya).
+            // Prive, beli mesin, modal masuk, pinjaman, pelunasan piutang lama: BUKAN laba-rugi (tetap tercatat di Buku Kas).
+            // Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode itu, dikelompokkan menurut asal transaksinya.
+            const visibleExpensesLR = React.useMemo(() => (expenses || []).filter(isVisibleRecord), [expenses]);
+            const hitungLR = (inP, basis) => {
+                const kas = basis === 'kas';
+                const peta = new Map();
+                const tambah = (g, key, label, v) => { if (!v) return; const k = g + '|' + key; const x = peta.get(k) || { g, key, label, nilai: 0 }; x.nilai += v; peta.set(k, x); };
+                // Pendapatan dari invoice
+                if (!kas) {
+                    safeFinanceInvoices.filter(isVisibleRecord).forEach(inv => {
+                        if (!inP(inv.date) || !invoiceMatchesSearch(inv)) return;
+                        const t = getInvoiceTotals(inv);
+                        tambah('pend', 'penjualan', 'Penjualan (invoice)', t.productionTotal);
+                        tambah('pend', 'ongkir', 'Ongkir ditagihkan ke customer', t.shippingCost);
+                    });
+                } else {
+                    allInvoiceCashEvents.forEach(e => { if (inP(e.date) && invoiceMatchesSearch(e.inv)) tambah('pend', 'penjualan', 'Penerimaan invoice (DP & pembayaran)', e.amount); });
+                    (clients || []).filter(isVisibleRecord).forEach(c => safeArray(c.clientDpPayments).filter(isVisibleRecord).forEach(dp => {
+                        if (!inP(dp.date)) return;
+                        if (normalizedSearch && ![c.name, dp.date, dp.amount, dp.method, dp.note].join(' ').toLowerCase().includes(normalizedSearch)) return;
+                        tambah('pend', 'dpklien', 'Setoran saldo DP klien', safeMoney(dp.amount));
+                    }));
+                }
+                // Menu Biaya: menurut kategori resmi
+                visibleExpensesLR.forEach(e => {
+                    if (!cocokBiaya(e)) return;
+                    const masuk = e.type === 'Uang Masuk';
+                    const events = (masuk || !kas) ? [{ date: e.date, amount: safeMoney(e.amount) }] : getExpensePaidEvents(e);
+                    const bagian = bagianKategoriBiaya(e, templates);
+                    events.forEach(ev => {
+                        if (!inP(ev.date)) return;
+                        bagian.forEach(b => {
+                            const v = ev.amount * b.porsi, inf = b.info, g = inf ? inf.g : '';
+                            if (masuk) {
+                                if (!inf) tambah('pend', 'lain?', 'Pemasukan lain (belum dikategorikan)', v);
+                                else if (g === 'pend') tambah('pend', 'lain:' + inf.n, inf.n, v);
+                                else if (g === 'kontra') tambah('beban', 'refund', 'Refund dari vendor (mengurangi biaya)', -v);
+                                else if (g === 'piutang' && kas) tambah('pend', 'piutanglama', 'Pelunasan piutang lama', v);
+                            } else {
+                                if (!inf) tambah('beban', 'belum', 'Belum dikategorikan', v);
+                                else if (g === 'hpp') tambah('hpp', 'kat:' + inf.n, inf.n, v);
+                                else if (g === 'beban') tambah('beban', 'kat:' + inf.n, inf.n, v);
+                            }
+                        });
+                    });
+                });
+                // Bahan baku (Pembelian Bahan)
+                allUnifiedNotes.forEach(n => {
+                    if (!cocokBahan({ id: n.id, client: n.vendor || '-', type: 'Nota Pembelian', vendors: [normalizeVendorName(n.vendor)], materials: n.items || [] })) return;
+                    if (!kas) { if (inP(n.date)) tambah('hpp', 'bahan', 'Bahan baku (Pembelian Bahan)', noteTotal(n)); return; }
+                    const pays = safeArray(n.payments).filter(p => (parseFloat(p.amount) || 0) > 0);
+                    if (pays.length) pays.forEach(p => { if (inP(p.date || n.date)) tambah('hpp', 'bahan', 'Bahan baku dibayar', parseFloat(p.amount) || 0); });
+                    else { const pd = notePaid(n); if (pd > 0 && inP(n.date)) tambah('hpp', 'bahan', 'Bahan baku dibayar', pd); }
+                });
+                // Gaji karyawan (Laporan Kinerja)
+                allWageRows.forEach(r => {
+                    if (!cocokUpah(r)) return;
+                    const bagianGaji = [['hpp', 'upah', 'Upah produksi', r.prodPart], ['beban', 'gajikantor', 'Gaji kantor', r.kantorPart], ['beban', 'bhdireksi', 'Bagi hasil direksi', r.bagiHasilDireksiSalary]];
+                    if (!kas) { if (inP(r.date)) bagianGaji.forEach(([g, k, l, v]) => tambah(g, k, l, v)); return; }
+                    const tot = r.grossSalary; if (!(tot > 0)) return;
+                    getWagePaidEvents(r).forEach(ev => {
+                        if (!inP(ev.date)) return;
+                        const f = ev.amount / tot;
+                        [...bagianGaji, ['beban', 'komisi', 'Komisi marketing', r.commissionSalary]].forEach(([g, k, l, v]) => tambah(g, k, l, v * f));
+                    });
+                });
+                // Komisi marketing (akrual)
+                if (!kas) {
+                    const invPeta = new Map(safeFinanceInvoices.filter(isVisibleRecord).map(i => [String(i.id), i]));
+                    allWageRows.forEach(r => {
+                        if (!(r.commissionSalary > 0) || !cocokUpah(r)) return;
+                        const invs = r.mktInvoiceIds.map(id => invPeta.get(id)).filter(Boolean);
+                        const dasar = invs.reduce((t, i) => t + getInvoiceCommission(i), 0);
+                        if (!invs.length || dasar <= 0) { if (inP(r.date)) tambah('beban', 'komisi', 'Komisi marketing', r.commissionSalary); return; }
+                        invs.forEach(i => { if (inP(i.date)) tambah('beban', 'komisi', 'Komisi marketing', r.commissionSalary * getInvoiceCommission(i) / dasar); });
+                    });
+                    safeFinanceInvoices.filter(isVisibleRecord).forEach(inv => {
+                        if (inv.commissionRekapId && !deletedRekapIds.has(String(inv.commissionRekapId))) return;
+                        if (!inP(inv.date) || !invoiceMatchesSearch(inv)) return;
+                        if (filteredMktEmps && !filteredMktEmps.some(emp => isInvoiceOfMarketing(inv, emp))) return;
+                        tambah('beban', 'komisi', 'Komisi marketing', getInvoiceCommission(inv));
+                    });
+                }
+                // Gaji driver (SIJEK)
+                allDriverRekap.forEach(r => {
+                    if (!cocokDriver(r)) return;
+                    if (!kas) { if (inP(r.tanggalRekap)) tambah('beban', 'driver', 'Gaji driver (SIJEK)', drvRekapBruto(r)); return; }
+                    drvRekapKasKeluar(r).forEach(ev => { if (inP(ev.date)) tambah('beban', 'driver', 'Gaji driver (SIJEK) dibayar', ev.amount); });
+                });
+                // Bagi hasil promosi
+                safeArray(bagiHasilPromosi).filter(isVisibleRecord).forEach(b => {
+                    if (!kas) { if (inP(b.tanggal || '')) tambah('beban', 'bhpromosi', 'Bagi hasil promosi', calcBagiHasil(b, safeFinanceInvoices).nominal); return; }
+                    safeArray(b.payments).forEach(p => { if (inP(p.date || b.tanggal || '')) tambah('beban', 'bhpromosi', 'Bagi hasil promosi dibayar', safeMoney(p.amount)); });
+                });
+                // Dana operasional yang dinolkan & tidak kembali = kerugian
+                danaHilangBaris.forEach(d => { if (inP(d.date)) tambah('beban', 'danahilang', 'Dana operasional tidak kembali', d.nominal); });
+                const URUT = { penjualan: 1, ongkir: 2, dpklien: 3, piutanglama: 4, bahan: 1, upah: 9, gajikantor: 1, komisi: 2, driver: 3, bhdireksi: 4, bhpromosi: 5, refund: 80, danahilang: 85, belum: 99, 'lain?': 90 };
+                const daftar = (g) => [...peta.values()].filter(x => x.g === g).map(x => ({ ...x, nilai: Math.round(x.nilai) })).filter(x => x.nilai !== 0)
+                    .sort((a, b) => (URUT[a.key] || 50) - (URUT[b.key] || 50) || b.nilai - a.nilai);
+                const pend = daftar('pend'), hpp = daftar('hpp'), beban = daftar('beban');
+                const jml = (arr) => arr.reduce((t, x) => t + x.nilai, 0);
+                const totalPend = jml(pend), totalHPP = jml(hpp), totalBeban = jml(beban);
+                const belumKategori = Math.round(((peta.get('beban|belum') || {}).nilai || 0) + ((peta.get('pend|lain?') || {}).nilai || 0));
+                return { basis, pend, hpp, beban, totalPend, totalHPP, labaKotor: totalPend - totalHPP, totalBeban, labaBersih: totalPend - totalHPP - totalBeban, belumKategori };
+            };
+            const lr = hitungLR(isInPeriod, basisLR);
+            const totalPendapatan = lr.totalPend, totalHPP = lr.totalHPP, labaKotor = lr.labaKotor, totalBebanUsaha = lr.totalBeban, labaBersih = lr.labaBersih;
+            const totalBeban = totalHPP + totalBebanUsaha;
+            // Posisi per hari ini (tidak ikut periode): hutang biaya, gaji karyawan belum dibayar, komisi belum direkap
+            const hutangBiayaSemua = visibleExpensesLR.filter(e => e.type === 'Uang Keluar').reduce((t, e) => t + Math.max(0, safeMoney(e.amount) - getExpensePaidEvents(e).reduce((p, ev) => p + ev.amount, 0)), 0);
+            const gajiBelumDibayarSemua = allWageRows.reduce((t, r) => t + Math.max(0, r.netSalary - getWagePaidEvents(r).reduce((p, ev) => p + ev.amount, 0)), 0);
+            const komisiBelumDirekapSemua = safeFinanceInvoices.filter(isVisibleRecord).filter(inv => !inv.commissionRekapId || deletedRekapIds.has(String(inv.commissionRekapId))).reduce((t, inv) => t + getInvoiceCommission(inv), 0);
             // Semua kas keluar (pakaiFilterKaryawan=false untuk saldo kas seluruh perusahaan)
             const kasKeluarBaris = (pakaiFilterKaryawan) => [
                 ...danaHilangBaris,
@@ -20404,11 +20941,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             // Piutang kasbon all-time (neraca) — kasbon yang belum terpotong dari rekap manapun
             const totalKasbonOutstanding = allCashAdvanceRows.reduce((sum, row) => sum + row.remaining, 0);
             // HPP = bahan baku + upah produksi murni (komisi TIDAK masuk HPP)
-            const totalHPP = totalMaterialPaid + totalProductionWage;
-            const labaKotor = totalPendapatan - totalHPP;
             // Beban Usaha = operasional + komisi dibayar (via rekap) + komisi belum dibayar + bagi hasil promosi + bagi hasil direksi
-            const totalBebanUsaha = totalOperationalExpense + totalCommissionWage + totalMarketingCommission + totalBagiHasilPromosiPaid + totalBagiHasilDireksiWage + totalDriverWage;
-            const labaBersih = totalPendapatan - totalBeban; // = labaKotor - totalBebanUsaha
             // Pengingat (tidak mengubah laba): sisa nota bahan periode ini yang belum dibayar — belum mengurangi laba di atas
             const hutangBahanBaris = materialRows.filter(r => r.isHutang && r.total > 0);
             const hutangBahanPeriode = hutangBahanBaris.reduce((s, r) => s + r.total, 0);
@@ -20416,23 +20949,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const adaNotaBahanPeriode = materialRows.length > 0;
 
             // ===== Data grafik (hanya membaca, tidak mengubah perhitungan di atas) =====
-            // Laba bersih untuk periode lain dengan rumus & filter yang sama (pendapatan − totalBeban)
-            const labaUntuk = (inP) => {
-                const invs = safeFinanceInvoices.filter(isVisibleRecord).filter(inv => inP(inv.date) && invoiceMatchesSearch(inv));
-                const exps = (expenses || []).filter(isVisibleRecord).filter(r => inP(r.date) && cocokBiaya(r));
-                const pendapatan = allInvoiceCashEvents.filter(e => inP(e.date) && invoiceMatchesSearch(e.inv)).reduce((x, e) => x + e.amount, 0)
-                    + invs.reduce((x, inv) => x + getInvoiceLinkedDpAmount(inv), 0)
-                    + exps.filter(r => r.type === 'Uang Masuk').reduce((x, r) => x + safeMoney(r.amount), 0);
-                const beban = allMaterialRows.filter(r => !r.isHutang && inP(r.date) && cocokBahan(r)).reduce((x, r) => x + r.total, 0)
-                    + allWageRows.filter(r => inP(r.date) && cocokUpah(r)).reduce((x, r) => x + r.grossSalary, 0)
-                    + exps.filter(r => r.type === 'Uang Keluar').reduce((x, r) => x + safeMoney(r.amount), 0)
-                    + invs.filter(inv => !inv.commissionRekapId || deletedRekapIds.has(String(inv.commissionRekapId)))
-                        .filter(inv => !filteredMktEmps || filteredMktEmps.some(emp => isInvoiceOfMarketing(inv, emp)))
-                        .reduce((x, inv) => x + getInvoiceCommission(inv), 0)
-                    + safeArray(bagiHasilPromosi).filter(isVisibleRecord).filter(b => inP(b.tanggal || '')).reduce((x, b) => x + safeArray(b.payments).reduce((ps, p) => ps + safeMoney(p.amount), 0), 0)
-                    + allDriverRekap.filter(r => inP(r.tanggalRekap) && cocokDriver(r)).reduce((x, r) => x + drvRekapBruto(r), 0);
-                return { pendapatan, laba: pendapatan - beban };
-            };
+            // Laba bersih periode lain memakai rumus & filter yang sama (hitungLR, dasar sesuai pilihan Akrual / Basis Kas)
             // Kelompok waktu grafik: per bulan pada tahun terpilih (bulan terpilih ditandai), atau per tahun bila "Semua tahun"
             const BLN_SINGKAT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
             const hariIniStr = toLocalDateStr();
@@ -20449,15 +20966,19 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const adaSaldo = k.mulai <= hariIniStr && (!kasDari || k.akhir > kasDari);
                 return { ...k, masuk, keluar, saldo: adaSaldo ? saldoSebelum(k.akhir) : null };
             });
-            const grafikLaba = grafikKelompok.map(k => ({ ...k, ...labaUntuk(cekPeriode(k.p)) }));
+            const grafikLaba = grafikKelompok.map(k => { const r = hitungLR(cekPeriode(k.p), basisLR); return { ...k, pendapatan: r.totalPend, laba: r.labaBersih }; });
             // Komposisi biaya = rincian totalBeban
-            const komposisiBiaya = [
-                { label: 'Bahan baku', nilai: totalMaterialPaid, warna: '#2a78d6' },
-                { label: 'Upah produksi', nilai: totalProductionWage, warna: '#eb6834' },
-                { label: 'Operasional', nilai: totalOperationalExpense, warna: '#1baf7a' },
-                { label: 'Komisi & bagi hasil', nilai: totalCommissionWage + totalMarketingCommission + totalBagiHasilPromosiPaid + totalBagiHasilDireksiWage, warna: '#eda100' },
-                ...(totalDriverWage > 0 ? [{ label: 'Gaji driver', nilai: totalDriverWage, warna: '#8a5cd6' }] : []),
-            ];
+            const komposisiBiaya = (() => {
+                const jml = (arr, f) => arr.filter(f).reduce((t, x) => t + x.nilai, 0);
+                return [
+                    { label: 'Bahan baku & pembantu', nilai: jml(lr.hpp, x => x.key !== 'upah'), warna: '#2a78d6' },
+                    { label: 'Upah produksi', nilai: jml(lr.hpp, x => x.key === 'upah'), warna: '#eb6834' },
+                    { label: 'Operasional', nilai: jml(lr.beban, x => x.key.startsWith('kat:') || ['refund', 'belum', 'danahilang'].includes(x.key)), warna: '#1baf7a' },
+                    { label: 'Gaji kantor', nilai: jml(lr.beban, x => x.key === 'gajikantor'), warna: '#4a6fa5' },
+                    { label: 'Komisi & bagi hasil', nilai: jml(lr.beban, x => ['komisi', 'bhdireksi', 'bhpromosi'].includes(x.key)), warna: '#eda100' },
+                    { label: 'Gaji driver', nilai: jml(lr.beban, x => x.key === 'driver'), warna: '#8a5cd6' },
+                ].filter(x => x.nilai > 0);
+            })();
 
             // Piutang (for balance sheet)
             const totalPiutangInvoice = safeFinanceInvoices.filter(isVisibleRecord)
@@ -20783,34 +21304,18 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         <table>
                             <thead><tr><th>Uraian</th><th class="text-right">Jumlah (Rp)</th></tr></thead>
                             <tbody>
-                                <tr class="section-header"><td colspan="2">PENDAPATAN</td></tr>
-                                <tr><td>&nbsp;&nbsp;Pendapatan Invoice</td><td class="text-right">${formatRupiah(totalInvoiceIncome)}</td></tr>
-                                ${totalLinkedDpIncome > 0 ? `<tr><td>&nbsp;&nbsp;Pendapatan dari Saldo DP Klien</td><td class="text-right">${formatRupiah(totalLinkedDpIncome)}</td></tr>` : ''}
-                                <tr><td>&nbsp;&nbsp;Pemasukan Lain</td><td class="text-right">${formatRupiah(totalManualIncome)}</td></tr>
-                                <tr class="total-row"><td>TOTAL PENDAPATAN</td><td class="text-right">${formatRupiah(totalPendapatan)}</td></tr>
-                                <tr><td colspan="2">&nbsp;</td></tr>
-                                <tr class="section-header"><td colspan="2">HARGA POKOK PRODUKSI (HPP)</td></tr>
-                                <tr><td>&nbsp;&nbsp;Pembelian Bahan (dibayar)</td><td class="text-right">${formatRupiah(totalMaterialPaid)}</td></tr>
-                                ${totalMaterial - totalMaterialPaid > 0 ? `<tr><td>&nbsp;&nbsp;&nbsp;&nbsp;↳ Hutang Bahan (belum dibayar)</td><td class="text-right" style="color:#dc2626">(${formatRupiah(totalMaterial - totalMaterialPaid)})</td></tr>` : ''}
-                                <tr><td>&nbsp;&nbsp;Upah Produksi (netto, di luar komisi)</td><td class="text-right">${formatRupiah(totalProductionWage)}</td></tr>
-                                <tr class="total-row"><td>TOTAL HPP</td><td class="text-right">${formatRupiah(totalHPP)}</td></tr>
-                                <tr><td colspan="2">&nbsp;</td></tr>
+                                ${[['PENDAPATAN', lr.pend, 'TOTAL PENDAPATAN', totalPendapatan], ['HARGA POKOK PRODUKSI (HPP)', lr.hpp, 'TOTAL HPP', totalHPP]].map(([j, arr, lt, t]) => `<tr class="section-header"><td colspan="2">${j}</td></tr>${arr.map(x => `<tr><td>&nbsp;&nbsp;${escapeHtmlText(x.label)}</td><td class="text-right">${formatRupiah(x.nilai)}</td></tr>`).join('')}<tr class="total-row"><td>${lt}</td><td class="text-right">${formatRupiah(t)}</td></tr><tr><td colspan="2">&nbsp;</td></tr>`).join('')}
                                 <tr class="laba-row" style="background:#e0f2fe"><td>LABA KOTOR</td><td class="text-right">${formatRupiah(labaKotor)}</td></tr>
                                 <tr><td colspan="2">&nbsp;</td></tr>
                                 <tr class="section-header"><td colspan="2">BEBAN USAHA</td></tr>
-                                <tr><td>&nbsp;&nbsp;Biaya Operasional</td><td class="text-right">${formatRupiah(totalOperationalExpense)}</td></tr>
-                                ${totalCommissionWage > 0 ? `<tr><td>&nbsp;&nbsp;Komisi Dibayar (via rekap kinerja)</td><td class="text-right">${formatRupiah(totalCommissionWage)}</td></tr>` : ''}
-                                ${totalMarketingCommission > 0 ? `<tr><td>&nbsp;&nbsp;Komisi Belum Dibayar (akrual)</td><td class="text-right">${formatRupiah(totalMarketingCommission)}</td></tr>` : ''}
-                                ${totalBagiHasilPromosiPaid > 0 ? `<tr><td>&nbsp;&nbsp;Bagi Hasil Promosi (dibayar)</td><td class="text-right">${formatRupiah(totalBagiHasilPromosiPaid)}</td></tr>` : ''}
-                                ${totalBagiHasilDireksiWage > 0 ? `<tr><td>&nbsp;&nbsp;Bagi Hasil Direksi (dibayar)</td><td class="text-right">${formatRupiah(totalBagiHasilDireksiWage)}</td></tr>` : ''}
-                                ${totalDriverWage > 0 ? `<tr><td>&nbsp;&nbsp;Gaji Driver (SIJEK: ongkir + tip + apresiasi)</td><td class="text-right">${formatRupiah(totalDriverWage)}</td></tr>` : ''}
+                                ${lr.beban.map(x => `<tr><td>&nbsp;&nbsp;${escapeHtmlText(x.label)}</td><td class="text-right">${formatRupiah(x.nilai)}</td></tr>`).join('')}
                                 <tr class="total-row"><td>TOTAL BEBAN USAHA</td><td class="text-right">${formatRupiah(totalBebanUsaha)}</td></tr>
                                 <tr><td colspan="2">&nbsp;</td></tr>
                                 <tr class="laba-row"><td>LABA BERSIH</td><td class="text-right">${formatRupiah(labaBersih)}</td></tr>
-                                ${hutangBahanPeriode > 0 ? `<tr><td colspan="2" style="color:#92400e;font-style:italic;font-size:11px">Catatan: hutang bahan belum dibayar ${formatRupiah(hutangBahanPeriode)} → laba setelah dibayar ${formatRupiah(labaBersih - hutangBahanPeriode)}</td></tr>` : ''}
+                                <tr><td colspan="2" style="color:#555;font-style:italic;font-size:11px">${basisLR === 'kas' ? 'Dasar: basis kas (uang yang benar-benar diterima / dibayar).' : 'Dasar: akrual (pendapatan di tanggal invoice; bahan, biaya & gaji di tanggal nota / biaya / rekap).'}</td></tr>
                             </tbody>
                         </table>
-                        ${(totalPiutangInvoice > 0 || totalKasbonOutstanding > 0 || totalKasbonDriverOutstanding > 0 || totalGajiDriverBelumDibayar > 0) ? `
+                        ${(totalPiutangInvoice > 0 || totalKasbonOutstanding > 0 || totalKasbonDriverOutstanding > 0 || totalGajiDriverBelumDibayar > 0 || sisaSaldoDpKewajiban > 0 || totalVendorDebt > 0 || hutangBiayaSemua > 0 || gajiBelumDibayarSemua > 0) ? `
                         <table>
                             <thead><tr><th>Posisi Keuangan (Akumulatif)</th><th class="text-right">Jumlah (Rp)</th></tr></thead>
                             <tbody>
@@ -20818,7 +21323,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 ${totalPiutangInvoice > 0 ? `<tr><td>&nbsp;&nbsp;Piutang Invoice (belum dibayar)</td><td class="text-right">${formatRupiah(totalPiutangInvoice)}</td></tr>` : ''}
                                 ${totalKasbonOutstanding > 0 ? `<tr><td>&nbsp;&nbsp;Piutang Kasbon Karyawan (belum terpotong)</td><td class="text-right">${formatRupiah(totalKasbonOutstanding)}</td></tr>` : ''}
                                 ${totalKasbonDriverOutstanding > 0 ? `<tr><td>&nbsp;&nbsp;Piutang Kasbon Driver (belum terpotong)</td><td class="text-right">${formatRupiah(totalKasbonDriverOutstanding)}</td></tr>` : ''}
-                                ${totalGajiDriverBelumDibayar > 0 ? `<tr class="section-header"><td colspan="2">KEWAJIBAN</td></tr><tr><td>&nbsp;&nbsp;Gaji Driver belum dibayar</td><td class="text-right">${formatRupiah(totalGajiDriverBelumDibayar)}</td></tr>` : ''}
+                                <tr class="section-header"><td colspan="2">KEWAJIBAN</td></tr>
+                                ${[['Saldo DP customer (uang muka)', sisaSaldoDpKewajiban], ['Hutang vendor bahan', totalVendorDebt], ['Hutang biaya (belum dibayar)', hutangBiayaSemua], ['Gaji karyawan belum dibayar', gajiBelumDibayarSemua], ['Gaji driver belum dibayar', totalGajiDriverBelumDibayar], ['Komisi marketing belum direkap', komisiBelumDirekapSemua]].filter(x => x[1] > 0).map(([l, v]) => `<tr><td>&nbsp;&nbsp;${l}</td><td class="text-right">${formatRupiah(v)}</td></tr>`).join('')}
                             </tbody>
                         </table>` : ''}
                         <div class="footer">Dicetak pada: ${printedDate}</div>
@@ -20997,29 +21503,29 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     {/* Tab: Dashboard */}
                     {activeFinanceTab === 'dashboard' && (
                         <>
+                            <div className="flex flex-wrap items-center gap-2">
+                            <div data-keu-basis className="inline-flex rounded-xl border border-gray-300 overflow-hidden text-xs font-bold bg-white">
+                                {[['akrual', 'Akrual'], ['kas', 'Basis Kas']].map(([k, n]) => <button key={k} type="button" data-keu-basis-pilih={k} onClick={() => setBasisLR(k)} className={`px-3 py-1.5 ${basisLR === k ? 'bg-emerald-700 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>{n}</button>)}
+                            </div>
+                                <span className="text-xs text-gray-500">{basisLR === 'kas' ? 'Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode ini.' : 'Akrual: pendapatan di tanggal invoice; bahan, biaya & gaji di tanggal nota / biaya / rekap walau belum dibayar.'}</span>
+                            </div>
+                            {lr.belumKategori !== 0 && (
+                                <div data-keu-belum-kategori={lr.belumKategori} className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">⚠ {formatRupiah(Math.abs(lr.belumKategori))} dari transaksi menu Biaya <b>belum dikategorikan</b> — sementara dihitung sebagai beban / pemasukan lain. Admin bisa merapikannya di menu Biaya › “Sesuaikan sekarang”.</div>
+                            )}
                             {/* PENDAPATAN */}
                             <div className="bg-green-50 border border-green-200 rounded-xl p-5">
                                 <h3 className="text-base font-black text-green-800 mb-3 uppercase tracking-wide">Pendapatan</h3>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                                    <Card className="border-l-4 border-l-green-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Pendapatan Invoice</h3>
-                                        <p className="text-2xl font-black text-green-700 mt-2">{formatRupiah(totalInvoiceIncome)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Pembayaran tunai/transfer invoice</p>
-                                    </Card>
-                                    <Card className="border-l-4 border-l-emerald-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Dari Saldo DP Klien</h3>
-                                        <p className="text-2xl font-black text-emerald-700 mt-2">{formatRupiah(totalLinkedDpIncome)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Saldo DP yang dipakai bayar invoice</p>
-                                    </Card>
-                                    <Card className="border-l-4 border-l-teal-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Pemasukan Lain</h3>
-                                        <p className="text-2xl font-black text-teal-700 mt-2">{formatRupiah(totalManualIncome)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Dari input manual menu Biaya</p>
-                                    </Card>
+                                    {lr.pend.map(x => (
+                                        <Card key={x.key} className="border-l-4 border-l-green-500">
+                                            <h3 className="text-xs font-bold text-gray-500">{x.label}</h3>
+                                            <p data-keu-pend={x.key} className="text-2xl font-black text-green-700 mt-2">{formatRupiah(x.nilai)}</p>
+                                        </Card>
+                                    ))}
                                     <Card className="border-l-4 border-l-green-700 bg-green-100">
                                         <h3 className="text-xs font-black text-green-800">TOTAL PENDAPATAN</h3>
-                                        <p className="text-2xl font-black text-green-800 mt-2">{formatRupiah(totalPendapatan)}</p>
-                                        <p className="text-xs text-green-700 mt-1">Invoice + saldo DP dipakai + pemasukan lain</p>
+                                        <p data-keu-total-pendapatan className="text-2xl font-black text-green-800 mt-2">{formatRupiah(totalPendapatan)}</p>
+                                        <p className="text-xs text-green-700 mt-1">{basisLR === 'kas' ? 'Uang diterima periode ini' : 'Menurut tanggal invoice'}</p>
                                     </Card>
                                 </div>
                             </div>
@@ -21050,22 +21556,18 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             {/* HPP */}
                             <div className="bg-red-50 border border-red-200 rounded-xl p-5">
                                 <h3 className="text-base font-black text-red-800 mb-1 uppercase tracking-wide">Harga Pokok Produksi (HPP)</h3>
-                                <p className="text-xs text-red-700 mb-3">Biaya langsung produksi: bahan baku + upah karyawan</p>
+                                <p className="text-xs text-red-700 mb-3">Biaya langsung produksi: bahan, upah produksi, maklun</p>
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                    <Card className="border-l-4 border-l-red-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Pembelian Bahan (dibayar)</h3>
-                                        <p className="text-2xl font-black text-red-700 mt-2">{formatRupiah(totalMaterialPaid)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">{new Set(materialRows.filter(r => r.isPayment).map(r => r.orderId || r.id)).size} transaksi{totalMaterial - totalMaterialPaid > 0 ? ` · hutang ${formatRupiah(totalMaterial - totalMaterialPaid)}` : ''}</p>
-                                    </Card>
-                                    <Card className="border-l-4 border-l-rose-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Upah Produksi (netto)</h3>
-                                        <p className="text-2xl font-black text-rose-700 mt-2">{formatRupiah(totalProductionWage)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">{wageRows.length} rekap · di luar komisi</p>
-                                    </Card>
+                                    {lr.hpp.map(x => (
+                                        <Card key={x.key} className="border-l-4 border-l-red-500">
+                                            <h3 className="text-xs font-bold text-gray-500">{x.label}</h3>
+                                            <p data-keu-hpp={x.key} className="text-2xl font-black text-red-700 mt-2">{formatRupiah(x.nilai)}</p>
+                                            {x.key === 'bahan' && basisLR === 'akrual' && hutangBahanPeriode > 0 && <p data-laba-hutang-bahan={Math.round(hutangBahanPeriode)} className="text-xs text-gray-500 mt-1">termasuk belum dibayar {formatRupiah(hutangBahanPeriode)} (hutang vendor)</p>}
+                                        </Card>
+                                    ))}
                                     <Card className="border-l-4 border-l-red-700 bg-red-100">
                                         <h3 className="text-xs font-black text-red-800">TOTAL HPP</h3>
-                                        <p className="text-2xl font-black text-red-800 mt-2">{formatRupiah(totalHPP)}</p>
-                                        <p className="text-xs text-red-700 mt-1">Bahan + upah produksi</p>
+                                        <p data-keu-total-hpp className="text-2xl font-black text-red-800 mt-2">{formatRupiah(totalHPP)}</p>
                                     </Card>
                                 </div>
                             </div>
@@ -21080,52 +21582,18 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             {/* BEBAN USAHA */}
                             <div className="bg-orange-50 border border-orange-200 rounded-xl p-5">
                                 <h3 className="text-base font-black text-orange-800 mb-1 uppercase tracking-wide">Beban Usaha</h3>
-                                <p className="text-xs text-orange-700 mb-3">Biaya penjualan dan operasional: di luar biaya produksi langsung</p>
+                                <p className="text-xs text-orange-700 mb-3">Biaya operasional, gaji kantor, komisi & bagi hasil, gaji driver</p>
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                    <Card className="border-l-4 border-l-slate-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Biaya Operasional</h3>
-                                        <p className="text-2xl font-black text-slate-700 mt-2">{formatRupiah(totalOperationalExpense)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Dari menu Biaya (uang keluar)</p>
-                                    </Card>
-                                    {totalCommissionWage > 0 && (
-                                    <Card className="border-l-4 border-l-violet-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Komisi Dibayar (via rekap)</h3>
-                                        <p className="text-2xl font-black text-violet-700 mt-2">{formatRupiah(totalCommissionWage)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Komisi sudah cair lewat rekap kinerja</p>
-                                    </Card>
-                                    )}
-                                    {totalMarketingCommission > 0 && (
-                                    <Card className="border-l-4 border-l-purple-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Komisi Belum Dibayar</h3>
-                                        <p className="text-2xl font-black text-purple-700 mt-2">{formatRupiah(totalMarketingCommission)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Kewajiban komisi — belum direkap</p>
-                                    </Card>
-                                    )}
-                                    {totalBagiHasilPromosiPaid > 0 && (
-                                    <Card className="border-l-4 border-l-teal-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Bagi Hasil Promosi</h3>
-                                        <p className="text-2xl font-black text-teal-700 mt-2">{formatRupiah(totalBagiHasilPromosiPaid)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Dibayar · Total kewajiban {formatRupiah(totalBagiHasilPromosiNominal)}</p>
-                                    </Card>
-                                    )}
-                                    {totalBagiHasilDireksiWage > 0 && (
-                                    <Card className="border-l-4 border-l-amber-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Bagi Hasil Direksi</h3>
-                                        <p className="text-2xl font-black text-amber-700 mt-2">{formatRupiah(totalBagiHasilDireksiWage)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Dibayar · Direktur &amp; Komisaris</p>
-                                    </Card>
-                                    )}
-                                    {totalDriverWage > 0 && (
-                                    <Card className="border-l-4 border-l-violet-600">
-                                        <h3 className="text-xs font-bold text-gray-500">Gaji Driver (SIJEK)</h3>
-                                        <p className="text-2xl font-black text-violet-700 mt-2" data-keu-gaji-driver>{formatRupiah(totalDriverWage)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Ongkir {formatRupiah(totalDriverOngkir)}{totalDriverTips > 0 ? ` + tip ${formatRupiah(totalDriverTips)}` : ''}{totalDriverApresiasi > 0 ? ` + apresiasi ${formatRupiah(totalDriverApresiasi)}` : ''}</p>
-                                    </Card>
-                                    )}
+                                    {lr.beban.map(x => (
+                                        <Card key={x.key} className={`border-l-4 ${x.key === 'belum' ? 'border-l-amber-500' : 'border-l-slate-500'}`}>
+                                            <h3 className="text-xs font-bold text-gray-500">{x.label}</h3>
+                                            <p data-keu-beban={x.key} className={`text-2xl font-black mt-2 ${x.key === 'belum' ? 'text-amber-700' : 'text-slate-700'}`}>{formatRupiah(x.nilai)}</p>
+                                            {x.key === 'driver' && basisLR === 'akrual' && <p data-keu-gaji-driver className="text-xs text-gray-500 mt-1">Ongkir {formatRupiah(totalDriverOngkir)}{totalDriverTips > 0 ? ` + tip ${formatRupiah(totalDriverTips)}` : ''}{totalDriverApresiasi > 0 ? ` + apresiasi ${formatRupiah(totalDriverApresiasi)}` : ''}</p>}
+                                        </Card>
+                                    ))}
                                     <Card className="border-l-4 border-l-orange-700 bg-orange-100">
                                         <h3 className="text-xs font-black text-orange-800">TOTAL BEBAN USAHA</h3>
-                                        <p className="text-2xl font-black text-orange-800 mt-2">{formatRupiah(totalBebanUsaha)}</p>
-                                        <p className="text-xs text-orange-700 mt-1">Operasional + komisi + bagi hasil{totalDriverWage > 0 ? ' + gaji driver' : ''}</p>
+                                        <p data-keu-total-beban className="text-2xl font-black text-orange-800 mt-2">{formatRupiah(totalBebanUsaha)}</p>
                                     </Card>
                                 </div>
                             </div>
@@ -21133,18 +21601,9 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             {/* LABA BERSIH */}
                             <div className={`rounded-xl p-6 border-2 ${labaBersih >= 0 ? 'bg-blue-50 border-blue-300' : 'bg-red-50 border-red-300'}`}>
                                 <h3 className={`text-base font-black uppercase tracking-wide mb-1 ${labaBersih >= 0 ? 'text-blue-800' : 'text-red-800'}`}>Laba Bersih</h3>
-                                <p className={`text-4xl font-black mt-1 ${labaBersih >= 0 ? 'text-blue-700' : 'text-red-700'}`}>{formatRupiah(labaBersih)}</p>
+                                <p data-keu-laba-bersih className={`text-4xl font-black mt-1 ${labaBersih >= 0 ? 'text-blue-700' : 'text-red-700'}`}>{formatRupiah(labaBersih)}</p>
                                 <p className={`text-sm mt-2 ${labaBersih >= 0 ? 'text-blue-600' : 'text-red-600'}`}>Laba Kotor ({formatRupiah(labaKotor)}) dikurangi Beban Usaha ({formatRupiah(totalBebanUsaha)})</p>
-                                <p data-laba-catatan className="text-xs text-slate-600 mt-1">Pendapatan = uang yang sudah diterima · bahan = yang sudah dibayar</p>
-                                {hutangBahanPeriode > 0 ? (
-                                    <div data-laba-hutang-bahan={Math.round(hutangBahanPeriode)} className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                                        <div className="flex flex-wrap justify-between gap-x-3"><span>⚠ Hutang bahan belum dibayar (nota periode ini)</span><b className="text-amber-900 whitespace-nowrap">{formatRupiah(hutangBahanPeriode)}</b></div>
-                                        <div className="flex flex-wrap justify-between gap-x-3 mt-1"><span>Laba setelah hutang bahan dibayar</span><b data-laba-setelah-hutang className="text-amber-900 whitespace-nowrap">{formatRupiah(labaBersih - hutangBahanPeriode)}</b></div>
-                                        <div className="text-xs text-amber-700 mt-1 break-words">{hutangBahanBaris.length} nota · {hutangBahanVendor.slice(0, 4).join(', ')}{hutangBahanVendor.length > 4 ? ` +${hutangBahanVendor.length - 4} lainnya` : ''}</div>
-                                    </div>
-                                ) : adaNotaBahanPeriode ? (
-                                    <div data-laba-bahan-lunas className="mt-3 rounded-lg border border-green-200 bg-green-50 px-3 py-1.5 text-xs text-green-800">✓ Semua nota bahan periode ini sudah lunas.</div>
-                                ) : null}
+                                <p data-laba-catatan className="text-xs text-slate-600 mt-1">{basisLR === 'kas' ? 'Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode ini.' : 'Akrual: pendapatan di tanggal invoice; bahan, biaya & gaji di tanggal nota / biaya / rekap walau belum dibayar.'} Prive, beli mesin, modal masuk & pinjaman tidak dihitung laba.</p>
                             </div>
 
                             {/* POSISI KEUANGAN */}
@@ -21188,6 +21647,12 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                             <span className="text-gray-700">Saldo DP Customer (belum diselesaikan)</span>
                                             <span className="font-black text-orange-700">{formatRupiah(sisaSaldoDpKewajiban)}</span>
                                         </div>
+                                        {[['hutang-vendor', 'Hutang vendor bahan (nota belum lunas)', totalVendorDebt], ['hutang-biaya', 'Hutang biaya (belum dibayar)', hutangBiayaSemua], ['gaji-belum', 'Gaji karyawan belum dibayar', gajiBelumDibayarSemua], ['komisi-belum', 'Komisi marketing belum direkap', komisiBelumDirekapSemua]].filter(x => x[2] > 0).map(([k, l, v]) => (
+                                        <div key={k} data-keu-kewajiban={k} className="flex justify-between border-b border-orange-100 pb-2">
+                                            <span className="text-gray-700">{l}</span>
+                                            <span className="font-black text-orange-700">{formatRupiah(v)}</span>
+                                        </div>
+                                        ))}
                                         {totalGajiDriverBelumDibayar > 0 && (
                                         <div className="flex justify-between border-b border-orange-100 pb-2" data-keu-gaji-driver-belum>
                                             <span className="text-gray-700">Gaji Driver belum dibayar (SIJEK)</span>
@@ -21270,38 +21735,41 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     {/* Tab: Laporan L/R */}
                     {activeFinanceTab === 'laba-rugi' && (
                         <Card>
-                            <h3 className="text-lg font-bold text-gray-800 mb-4">Laporan Laba Rugi</h3>
-                            <div className="space-y-1 font-mono text-sm max-w-2xl">
-                                <div className="bg-gray-100 px-3 py-1 font-bold text-gray-700 rounded">PENDAPATAN</div>
-                                <div className="flex justify-between px-3 py-1"><span>Pendapatan Invoice</span><span className="font-bold">{formatRupiah(totalInvoiceIncome)}</span></div>
-                                {totalLinkedDpIncome > 0 && <div className="flex justify-between px-3 py-1"><span>Pendapatan dari Saldo DP Klien</span><span className="font-bold">{formatRupiah(totalLinkedDpIncome)}</span></div>}
-                                <div className="flex justify-between px-3 py-1"><span>Pemasukan Lain</span><span className="font-bold">{formatRupiah(totalManualIncome)}</span></div>
-                                <div className="flex justify-between px-3 py-1.5 border-t-2 border-gray-400 font-black text-green-800 bg-green-50 rounded"><span>TOTAL PENDAPATAN</span><span>{formatRupiah(totalPendapatan)}</span></div>
-                                <div className="py-1"></div>
-                                <div className="bg-gray-100 px-3 py-1 font-bold text-gray-700 rounded">HARGA POKOK PRODUKSI (HPP)</div>
-                                <div className="flex justify-between px-3 py-1"><span>Pembelian Bahan (dibayar)</span><span className="font-bold">{formatRupiah(totalMaterialPaid)}</span></div>
-                                {totalMaterial - totalMaterialPaid > 0 && <div className="flex justify-between px-3 py-1 text-red-600"><span className="pl-4 text-xs">↳ Hutang Bahan (belum dibayar)</span><span className="font-bold text-xs">({formatRupiah(totalMaterial - totalMaterialPaid)})</span></div>}
-                                <div className="flex justify-between px-3 py-1"><span>Upah Produksi (netto, di luar komisi)</span><span className="font-bold">{formatRupiah(totalProductionWage)}</span></div>
-                                <div className="flex justify-between px-3 py-1.5 border-t-2 border-gray-400 font-black text-red-800 bg-red-50 rounded"><span>TOTAL HPP</span><span>{formatRupiah(totalHPP)}</span></div>
-                                <div className="py-1"></div>
-                                <div className={`flex justify-between px-3 py-2 font-black rounded ${labaKotor >= 0 ? 'bg-sky-50 text-sky-800' : 'bg-red-50 text-red-800'}`}><span>LABA KOTOR</span><span>{formatRupiah(labaKotor)}</span></div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                                <h3 className="text-lg font-bold text-gray-800">Laporan Laba Rugi</h3>
+                                <div data-keu-basis className="inline-flex rounded-xl border border-gray-300 overflow-hidden text-xs font-bold bg-white">
+                                    {[['akrual', 'Akrual'], ['kas', 'Basis Kas']].map(([k, n]) => <button key={k} type="button" data-keu-basis-pilih={k} onClick={() => setBasisLR(k)} className={`px-3 py-1.5 ${basisLR === k ? 'bg-emerald-700 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>{n}</button>)}
+                                </div>
+                            </div>
+                            <p className="text-xs text-gray-500 mb-3 max-w-2xl">{basisLR === 'kas' ? 'Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode ini.' : 'Akrual: pendapatan di tanggal invoice; bahan, biaya & gaji di tanggal nota / biaya / rekap walau belum dibayar.'}</p>
+                            <div data-keu-lr className="space-y-1 font-mono text-sm max-w-2xl">
+                                {[['PENDAPATAN', lr.pend, 'TOTAL PENDAPATAN', totalPendapatan, 'text-green-800 bg-green-50'], ['HARGA POKOK PRODUKSI (HPP)', lr.hpp, 'TOTAL HPP', totalHPP, 'text-red-800 bg-red-50']].map(([judul, baris, lblTot, tot, warna]) => (
+                                    <React.Fragment key={judul}>
+                                        <div className="bg-gray-100 px-3 py-1 font-bold text-gray-700 rounded">{judul}</div>
+                                        {baris.length === 0 && <div className="px-3 py-1 text-gray-400">—</div>}
+                                        {baris.map(x => <div key={x.key} data-keu-lr-baris={x.key} className="flex justify-between gap-3 px-3 py-1"><span>{x.label}</span><span className="font-bold whitespace-nowrap">{formatRupiah(x.nilai)}</span></div>)}
+                                        <div className={`flex justify-between px-3 py-1.5 border-t-2 border-gray-400 font-black rounded ${warna}`}><span>{lblTot}</span><span>{formatRupiah(tot)}</span></div>
+                                        <div className="py-1"></div>
+                                    </React.Fragment>
+                                ))}
+                                <div className={`flex justify-between px-3 py-2 font-black rounded ${labaKotor >= 0 ? 'bg-sky-50 text-sky-800' : 'bg-red-50 text-red-800'}`}><span>LABA KOTOR</span><span data-keu-lr-laba-kotor>{formatRupiah(labaKotor)}</span></div>
                                 <div className="py-1"></div>
                                 <div className="bg-gray-100 px-3 py-1 font-bold text-gray-700 rounded">BEBAN USAHA</div>
-                                <div className="flex justify-between px-3 py-1"><span>Biaya Operasional</span><span className="font-bold">{formatRupiah(totalOperationalExpense)}</span></div>
-                                {totalCommissionWage > 0 && <div className="flex justify-between px-3 py-1 text-violet-700"><span>Komisi Dibayar (via rekap kinerja)</span><span className="font-bold">{formatRupiah(totalCommissionWage)}</span></div>}
-                                {totalMarketingCommission > 0 && <div className="flex justify-between px-3 py-1 text-purple-700"><span>Komisi Belum Dibayar (akrual)</span><span className="font-bold">{formatRupiah(totalMarketingCommission)}</span></div>}
-                                {totalBagiHasilPromosiPaid > 0 && <div className="flex justify-between px-3 py-1"><span>Bagi Hasil Promosi (dibayar)</span><span className="font-bold">{formatRupiah(totalBagiHasilPromosiPaid)}</span></div>}
-                                {totalDriverWage > 0 && <div className="flex justify-between px-3 py-1 text-violet-700" data-keu-lr-driver><span>Gaji Driver (SIJEK)<span className="block text-[11px] text-gray-500 font-normal">ongkir {formatRupiah(totalDriverOngkir)}{totalDriverTips > 0 ? ` + tip ${formatRupiah(totalDriverTips)}` : ''}{totalDriverApresiasi > 0 ? ` + apresiasi ${formatRupiah(totalDriverApresiasi)}` : ''}</span></span><span className="font-bold">{formatRupiah(totalDriverWage)}</span></div>}
-                                {totalBagiHasilDireksiWage > 0 && <div className="flex justify-between px-3 py-1 text-amber-700"><span>Bagi Hasil Direksi (dibayar)</span><span className="font-bold">{formatRupiah(totalBagiHasilDireksiWage)}</span></div>}
+                                {lr.beban.length === 0 && <div className="px-3 py-1 text-gray-400">—</div>}
+                                {lr.beban.map(x => <div key={x.key} data-keu-lr-baris={x.key} className={`flex justify-between gap-3 px-3 py-1 ${x.key === 'belum' ? 'text-amber-700' : ''}`} {...(x.key === 'driver' ? { 'data-keu-lr-driver': true } : {})}><span>{x.label}</span><span className="font-bold whitespace-nowrap">{formatRupiah(x.nilai)}</span></div>)}
                                 <div className="flex justify-between px-3 py-1.5 border-t-2 border-gray-400 font-black text-orange-800 bg-orange-50 rounded"><span>TOTAL BEBAN USAHA</span><span>{formatRupiah(totalBebanUsaha)}</span></div>
                                 <div className="py-1"></div>
-                                <div className={`flex justify-between px-3 py-2 border-t-4 border-double border-gray-600 font-black text-lg rounded ${labaBersih >= 0 ? 'bg-blue-50 text-blue-800' : 'bg-red-50 text-red-800'}`}><span>LABA BERSIH</span><span>{formatRupiah(labaBersih)}</span></div>
+                                <div className={`flex justify-between px-3 py-2 border-t-4 border-double border-gray-600 font-black text-lg rounded ${labaBersih >= 0 ? 'bg-blue-50 text-blue-800' : 'bg-red-50 text-red-800'}`}><span>LABA BERSIH</span><span data-keu-lr-laba-bersih>{formatRupiah(labaBersih)}</span></div>
+                                {lr.belumKategori !== 0 && <div className="px-3 py-1 text-xs text-amber-700">⚠ Ada transaksi Biaya belum dikategorikan ({formatRupiah(Math.abs(lr.belumKategori))}).</div>}
                             </div>
                             <hr className="my-5" />
                             <h4 className="font-bold text-gray-700 mb-2 text-sm">Informasi Tambahan (tidak masuk L/R):</h4>
                             <div className="space-y-1 font-mono text-sm max-w-2xl">
                                 <div className="flex justify-between px-3 py-1 bg-yellow-50 rounded"><span className="text-gray-600">Piutang Invoice (belum dibayar)</span><span className="font-bold text-yellow-700">{formatRupiah(totalPiutangInvoice)}</span></div>
                                 <div className="flex justify-between px-3 py-1 bg-orange-50 rounded"><span className="text-gray-600">Saldo DP Customer (kewajiban)</span><span className="font-bold text-orange-700">{formatRupiah(sisaSaldoDpKewajiban)}</span></div>
+                                {totalVendorDebt > 0 && <div className="flex justify-between px-3 py-1 bg-orange-50 rounded"><span className="text-gray-600">Hutang vendor bahan</span><span className="font-bold text-orange-700">{formatRupiah(totalVendorDebt)}</span></div>}
+                                {hutangBiayaSemua > 0 && <div className="flex justify-between px-3 py-1 bg-orange-50 rounded"><span className="text-gray-600">Hutang biaya (belum dibayar)</span><span className="font-bold text-orange-700">{formatRupiah(hutangBiayaSemua)}</span></div>}
+                                {gajiBelumDibayarSemua > 0 && <div className="flex justify-between px-3 py-1 bg-orange-50 rounded"><span className="text-gray-600">Gaji karyawan belum dibayar</span><span className="font-bold text-orange-700">{formatRupiah(gajiBelumDibayarSemua)}</span></div>}
                             </div>
                         </Card>
                     )}
@@ -41383,9 +41851,9 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
-                                {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expenses} setExpenses={updateExpenses} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
+                                {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expenses} setExpenses={updateExpenses} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
-                                {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
+                                {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView isAdmin={authUser?.role === 'Admin'} templates={templates} setTemplates={updateTemplates} showToast={showToast} izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
                                     karyawanProps={{ employees, setEmployees: updateEmployees, showToast, templates, gajiSensitif, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi, bukaKasbonReq: danaBukaReq && danaBukaReq.jenis === 'kasbon' ? danaBukaReq : null }}
                                     klienProps={{ clients, setClients: updateClients, invoices, setInvoices: updateInvoices, showToast, templates }}
                                     onLihatNotaVendor={canOpen('pembelian_bahan') ? (vendor) => { setNotaVendorReq({ vendor, t: Date.now() }); setActiveTab('pembelian_bahan'); } : null} /></div>}
