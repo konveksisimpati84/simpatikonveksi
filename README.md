@@ -558,6 +558,28 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - Pemeriksa: `tglTerkunci()` / `tolakTerkunci()`.
   - Perangkat yang belum di-refresh (versi lama) belum mengenal kunci ini.
 
+## Pembukuan — Tahap 4 (Export laporan & Paket Akuntan)
+
+- **Neraca & Laporan**: setiap laporan (Neraca, Arus Kas, Perubahan Modal, Neraca Saldo, Buku Besar) punya tombol **⬇ Excel** dan **🖨 Cetak / PDF**. Cetak membuka jendela cetak browser; pilih "Simpan sebagai PDF" untuk membuat PDF.
+- **Perubahan Modal** (sub-tab baru): modal awal + modal awal pembukuan + setoran − prive + laba (rugi) = modal akhir. Ada tanda ✓ bila modal akhir sama dengan Total Modal di Neraca.
+- **📦 Paket Akuntan**: satu file Excel untuk periode terpilih. Isinya 7 sheet:
+  - Laba Rugi (akrual), Neraca, Arus Kas, Perubahan Modal, Neraca Saldo, Jurnal, Daftar Aset.
+  - Tombol **🖨 Cetak semua** mencetak laporan yang sama tanpa Jurnal, satu laporan per halaman.
+- **Sheet Jurnal** memakai kolom `Tanggal | No Bukti | Kode Akun | Nama Akun | Debit | Kredit | Keterangan`:
+  - Satu No Bukti untuk satu transaksi: `JU-YYYYMM-0001`, atau `SA-…` untuk saldo awal pembukuan.
+  - Debit = kredit di setiap bukti (dibulatkan ke rupiah). No referensi asli (invoice, nota, dll.) ditulis di Keterangan.
+  - Ini format umum. Belum dicocokkan dengan template impor Accurate/Kledo; kolom mungkin perlu disusun ulang sesuai template aplikasi tujuan.
+- **Laporan L/R** punya tombol ⬇ Excel yang mengikuti pilihan Akrual atau Basis Kas. Tombol lama "Cetak Laba Rugi" tetap ada.
+- **Aset Tetap** punya tombol ⬇ Excel dan 🖨 Cetak untuk Daftar Aset per hari ini, berisi harga beli, penyusutan per bulan, akumulasi, nilai buku, dan status.
+- **Format file:**
+  - Kop sama seperti Export Excel lain: nama perusahaan, judul, periode, waktu unduh, dan pengunduh.
+  - Laporan berbentuk daftar memakai baris bagian dan total; angka minus tampil dalam kurung tetapi tetap tersimpan sebagai angka.
+  - Laporan berbentuk tabel memakai baris TOTAL `SUBTOTAL` di atas kepala kolom, serta filter.
+- **Kode:**
+  - `xlSheetLaporan`, `htmlCetakLaporan` (global);
+  - `specLabaRugi`, `specNeraca`, `specArusKas`, `specPerubahanModal`, `specNeracaSaldo`, `specBukuBesar`, `specJurnal`, `specAset`, `specPaketAkuntan` (di `LaporanKeuanganView`);
+  - satu spec dipakai untuk Excel dan cetak.
+
 ## Export Excel (.xlsx)
 
 Tombol **⬇ Excel** ada di 6 menu: Daftar Biaya, Daftar Invoice, Nota Pembelian Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK.
@@ -586,6 +608,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Pembukuan Tahap 4: Excel & Cetak/PDF untuk setiap laporan, laporan Perubahan Modal, Paket Akuntan (7 sheet, termasuk Jurnal)
 - ✅ Pembukuan Tahap 3C: Investor masuk laporan + Catat Pelunasan, Jurnal Manual, Tutup Buku (kunci di semua menu)
 - ✅ Pembukuan Tahap 3B: Aset Tetap (penyusutan otomatis, daftarkan dari Biaya, jual/rusak, riwayat servis, cetak label)
 - ✅ Pembukuan Tahap 3A: jurnal otomatis, Mulai Pembukuan, Neraca, Arus Kas, Neraca Saldo, Buku Besar, posisi keuangan di Dashboard

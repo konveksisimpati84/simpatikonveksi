@@ -7631,6 +7631,65 @@ ${blocks}
             ws['!rows'] = [{ hpt: 24 }, { hpt: 22 }, { hpt: 14 }, { hpt: 6 }];
             return ws;
         };
+        // ===== Tahap 4: sheet bentuk LAPORAN (Laba Rugi, Neraca, Arus Kas, Perubahan Modal) =====
+        // spec: { nama, judul, kolom: [{ h, t, w }], baris: [{ j: 'bagian' | 'baris' | 'total' | 'besar' | 'kosong', v: [...] }] }
+        const XL_RP_KURUNG = '"Rp"#,##0;[Red]("Rp"#,##0);"-"';
+        const xlSheetLaporan = (spec, kop) => {
+            const X = window.XLSX, enc = X.utils.encode_cell, kol = spec.kolom, n = kol.length;
+            const ws = {};
+            xlKop(ws, n, { ...kop, judul: spec.judul || kop.judul });
+            const R_HD = 4;
+            kol.forEach((k, c) => { ws[enc({ r: R_HD, c })] = { t: 's', v: k.h, s: xlGayaKepala() }; });
+            let r = R_HD + 1;
+            safeArray(spec.baris).forEach(b => {
+                const j = b.j || 'baris';
+                if (j === 'kosong') { r++; return; }
+                kol.forEach((k, c) => {
+                    const v = safeArray(b.v)[c];
+                    const sel = (k.t === 'uang' && (v === '' || v == null)) ? { t: 's', v: '' } : xlSel(k.t === 'uang' ? Math.round(Number(v) || 0) : v, k.t);
+                    if (k.t === 'uang' && sel.t === 'n') sel.z = XL_RP_KURUNG;
+                    const st = { border: xlGaris(), font: { sz: j === 'besar' ? 11 : 10, bold: j !== 'baris' }, alignment: { vertical: 'top', indent: j === 'baris' && k.ind ? 2 : 0, horizontal: k.t === 'tgl' ? 'center' : undefined } };
+                    if (j === 'bagian') st.fill = { fgColor: { rgb: 'E5E7EB' } };
+                    if (j === 'total') st.fill = { fgColor: { rgb: 'F3F4F6' } };
+                    if (j === 'besar') st.fill = { fgColor: { rgb: 'D1FAE5' } };
+                    sel.s = st;
+                    ws[enc({ r, c })] = sel;
+                });
+                r++;
+            });
+            ws['!ref'] = X.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(R_HD, r - 1), c: n - 1 } });
+            ws['!cols'] = kol.map(k => ({ wch: k.w || Math.max(10, String(k.h).length + 2) }));
+            ws['!rows'] = [{ hpt: 24 }, { hpt: 22 }, { hpt: 14 }, { hpt: 6 }, { hpt: 22 }];
+            return ws;
+        };
+        // Cetak / simpan PDF dari spec yang sama dengan Excel (laporan & tabel)
+        const htmlCetakLaporan = (specs, { perusahaan, logo, sub }) => {
+            const esc = escapeHtmlText;
+            const rp = (v) => { const n = Math.round(Number(v) || 0); return n < 0 ? `(${formatRupiah(-n)})` : n === 0 ? '-' : formatRupiah(n); };
+            const tg = (v) => { const d = new Date(`${String(v).slice(0, 10)}T00:00:00`); return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }); };
+            const isi = (v, t) => v === '' || v == null ? '' : t === 'uang' ? rp(v) : t === 'tgl' ? esc(tg(v)) : esc(v);
+            const bagian = safeArray(specs).map(sp => {
+                const kol = sp.kolom;
+                const kepala = `<tr>${kol.map(k => `<th class="${k.t === 'uang' ? 'r' : ''}">${esc(k.h)}</th>`).join('')}</tr>`;
+                const baris = sp.gaya === 'tabel'
+                    ? [...safeArray(sp.baris).map(b => `<tr>${kol.map((k, c) => `<td class="${k.t === 'uang' ? 'r' : ''}">${isi(b[c], k.t)}</td>`).join('')}</tr>`),
+                        ...(kol.some(k => k.sum) ? [`<tr class="tot">${kol.map((k, c) => `<td class="${k.t === 'uang' ? 'r' : ''}">${c === 0 ? 'TOTAL' : k.sum ? rp(safeArray(sp.baris).reduce((t, b) => t + (Number(b[c]) || 0), 0)) : ''}</td>`).join('')}</tr>`] : [])]
+                    : safeArray(sp.baris).map(b => b.j === 'kosong' ? `<tr class="kosong"><td colspan="${kol.length}"></td></tr>` : `<tr class="${b.j || 'baris'}">${kol.map((k, c) => `<td class="${k.t === 'uang' ? 'r' : ''}${k.ind && (b.j || 'baris') === 'baris' ? ' ind' : ''}">${isi(safeArray(b.v)[c], k.t)}</td>`).join('')}</tr>`);
+                const lebar = kol.reduce((t, k) => t + (k.w || 12), 0);
+                return `<h3>${esc(sp.judul || sp.nama)}</h3>${sp.ket ? `<p class="ket">${esc(sp.ket)}</p>` : ''}<table><colgroup>${kol.map(k => `<col style="width:${(((k.w || 12) / lebar) * 100).toFixed(1)}%">`).join('')}</colgroup><thead>${kepala}</thead><tbody>${baris.join('')}</tbody></table>`;
+            }).join('<div class="pisah"></div>');
+            return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc((specs[0] && specs[0].judul) || 'Laporan Keuangan')}</title><style>
+                @page{size:A4;margin:12mm}body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11px;margin:0}
+                .kop{text-align:center;border-bottom:3px solid #1e3a5f;padding-bottom:8px;margin-bottom:10px;position:relative}.kop img{position:absolute;left:0;top:0;max-height:48px}
+                .kop h1{margin:0;font-size:18px;color:#1e3a5f}.kop p{margin:3px 0 0;color:#555;font-size:10px}
+                h3{margin:14px 0 4px;font-size:13px;color:#1e3a5f;border-left:4px solid #1e3a5f;padding-left:7px}.ket{margin:0 0 6px;color:#555;font-size:10px}
+                table{width:100%;border-collapse:collapse;margin-bottom:6px}th{background:#1e3a5f;color:#fff;text-align:left;padding:5px 6px;font-size:10px}
+                td{padding:4px 6px;border-bottom:1px solid #e5e7eb;vertical-align:top}.r{text-align:right;white-space:nowrap}
+                tr.bagian td{background:#e5e7eb;font-weight:bold}tr.total td{background:#f3f4f6;font-weight:bold;border-top:1px solid #9ca3af}
+                tr.besar td{background:#d1fae5;font-weight:bold;font-size:12px;border-top:2px solid #065f46}tr.tot td{background:#d1fae5;font-weight:bold}
+                td.ind{padding-left:18px}.pisah{page-break-after:always}.kosong td{border:0;height:6px}
+                </style></head><body><div class="kop">${logo ? `<img src="${logo}">` : ''}<h1>${esc(perusahaan || 'SIMPATI KONVEKSI')}</h1><p>${esc(sub || '')}</p></div>${bagian}</body></html>`;
+        };
         const xlWaktuUnduh = () => { const d = new Date(); return `${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
         // Tombol "⬇ Excel" + pilihan data (sesuai filter / semua) & isi file (sheet)
         const TombolExcel = ({ menu, warna, namaFile, labelFilter, labelSemua, dataFilter, dataSemua, jumlah, sheets, templates, oleh, showToast, className = '' }) => {
@@ -21327,6 +21386,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const [bbAkun, setBbAkun] = useState('1-1200');
             const [bbBatas, setBbBatas] = useState(200);
             const [tutupKonfirm, setTutupKonfirm] = useState(null); // 'tutup:YYYY-MM' | 'buka:YYYY-MM'
+            const [lapProses, setLapProses] = useState(''); // Tahap 4: export yang sedang dibuat
             const [instansiBuka, setInstansiBuka] = useState(() => new Set()); // Biaya per Instansi: grup yang dibuka
             const [urutInstansi, setUrutInstansi] = useState('terbaru');
             const safeOrders = React.useMemo(() => (Array.isArray(orders) ? orders : []).filter(isVisibleOrder), [orders]);
@@ -22103,6 +22163,151 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 let s = awal * tanda;
                 rows.forEach(r => { s += (r.d - r.k) * tanda; r.saldo = s; });
                 return { akun, nama: namaAkunKeu(akun, templates), awal: awal * tanda, rows, akhir: s, totD: rows.reduce((t, r) => t + r.d, 0), totK: rows.reduce((t, r) => t + r.k, 0) };
+            };
+            // PERUBAHAN MODAL untuk rentang [p0, p1]: modal awal + modal awal pembukuan + gerak akun modal (setoran, prive) + laba periode = modal akhir (= Total Modal di Neraca)
+            const hitungPerubahanModal = (p0, p1) => {
+                let awal = 0, setoranAwal = 0, laba = 0; const gerak = new Map();
+                if (dataJurnal) dataJurnal.jurnal.forEach(e => {
+                    if (e.t > p1) return;
+                    e.l.forEach(([a, v]) => {
+                        const lrA = akunLabaRugi(a);
+                        if (a.charAt(0) !== '3' && !lrA) return;
+                        if (e.t < p0) { awal -= v; return; }
+                        if (e.awal) { setoranAwal -= v; return; }
+                        if (lrA) { laba -= v; return; }
+                        gerak.set(a, (gerak.get(a) || 0) - v);
+                    });
+                });
+                const rows = [...gerak.entries()].filter(([, v]) => Math.abs(v) > 0.5).map(([a, v]) => ({ a, n: namaAkunKeu(a, templates), v })).sort((x, y) => x.a.localeCompare(y.a));
+                const akhir = awal + setoranAwal + rows.reduce((t, x) => t + x.v, 0) + laba;
+                const modalNeraca = hitungNeraca(p1).totalModal;
+                return { awal, setoranAwal, rows, laba, akhir, modalNeraca, cocok: Math.abs(akhir - modalNeraca) < 1 };
+            };
+            // ===== Tahap 4: spec laporan — satu spec dipakai untuk Excel & Cetak/PDF =====
+            const teksRentangKeu = (p0, p1) => p0 === '0000-00-00' ? `s/d ${fmtTglKas(p1)}` : `${fmtTglKas(p0)} – ${fmtTglKas(p1)}`;
+            const KOL_KET = [{ h: 'Keterangan', t: 'teks', w: 52, ind: true }, { h: 'Jumlah (Rp)', t: 'uang', w: 20 }];
+            const KOL_AKUN = [{ h: 'Kode', t: 'teks', w: 9 }, { h: 'Akun', t: 'teks', w: 46, ind: true }, { h: 'Jumlah (Rp)', t: 'uang', w: 20 }];
+            const specLabaRugi = (basis) => {
+                const r = hitungLR(period, basis), baris = [];
+                const B = (j, label, v) => baris.push({ j, v: [label, v === undefined ? '' : v] });
+                const blok = (judul, arr, lblTot, tot) => { B('bagian', judul); if (!arr.length) B('baris', '—', 0); arr.forEach(x => B('baris', x.label, x.nilai)); B('total', lblTot, tot); baris.push({ j: 'kosong' }); };
+                blok('PENDAPATAN', r.pend, 'TOTAL PENDAPATAN', r.totalPend);
+                blok('HARGA POKOK PRODUKSI (HPP)', r.hpp, 'TOTAL HPP', r.totalHPP);
+                B('besar', 'LABA KOTOR', r.labaKotor); baris.push({ j: 'kosong' });
+                blok('BEBAN USAHA', r.beban, 'TOTAL BEBAN USAHA', r.totalBeban);
+                B('besar', 'LABA (RUGI) BERSIH', r.labaBersih);
+                return { nama: 'Laba Rugi', judul: `LAPORAN LABA RUGI — ${labelPeriode()}`, ket: basis === 'kas' ? 'Dasar: basis kas (uang yang benar-benar diterima / dibayar).' : 'Dasar: akrual (pendapatan di tanggal invoice; bahan, biaya & gaji di tanggal nota / biaya / rekap).', kolom: KOL_KET, baris, laba: r.labaBersih };
+            };
+            const specNeraca = (X) => {
+                const N = hitungNeraca(X), baris = [];
+                const B = (j, kode, label, v) => baris.push({ j, v: [kode || '', label, v === undefined ? '' : v] });
+                B('bagian', '', 'ASET'); N.aset.forEach(x => B('baris', x.a, x.a === '1-1300' && x.v < 0 ? `${x.n} (minus = talangan karyawan)` : x.n, x.v)); B('besar', '', 'TOTAL ASET', N.totalAset);
+                baris.push({ j: 'kosong' });
+                B('bagian', '', 'KEWAJIBAN'); if (!N.kewajiban.length) B('baris', '', 'Tidak ada', 0); N.kewajiban.forEach(x => B('baris', x.a, x.n, x.v)); B('total', '', 'Total kewajiban', N.totalKewajiban);
+                B('bagian', '', 'MODAL'); N.modal.forEach(x => B('baris', x.a, x.n, x.v)); B('total', '', 'Total modal', N.totalModal);
+                B('besar', '', 'TOTAL KEWAJIBAN + MODAL', N.totalKewajiban + N.totalModal);
+                return { nama: 'Neraca', judul: `NERACA — per ${fmtTglKas(X)}`, ket: N.seimbang ? 'Seimbang: Total Aset = Total Kewajiban + Modal. Angka dalam kurung = minus.' : 'PERHATIAN: Neraca tidak seimbang. Angka dalam kurung = minus.', kolom: KOL_AKUN, baris, seimbang: N.seimbang, totalAset: N.totalAset, totalPasiva: N.totalKewajiban + N.totalModal };
+            };
+            const specArusKas = (p0, p1) => {
+                const A = hitungArusKas(p0, p1), baris = [];
+                const B = (j, label, v) => baris.push({ j, v: [label, v === undefined ? '' : v] });
+                B('total', 'Saldo kas awal', A.awal); baris.push({ j: 'kosong' });
+                [['Aktivitas Operasi', A.op, A.netOp], ['Aktivitas Investasi', A.inv, A.netInv], ['Aktivitas Pendanaan', A.pd, A.netPd]].forEach(([judul, rows, net]) => {
+                    B('bagian', judul.toUpperCase()); if (!rows.length) B('baris', 'Tidak ada', 0); rows.forEach(x => B('baris', x.n, x.v)); B('total', `Arus kas bersih ${judul.toLowerCase()}`, net); baris.push({ j: 'kosong' });
+                });
+                B('total', 'Kenaikan / (penurunan) kas', A.naik); B('besar', 'SALDO KAS AKHIR', A.akhir);
+                return { nama: 'Arus Kas', judul: `ARUS KAS — ${teksRentangKeu(p0, p1)}`, ket: 'Metode langsung. Kas = Kas Tunai + Bank BCA + Dana Op. di karyawan. Pindah dana antar akun tidak dihitung.', kolom: KOL_KET, baris, akhir: A.akhir };
+            };
+            const specPerubahanModal = (p0, p1) => {
+                const M = hitungPerubahanModal(p0, p1), baris = [];
+                const B = (j, kode, label, v) => baris.push({ j, v: [kode || '', label, v === undefined ? '' : v] });
+                B('total', '', p0 === '0000-00-00' ? 'Modal awal' : `Modal awal (per ${fmtTglKas(p0)})`, M.awal); baris.push({ j: 'kosong' });
+                B('bagian', '', 'PERUBAHAN SELAMA PERIODE');
+                if (Math.abs(M.setoranAwal) > 0.5) B('baris', '3-1000', `Modal awal saat mulai pembukuan (${fmtTglKas(dataJurnal.mulai)})`, M.setoranAwal);
+                M.rows.forEach(x => B('baris', x.a, x.a === '3-2000' ? `${x.n} (pengambilan pemilik)` : x.a === '3-1000' ? `${x.n} — setoran / modal masuk` : x.n, x.v));
+                B('baris', '', 'Laba (rugi) bersih periode ini', M.laba);
+                B('total', '', 'Jumlah perubahan modal', M.akhir - M.awal);
+                B('besar', '', `MODAL AKHIR (per ${fmtTglKas(p1)})`, M.akhir);
+                return { nama: 'Perubahan Modal', judul: `LAPORAN PERUBAHAN MODAL — ${teksRentangKeu(p0, p1)}`, ket: M.cocok ? 'Modal akhir sama dengan Total Modal di Neraca. Angka dalam kurung = mengurangi modal.' : `PERHATIAN: modal akhir berbeda dengan Neraca (${formatRupiah(Math.round(M.modalNeraca))}).`, kolom: KOL_AKUN, baris, akhir: M.akhir, cocok: M.cocok };
+            };
+            const specNeracaSaldo = (X) => {
+                const NS = hitungNeracaSaldo(X);
+                return { gaya: 'tabel', nama: 'Neraca Saldo', judul: `NERACA SALDO — per ${fmtTglKas(X)}`, ket: `${NS.seimbang ? 'Debit = Kredit.' : 'PERHATIAN: Debit ≠ Kredit.'} Akun pendapatan & biaya dihitung sejak awal tahun ${X.slice(0, 4)}; laba tahun sebelumnya ada di Laba Ditahan.`,
+                    kolom: [{ h: 'Kode Akun', t: 'teks', w: 11 }, { h: 'Nama Akun', t: 'teks', w: 42 }, { h: 'Debit', t: 'uang', w: 18, sum: true }, { h: 'Kredit', t: 'uang', w: 18, sum: true }],
+                    baris: NS.rows.map(r => [r.a, r.n, r.d ? Math.round(r.d) : '', r.k ? Math.round(r.k) : '']), seimbang: NS.seimbang };
+            };
+            const specBukuBesar = (akun, p0, p1) => {
+                const B = hitungBukuBesar(akun, p0, p1);
+                if (!B) return null;
+                return { gaya: 'tabel', nama: `BB ${akun}`, judul: `BUKU BESAR ${akun} · ${B.nama} — ${teksRentangKeu(p0, p1)}`, ket: `Saldo menurut sisi normal akun (${akunNormalDebit(akun) ? 'debit' : 'kredit'}). Saldo awal ${formatRupiah(Math.round(B.awal))} · saldo akhir ${formatRupiah(Math.round(B.akhir))}.`,
+                    kolom: [{ h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'Sumber', t: 'teks', w: 18 }, { h: 'Keterangan', t: 'teks', w: 40, wrap: true }, { h: 'No Ref', t: 'teks', w: 16 }, { h: 'Debit', t: 'uang', w: 16, sum: true }, { h: 'Kredit', t: 'uang', w: 16, sum: true }, { h: 'Saldo', t: 'uang', w: 18 }],
+                    baris: [['', 'Saldo awal', '', '', '', '', Math.round(B.awal)], ...B.rows.map(r => [r.t === '0000-00-00' ? '' : r.t, r.src, r.ket, r.ref && r.ref !== '-' ? r.ref : '', r.d ? Math.round(r.d) : '', r.k ? Math.round(r.k) : '', Math.round(r.saldo)])] };
+            };
+            // Jurnal umum (format untuk akuntan / impor): satu No Bukti per transaksi, debit = kredit di tiap bukti (dibulatkan ke rupiah)
+            const specJurnal = (p0, p1) => {
+                const baris = [], urutBulan = new Map();
+                if (dataJurnal) dataJurnal.jurnal.forEach(e => {
+                    if (e.t < p0 || e.t > p1) return;
+                    const t = /^\d{4}-\d{2}-\d{2}$/.test(e.t) && e.t !== '0000-00-00' ? e.t : (dataJurnal.mulai || hariIniKeu);
+                    const ym = t.slice(0, 7).replace('-', '');
+                    const no = (urutBulan.get(ym) || 0) + 1; urutBulan.set(ym, no);
+                    const bukti = `${e.awal ? 'SA' : 'JU'}-${ym}-${String(no).padStart(4, '0')}`;
+                    const ls = e.l.map(([a, v]) => [a, Math.round(v)]).filter(([, v]) => v !== 0);
+                    const selisih = ls.reduce((s, [, v]) => s + v, 0);
+                    if (selisih && ls.length) { let iMax = 0; ls.forEach(([, v], i) => { if (Math.abs(v) > Math.abs(ls[iMax][1])) iMax = i; }); ls[iMax][1] -= selisih; }
+                    const ket = `${e.awal ? 'Saldo awal pembukuan' : (e.src || '')}${e.ket ? ` · ${e.ket}` : ''}${e.ref && e.ref !== '-' ? ` · ${e.ref}` : ''}`;
+                    ls.filter(([, v]) => v !== 0).sort((x, y) => (y[1] > 0) - (x[1] > 0)).forEach(([a, v]) => baris.push([t, bukti, a, namaAkunKeu(a, templates), v > 0 ? v : '', v < 0 ? -v : '', ket]));
+                });
+                return { gaya: 'tabel', nama: 'Jurnal', judul: `JURNAL UMUM — ${teksRentangKeu(p0, p1)}`, ket: 'Format umum untuk akuntan / impor: Tanggal, No Bukti, Kode Akun, Nama Akun, Debit, Kredit, Keterangan. Satu No Bukti = satu transaksi (debit = kredit).',
+                    kolom: [{ h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Bukti', t: 'teks', w: 17 }, { h: 'Kode Akun', t: 'teks', w: 11 }, { h: 'Nama Akun', t: 'teks', w: 32 }, { h: 'Debit', t: 'uang', w: 17, sum: true }, { h: 'Kredit', t: 'uang', w: 17, sum: true }, { h: 'Keterangan', t: 'teks', w: 50, wrap: true }], baris };
+            };
+            const specAset = (X) => {
+                const list = daftarAsetTetap(templates).filter(a => String(a.tgl || '') <= X).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+                const baris = list.map(a => {
+                    const R = ringkasAset(a, X), kel = infoKelompokAset(a.kel);
+                    const status = R.dilepas ? `${a.status === 'jual' ? 'Dijual' : 'Rusak / dibuang'} ${fmtTglKas(a.tglLepas)}` : R.habis ? 'Aktif (sudah habis disusutkan)' : 'Aktif';
+                    return [a.id, a.n || '', kel.n, a.tgl || '', safeMoney(a.harga), Math.max(1, Math.round(Number(a.umur) || 0)), safeMoney(a.sisa), Math.round(R.perBulan), Math.round(R.akum), Math.round(R.nilaiBuku), status, [a.lok, a.pj].filter(Boolean).join(' · ')];
+                });
+                return { gaya: 'tabel', nama: 'Daftar Aset', judul: `DAFTAR ASET TETAP — per ${fmtTglKas(X)}`, ket: 'Penyusutan garis lurus, mulai bulan pembelian. Nilai buku = harga beli − akumulasi penyusutan (aset yang sudah dijual / rusak = 0).',
+                    kolom: [{ h: 'Kode', t: 'teks', w: 10 }, { h: 'Nama Aset', t: 'teks', w: 30, wrap: true }, { h: 'Kelompok', t: 'teks', w: 20 }, { h: 'Tgl Beli', t: 'tgl', w: 12 }, { h: 'Harga Beli', t: 'uang', w: 16, sum: true }, { h: 'Umur (bln)', t: 'angka', w: 10 }, { h: 'Nilai Sisa', t: 'uang', w: 14 }, { h: 'Susut / bln', t: 'uang', w: 14 }, { h: 'Akum. Susut', t: 'uang', w: 16, sum: true }, { h: 'Nilai Buku', t: 'uang', w: 16, sum: true }, { h: 'Status', t: 'teks', w: 22 }, { h: 'Lokasi · PJ', t: 'teks', w: 22 }], baris };
+            };
+            const namaPengunduh = authUser?.name || authUser?.username || '-';
+            const kopLaporanKeu = (teksPeriode) => ({ perusahaan: templates?.companyName || 'SIMPATI KONVEKSI', logo: templates?.companyLogo || '', warna: '1E3A5F', sub: `${teksPeriode}  ·  Diunduh: ${xlWaktuUnduh()}  ·  oleh: ${namaPengunduh}` });
+            const unduhLaporanExcel = async (kunci, buatSpecs, namaFile, teksPeriode) => {
+                if (lapProses) return;
+                setLapProses(kunci);
+                try {
+                    const specs = safeArray(buatSpecs()).filter(Boolean);
+                    await loadXlsx();
+                    const X = window.XLSX;
+                    if (!X || !X.utils) throw new Error('XLSX tidak tersedia');
+                    const kop = kopLaporanKeu(teksPeriode);
+                    const wb = X.utils.book_new(), dipakai = new Set();
+                    specs.forEach(sp => {
+                        const ws = sp.gaya === 'tabel' ? xlSheetTabel(sp, kop) : xlSheetLaporan(sp, kop);
+                        let nama = xlNamaSheet(sp.nama), i = 2;
+                        while (dipakai.has(nama)) nama = xlNamaSheet(`${sp.nama} ${i++}`);
+                        dipakai.add(nama);
+                        X.utils.book_append_sheet(wb, ws, nama);
+                    });
+                    const file = `${xlNamaFile(namaFile)}_${xlNamaFile(teksPeriode) || 'laporan'}.xlsx`;
+                    X.writeFile(wb, file, { cellStyles: true });
+                    showToast(`File Excel diunduh: ${file}`, 'success');
+                } catch (e) {
+                    console.error('[export laporan]', e);
+                    showToast('Gagal membuat file Excel. Periksa koneksi internet lalu coba lagi.', 'error');
+                } finally { setLapProses(''); }
+            };
+            const cetakLaporanKeu = (specs, teksPeriode) => {
+                const html = htmlCetakLaporan(safeArray(specs).filter(Boolean), kopLaporanKeu(teksPeriode));
+                const pw = window.open('', '_blank');
+                if (pw) { pw.document.open(); pw.document.write(html); pw.document.close(); pw.focus(); setTimeout(() => pw.print(), 300); }
+                else showToast('Gagal mencetak. Harap izinkan Pop-up di browser Anda!', 'error');
+            };
+            // Paket bulanan untuk akuntan: satu file berisi 7 laporan periode terpilih (Laba Rugi akrual)
+            const specPaketAkuntan = () => {
+                const [p0, p1] = rentangKeu;
+                return [specLabaRugi('akrual'), specNeraca(p1), specArusKas(p0, p1), specPerubahanModal(p0, p1), specNeracaSaldo(p1), specJurnal(p0, p1), specAset(p1)];
             };
             const simpanSaldoAwal = () => {
                 if (TUTUP_BUKU_SAMPAI) { showToast(`Mulai pembukuan & saldo awal terkunci karena buku sudah ditutup sampai ${namaBulanTB(TUTUP_BUKU_SAMPAI)}. Buka kunci dulu di Tutup Buku.`, 'error'); return; }
@@ -22954,8 +23159,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         <Card>
                             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                                 <h3 className="text-lg font-bold text-gray-800">Laporan Laba Rugi</h3>
-                                <div data-keu-basis className="inline-flex rounded-xl border border-gray-300 overflow-hidden text-xs font-bold bg-white">
-                                    {[['akrual', 'Akrual'], ['kas', 'Basis Kas']].map(([k, n]) => <button key={k} type="button" data-keu-basis-pilih={k} onClick={() => setBasisLR(k)} className={`px-3 py-1.5 ${basisLR === k ? 'bg-emerald-700 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>{n}</button>)}
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <div data-keu-basis className="inline-flex rounded-xl border border-gray-300 overflow-hidden text-xs font-bold bg-white">
+                                        {[['akrual', 'Akrual'], ['kas', 'Basis Kas']].map(([k, n]) => <button key={k} type="button" data-keu-basis-pilih={k} onClick={() => setBasisLR(k)} className={`px-3 py-1.5 ${basisLR === k ? 'bg-emerald-700 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>{n}</button>)}
+                                    </div>
+                                    <button type="button" data-lr-excel disabled={!!lapProses} onClick={() => unduhLaporanExcel('lr', () => [specLabaRugi(basisLR)], `Laba-Rugi-${basisLR === 'kas' ? 'Basis-Kas' : 'Akrual'}`, labelPeriode())} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black border border-green-300 bg-green-50 text-green-800 hover:bg-green-100 whitespace-nowrap disabled:opacity-50">{lapProses === 'lr' ? '⏳ Membuat…' : '⬇ Excel'}</button>
                                 </div>
                             </div>
                             <p className="text-xs text-gray-500 mb-3 max-w-2xl">{basisLR === 'kas' ? 'Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode ini.' : 'Akrual: pendapatan di tanggal invoice; bahan, biaya & gaji di tanggal nota / biaya / rekap walau belum dibayar.'}</p>
@@ -22997,7 +23205,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         const [p0, p1] = rentangKeu;
                         const tglTeks = (t) => t && t !== '0000-00-00' ? fmtTglKas(t) : 'awal data';
                         const sebelumMulai = dataJurnal.mulai && p1 < dataJurnal.mulai;
-                        const subList = [['neraca', 'Neraca'], ['aruskas', 'Arus Kas'], ['neracasaldo', 'Neraca Saldo'], ['bukubesar', 'Buku Besar'], ['mulai', 'Mulai Pembukuan'], ['jurnal', 'Jurnal Manual'], ['tutup', '🔒 Tutup Buku']];
+                        const subList = [['neraca', 'Neraca'], ['aruskas', 'Arus Kas'], ['modal', 'Perubahan Modal'], ['neracasaldo', 'Neraca Saldo'], ['bukubesar', 'Buku Besar'], ['mulai', 'Mulai Pembukuan'], ['jurnal', 'Jurnal Manual'], ['tutup', '🔒 Tutup Buku']];
                         const BarisUang = ({ label, nilai, kode, tebal = false, attr = {} }) => (
                             <div className={`flex justify-between gap-3 py-1.5 ${tebal ? 'font-black text-gray-900 border-t border-gray-300 mt-1 pt-2' : 'text-gray-700'}`} {...attr}>
                                 <span className="min-w-0">{kode ? <span className="text-[11px] text-gray-400 font-mono mr-1.5">{kode}</span> : null}{label}</span>
@@ -23011,6 +23219,24 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 </div>
                                 {!dataJurnal.mulai && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-lap-belum-mulai>⚠ <b>Mulai pembukuan belum diisi.</b> Isi tanggal mulai dan saldo Kas Tunai &amp; Bank BCA di tab <b>Mulai Pembukuan</b>, supaya saldo kas dan modal di Neraca benar.</div>}
                                 {sebelumMulai && !['mulai', 'jurnal', 'tutup'].includes(lapSub) && <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700" data-lap-sebelum-mulai>Periode ini sebelum tanggal mulai pembukuan ({fmtTglKas(dataJurnal.mulai)}). Pilih periode sesudahnya.</div>}
+                                {!sebelumMulai && !['mulai', 'jurnal', 'tutup'].includes(lapSub) && (() => {
+                                    const akunBB = (() => { const ada = [...new Set(dataJurnal.jurnal.flatMap(e => e.l.map(x => x[0])))].sort(); return ada.includes(bbAkun) ? bbAkun : (ada[0] || ''); })();
+                                    const buatSpec = () => lapSub === 'neraca' ? specNeraca(p1) : lapSub === 'aruskas' ? specArusKas(p0, p1) : lapSub === 'modal' ? specPerubahanModal(p0, p1) : lapSub === 'neracasaldo' ? specNeracaSaldo(p1) : specBukuBesar(akunBB, p0, p1);
+                                    const namaLap = (subList.find(x => x[0] === lapSub) || [])[1] || 'Laporan';
+                                    const teksPer = ['neraca', 'neracasaldo'].includes(lapSub) ? `Per ${fmtTglKas(p1)}` : `${labelPeriode()} (${teksRentangKeu(p0, p1)})`;
+                                    const tombol = 'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-black border whitespace-nowrap disabled:opacity-50';
+                                    return (
+                                        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5" data-lap-export>
+                                            <span className="text-xs font-bold text-gray-500 mr-1">{namaLap}:</span>
+                                            <button type="button" data-lap-excel={lapSub} disabled={!!lapProses} onClick={() => unduhLaporanExcel('satu', () => [buatSpec()], `${namaLap}${lapSub === 'bukubesar' ? `-${akunBB}` : ''}`, teksPer)} className={`${tombol} border-green-300 bg-green-50 text-green-800 hover:bg-green-100`}>{lapProses === 'satu' ? '⏳ Membuat…' : '⬇ Excel'}</button>
+                                            <button type="button" data-lap-cetak={lapSub} onClick={() => cetakLaporanKeu([buatSpec()], teksPer)} className={`${tombol} border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100`}>🖨 Cetak / PDF</button>
+                                            <span className="hidden sm:block flex-1"></span>
+                                            <button type="button" data-lap-paket disabled={!!lapProses} onClick={() => unduhLaporanExcel('paket', specPaketAkuntan, 'Paket-Akuntan', `${labelPeriode()} (${teksRentangKeu(p0, p1)})`)} className={`${tombol} border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100`} title="Satu file Excel: Laba Rugi, Neraca, Arus Kas, Perubahan Modal, Neraca Saldo, Jurnal, Daftar Aset">{lapProses === 'paket' ? '⏳ Membuat…' : `📦 Paket Akuntan · ${labelPeriode()}`}</button>
+                                            <button type="button" data-lap-paket-cetak onClick={() => cetakLaporanKeu(specPaketAkuntan().filter(sp => sp.nama !== 'Jurnal'), `${labelPeriode()} (${teksRentangKeu(p0, p1)})`)} className={`${tombol} border-slate-300 bg-white text-slate-700 hover:bg-slate-50`} title="Cetak semua laporan (tanpa Jurnal)">🖨 Cetak semua</button>
+                                            <p className="basis-full text-[11px] text-gray-500">📦 Paket Akuntan = satu file Excel berisi Laba Rugi (akrual), Neraca, Arus Kas, Perubahan Modal, Neraca Saldo, Jurnal &amp; Daftar Aset untuk periode terpilih. Ganti periode di atas untuk bulan lain.</p>
+                                        </div>
+                                    );
+                                })()}
 
                                 {lapSub === 'neraca' && !sebelumMulai && (() => {
                                     const N = hitungNeraca(p1);
@@ -23066,6 +23292,27 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                 <BarisUang label="SALDO KAS AKHIR" nilai={A.akhir} tebal attr={{ 'data-arus-akhir': Math.round(A.akhir) }} />
                                             </div>
                                             {cocok !== null && <p data-arus-cocok={cocok ? 'ya' : 'tidak'} className={`text-xs font-bold mt-2 ${cocok ? 'text-emerald-700' : 'text-red-600'}`}>{cocok ? '✓ Sama dengan saldo akhir Buku Kas' : `⚠ Berbeda dengan Buku Kas (${formatRupiah(Math.round(saldoKas.akhir))})`}</p>}
+                                        </Card>
+                                    );
+                                })()}
+
+                                {lapSub === 'modal' && !sebelumMulai && (() => {
+                                    const M = hitungPerubahanModal(p0, p1);
+                                    return (
+                                        <Card>
+                                            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
+                                                <h3 className="text-lg font-bold text-gray-800">Perubahan Modal <span className="text-sm font-normal text-gray-500">{teksRentangKeu(p0, p1)}</span></h3>
+                                                <span data-pm-cocok={M.cocok ? 'ya' : 'tidak'} className={`text-xs font-bold px-2.5 py-1 rounded-full ${M.cocok ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}>{M.cocok ? '✓ Sama dengan Neraca' : '⚠ Beda dengan Neraca'}</span>
+                                            </div>
+                                            <p className="text-xs text-gray-500 mb-2">Modal awal + setoran − prive + laba (rugi) = modal akhir. Modal akhir harus sama dengan Total Modal di Neraca.</p>
+                                            <div className="text-sm max-w-2xl">
+                                                <BarisUang label={p0 === '0000-00-00' ? 'Modal awal' : `Modal awal (per ${fmtTglKas(p0)})`} nilai={M.awal} attr={{ 'data-pm-awal': Math.round(M.awal) }} />
+                                                {Math.abs(M.setoranAwal) > 0.5 && <BarisUang kode="3-1000" label={`Modal awal saat mulai pembukuan (${fmtTglKas(dataJurnal.mulai)})`} nilai={M.setoranAwal} attr={{ 'data-pm-setoran-awal': Math.round(M.setoranAwal) }} />}
+                                                {M.rows.map(x => <BarisUang key={x.a} kode={x.a} label={x.a === '3-2000' ? `${x.n} (pengambilan pemilik)` : x.a === '3-1000' ? `${x.n} — setoran / modal masuk` : x.n} nilai={x.v} attr={{ 'data-pm-akun': x.a, 'data-nilai': Math.round(x.v) }} />)}
+                                                <BarisUang label="Laba (rugi) bersih periode ini" nilai={M.laba} attr={{ 'data-pm-laba': Math.round(M.laba) }} />
+                                                <BarisUang label="MODAL AKHIR" nilai={M.akhir} tebal attr={{ 'data-pm-akhir': Math.round(M.akhir) }} />
+                                            </div>
+                                            {!M.cocok && <p className="text-xs font-bold text-red-600 mt-2">Total Modal di Neraca: {formatRupiah(Math.round(M.modalNeraca))}</p>}
                                         </Card>
                                     );
                                 })()}
@@ -23247,7 +23494,16 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     })()}
 
                     {/* Tab: Aset Tetap (Tahap 3B) */}
-                    {activeFinanceTab === 'aset' && <AsetTetapPanel templates={templates} setTemplates={setTemplates} expenses={expenses} showToast={showToast} isAdmin={isAdminKeu} hariIni={hariIniKeu} employees={employees} />}
+                    {activeFinanceTab === 'aset' && (<>
+                        {daftarAsetTetap(templates).length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2" data-aset-export>
+                                <span className="text-xs font-bold text-gray-500">Daftar aset per {fmtTglKas(hariIniKeu)}:</span>
+                                <button type="button" data-aset-excel disabled={!!lapProses} onClick={() => unduhLaporanExcel('aset', () => [specAset(hariIniKeu)], 'Daftar-Aset', `Per ${fmtTglKas(hariIniKeu)}`)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-black border border-green-300 bg-green-50 text-green-800 hover:bg-green-100 whitespace-nowrap disabled:opacity-50">{lapProses === 'aset' ? '⏳ Membuat…' : '⬇ Excel'}</button>
+                                <button type="button" data-aset-cetak onClick={() => cetakLaporanKeu([specAset(hariIniKeu)], `Per ${fmtTglKas(hariIniKeu)}`)} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-black border border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100 whitespace-nowrap">🖨 Cetak / PDF</button>
+                            </div>
+                        )}
+                        <AsetTetapPanel templates={templates} setTemplates={setTemplates} expenses={expenses} showToast={showToast} isAdmin={isAdminKeu} hariIni={hariIniKeu} employees={employees} />
+                    </>)}
 
                     {/* Tab: Buku Kas */}
                     {activeFinanceTab === 'buku-kas' && (
