@@ -21366,8 +21366,9 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 J.forEach(e => { if (e.t >= mulai) return; e.l.forEach(([a, v]) => { if (!/^[12]/.test(a)) return; sblm.set(a, (sblm.get(a) || 0) + v); }); });
                 sblm.set('1-1100', saldoAwalSet.tunai); sblm.set('1-1200', saldoAwalSet.bca);
                 const baris = [...sblm.entries()].filter(([, v]) => Math.abs(v) > 0.0001);
-                const modalAwal = -baris.reduce((t, [, v]) => t + v, 0);
-                const awal = { t: mulai, ref: 'SALDO-AWAL', src: 'Saldo awal pembukuan', ket: 'Mulai pembukuan', l: [...baris, ['3-1000', modalAwal]], awal: true, modalAwal };
+                // Modal awal (sisi kredit) = aset − kewajiban pada tanggal mulai
+                const modalAwal = baris.reduce((t, [, v]) => t + v, 0);
+                const awal = { t: mulai, ref: 'SALDO-AWAL', src: 'Saldo awal pembukuan', ket: 'Mulai pembukuan', l: [...baris, ['3-1000', -modalAwal]], awal: true, modalAwal };
                 return { jurnal: [awal, ...J.filter(e => e.t >= mulai)], mulai, awal };
             };
             const dataJurnal = React.useMemo(() => perluJurnal ? buatJurnalKeu() : null,

@@ -489,6 +489,28 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - Bisa disaring per sumber dan tanggal, dicentang satu-satu atau "Pilih semua", lalu dipindah ke Bank BCA (`method` → Transfer, `kasAkun` → bca). Nominal, kategori, dan laba tetap.
   - Koreksi terakhir bisa diurungkan. Cara bayar lamanya disimpan di `templates.koreksiAkunArsip`.
 
+## Pembukuan — Tahap 3A (Neraca & laporan dari jurnal otomatis)
+
+- **Jurnal otomatis (akrual)**: setiap transaksi dari semua menu dibuat jadi jurnal debit/kredit. Menu yang dibaca: Invoice & pembayarannya, saldo DP klien, Biaya, nota bahan, rekap gaji, komisi, kasbon, SIJEK, Bagi Hasil Promosi, dan Dana Operasional. Tidak ada data yang ditulis; jurnal dihitung saat laporan dibuka.
+- Laba di jurnal sama dengan Laporan L/R akrual. Kartu kredit dan investor belum dihubungkan.
+- **Bagan akun** (`AKUN_SISTEM` + kode kategori Biaya):
+  - 1 aset: Kas Tunai, Bank BCA, Dana Op. di karyawan, piutang, kasbon, aset tetap;
+  - 2 kewajiban: hutang vendor, hutang biaya, hutang gaji / gaji driver / komisi, saldo DP klien, hutang bagi hasil, pinjaman;
+  - 3 modal: modal pemilik, prive, laba ditahan, laba berjalan;
+  - 4 pendapatan, 5 HPP, 6 beban usaha, 7 pendapatan di luar usaha, 8 beban di luar usaha.
+- **Mulai Pembukuan** = tanggal saldo kas awal.
+  - Kas Tunai dan Bank BCA diisi sendiri.
+  - Piutang, hutang, kasbon, saldo DP, dan dana di karyawan dihitung otomatis dari data sebelum tanggal itu.
+  - Modal awal = penyeimbang (aset − kewajiban). Laba sebelum tanggal mulai sudah termasuk di dalamnya.
+  - Buku Kas kini juga menghitung dana operasional yang masih dipegang karyawan pada tanggal mulai.
+- Tab **Neraca & Laporan** di Laporan Keuangan:
+  - **Neraca** per akhir periode, dengan tanda seimbang;
+  - **Arus Kas** metode langsung (operasi / investasi / pendanaan), dicek sama dengan saldo Buku Kas;
+  - **Neraca Saldo** (debit = kredit);
+  - **Buku Besar** per akun dengan saldo berjalan;
+  - **Mulai Pembukuan**.
+- Dashboard menampilkan **Posisi keuangan hari ini**: kas & bank, piutang, aset, kewajiban, modal.
+
 ## Export Excel (.xlsx)
 
 Tombol **⬇ Excel** ada di 6 menu: Daftar Biaya, Daftar Invoice, Nota Pembelian Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK.
@@ -517,6 +539,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Pembukuan Tahap 3A: jurnal otomatis, Mulai Pembukuan, Neraca, Arus Kas, Neraca Saldo, Buku Besar, posisi keuangan di Dashboard
 - ✅ Bawaan Bank BCA di Biaya & gaji driver + alat Koreksi Akun (Kas Tunai → Bank BCA) untuk data lama
 - ✅ Pembukuan Tahap 2: "Dibayar dari / Diterima di" (Kas Tunai / Bank BCA / Dana Op.) di semua form bayar, Buku Kas & saldo per akun, saldo kas awal Tunai + BCA, daftar kategori lengkap
 - ✅ Pembukuan Tahap 1: kategori Biaya wajib + Sesuaikan Kategori Lama, divisi Produksi/Kantor, kunci hapus nota/biaya yang sudah dibayar, Laba Rugi akrual (+ Basis Kas)
