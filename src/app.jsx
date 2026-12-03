@@ -2030,35 +2030,61 @@
         //   hpp = Harga Pokok Produksi · beban = Beban Usaha · aset / prive = uang keluar yang BUKAN biaya
         //   pend = pendapatan · modal / pinjaman / piutang = uang masuk yang BUKAN pendapatan · kontra = mengurangi biaya (refund)
         // a = kode akun (dipakai Laporan Keuangan tahap berikutnya). admin = hanya akun Admin yang boleh memilih.
+        // lbl = judul kelompok khusus di daftar pilihan (bagian laporannya tetap menurut g). kel = jenis aset (untuk umur penyusutan, Tahap 3).
         const KATEGORI_BIAYA_BAWAAN = {
             keluar: [
-                { n: 'Bahan Pembantu', x: 'benang, kancing, resleting, aksesoris, lakban, plastik', g: 'hpp', a: '5-1100' },
-                { n: 'Maklun / Jasa Luar', x: 'sablon, bordir, jahit di luar', g: 'hpp', a: '5-3000' },
+                { n: 'Bahan Pembantu', x: 'benang, kancing, resleting, aksesoris, lakban', g: 'hpp', a: '5-1100' },
+                { n: 'Kemasan & Packing', x: 'plastik, kardus, hangtag, label merek, kertas packing', g: 'hpp', a: '5-1200' },
+                { n: 'Bahan Sablon & Bordir', x: 'tinta sablon, screen, emulsi, benang bordir, kertas transfer', g: 'hpp', a: '5-1300' },
+                { n: 'Ongkos Angkut Bahan', x: 'ongkir / ojek ambil kain & bahan dari toko', g: 'hpp', a: '5-1400' },
+                { n: 'Upah Tenaga Lepas', x: 'borongan / harian orang luar (bukan lewat Laporan Kinerja)', g: 'hpp', a: '5-2100' },
+                { n: 'Maklun / Jasa Luar', x: 'sablon, bordir, jahit di luar, punching desain bordir', g: 'hpp', a: '5-3000' },
                 { n: 'Listrik', x: 'token, PLN', g: 'beban', a: '6-2100' },
                 { n: 'Air', x: 'PDAM, air galon', g: 'beban', a: '6-2200' },
-                { n: 'Sewa Tempat', g: 'beban', a: '6-2300' },
+                { n: 'Sewa Tempat', x: 'sewa rumah produksi / toko', g: 'beban', a: '6-2300' },
                 { n: 'Internet & Telepon', x: 'wifi, pulsa, paket data', g: 'beban', a: '6-2400' },
-                { n: 'BBM & Transport', x: 'bensin, solar, parkir, tol, servis motor kirim', g: 'beban', a: '6-2500' },
-                { n: 'ATK & Perlengkapan Kantor', x: 'kertas, tinta, alat tulis', g: 'beban', a: '6-2600' },
-                { n: 'Makan & Minum', x: 'konsumsi, snack', g: 'beban', a: '6-2700' },
-                { n: 'Ongkos Kirim / Ekspedisi', x: 'JNE, J&T, kargo', g: 'beban', a: '6-2800' },
-                { n: 'Perawatan & Servis Mesin', x: 'servis, sparepart, jarum mesin', g: 'beban', a: '6-2900' },
+                { n: 'BBM & Transport', x: 'bensin, solar, parkir, tol, ojek', g: 'beban', a: '6-2500' },
+                { n: 'Perawatan Kendaraan', x: 'servis, ganti oli, ban, pajak motor/mobil kirim', g: 'beban', a: '6-2510' },
+                { n: 'ATK & Perlengkapan Kantor', x: 'kertas, tinta printer, alat tulis', g: 'beban', a: '6-2600' },
+                { n: 'Makan & Minum', x: 'konsumsi karyawan, snack', g: 'beban', a: '6-2700' },
+                { n: 'Ongkos Kirim / Ekspedisi', x: 'kirim barang ke customer: JNE, J&T, kargo', g: 'beban', a: '6-2800' },
+                { n: 'Perawatan & Servis Mesin', x: 'servis, sparepart, jarum mesin, dinamo', g: 'beban', a: '6-2900' },
+                { n: 'Peralatan Kecil', x: 'gunting, meteran, setrika kecil, rak — di bawah Rp 1.000.000', g: 'beban', a: '6-2910' },
+                { n: 'Software & Langganan Aplikasi', x: 'Canva, CorelDraw, Google Workspace, hosting', g: 'beban', a: '6-2920' },
+                { n: 'Iklan & Promosi', x: 'iklan IG/FB/Google, brosur, spanduk, sampel promosi', g: 'beban', a: '6-3100' },
+                { n: 'Biaya Bank & Transfer', x: 'admin bulanan, biaya transfer, potongan QRIS', g: 'beban', a: '6-2930' },
+                { n: 'THR, Bonus & Tunjangan', x: 'THR lebaran, bonus, tunjangan di luar rekap gaji', g: 'beban', a: '6-1200' },
+                { n: 'BPJS & Asuransi', x: 'BPJS Ketenagakerjaan/Kesehatan, asuransi', g: 'beban', a: '6-1300' },
+                { n: 'Pajak, Retribusi & Perizinan', x: 'PPh final UMKM, PBB, retribusi, izin usaha', g: 'beban', a: '6-2940' },
+                { n: 'Kebersihan & Keamanan', x: 'iuran sampah, satpam, iuran RT/lingkungan', g: 'beban', a: '6-2950' },
+                { n: 'Perawatan Gedung', x: 'perbaikan kecil, cat, atap/air bocor', g: 'beban', a: '6-2960' },
+                { n: 'Sumbangan & Sosial', x: 'sumbangan, zakat perusahaan, santunan', g: 'beban', a: '6-2970' },
+                { n: 'Jamuan & Hadiah Pelanggan', x: 'hadiah, parsel, jamuan klien', g: 'beban', a: '6-3200' },
+                { n: 'Kerugian Barang Rusak', x: 'kain cacat, produksi gagal, barang hilang', g: 'beban', a: '6-2980' },
                 { n: 'Selisih Kas', x: 'uang kurang / lebih saat dicocokkan', g: 'beban', a: '6-2995' },
-                { n: 'Lain-lain', g: 'beban', a: '6-2990' },
-                { n: 'Beli Mesin & Peralatan', x: 'jadi aset, minimal Rp 1.000.000', g: 'aset', a: '1-2100' },
+                { n: 'Lain-lain', x: 'hanya kalau tidak ada kategori yang cocok', g: 'beban', a: '6-2990' },
+                { n: 'Bunga & Biaya Pinjaman', x: 'bunga cicilan bank/koperasi, denda — pokoknya pakai Bayar Cicilan', g: 'beban', a: '8-1100', lbl: 'Beban di luar usaha' },
+                { n: 'Beli Mesin & Peralatan', x: 'mesin jahit, obras, bordir, kompresor — minimal Rp 1.000.000', g: 'aset', a: '1-2100', kel: 'mesin' },
+                { n: 'Beli Kendaraan', x: 'motor / mobil pengiriman — minimal Rp 1.000.000', g: 'aset', a: '1-2200', kel: 'kendaraan' },
+                { n: 'Beli Komputer & Elektronik', x: 'laptop, printer, CCTV, fingerprint — minimal Rp 1.000.000', g: 'aset', a: '1-2300', kel: 'komputer' },
+                { n: 'Beli Perabot & Renovasi', x: 'meja potong, lemari, renovasi besar — minimal Rp 1.000.000', g: 'aset', a: '1-2400', kel: 'perabot' },
+                { n: 'Bayar Cicilan Pokok Pinjaman', x: 'mengurangi hutang pinjaman, bukan biaya', g: 'cicilan', a: '2-3000' },
                 { n: 'Diambil Pemilik (Prive)', x: 'mengurangi modal, bukan biaya', g: 'prive', a: '3-2000', admin: true }
             ],
             masuk: [
-                { n: 'Penjualan Tunai (tanpa invoice)', g: 'pend', a: '4-1000' },
+                { n: 'Penjualan Tunai (tanpa invoice)', x: 'jual stok baju langsung', g: 'pend', a: '4-1000' },
+                { n: 'Pendapatan Jasa', x: 'jasa sablon/bordir/jahit saja tanpa invoice', g: 'pend', a: '4-2000' },
                 { n: 'Jual Sisa Kain / Perca', g: 'pend', a: '4-9000' },
                 { n: 'Pendapatan Lain', g: 'pend', a: '4-9000' },
+                { n: 'Bunga & Bagi Hasil Bank', x: 'bunga tabungan / jasa giro', g: 'pend', a: '7-1000', lbl: 'Pendapatan di luar usaha' },
                 { n: 'Modal Masuk dari Pemilik', x: 'menambah modal, bukan pendapatan', g: 'modal', a: '3-1000', admin: true },
                 { n: 'Pinjaman Diterima', x: 'bukan pendapatan', g: 'pinjaman', a: '2-3000' },
                 { n: 'Pelunasan Piutang Lama', x: 'tagihan sebelum memakai aplikasi', g: 'piutang', a: '1-1400' },
                 { n: 'Refund dari Vendor', x: 'mengurangi biaya', g: 'kontra', a: '6-2990' }
             ]
         };
-        const KELOMPOK_KATEGORI_LABEL = { hpp: 'HPP · biaya produksi', beban: 'Beban operasional', aset: 'Bukan biaya', prive: 'Bukan biaya', pend: 'Pendapatan', modal: 'Bukan pendapatan', pinjaman: 'Bukan pendapatan', piutang: 'Bukan pendapatan', kontra: 'Bukan pendapatan' };
+        const labelKelompokKategori = (k) => (k && k.lbl) || KELOMPOK_KATEGORI_LABEL[k && k.g] || 'Lainnya';
+        const KELOMPOK_KATEGORI_LABEL = { hpp: 'HPP · biaya produksi', beban: 'Beban operasional', aset: 'Bukan biaya', cicilan: 'Bukan biaya', prive: 'Bukan biaya', pend: 'Pendapatan', modal: 'Bukan pendapatan', pinjaman: 'Bukan pendapatan', piutang: 'Bukan pendapatan', kontra: 'Bukan pendapatan' };
         const AKUN_KATEGORI_TAMBAHAN = { hpp: '5-1900', beban: '6-2990', pend: '4-9000' };
         const BATAS_NILAI_ASET = 1000000;
         const normKategori = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -2141,7 +2167,7 @@
             const tutup = () => { setBuka(false); setCari(''); };
             const hover = aksen === 'red' ? 'hover:bg-red-50' : 'hover:bg-green-50';
             const grup = [];
-            hasil.forEach(k => { const g = KELOMPOK_KATEGORI_LABEL[k.g] || 'Lainnya'; const last = grup[grup.length - 1]; if (last && last.g === g) last.list.push(k); else grup.push({ g, list: [k] }); });
+            hasil.forEach(k => { const g = labelKelompokKategori(k); const last = grup[grup.length - 1]; if (last && last.g === g) last.list.push(k); else grup.push({ g, list: [k] }); });
             const Opsi = ({ k, pre = '' }) => {
                 const kunci = !bolehPilih(k);
                 const dipilih = info && info.n === k.n;
@@ -7291,7 +7317,60 @@ ${blocks}
 
         // Kolom "Bayar dari / Sumber dana" bersama (Gaji driver, Kasbon driver, Kasbon karyawan): pilihan kas kantor
         // (kasOpsi) + "Dana operasional karyawan" — sama seperti Sumber Dana di menu Biaya. nilai: 'rekening' | 'tunai' | '' | 'dana:<empId>'
-        const PilihSumberDanaOps = ({ nilai, onUbah, jumlah = 0, kasOpsi, danaOperasional = [], purchaseNotes = [], expenses = [], rekapKinerja = [], bagiHasilPromosi = [], employees = [], kecualiEmpId = '', kembalikan = null, kelas = '', dataAttr = 'data-sumber-dana' }) => {
+        // ===== Tahap 2: akun kas — 💵 Kas Tunai / 🏦 Bank BCA / 💼 Dana Operasional karyawan =====
+        // Tidak ada kolom baru yang wajib: akun dibaca dari data yang sudah ada (method / dari / operasionalKaryawanId),
+        // jadi data lama otomatis terpetakan & perangkat lama tetap bisa membaca. Pembayaran baru juga menyimpan kasAkun.
+        const AKUN_KAS_NAMA = { tunai: 'Kas Tunai', bca: 'Bank BCA', dana: 'Dana Op.' };
+        const AKUN_KAS_IKON = { tunai: '💵', bca: '🏦', dana: '💼' };
+        const AKUN_KAS_OPSI = [['tunai', '💵 Kas Tunai'], ['bca', '🏦 Bank BCA']];
+        // Metode/cara bayar → akun: Tunai/Cash/COD → Kas Tunai; Transfer/QRIS/Debit/lainnya → Bank BCA (QRIS masuk BCA)
+        const akunDariMetode = (m, bawaan = 'bca') => {
+            const s = String(m || '').trim().toLowerCase();
+            if (!s || s === '-') return bawaan;
+            if (/tunai|cash|cod|kontan/.test(s)) return 'tunai';
+            if (/dana op/.test(s)) return 'dana';
+            return 'bca';
+        };
+        const akunKasBayar = (p, bawaan = 'bca') => {
+            if (!p) return bawaan;
+            if (p.operasionalKaryawanId) return 'dana';
+            if (p.kasAkun === 'tunai' || p.kasAkun === 'bca' || p.kasAkun === 'dana') return p.kasAkun;
+            if (p.dari === 'tunai') return 'tunai';
+            if (p.dari === 'rekening') return 'bca';
+            if (p.dari === 'dana') return 'dana';
+            return akunDariMetode(p.method, bawaan);
+        };
+        // Nilai pilihan "Dibayar dari" untuk sebuah pembayaran/form: 'tunai' | 'bca' | 'dana:<empId>'
+        const nilaiDibayarDari = (p, bawaan = 'bca') => {
+            if (p && p.operasionalKaryawanId) return `dana:${p.operasionalKaryawanId}`;
+            return akunKasBayar(p, bawaan) === 'tunai' ? 'tunai' : 'bca';
+        };
+        // Pilihan "Dibayar dari" → kolom yang disimpan. method tetap diisi (Tunai/Transfer) supaya tampilan & perangkat lama tetap benar.
+        const terapkanDibayarDari = (v, metodeLama, metodeTunai = 'Tunai') => {
+            const empId = String(v || '').startsWith('dana:') ? String(v).slice(5) : '';
+            if (empId) return { operasionalKaryawanId: empId, kasAkun: 'dana', method: metodeLama || 'Transfer' };
+            const akun = v === 'tunai' ? 'tunai' : 'bca';
+            const method = metodeLama && akunDariMetode(metodeLama, '') === akun ? metodeLama : (akun === 'tunai' ? metodeTunai : 'Transfer');
+            return { operasionalKaryawanId: '', kasAkun: akun, method };
+        };
+        const labelAkunKas = (p, employees, bawaan = 'bca') => {
+            const a = akunKasBayar(p, bawaan);
+            if (a === 'dana') { const nm = p && p.operasionalKaryawanId ? ((safeArray(employees).find(e => String(e.id) === String(p.operasionalKaryawanId)) || {}).name || '') : ''; return `💼 Dana Op.${nm ? ' ' + nm : ''}`; }
+            return `${AKUN_KAS_IKON[a]} ${AKUN_KAS_NAMA[a]}`;
+        };
+        // Pilihan "Diterima di" untuk uang masuk (invoice, DP, saldo DP klien, pemasukan Biaya): cara tetap disimpan apa adanya
+        const PilihCaraTerima = ({ value, onChange, className = '', dataAttr = 'data-cara-terima' }) => {
+            const v = String(value || 'Transfer');
+            const daftar = ['Tunai', 'Transfer', 'QRIS', 'Debit'];
+            const lbl = (m) => `${m} → ${akunDariMetode(m) === 'tunai' ? '💵 Kas Tunai' : '🏦 Bank BCA'}`;
+            return (
+                <select className={className} value={v} onChange={e => onChange(e.target.value)} {...{ [dataAttr]: akunDariMetode(v) }}>
+                    {daftar.map(m => <option key={m} value={m}>{lbl(m)}</option>)}
+                    {!daftar.includes(v) && <option value={v}>{lbl(v)}</option>}
+                </select>
+            );
+        };
+        const PilihSumberDanaOps = ({ nilai, onUbah, jumlah = 0, kasOpsi, danaOperasional = [], purchaseNotes = [], expenses = [], rekapKinerja = [], bagiHasilPromosi = [], employees = [], kecualiEmpId = '', kembalikan = null, kurangi = null, kelas = '', dataAttr = 'data-sumber-dana' }) => {
             const emps = safeArray(employees).filter(isVisibleRecord).filter(emp => isAktifDana(emp.id, danaOperasional) && String(emp.id) !== String(kecualiEmpId || ''));
             const v = String(nilai == null ? '' : nilai);
             const empId = v.startsWith('dana:') ? v.slice(5) : '';
@@ -7299,7 +7378,9 @@ ${blocks}
                 const st = getDanaSaldoKaryawan(id, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi);
                 // Saat mengubah data lama: jumlah lamanya dikembalikan dulu ke sisa dana pemegangnya
                 const balik = kembalikan && String(kembalikan.empId) === String(id) ? safeMoney(kembalikan.amount) : 0;
-                const raw = st.saldo - st.defisit + balik;
+                // Baris lain di form yang sama (mis. termin nota) yang belum disimpan, memakai dana orang ini
+                const kurang = typeof kurangi === 'function' ? safeMoney(kurangi(String(id))) : 0;
+                const raw = st.saldo - st.defisit + balik - kurang;
                 return { st, saldo: Math.max(0, raw), pool: st.totalIn > 0 || st.totalTalangan > 0 };
             };
             const pilih = empId ? saldoDari(empId) : null;
@@ -7327,15 +7408,16 @@ ${blocks}
             const peta = new Map();
             safeArray(payments).filter(p => p && safeMoney(p.amount) > 0).forEach(p => {
                 const eid = String(p.operasionalKaryawanId || '');
-                const k = eid || 'kas';
-                const o = peta.get(k) || { key: k, dana: !!eid, label: eid ? `Dana ${namaPemegangDana(eid, employees)}` : 'Kas perusahaan', amount: 0 };
+                const akun = eid ? 'dana' : akunKasBayar(p, 'bca');
+                const k = eid || akun;
+                const o = peta.get(k) || { key: k, dana: !!eid, akun, label: eid ? `Dana ${namaPemegangDana(eid, employees)}` : (AKUN_KAS_NAMA[akun] || 'Bank BCA'), amount: 0 };
                 o.amount += safeMoney(p.amount); peta.set(k, o);
             });
             return [...peta.values()].sort((a, b) => (b.dana - a.dana) || (b.amount - a.amount));
         };
-        const ChipSumberDana = ({ dana, label, nilai = null, kecil = false }) => (
-            <span data-sumber-dana={dana ? 'dana' : 'kas'} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border font-bold ${kecil ? 'text-[10.5px] px-1.5 py-px' : 'text-[11.5px] px-2 py-0.5'} ${dana ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-gray-50 text-gray-600 border-gray-200'}`}>
-                {dana ? '👤' : '🏦'} {label}{nilai != null ? ` ${formatRupiah(Math.round(nilai))}` : ''}
+        const ChipSumberDana = ({ dana, label, nilai = null, kecil = false, akun = '' }) => (
+            <span data-sumber-dana={dana ? 'dana' : 'kas'} data-akun-kas={dana ? 'dana' : (akun || 'bca')} className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border font-bold ${kecil ? 'text-[10.5px] px-1.5 py-px' : 'text-[11.5px] px-2 py-0.5'} ${dana ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-gray-50 text-gray-600 border-gray-200'}`}>
+                {dana ? '👤' : (akun === 'tunai' ? '💵' : '🏦')} {label}{nilai != null ? ` ${formatRupiah(Math.round(nilai))}` : ''}
             </span>
         );
 
@@ -8200,11 +8282,11 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                         </select>
                                     </div>
                                     <div>
-                                        <label className="block text-xs font-bold text-gray-600 mb-1">Dari</label>
+                                        <label className="block text-xs font-bold text-gray-600 mb-1">Dibayar dari</label>
                                         {(() => {
                                             const lama = editingCashAdvanceId ? getEmployeeCashAdvances(activeCashAdvanceEmp).find(item => String(item.id) === String(editingCashAdvanceId)) : null;
                                             return <PilihSumberDanaOps nilai={cashAdvanceForm.dari || 'rekening'} onUbah={v => setCashAdvanceForm(prev => ({ ...prev, dari: v }))} jumlah={cashAdvanceForm.amount}
-                                                kasOpsi={[['rekening', 'Rekening'], ['tunai', 'Tunai']]} kelas="w-full p-2 border rounded text-sm" dataAttr="data-kasbon-dari"
+                                                kasOpsi={[['rekening', '🏦 Bank BCA'], ['tunai', '💵 Kas Tunai']]} kelas="w-full p-2 border rounded text-sm" dataAttr="data-kasbon-dari"
                                                 danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees}
                                                 kecualiEmpId={activeCashAdvanceEmp?.id} kembalikan={lama && lama.operasionalKaryawanId ? { empId: lama.operasionalKaryawanId, amount: getCashAdvanceAmount(lama) } : null} />;
                                         })()}
@@ -11803,7 +11885,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 if (tot > 0 && currentPaid + amt > tot + 0.01) { showToast('Jumlah bayar melebihi sisa hutang.', 'error'); return; }
                 // Buat payment baru sekali di sini, lalu ambil existingPayments dari state terkini di dalam updater
                 // agar tidak ada stale closure jika sync terjadi antara validasi dan save
-                const newPayment = { id: genId('PAY-'), date: quickPayForm.date || toLocalDateStr(now), amount: amt, method: quickPayForm.method || 'Transfer', note: quickPayForm.note || '', operasionalKaryawanId: quickPayForm.operasionalKaryawanId || '', ...(quickPayForm.proofImage ? { proofImage: quickPayForm.proofImage } : {}) };
+                const newPayment = { id: genId('PAY-'), date: quickPayForm.date || toLocalDateStr(now), amount: amt, method: quickPayForm.method || 'Transfer', kasAkun: akunKasBayar(quickPayForm, 'bca'), note: quickPayForm.note || '', operasionalKaryawanId: quickPayForm.operasionalKaryawanId || '', ...(quickPayForm.proofImage ? { proofImage: quickPayForm.proofImage } : {}) };
                 setPurchaseNotes(prev => prev.map(n => {
                     if (n.id !== noteId) return n;
                     const existing = safeArray(normalizeNote(n).payments);
@@ -11864,7 +11946,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const bayarAktif = bayarRentang !== 'semua';
                 const filteredNotes = (bayarAktif ? allNotes : periodNotes).filter(n => cocokFilterNota(n) && dibayarDalam(n, bayarRentang));
                 // ===== Export Excel Nota Pembelian Bahan =====
-                const xlSumberNota = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : 'Kas Perusahaan';
+                const xlSumberNota = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : AKUN_KAS_NAMA[akunKasBayar(p, 'bca')] || 'Bank BCA';
                 const xlBayarNota = (n) => safeArray(n.payments).filter(p => p && (parseFloat(p.amount) || 0) > 0);
                 const xlTautanNota = (it) => { const oid = String(it && it.orderId || '').trim(); if (oid) { const o = safeOrders.find(x => String(x.id) === oid); return o ? `${oid} · ${o.client || ''}` : oid; } return String(it && it.instansi || '').trim(); };
                 const xlNamaBahan = (it) => normBahanText(it && it.name) || '-';
@@ -12076,7 +12158,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <span className="text-emerald-600 font-black">✓</span>
                                                         <span className="font-bold text-gray-700">{p.date}</span>
                                                         <span className="font-black text-emerald-700" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatRupiah(parseFloat(p.amount) || 0)}</span>
-                                                        <span className="text-gray-400">via {p.method || '-'}</span>
+                                                        <span data-akun-kas={akunKasBayar(p, 'bca')} className="text-gray-500 font-semibold">{labelAkunKas(p, employees, 'bca')}</span>
                                                         {p.note && <span className="text-gray-400 italic">· {p.note}</span>}
                                                         {p.id != null && (
                                                             <span className="ml-auto flex items-center gap-1.5 shrink-0">
@@ -12168,43 +12250,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <input type="number" min="0" className="w-full mt-1 px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white text-right focus:ring-1 focus:ring-emerald-400" placeholder={!note.payments && note.paymentStatus === 'Dibayar Sebagian' ? 'Masukkan nominal' : `Sisa ${formatRupiah(Math.max(0, amt - paid))}`} value={quickPayForm.amount} onChange={e => setQuickPayForm(f => ({ ...f, amount: e.target.value }))} />
                                                     </div>
                                                 </div>
-                                                <div className="grid grid-cols-2 gap-2">
-                                                    <select className="px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-emerald-400" value={quickPayForm.method} onChange={e => setQuickPayForm(f => ({ ...f, method: e.target.value }))}>
-                                                        <option>Transfer</option><option>Cash</option><option>COD</option>
-                                                    </select>
-                                                    <input type="text" className="px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-emerald-400" placeholder="Catatan (opsional)" value={quickPayForm.note} onChange={e => setQuickPayForm(f => ({ ...f, note: e.target.value }))} />
+                                                <div>
+                                                    <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wide">Dibayar dari</label>
+                                                    <PilihSumberDanaOps nilai={nilaiDibayarDari(quickPayForm, 'bca')} onUbah={v => setQuickPayForm(f => ({ ...f, ...terapkanDibayarDari(v, f.method, 'Cash') }))} jumlah={quickPayForm.amount}
+                                                        kasOpsi={AKUN_KAS_OPSI} kelas="w-full mt-1 px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-emerald-400" dataAttr="data-qp-dari"
+                                                        danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses || []} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} />
                                                 </div>
-                                                {(() => {
-                                                    const safeEmps = (employees || []).filter(isVisibleRecord);
-                                                    const empsWithDana = safeEmps.filter(emp => isAktifDana(emp.id, danaOperasional));
-                                                    if (empsWithDana.length === 0) return null;
-                                                    const qpEmpId = quickPayForm.operasionalKaryawanId || '';
-                                                    const qpAmt = safeMoney(quickPayForm.amount);
-                                                    const qpStats = qpEmpId ? getDanaSaldoKaryawan(qpEmpId, danaOperasional, purchaseNotes, expenses || [], rekapKinerja, bagiHasilPromosi) : null;
-                                                    const qpSaldo = qpStats ? qpStats.saldo : null;
-                                                    const qpHasPool = qpStats ? (qpStats.totalIn > 0 || qpStats.totalTalangan > 0) : false;
-                                                    const qpOverdraft = qpEmpId && qpAmt > 0 && qpSaldo !== null && qpAmt > qpSaldo;
-                                                    return (<>
-                                                        <select className={`w-full px-2 py-1.5 text-xs border rounded-lg bg-white focus:ring-1 focus:ring-emerald-400 ${qpOverdraft ? 'border-blue-400' : 'border-gray-200'}`} value={qpEmpId} onChange={e => setQuickPayForm(f => ({ ...f, operasionalKaryawanId: e.target.value }))}>
-                                                            <option value="">Sumber Dana: Kas Perusahaan</option>
-                                                            {empsWithDana.map(emp => {
-                                                                const s = getDanaSaldoKaryawan(emp.id, danaOperasional, purchaseNotes, expenses || [], rekapKinerja, bagiHasilPromosi);
-                                                                const hasPool = s.totalIn > 0 || s.totalTalangan > 0;
-                                                                return <option key={emp.id} value={emp.id}>{hasPool ? `Dana Pool — ${emp.name} (sisa ${formatRupiah(Math.max(0, s.saldo))})` : `Dana Sendiri — ${emp.name} (belum ada pool)`}</option>;
-                                                            })}
-                                                        </select>
-                                                        {qpEmpId && !qpHasPool && (
-                                                            <div className="text-[10px] text-blue-700 font-bold bg-blue-50 border border-blue-200 rounded-lg px-2 py-1.5">
-                                                                💼 Akan dicatat sebagai dana pribadi karyawan. Transfer dana untuk melunasi nanti.
-                                                            </div>
-                                                        )}
-                                                        {qpOverdraft && qpHasPool && (
-                                                            <div className="text-[10px] text-blue-700 font-bold bg-blue-50 border border-blue-200 rounded-lg px-2 py-1.5">
-                                                                💼 Melebihi saldo ({formatRupiah(qpSaldo)}). Selisih {formatRupiah(qpAmt - qpSaldo)} akan dicatat sebagai dana pribadi — tetap bisa disimpan.
-                                                            </div>
-                                                        )}
-                                                    </>);
-                                                })()}
+                                                <input type="text" className="w-full px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-emerald-400" placeholder="Catatan (opsional)" value={quickPayForm.note} onChange={e => setQuickPayForm(f => ({ ...f, note: e.target.value }))} />
                                                 <div data-qp-bukti className="flex items-center gap-2 flex-wrap">
                                                     {quickPayForm.proofImage ? (<>
                                                         <img src={quickPayForm.proofImage} alt="bukti" className="w-10 h-10 rounded-md object-cover border border-blue-200" />
@@ -12609,50 +12661,21 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         {safeArray(noteForm.payments).length > 0 && (
                                             <div className="space-y-2 mb-3">
                                                 {safeArray(noteForm.payments).map((p, pi) => {
-                                                    const safeEmps = (employees || []).filter(isVisibleRecord);
-                                                    const empsWithDana = safeEmps.filter(emp => isAktifDana(emp.id, danaOperasional));
                                                     return (
                                                     <div key={p.id} className="flex flex-col gap-1.5 bg-gray-50 rounded-xl px-3 py-2 border border-gray-200">
                                                         <div className="flex items-center gap-2">
                                                         <span className="text-[10px] font-black text-emerald-600 bg-emerald-100 px-2 py-0.5 rounded-full min-w-[22px] text-center">{pi + 1}</span>
                                                         <input type="date" className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:ring-1 focus:ring-emerald-400" value={p.date} onChange={e => setNoteForm(f => ({ ...f, payments: f.payments.map((x, i) => i === pi ? { ...x, date: e.target.value } : x) }))} />
                                                         <input type="number" min="0" className="flex-1 text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white text-right focus:ring-1 focus:ring-emerald-400" placeholder="Jumlah" value={p.amount} onChange={e => setNoteForm(f => ({ ...f, payments: f.payments.map((x, i) => i === pi ? { ...x, amount: e.target.value } : x) }))} />
-                                                        <select className="text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:ring-1 focus:ring-emerald-400" value={p.method} onChange={e => setNoteForm(f => ({ ...f, payments: f.payments.map((x, i) => i === pi ? { ...x, method: e.target.value } : x) }))}>
-                                                            <option>Transfer</option><option>Cash</option><option>COD</option>
-                                                        </select>
                                                         <button type="button" onClick={() => setNoteForm(f => ({ ...f, payments: f.payments.filter((_, i) => i !== pi) }))} className="text-red-400 hover:text-red-600 text-sm font-black w-6 h-6 flex items-center justify-center shrink-0">✕</button>
                                                         </div>
-                                                        {empsWithDana.length > 0 && (() => {
-                                                            const rowEmpId = p.operasionalKaryawanId || '';
-                                                            const rowAmt = safeMoney(p.amount);
-                                                            const rowBase = rowEmpId ? getDanaSaldoKaryawan(rowEmpId, danaOperasional, purchaseNotes, expenses || [], rekapKinerja, bagiHasilPromosi) : null;
-                                                            const uncommitted = rowEmpId ? safeArray(noteForm.payments).filter((x, xi) => xi !== pi && String(x.operasionalKaryawanId || '') === rowEmpId).reduce((s, x) => s + safeMoney(x.amount), 0) : 0;
-                                                            const rowSaldo = rowBase ? Math.max(0, rowBase.saldo - uncommitted) : null;
-                                                            const rowHasPool = rowBase ? (rowBase.totalIn > 0 || rowBase.totalTalangan > 0) : false;
-                                                            const rowOverdraft = rowEmpId && rowAmt > 0 && rowSaldo !== null && rowAmt > rowSaldo;
-                                                            return (<>
-                                                                <select className={`w-full text-xs border rounded-lg px-2 py-1.5 bg-white focus:ring-1 focus:ring-emerald-400 ${rowOverdraft ? 'border-blue-400' : 'border-gray-200'}`} value={rowEmpId} onChange={e => setNoteForm(f => ({ ...f, payments: f.payments.map((x, i) => i === pi ? { ...x, operasionalKaryawanId: e.target.value } : x) }))}>
-                                                                    <option value="">Sumber Dana: Kas Perusahaan</option>
-                                                                    {empsWithDana.map(emp => {
-                                                                        const base = getDanaSaldoKaryawan(emp.id, danaOperasional, purchaseNotes, expenses || [], rekapKinerja, bagiHasilPromosi);
-                                                                        const unc = safeArray(noteForm.payments).filter((x, xi) => xi !== pi && String(x.operasionalKaryawanId || '') === String(emp.id)).reduce((s, x) => s + safeMoney(x.amount), 0);
-                                                                        const displaySaldo = Math.max(0, base.saldo - unc);
-                                                                        const hasPool = base.totalIn > 0 || base.totalTalangan > 0;
-                                                                        return <option key={emp.id} value={emp.id}>{hasPool ? `Dana Pool — ${emp.name} (sisa ${formatRupiah(displaySaldo)})` : `Dana Sendiri — ${emp.name} (belum ada pool)`}</option>;
-                                                                    })}
-                                                                </select>
-                                                                {rowEmpId && !rowHasPool && (
-                                                                    <div className="text-[10px] text-blue-700 font-bold bg-blue-50 border border-blue-200 rounded-lg px-2 py-1.5">
-                                                                        💼 Akan dicatat sebagai dana pribadi karyawan. Transfer dana untuk melunasi nanti.
-                                                                    </div>
-                                                                )}
-                                                                {rowOverdraft && rowHasPool && (
-                                                                    <div className="text-[10px] text-blue-700 font-bold bg-blue-50 border border-blue-200 rounded-lg px-2 py-1.5">
-                                                                        💼 Melebihi saldo ({formatRupiah(rowSaldo)}). Selisih {formatRupiah(rowAmt - rowSaldo)} dicatat sebagai dana pribadi — tetap bisa disimpan.
-                                                                    </div>
-                                                                )}
-                                                            </>);
-                                                        })()}
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="text-[10px] font-bold text-gray-500 shrink-0">Dibayar dari</span>
+                                                            <div className="flex-1 min-w-0"><PilihSumberDanaOps nilai={nilaiDibayarDari(p, 'bca')} onUbah={v => setNoteForm(f => ({ ...f, payments: f.payments.map((x, i) => i === pi ? { ...x, ...terapkanDibayarDari(v, x.method, 'Cash') } : x) }))} jumlah={p.amount}
+                                                                kasOpsi={AKUN_KAS_OPSI} kelas="w-full text-xs border border-gray-200 rounded-lg px-2 py-1.5 bg-white focus:ring-1 focus:ring-emerald-400" dataAttr="data-nota-bayar-dari"
+                                                                kurangi={eid => safeArray(noteForm.payments).filter((x, xi) => xi !== pi && String(x.operasionalKaryawanId || '') === eid).reduce((t, x) => t + safeMoney(x.amount), 0)}
+                                                                danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses || []} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} /></div>
+                                                        </div>
                                                     </div>
                                                     );
                                                 })}
@@ -13600,9 +13623,9 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         </div>
                                         {form.type !== 'talangan' && (
                                             <div>
-                                                <label className="block text-xs font-bold text-gray-500 mb-1.5">Cara kirim</label>
+                                                <label className="block text-xs font-bold text-gray-500 mb-1.5">Dikirim dari</label>
                                                 <div className="grid grid-cols-2 gap-2">
-                                                    {[['rekening', '🏦 Transfer', 'dari rekening'], ['tunai', '💵 Tunai', 'uang cash']].map(([v, t, k]) => {
+                                                    {[['rekening', '🏦 Bank BCA', 'transfer'], ['tunai', '💵 Kas Tunai', 'uang cash']].map(([v, t, k]) => {
                                                         const on = (form.dari === 'tunai' ? 'tunai' : 'rekening') === v;
                                                         return <button key={v} type="button" data-dana-cara-pilih={v} aria-pressed={on} onClick={() => setForm(f => ({ ...f, dari: v }))} className={`rounded-xl border-2 px-2 py-2 text-sm font-black ${on ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-gray-200 bg-white text-gray-700'}`}>{t}<span className="block text-[11px] font-semibold text-gray-500">{k}</span></button>;
                                                     })}
@@ -13792,8 +13815,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 mb-1.5">Uangnya</label>
                                             <select data-nolkan-kembali className="w-full p-2.5 border rounded-xl text-sm bg-gray-50" value={nolkanForm.kembali || 'rekening'} onChange={e => setNolkanForm(f => ({ ...f, kembali: e.target.value }))}>
-                                                <option value="rekening">Dikembalikan ke rekening</option>
-                                                <option value="tunai">Dikembalikan ke tunai kantor</option>
+                                                <option value="rekening">Dikembalikan ke Bank BCA</option>
+                                                <option value="tunai">Dikembalikan ke Kas Tunai</option>
                                                 <option value="tidak">Tidak kembali (habis terpakai)</option>
                                             </select>
                                         </div>
@@ -13861,8 +13884,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     {isPenyelesaian && <span className="text-[10px] font-bold bg-amber-200 text-amber-800 px-1.5 py-0.5 rounded-full uppercase tracking-wide">Penyesuaian</span>}
                                                     {isTalangan && <span className="text-[10px] font-bold bg-red-200 text-red-800 px-1.5 py-0.5 rounded-full uppercase tracking-wide">Talangan</span>}
                                                     {!isPenyelesaian && !isTalangan && (d.dari === 'tunai'
-                                                        ? <span data-dana-cara="tunai" className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">💵 Tunai</span>
-                                                        : <span data-dana-cara="rekening" className="text-[10px] font-bold bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded-full">🏦 Transfer</span>)}
+                                                        ? <span data-dana-cara="tunai" className="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full">💵 Kas Tunai</span>
+                                                        : <span data-dana-cara="rekening" className="text-[10px] font-bold bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded-full">🏦 Bank BCA</span>)}
                                                     {d.bukti && <button type="button" data-dana-bukti onClick={() => bukaPenampilGambar({ gambar: [{ label: isTalangan ? 'Nota' : 'Bukti', src: d.bukti }], awal: 0, judul: `Bukti · ${d.karyawanNama || selectedEmp?.name || '-'} · ${String(d.tanggal || '').split('-').reverse().join('/')} · ${formatRupiah(d.nominal)}` })} className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-1.5 py-0.5 hover:bg-blue-100">📎 Lihat bukti</button>}
                                                 </div>
                                                 <div className="text-xs text-gray-500">{d.tanggal}{d.keterangan ? ` · ${d.keterangan}` : ''}</div>
@@ -14000,40 +14023,68 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
         // ===== Sesuaikan Kategori Lama (Admin, sekali pakai) =====
         // Kategori lama yang dulu diketik bebas dipasangkan ke kategori resmi. Saran otomatis dari nama kategori & isi item.
         // Nama lama disimpan di templates.kategoriLamaArsip { [idBiaya]: { c, p } } agar bisa diurungkan.
+        // Urutan penting: aturan yang lebih khusus di atas (mis. servis motor → Perawatan Kendaraan sebelum servis mesin / BBM)
         const ATURAN_SARAN_KATEGORI = {
             keluar: [
                 [/selisih/, 'Selisih Kas'],
-                [/(servis|service|perbaikan|sparepart|spare part|jarum mesin|dinamo|teknisi|onderdil)/, 'Perawatan & Servis Mesin'],
+                [/(bunga (pinjaman|bank|kredit|cicilan|koperasi)|denda (cicilan|pinjaman|keterlambatan|angsuran))/, 'Bunga & Biaya Pinjaman'],
+                [/(cicilan|angsuran)/, 'Bayar Cicilan Pokok Pinjaman'],
+                [/((servis|service|ganti oli|\boli\b|\bban\b|\baki\b|tune ?up).*(motor|mobil|kendaraan|pickup|pick up)|(motor|mobil|kendaraan|pickup|pick up).*(servis|service|\boli\b|\bban\b|\baki\b)|\bstnk\b|pajak (motor|mobil|kendaraan))/, 'Perawatan Kendaraan'],
+                [/(biaya admin|admin bank|biaya transfer|\bmdr\b|potongan qris|admin bulanan|admin rekening)/, 'Biaya Bank & Transfer'],
+                [/(pajak|\bpph\b|\bpbb\b|retribusi|perizinan|\bizin\b|\bnib\b)/, 'Pajak, Retribusi & Perizinan'],
+                [/(servis|service|perbaikan mesin|sparepart|spare part|jarum mesin|dinamo|teknisi|onderdil)/, 'Perawatan & Servis Mesin'],
+                [/((ongkir|ongkos|ojek|gojek|grab|angkut|antar|kirim).*(kain|bahan)|ambil (kain|bahan))/, 'Ongkos Angkut Bahan'],
                 [/(bbm|bensin|solar|pertalite|pertamax|parkir|\btol\b|ojek|gojek|grab|transport|\boli\b)/, 'BBM & Transport'],
                 [/(listrik|token|\bpln\b)/, 'Listrik'],
                 [/(\bair\b|pdam|galon)/, 'Air'],
                 [/sewa/, 'Sewa Tempat'],
                 [/(internet|wifi|wi-fi|telepon|\btelp\b|pulsa|indihome|paket data|kuota)/, 'Internet & Telepon'],
+                [/(canva|corel|adobe|photoshop|google workspace|hosting|domain|software|langganan aplikasi|microsoft|office 365|zoom)/, 'Software & Langganan Aplikasi'],
+                [/(iklan|promosi|\bads\b|brosur|spanduk|banner|baliho|endorse)/, 'Iklan & Promosi'],
+                [/(\bthr\b|bonus|tunjangan)/, 'THR, Bonus & Tunjangan'],
+                [/(bpjs|asuransi)/, 'BPJS & Asuransi'],
+                [/(sampah|kebersihan|satpam|keamanan|iuran rt|iuran warga|iuran lingkungan|ronda)/, 'Kebersihan & Keamanan'],
+                [/(sumbangan|donasi|zakat|santunan|infaq|infak|sedekah)/, 'Sumbangan & Sosial'],
+                [/(parsel|parcel|hampers|hadiah|jamuan|entertain)/, 'Jamuan & Hadiah Pelanggan'],
+                [/(rusak|cacat|reject|gagal produksi|barang hilang|kain hilang)/, 'Kerugian Barang Rusak'],
+                [/(tinta sablon|plastisol|rubber|emulsi|obat sablon|screen sablon|benang bordir|kertas transfer|polyflex)/, 'Bahan Sablon & Bordir'],
+                [/(plastik|kardus|packing|hangtag|hang tag|label merek|polymailer|\bopp\b)/, 'Kemasan & Packing'],
                 [/(\batk\b|kertas|tinta|alat tulis|fotocopy|fotokopi|pulpen|spidol)/, 'ATK & Perlengkapan Kantor'],
                 [/(makan|minum|konsumsi|snack|kopi|nasi)/, 'Makan & Minum'],
                 [/(ongkir|ekspedisi|pengiriman|\bjne\b|j&t|\bjnt\b|kargo|cargo)/, 'Ongkos Kirim / Ekspedisi'],
-                [/(sablon|bordir|maklun|jasa jahit|\bcmt\b)/, 'Maklun / Jasa Luar'],
-                [/(benang|kancing|resleting|risleting|aksesoris|perlengkapan jahit|lakban|plastik|label|karet|furing|interlining|kain keras|packing)/, 'Bahan Pembantu'],
-                [/(mesin jahit|mesin obras|mesin bordir|mesin potong|mesin press|kompresor|laptop|komputer)/, 'Beli Mesin & Peralatan'],
+                [/(tenaga lepas|harian lepas|borongan|\bburuh\b|\bkuli\b)/, 'Upah Tenaga Lepas'],
+                [/(sablon|bordir|maklun|jasa jahit|\bcmt\b|punching)/, 'Maklun / Jasa Luar'],
+                [/(benang|kancing|resleting|risleting|aksesoris|perlengkapan jahit|lakban|label|karet|furing|interlining|kain keras)/, 'Bahan Pembantu'],
+                [/(beli motor|beli mobil|motor baru|mobil baru|motor bekas|mobil bekas|kendaraan|pickup|pick up)/, 'Beli Kendaraan'],
+                [/(laptop|komputer|printer|cctv|fingerprint|monitor|\bpc\b|tablet)/, 'Beli Komputer & Elektronik'],
+                [/(mesin jahit|mesin obras|mesin bordir|mesin potong|mesin press|mesin sablon|kompresor|mesin)/, 'Beli Mesin & Peralatan'],
+                [/(renovasi|meja potong|lemari|etalase|perabot|meja kerja)/, 'Beli Perabot & Renovasi'],
+                [/(cat tembok|tukang bangunan|bocor|perbaikan atap|perbaikan gedung|perbaikan rumah)/, 'Perawatan Gedung'],
+                [/(gunting|meteran|setrika|\brak\b|kursi|cutter|pendedel|alat potong|timbangan|kipas)/, 'Peralatan Kecil'],
                 [/prive|pribadi/, 'Diambil Pemilik (Prive)']
             ],
             masuk: [
+                [/(bunga|bagi hasil bank|jasa giro)/, 'Bunga & Bagi Hasil Bank'],
                 [/(perca|sisa kain|majun)/, 'Jual Sisa Kain / Perca'],
                 [/modal/, 'Modal Masuk dari Pemilik'],
                 [/(pinjam|hutang)/, 'Pinjaman Diterima'],
                 [/(refund|retur|pengembalian)/, 'Refund dari Vendor'],
+                [/(jasa sablon|jasa bordir|jasa jahit|jasa)/, 'Pendapatan Jasa'],
                 [/(penjualan|jual)/, 'Penjualan Tunai (tanpa invoice)']
             ]
         };
+        // Barang aset (Beli …) di bawah batas → Peralatan Kecil (bila tidak ada aturan lain yang lebih cocok)
+        const ASET_SARAN = new Set(['Beli Mesin & Peralatan', 'Beli Kendaraan', 'Beli Komputer & Elektronik', 'Beli Perabot & Renovasi']);
         const saranKategoriDariTeks = (teks, jenis, nilai = 0) => {
             const t = normKategori(teks);
             if (!t) return '';
+            let cadangan = '';
             for (const [re, nama] of ATURAN_SARAN_KATEGORI[jenis] || []) {
                 if (!re.test(t)) continue;
-                if (nama === 'Beli Mesin & Peralatan' && nilai > 0 && nilai < BATAS_NILAI_ASET) continue;
+                if (ASET_SARAN.has(nama) && nilai > 0 && nilai < BATAS_NILAI_ASET) { if (!cadangan) cadangan = nama === 'Beli Perabot & Renovasi' && /renovasi/.test(t) ? 'Perawatan Gedung' : 'Peralatan Kecil'; continue; }
                 return nama;
             }
-            return '';
+            return cadangan;
         };
         const SesuaikanKategoriLama = ({ expenses, setExpenses, templates, setTemplates, showToast, onTutup }) => {
             const arsip = (templates && templates.kategoriLamaArsip && typeof templates.kategoriLamaArsip === 'object') ? templates.kategoriLamaArsip : {};
@@ -14066,7 +14117,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const dampak = hasil.reduce((d, x) => {
                 if (!x.info) return d;
                 const v = safeMoney(x.e.amount);
-                if (x.g.jenis === 'keluar' && ['aset', 'prive'].includes(x.info.g)) d.biayaTurun += v;
+                if (x.g.jenis === 'keluar' && ['aset', 'cicilan', 'prive'].includes(x.info.g)) d.biayaTurun += v;
                 if (x.g.jenis === 'masuk' && ['modal', 'pinjaman', 'piutang'].includes(x.info.g)) d.pendTurun += v;
                 if (x.g.jenis === 'masuk' && x.info.g === 'kontra') { d.pendTurun += v; d.biayaTurun += v; }
                 return d;
@@ -14093,8 +14144,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const Opsi = ({ jenis, value, onChange, data }) => (
                 <select {...data} value={value || ''} onChange={e => onChange(e.target.value)} className={`w-full px-2 py-1.5 border rounded-lg text-sm bg-white ${value ? 'border-gray-300' : 'border-amber-400 bg-amber-50'}`}>
                     <option value="">— pilih kategori —</option>
-                    {[...new Set(daftarKategoriBiaya(jenis, templates).map(k => KELOMPOK_KATEGORI_LABEL[k.g]))].map(gl => (
-                        <optgroup key={gl} label={gl}>{daftarKategoriBiaya(jenis, templates).filter(k => KELOMPOK_KATEGORI_LABEL[k.g] === gl).map(k => <option key={k.n} value={k.n}>{k.n}</option>)}</optgroup>
+                    {[...new Set(daftarKategoriBiaya(jenis, templates).map(k => labelKelompokKategori(k)))].map(gl => (
+                        <optgroup key={gl} label={gl}>{daftarKategoriBiaya(jenis, templates).filter(k => labelKelompokKategori(k) === gl).map(k => <option key={k.n} value={k.n}>{k.n}</option>)}</optgroup>
                     ))}
                 </select>
             );
@@ -14183,7 +14234,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const [monthFilter, setMonthFilter] = useState(''); // '' semua | 'YYYY-MM' | 'rentang' (pakai tglDari–tglSampai)
             const [tglDari, setTglDari] = useState('');
             const [tglSampai, setTglSampai] = useState('');
-            const [sumberFilter, setSumberFilter] = useState(''); // '' semua | 'kas' | 'dana' | 'dana:<empId>'
+            const [sumberFilter, setSumberFilter] = useState(''); // '' semua | 'kas' (tunai+BCA) | 'tunai' | 'bca' | 'dana' | 'dana:<empId>'
             const [kirimBiaya, setKirimBiaya] = useState(null); // { id, token } — pop-up link share & WhatsApp
             const [fotoSibuk, setFotoSibuk] = useState(''); // kunci foto yang sedang diproses
             const [detailId, setDetailId] = useState(null);
@@ -14281,11 +14332,12 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             // Bagian transaksi yang dibayar dari sumber terpilih (0–1)
             const porsiSumber = (item) => {
                 if (!sumberFilter) return 1;
-                if (item.type === 'Uang Masuk') return sumberFilter === 'kas' ? 1 : 0;
+                if (item.type === 'Uang Masuk') return (sumberFilter === 'kas' || sumberFilter === akunDariMetode(item.method, 'tunai')) ? 1 : 0;
                 const total = safeMoney(item.amount);
                 const pas = (p) => {
                     const eid = String(p?.operasionalKaryawanId || '');
                     if (sumberFilter === 'kas') return !eid;
+                    if (sumberFilter === 'tunai' || sumberFilter === 'bca') return !eid && akunKasBayar(p, 'tunai') === sumberFilter;
                     if (sumberFilter === 'dana') return !!eid;
                     return eid && sumberFilter === `dana:${eid}`;
                 };
@@ -14365,7 +14417,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 ? (tglDari || tglSampai ? `${tglDari ? fmtTglStruk(tglDari) : '…'} – ${tglSampai ? fmtTglStruk(tglSampai) : '…'}` : 'Semua tanggal')
                 : monthFilter ? namaBulan(monthFilter) : 'Semua periode';
             const empsDanaBiaya = (employees || []).filter(isVisibleRecord).filter(emp => isAktifDana(emp.id, danaOperasional) || allExpenses.some(x => safeArray(x.payments).some(p => String(p?.operasionalKaryawanId || '') === String(emp.id))));
-            const labelSumber = sumberFilter === 'kas' ? 'dibayar dari Kas Perusahaan' : sumberFilter === 'dana' ? 'dibayar dari dana operasional' : sumberFilter.startsWith('dana:') ? `dibayar dari dana ${namaPemegangDana(sumberFilter.slice(5), employees)}` : '';
+            const labelSumber = sumberFilter === 'kas' ? 'dibayar dari Kas Tunai & Bank BCA' : sumberFilter === 'tunai' ? 'dibayar dari Kas Tunai' : sumberFilter === 'bca' ? 'dibayar dari Bank BCA' : sumberFilter === 'dana' ? 'dibayar dari dana operasional' : sumberFilter.startsWith('dana:') ? `dibayar dari dana ${namaPemegangDana(sumberFilter.slice(5), employees)}` : '';
             // Sorot kata yang dicari
             const sorot = (teks) => {
                 const t = String(teks == null ? '' : teks);
@@ -14375,7 +14427,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             };
             const namaDanaBiaya = (item) => [...new Set(safeArray(item.payments).map(p => String(p?.operasionalKaryawanId || '')).filter(Boolean))].map(id => namaPemegangDana(id, employees));
             // ===== Export Excel Biaya =====
-            const xlSumberBayar = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : 'Kas Perusahaan';
+            const xlSumberBayar = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : AKUN_KAS_NAMA[akunKasBayar(p, 'tunai')] || 'Kas Tunai';
             const xlSumberBiaya = (x) => [...new Set(safeArray(x.payments).filter(p => p && safeMoney(p.amount) > 0).map(xlSumberBayar))].join(', ');
             const xlLampiranBiaya = (x) => { const g = lampiranBiaya(x); const nota = g.filter(a => a.nota).length, bukti = g.length - nota; return [nota ? `${nota} nota` : '', bukti ? `${bukti} bukti` : ''].filter(Boolean).join(' · '); };
             const xlTautanItem = (it) => { const oid = String(it && it.orderId || '').trim(); if (oid) { const o = safeArray(orders).find(x => String(x.id) === oid); return o ? `${oid} · ${o.client || ''}` : oid; } return String(it && it.instansi || '').trim(); };
@@ -14535,7 +14587,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     const asetKecil = perItem
                         ? (formData.items || []).some(it => { const inf = infoKategoriBiaya(it.kategori, jenisK, templates); return inf && inf.g === 'aset' && nilaiItemBiaya(it) < BATAS_NILAI_ASET; })
                         : (() => { const inf = infoKategoriBiaya(formData.category, jenisK, templates); return inf && inf.g === 'aset' && gross < BATAS_NILAI_ASET; })();
-                    if (asetKecil && !salah.umum) salah.umum = `“Beli Mesin & Peralatan” hanya untuk barang minimal ${formatRupiah(BATAS_NILAI_ASET)}. Barang lebih murah pakai kategori biaya (mis. Perawatan & Servis Mesin atau Lain-lain).`;
+                    if (asetKecil && !salah.umum) salah.umum = `Kategori “Beli …” (aset) hanya untuk barang minimal ${formatRupiah(BATAS_NILAI_ASET)}. Barang lebih murah pakai “Peralatan Kecil” atau kategori biaya lain.`;
                     setSalahKat(salah);
                     if (salah.umum || Object.keys(salah.item).length) return showToast(salah.umum || 'Pilih kategori untuk setiap item.', 'error');
                 }
@@ -14551,14 +14603,14 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     const amt = payMode === 'lunas' ? amount : safeMoney(payAmount);
                     if (amt <= 0) return showToast("Isi nominal yang dibayar, atau pilih Belum dibayar.", "error");
                     if (amt > amount + 0.01) return showToast(`Nominal dibayar melebihi total (${formatRupiah(amount)}).`, "error");
-                    payments = [{ id: genId('BPAY-'), date: payDate || formData.date || toLocalDateStr(now), amount: amt, method: payMethod || formData.method || 'Tunai', note: '', operasionalKaryawanId: payDana || '', ...(payBukti ? { proofImage: payBukti } : {}) }];
+                    payments = [{ id: genId('BPAY-'), date: payDate || formData.date || toLocalDateStr(now), amount: amt, method: payMethod || formData.method || 'Tunai', kasAkun: payDana ? 'dana' : akunDariMetode(payMethod || formData.method, 'tunai'), note: '', operasionalKaryawanId: payDana || '', ...(payBukti ? { proofImage: payBukti } : {}) }];
                 }
                 const paid = payments.reduce((s, p) => s + safeMoney(p.amount), 0);
                 const paymentStatus = formData.type === 'Uang Masuk' ? 'Lunas' : (paid <= 0 ? 'Belum Dibayar' : paid >= amount - 0.01 ? 'Lunas' : 'Dibayar Sebagian');
                 // Foto nota dari form; kode link share lama tetap dipakai saat diedit (link yang sudah dikirim tetap berlaku)
                 const perItemSimpan = !!formData.kategoriPerItem && formData.type !== 'Uang Masuk';
                 const itemsSimpan = items.map(it => { if (perItemSimpan) return it; const { kategori, ...sisa } = it; return sisa; });
-                const row = { ...formData, kategoriPerItem: perItemSimpan, category: perItemSimpan ? '' : formData.category, amount, grossAmount: gross, discountAmount: discountAmt, items: itemsSimpan, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), ...(existing && existing.sumberPosisi ? { sumberPosisi: true } : {}), _syncUpdatedAt: now };
+                const row = { ...formData, method: (!existing && formData.type === 'Uang Keluar' && payments[0]) ? payments[0].method : formData.method, kategoriPerItem: perItemSimpan, category: perItemSimpan ? '' : formData.category, amount, grossAmount: gross, discountAmount: discountAmt, items: itemsSimpan, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), ...(existing && existing.sumberPosisi ? { sumberPosisi: true } : {}), _syncUpdatedAt: now };
                 setExpenses(prev => editId ? (prev || []).map(item => String(item.id) === String(editId) ? row : item) : [row, ...(prev || [])]);
                 setForm(emptyForm); setEditId(null); setSalahKat({ umum: '', item: {} });
                 showToast(editId ? "Data biaya diperbarui." : "Data biaya ditambahkan.", "success");
@@ -14604,7 +14656,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const sisaTagihan = Math.max(0, safeMoney(targetItem.amount) - getExpensePaid(targetItem));
                 if (amt > sisaTagihan + 0.01) return showToast(`Pembayaran melebihi sisa tagihan (sisa: ${formatRupiah(sisaTagihan)}).`, 'error');
                 const now = new Date().toISOString();
-                const pay = { id: genId('BPAY-'), date: pf.date || toLocalDateStr(now), amount: amt, method: pf.method || 'Tunai', note: pf.note || '', operasionalKaryawanId: pf.operasionalKaryawanId || '', ...(pf.proofImage ? { proofImage: pf.proofImage } : {}), ...(pf.proofImage && safeArray(pf.buktiLain).length ? { buktiLain: safeArray(pf.buktiLain).slice(0, BUKTI_BAYAR_MAKS - 1) } : {}) };
+                const pay = { id: genId('BPAY-'), date: pf.date || toLocalDateStr(now), amount: amt, method: pf.method || 'Tunai', kasAkun: akunKasBayar(pf, 'tunai'), note: pf.note || '', operasionalKaryawanId: pf.operasionalKaryawanId || '', ...(pf.proofImage ? { proofImage: pf.proofImage } : {}), ...(pf.proofImage && safeArray(pf.buktiLain).length ? { buktiLain: safeArray(pf.buktiLain).slice(0, BUKTI_BAYAR_MAKS - 1) } : {}) };
                 setExpenses(prev => (prev || []).map(item => {
                     if (String(item.id) !== String(itemId)) return item;
                     const newPays = [...(item.payments || []), pay];
@@ -14686,28 +14738,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 setKirimBiaya({ id: x.id, token });
             };
 
-            // Pilihan sumber dana (kas perusahaan / dana operasional karyawan) — dipakai di form & pop-up bayar
-            const renderSumberDana = (empId, amt, onChange, spanCls = '') => {
-                const safeEmps = (employees || []).filter(isVisibleRecord);
-                const empsWithDana = safeEmps.filter(emp => isAktifDana(emp.id, danaOperasional));
-                if (empsWithDana.length === 0) return null;
-                const stats = empId ? getDanaSaldoKaryawan(empId, danaOperasional, purchaseNotes || [], expenses, rekapKinerja, bagiHasilPromosi) : null;
-                const saldo = stats ? stats.saldo : null;
-                const hasPool = stats ? (stats.totalIn > 0 || stats.totalTalangan > 0) : false;
-                const overdraft = empId && amt > 0 && saldo !== null && amt > saldo;
-                return (<>
-                    <select className={`p-2 border rounded-lg text-xs bg-white ${spanCls} ${overdraft ? 'border-blue-400' : 'border-gray-200'}`} value={empId || ''} onChange={e => onChange(e.target.value)}>
-                        <option value="">Sumber Dana: Kas Perusahaan</option>
-                        {empsWithDana.map(emp => {
-                            const st = getDanaSaldoKaryawan(emp.id, danaOperasional, purchaseNotes || [], expenses, rekapKinerja, bagiHasilPromosi);
-                            const pool = st.totalIn > 0 || st.totalTalangan > 0;
-                            return <option key={emp.id} value={emp.id}>{pool ? `Dana Pool — ${emp.name} (sisa ${formatRupiah(Math.max(0, st.saldo))})` : `Dana Sendiri — ${emp.name} (belum ada pool)`}</option>;
-                        })}
-                    </select>
-                    {empId && !hasPool && <div className={`text-[10px] text-blue-700 font-bold bg-blue-50 border border-blue-200 rounded px-2 py-1.5 ${spanCls}`}>💼 Akan dicatat sebagai dana pribadi karyawan. Transfer dana untuk melunasi nanti.</div>}
-                    {overdraft && hasPool && <div className={`text-[10px] text-blue-700 font-bold bg-blue-50 border border-blue-200 rounded px-2 py-1.5 ${spanCls}`}>💼 Melebihi saldo ({formatRupiah(saldo)}). Selisih {formatRupiah(amt - saldo)} dicatat sebagai dana pribadi — tetap bisa disimpan.</div>}
-                </>);
-            };
+            // "Dibayar dari": Kas Tunai / Bank BCA / dana operasional karyawan — dipakai di form & pop-up bayar
+            const renderDibayarDari = (nilai, amt, onUbah, kelas = '', dataAttr = 'data-biaya-dari') => (
+                <PilihSumberDanaOps nilai={nilai} onUbah={onUbah} jumlah={amt} kasOpsi={AKUN_KAS_OPSI} kelas={kelas} dataAttr={dataAttr}
+                    danaOperasional={danaOperasional} purchaseNotes={purchaseNotes || []} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} />
+            );
 
             const formGross = calcFormTotal(form.items);
             const formDiscountAmt = form.discountType === '%'
@@ -14790,18 +14825,16 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             </div>
 
                             <form onSubmit={handleSubmit} className="p-5 space-y-5 bg-white">
-                                {/* Row 1: Tanggal + Metode */}
+                                {/* Row 1: Tanggal + Diterima di (uang masuk). Uang keluar: "Dibayar dari" dipilih di bagian Pembayaran */}
                                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                    <div className="col-span-1">
+                                    <div className={isKeluar ? 'col-span-2' : 'col-span-1'}>
                                         <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Tanggal</label>
                                         <input type="date" className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none transition" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} required />
                                     </div>
-                                    <div className="col-span-1">
-                                        <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Metode Bayar</label>
-                                        <select className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-300 outline-none bg-white transition" value={form.method} onChange={e => setForm({ ...form, method: e.target.value })}>
-                                            <option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Debit</option><option>Lainnya</option>
-                                        </select>
-                                    </div>
+                                    {!isKeluar && <div className="col-span-1">
+                                        <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">Diterima di</label>
+                                        <PilihCaraTerima className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-300 outline-none bg-white transition" value={form.method} onChange={v => setForm(f => ({ ...f, method: v }))} dataAttr="data-biaya-diterima" />
+                                    </div>}
                                     <div className="col-span-2">
                                         <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-1">{isKeluar ? 'Kepada (Penerima)' : 'Dari (Pembayar)'} <span className="normal-case font-normal text-gray-300">· opsional</span></label>
                                         <IsiRiwayat dataNama="penerima" judul={isKeluar ? 'Penerima yang pernah diinput' : 'Pembayar yang pernah diinput'} className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-300 focus:border-blue-400 outline-none transition" placeholder={isKeluar ? 'Cth: PLN, Toko Bangunan Maju...' : 'Cth: Nama pelanggan, mitra...'} value={form.party || ''} onChange={v => setForm(f => ({ ...f, party: v }))} saran={riwayatForm.pihak} onPilih={sar => setForm(f => ({ ...f, party: sar.teks }))} />
@@ -14825,6 +14858,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         const ket = inf.g === 'prive' ? 'Prive: saldo berkurang, laba TIDAK berkurang — mengurangi modal pemilik.'
                                             : inf.g === 'modal' ? 'Modal masuk: saldo bertambah, BUKAN pendapatan — menambah modal pemilik.'
                                             : inf.g === 'aset' ? `Pembelian aset: tidak dihitung biaya bulan ini (nanti disusutkan tiap bulan). Minimal ${formatRupiah(BATAS_NILAI_ASET)}.`
+                                            : inf.g === 'cicilan' ? 'Cicilan pokok: saldo berkurang, hutang pinjaman berkurang — BUKAN biaya. Bunganya catat terpisah di “Bunga & Biaya Pinjaman”.'
                                             : inf.g === 'pinjaman' ? 'Pinjaman: saldo bertambah, BUKAN pendapatan.'
                                             : inf.g === 'piutang' ? 'Pelunasan tagihan lama: saldo bertambah, tidak dihitung pendapatan lagi.'
                                             : inf.g === 'kontra' ? 'Refund: mengurangi biaya, bukan pendapatan.' : '';
@@ -14989,12 +15023,9 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <span className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Tanggal bayar</span>
                                                     <input type="date" className="w-full p-2 border border-gray-200 rounded-lg text-sm" value={form.payDate || form.date} onChange={e => setForm(f => ({ ...f, payDate: e.target.value }))} />
                                                 </label>
-                                                <label className="block">
-                                                    <span className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Metode bayar</span>
-                                                    <select className="w-full p-2 border border-gray-200 rounded-lg text-sm bg-white" value={form.payMethod || form.method} onChange={e => setForm(f => ({ ...f, payMethod: e.target.value }))}><option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Debit</option><option>Lainnya</option></select>
-                                                </label>
-                                                <div className="flex flex-col gap-1 sm:col-span-2 lg:col-span-1 justify-end">
-                                                    {renderSumberDana(form.payDana, nominal, v => setForm(f => ({ ...f, payDana: v })), 'w-full')}
+                                                <div className="block sm:col-span-2">
+                                                    <span className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Dibayar dari</span>
+                                                    {renderDibayarDari(form.payDana ? `dana:${form.payDana}` : akunDariMetode(form.payMethod || form.method, 'tunai'), nominal, v => setForm(f => { const t = terapkanDibayarDari(v, f.payMethod || f.method, 'Tunai'); return { ...f, payMethod: t.method, payDana: t.operasionalKaryawanId }; }), 'w-full p-2 border border-gray-200 rounded-lg text-sm bg-white', 'data-biaya-form-dari')}
                                                 </div>
                                                 {mode === 'sebagian' && safeMoney(form.payAmount) > 0 && (
                                                     <p className="text-[11px] text-gray-500 sm:col-span-2 lg:col-span-4">Sisa tagihan setelah bayar: <b className="text-red-600">{formatRupiah(Math.max(0, formTotal - safeMoney(form.payAmount)))}</b></p>
@@ -15042,7 +15073,9 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             <div><label className="block text-xs font-bold text-gray-600 mb-1">Periode</label><select data-biaya-periode className="w-full p-3 border rounded-lg" value={monthFilter} onChange={e => setMonthFilter(e.target.value)}><option value="">Semua Periode</option>{expenseMonths.map(m => <option key={m} value={m}>{namaBulan(m)}</option>)}<option value="rentang">Pilih tanggal…</option></select></div>
                             <div><label className="block text-xs font-bold text-gray-600 mb-1">Sumber dana</label><select data-biaya-sumber className="w-full p-3 border rounded-lg" value={sumberFilter} onChange={e => setSumberFilter(e.target.value)}>
                                 <option value="">Semua sumber</option>
-                                <option value="kas">🏦 Kas perusahaan</option>
+                                <option value="kas">💵🏦 Kas Tunai &amp; Bank BCA</option>
+                                <option value="tunai">💵 Kas Tunai</option>
+                                <option value="bca">🏦 Bank BCA</option>
                                 {empsDanaBiaya.length > 0 && <optgroup label="Dana operasional karyawan">
                                     <option value="dana">💼 Semua dana operasional</option>
                                     {empsDanaBiaya.map(emp => <option key={emp.id} value={`dana:${emp.id}`}>💼 {emp.name}</option>)}
@@ -15127,7 +15160,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     const bagianKat = bagianKategoriBiaya(item, templates);
                                     const tandaBaris = (<>
                                         {bagianKat.map((b, bi) => { const g = b.info ? b.info.g : ''; const warna = !b.info ? 'text-red-700 bg-red-50 border-red-200' : g === 'hpp' ? 'text-amber-800 bg-amber-50 border-amber-200' : g === 'beban' ? 'text-sky-800 bg-sky-50 border-sky-200' : g === 'pend' ? 'text-green-800 bg-green-50 border-green-200' : 'text-fuchsia-800 bg-fuchsia-50 border-fuchsia-200';
-                                            const ekor = !b.info ? '' : g === 'prive' ? ' · bukan biaya (prive)' : g === 'aset' ? ' · bukan biaya (aset)' : (g === 'modal' || g === 'pinjaman' || g === 'piutang') ? ' · bukan pendapatan' : g === 'kontra' ? ' · mengurangi biaya' : '';
+                                            const ekor = !b.info ? '' : g === 'prive' ? ' · bukan biaya (prive)' : g === 'aset' ? ' · bukan biaya (aset)' : g === 'cicilan' ? ' · bukan biaya (pokok pinjaman)' : (g === 'modal' || g === 'pinjaman' || g === 'piutang') ? ' · bukan pendapatan' : g === 'kontra' ? ' · mengurangi biaya' : '';
                                             return <span key={'k' + bi} data-biaya-kategori-chip={b.info ? b.info.g : 'belum'} className={`inline-block mt-0.5 mr-1 text-[10px] font-bold border rounded-full px-2 py-0.5 ${warna}`}>{b.info ? b.info.n + ekor : `⚠ ${b.nama ? `“${b.nama}” (kategori lama)` : 'belum dikategorikan'}`}</span>; })}
                                         {tautanItem.map(x => { const o = x.orderId ? safeArray(orders).find(z => String(z.id) === x.orderId) : null; return <span key={x.kunci} data-biaya-tautan-chip={x.orderId || x.instansi} className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-violet-800 bg-violet-50 border border-violet-200 rounded-full px-2 py-0.5">🔗 {x.orderId ? `${x.orderId}${o && o.client ? ` · ${o.client}` : ''}` : `🏫 ${x.instansi}`} · {formatRupiah(Math.round(x.nilai))}</span>; })}
                                         {tautanItem.length > 0 && sisaUmum > 0 && <span data-biaya-tautan-umum className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-gray-600 bg-white/70 border border-gray-200 rounded-full px-2 py-0.5">Umum · {formatRupiah(sisaUmum)}</span>}
@@ -15314,7 +15347,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                                     <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Kategori</div><div className="text-gray-800 font-semibold">{item.category || '-'}</div></div>
                                     <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">{isMasuk ? 'Diterima dari' : 'Kepada (penerima)'}</div><div className="text-gray-800 font-semibold break-words">{item.party || '-'}</div></div>
-                                    <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Metode</div><div className="text-gray-800 font-semibold">{item.method || '-'}</div></div>
+                                    <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">{item.type === 'Uang Masuk' ? 'Diterima di' : 'Metode'}</div><div className="text-gray-800 font-semibold">{item.type === 'Uang Masuk' ? `${item.method || 'Tunai'} → ${AKUN_KAS_NAMA[akunDariMetode(item.method, 'tunai')]}` : (item.method || '-')}</div></div>
                                     <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Catatan</div><div className="text-gray-800 break-words">{item.note || '-'}</div></div>
                                 </div>
                                 {(
@@ -15376,7 +15409,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     {(item.payments || []).map(pay => (
                                                         <div key={pay.id} data-biaya-bayar={pay.id} className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs flex-wrap">
                                                             <span className="text-gray-500">{pay.date}</span>
-                                                            <span className="text-gray-600">{pay.method}</span>
+                                                            {!pay.operasionalKaryawanId && <span data-akun-kas={akunKasBayar(pay, 'tunai')} className="text-gray-600 font-semibold">{labelAkunKas(pay, employees, 'tunai')}</span>}
                                                             <span className="font-bold text-green-700 tabular-nums">{formatRupiah(pay.amount)}</span>
                                                             {pay.operasionalKaryawanId && <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2 py-0.5">💼 {namaPemegangDana(pay.operasionalKaryawanId, employees)}</span>}
                                                             {pay.note && <span className="text-gray-500">{pay.note}</span>}
@@ -15404,9 +15437,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 <div className="grid grid-cols-2 gap-2">
                                                     <input type="number" min="0" className="p-2 border border-blue-200 rounded-lg text-sm text-right font-bold bg-white" placeholder="Nominal bayar" value={pf.amount} onChange={e => setPf({ amount: e.target.value })} />
                                                     <input type="date" className="p-2 border border-blue-200 rounded-lg text-sm bg-white" value={pf.date} onChange={e => setPf({ date: e.target.value })} />
-                                                    <select className="p-2 border border-blue-200 rounded-lg text-sm bg-white" value={pf.method} onChange={e => setPf({ method: e.target.value })}><option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Debit</option><option>Lainnya</option></select>
-                                                    <input className="p-2 border border-blue-200 rounded-lg text-sm bg-white" placeholder="Keterangan (opsional)" value={pf.note} onChange={e => setPf({ note: e.target.value })} />
-                                                    {renderSumberDana(pf.operasionalKaryawanId, safeMoney(pf.amount), v => setPf({ operasionalKaryawanId: v }), 'col-span-2')}
+                                                    <div className="col-span-2">
+                                                        <span className="block text-[10px] font-bold text-blue-700 uppercase tracking-wide mb-0.5">Dibayar dari</span>
+                                                        {renderDibayarDari(nilaiDibayarDari(pf, 'tunai'), safeMoney(pf.amount), v => setPf(terapkanDibayarDari(v, pf.method, 'Tunai')), 'w-full p-2 border border-blue-200 rounded-lg text-sm bg-white', 'data-biaya-bayar-dari')}
+                                                    </div>
+                                                    <input className="col-span-2 p-2 border border-blue-200 rounded-lg text-sm bg-white" placeholder="Keterangan (opsional)" value={pf.note} onChange={e => setPf({ note: e.target.value })} />
                                                     <div data-biaya-bayar-bukti className="col-span-2 flex items-center gap-2 text-xs">
                                                         {fotoBuktiBayar(pf).map((src, k) => (
                                                             <span key={k} className="inline-flex items-center gap-0.5">
@@ -16037,7 +16072,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                         </div>
                         );
                     })()}
-                    {activeClient && <div className="fixed inset-0 bg-black/50 overflow-y-auto z-[100]" style={{ WebkitOverflowScrolling: 'touch' }}><div className="flex min-h-full items-center justify-center p-4"><div className="bg-white rounded-xl shadow-xl p-3 sm:p-6 w-full max-w-5xl"><div className="flex justify-between border-b pb-3 mb-4"><div><h3 className="font-black text-lg">Saldo Klien</h3><p className="text-sm text-gray-500">{activeClient.name}</p></div><div className="flex items-center gap-2"><button onClick={() => printSaldoLaporan(activeClient, activeSummary, getClientDpRows(activeClient), getClientInvoices(activeClient), templates)} className="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded">Cetak Laporan</button><button onClick={() => { setSelectedClient(null); setDpForm(emptyDp); setEditDpId(null); }} className="text-2xl text-gray-400">&times;</button></div></div><div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4"><Card><h4 className="text-xs font-bold text-gray-500">Total Saldo Masuk</h4><p className="text-xl font-black text-green-700">{formatRupiah(activeSummary.dp)}</p></Card><Card><h4 className="text-xs font-bold text-gray-500">Saldo Dipakai Invoice</h4><p className="text-xl font-black text-orange-600">{formatRupiah(activeSummary.usedDp)}</p></Card><Card><h4 className="text-xs font-bold text-gray-500">Sisa Saldo</h4><p className="text-xl font-black text-emerald-700">{formatRupiah(activeSummary.saldoDp)}</p></Card><Card><h4 className="text-xs font-bold text-gray-500">Piutang</h4><p className="text-xl font-black text-red-700">{formatRupiah(activeSummary.receivable)}</p></Card></div><form onSubmit={saveDp} className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-gray-50 border rounded-lg p-4 mb-4"><input type="date" className="p-2 border rounded" value={dpForm.date} onChange={e => setDpForm({ ...dpForm, date: e.target.value })}/><input type="number" min="0" className="p-2 border rounded text-right" placeholder="Nominal DP" value={dpForm.amount} onChange={e => setDpForm({ ...dpForm, amount: e.target.value })} required/><select className="p-2 border rounded" value={dpForm.method} onChange={e => setDpForm({ ...dpForm, method: e.target.value })}><option>Transfer</option><option>Tunai</option><option>QRIS</option><option>Debit</option></select><input className="p-2 border rounded" placeholder="Nomor Order (opsional)" value={dpForm.orderId || ''} onChange={e => setDpForm({ ...dpForm, orderId: e.target.value })}/><input className="p-2 border rounded" placeholder="Catatan Saldo" value={dpForm.note} onChange={e => setDpForm({ ...dpForm, note: e.target.value })}/><div className="md:col-span-3 flex justify-end gap-2"><button type="button" onClick={() => { setDpForm(emptyDp); setEditDpId(null); }} className="px-4 py-2 bg-gray-200 rounded font-bold">Reset</button><button className="px-4 py-2 bg-green-600 text-white rounded font-bold">{editDpId ? 'Simpan Edit' : 'Tambah Saldo'}</button></div></form><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-gray-50"><tr><th className="p-3 text-left">Tanggal</th><th className="p-3 text-right">Nominal</th><th className="p-3">Metode</th><th className="p-3">Order</th><th className="p-3">Catatan</th><th className="p-3 text-center">Status</th><th className="p-3 text-center">Aksi</th></tr></thead><tbody>{getClientDpRows(activeClient).map(dp => { return <tr key={dp.id} className="border-t"><td className="p-3 text-sm">{dp.date}</td><td className="p-3 text-right font-bold text-green-700">{formatRupiah(dp.amount)}</td><td className="p-3 text-sm">{dp.method || '-'}</td><td className="p-3 font-mono text-xs">{dp.orderId || '-'}</td><td className="p-3 text-sm">{dp.note || '-'}</td><td className="p-3 text-center"><span className="px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-800">Aktif</span></td><td className="p-3"><div className="flex justify-center gap-1 flex-wrap"><button onClick={() => printDpReceipt(dp, activeClient?.name)} className="text-xs font-bold text-slate-700 bg-gray-50 border border-gray-200 px-2 py-1 rounded">Cetak</button><button onClick={() => { setEditDpId(dp.id); setDpForm({ ...emptyDp, ...dp }); }} className="text-blue-600 bg-blue-50 p-1 rounded"><IconEdit /></button><button onClick={() => deleteDp(dp.id)} className="text-red-600 bg-red-50 p-1 rounded"><IconTrash /></button></div></td></tr>; })}</tbody></table></div>{(() => { const linkedInvs = getClientInvoices(activeClient).filter(inv => getInvoiceLinkedDpAmount(inv) > 0); return linkedInvs.length > 0 && (<div className="mt-4 border-t pt-4"><h4 className="font-bold text-sm text-gray-700 mb-3">Invoice yang Memakai Saldo</h4><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-gray-50"><tr><th className="p-3 text-left">No Invoice</th><th className="p-3 text-left">Tanggal</th><th className="p-3 text-right">Total Invoice</th><th className="p-3 text-right">Saldo Dipakai</th></tr></thead><tbody>{linkedInvs.map(inv => (<tr key={inv.id} className="border-t"><td className="p-3 font-mono text-xs">{inv.id}</td><td className="p-3">{inv.date}</td><td className="p-3 text-right">{formatRupiah(getInvoiceTotals(inv).total)}</td><td className="p-3 text-right font-bold text-orange-600">{formatRupiah(getInvoiceLinkedDpAmount(inv))}</td></tr>))}<tr className="bg-gray-50 border-t"><td colSpan="3" className="p-3 text-right font-bold">Total Saldo Dipakai</td><td className="p-3 text-right font-black text-orange-600">{formatRupiah(activeSummary.usedDp)}</td></tr></tbody></table></div></div>); })()}</div></div></div>}
+                    {activeClient && <div className="fixed inset-0 bg-black/50 overflow-y-auto z-[100]" style={{ WebkitOverflowScrolling: 'touch' }}><div className="flex min-h-full items-center justify-center p-4"><div className="bg-white rounded-xl shadow-xl p-3 sm:p-6 w-full max-w-5xl"><div className="flex justify-between border-b pb-3 mb-4"><div><h3 className="font-black text-lg">Saldo Klien</h3><p className="text-sm text-gray-500">{activeClient.name}</p></div><div className="flex items-center gap-2"><button onClick={() => printSaldoLaporan(activeClient, activeSummary, getClientDpRows(activeClient), getClientInvoices(activeClient), templates)} className="text-xs font-bold bg-blue-600 text-white px-3 py-1.5 rounded">Cetak Laporan</button><button onClick={() => { setSelectedClient(null); setDpForm(emptyDp); setEditDpId(null); }} className="text-2xl text-gray-400">&times;</button></div></div><div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4"><Card><h4 className="text-xs font-bold text-gray-500">Total Saldo Masuk</h4><p className="text-xl font-black text-green-700">{formatRupiah(activeSummary.dp)}</p></Card><Card><h4 className="text-xs font-bold text-gray-500">Saldo Dipakai Invoice</h4><p className="text-xl font-black text-orange-600">{formatRupiah(activeSummary.usedDp)}</p></Card><Card><h4 className="text-xs font-bold text-gray-500">Sisa Saldo</h4><p className="text-xl font-black text-emerald-700">{formatRupiah(activeSummary.saldoDp)}</p></Card><Card><h4 className="text-xs font-bold text-gray-500">Piutang</h4><p className="text-xl font-black text-red-700">{formatRupiah(activeSummary.receivable)}</p></Card></div><form onSubmit={saveDp} className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-gray-50 border rounded-lg p-4 mb-4"><input type="date" className="p-2 border rounded" value={dpForm.date} onChange={e => setDpForm({ ...dpForm, date: e.target.value })}/><input type="number" min="0" className="p-2 border rounded text-right" placeholder="Nominal DP" value={dpForm.amount} onChange={e => setDpForm({ ...dpForm, amount: e.target.value })} required/><PilihCaraTerima className="p-2 border rounded" value={dpForm.method} onChange={v => setDpForm({ ...dpForm, method: v })} dataAttr="data-klien-dp-diterima" /><input className="p-2 border rounded" placeholder="Nomor Order (opsional)" value={dpForm.orderId || ''} onChange={e => setDpForm({ ...dpForm, orderId: e.target.value })}/><input className="p-2 border rounded" placeholder="Catatan Saldo" value={dpForm.note} onChange={e => setDpForm({ ...dpForm, note: e.target.value })}/><div className="md:col-span-3 flex justify-end gap-2"><button type="button" onClick={() => { setDpForm(emptyDp); setEditDpId(null); }} className="px-4 py-2 bg-gray-200 rounded font-bold">Reset</button><button className="px-4 py-2 bg-green-600 text-white rounded font-bold">{editDpId ? 'Simpan Edit' : 'Tambah Saldo'}</button></div></form><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-gray-50"><tr><th className="p-3 text-left">Tanggal</th><th className="p-3 text-right">Nominal</th><th className="p-3">Metode</th><th className="p-3">Order</th><th className="p-3">Catatan</th><th className="p-3 text-center">Status</th><th className="p-3 text-center">Aksi</th></tr></thead><tbody>{getClientDpRows(activeClient).map(dp => { return <tr key={dp.id} className="border-t"><td className="p-3 text-sm">{dp.date}</td><td className="p-3 text-right font-bold text-green-700">{formatRupiah(dp.amount)}</td><td className="p-3 text-sm">{dp.method || '-'}</td><td className="p-3 font-mono text-xs">{dp.orderId || '-'}</td><td className="p-3 text-sm">{dp.note || '-'}</td><td className="p-3 text-center"><span className="px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-800">Aktif</span></td><td className="p-3"><div className="flex justify-center gap-1 flex-wrap"><button onClick={() => printDpReceipt(dp, activeClient?.name)} className="text-xs font-bold text-slate-700 bg-gray-50 border border-gray-200 px-2 py-1 rounded">Cetak</button><button onClick={() => { setEditDpId(dp.id); setDpForm({ ...emptyDp, ...dp }); }} className="text-blue-600 bg-blue-50 p-1 rounded"><IconEdit /></button><button onClick={() => deleteDp(dp.id)} className="text-red-600 bg-red-50 p-1 rounded"><IconTrash /></button></div></td></tr>; })}</tbody></table></div>{(() => { const linkedInvs = getClientInvoices(activeClient).filter(inv => getInvoiceLinkedDpAmount(inv) > 0); return linkedInvs.length > 0 && (<div className="mt-4 border-t pt-4"><h4 className="font-bold text-sm text-gray-700 mb-3">Invoice yang Memakai Saldo</h4><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-gray-50"><tr><th className="p-3 text-left">No Invoice</th><th className="p-3 text-left">Tanggal</th><th className="p-3 text-right">Total Invoice</th><th className="p-3 text-right">Saldo Dipakai</th></tr></thead><tbody>{linkedInvs.map(inv => (<tr key={inv.id} className="border-t"><td className="p-3 font-mono text-xs">{inv.id}</td><td className="p-3">{inv.date}</td><td className="p-3 text-right">{formatRupiah(getInvoiceTotals(inv).total)}</td><td className="p-3 text-right font-bold text-orange-600">{formatRupiah(getInvoiceLinkedDpAmount(inv))}</td></tr>))}<tr className="bg-gray-50 border-t"><td colSpan="3" className="p-3 text-right font-bold">Total Saldo Dipakai</td><td className="p-3 text-right font-black text-orange-600">{formatRupiah(activeSummary.usedDp)}</td></tr></tbody></table></div></div>); })()}</div></div></div>}
                 </div>
             );
         };
@@ -16171,7 +16206,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                     if (amt > sisa + 0.01) return showToast(`Nominal melebihi sisa tagihan (${formatRupiah(sisa)}). Periksa kembali.`, 'error');
                 }
                 const now = new Date().toISOString();
-                const pay = { id: genId('BHPP-'), date: payForm.date || toLocalDateStr(now), amount: amt, method: payForm.method || 'Transfer', note: payForm.note || '', _syncUpdatedAt: now };
+                const pay = { id: genId('BHPP-'), date: payForm.date || toLocalDateStr(now), amount: amt, method: payForm.method || 'Transfer', kasAkun: payForm.operasionalKaryawanId ? 'dana' : akunDariMetode(payForm.method, 'bca'), note: payForm.note || '', _syncUpdatedAt: now };
                 if (payForm.operasionalKaryawanId) {
                     pay.operasionalKaryawanId = payForm.operasionalKaryawanId;
                     pay.method = 'Dana Operasional';
@@ -16502,31 +16537,14 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                                                     {sisa > 0 && (
                                                         <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2">
                                                             <div className="text-xs font-black text-gray-600">Catat Pembayaran</div>
-                                                            {(() => {
-                                                                const aktifEmps = (Array.isArray(employees) ? employees : []).filter(e => isVisibleRecord(e) && isAktifDana(e.id, danaOperasional));
-                                                                if (aktifEmps.length === 0) return null;
-                                                                return (
-                                                                    <div>
-                                                                        <div className="text-[10px] text-gray-500 font-semibold mb-1">Sumber Dana (opsional)</div>
-                                                                        <select className="w-full p-2 text-xs border border-blue-200 rounded-lg focus:ring-1 focus:ring-blue-400 outline-none bg-blue-50" value={payForm.operasionalKaryawanId} onChange={e => setPayForm(prev => ({ ...prev, operasionalKaryawanId: e.target.value, method: e.target.value ? 'Dana Operasional' : 'Transfer' }))}>
-                                                                            <option value="">— Pembayaran Biasa —</option>
-                                                                            {aktifEmps.map(emp => {
-                                                                                const s = getDanaSaldoKaryawan(emp.id, danaOperasional, purchaseNotes, expenses, rekapKinerja, Array.isArray(bagiHasilPromosi) ? bagiHasilPromosi : []);
-                                                                                return <option key={emp.id} value={String(emp.id)}>{emp.name} · Saldo {formatRupiah(s.saldo)}</option>;
-                                                                            })}
-                                                                        </select>
-                                                                        {payForm.operasionalKaryawanId && (() => {
-                                                                            const s = getDanaSaldoKaryawan(payForm.operasionalKaryawanId, danaOperasional, purchaseNotes, expenses, rekapKinerja, Array.isArray(bagiHasilPromosi) ? bagiHasilPromosi : []);
-                                                                            return <div className="text-[10px] text-blue-600 font-bold mt-1">Saldo tersedia: {formatRupiah(s.saldo)}</div>;
-                                                                        })()}
-                                                                    </div>
-                                                                );
-                                                            })()}
+                                                            <div>
+                                                                <div className="text-[10px] text-gray-500 font-semibold mb-1">Dibayar dari</div>
+                                                                <PilihSumberDanaOps nilai={payForm.operasionalKaryawanId ? `dana:${payForm.operasionalKaryawanId}` : akunDariMetode(payForm.method, 'bca')} onUbah={v => setPayForm(prev => { const t = terapkanDibayarDari(v, prev.method === 'Dana Operasional' ? 'Transfer' : prev.method, 'Tunai'); return { ...prev, operasionalKaryawanId: t.operasionalKaryawanId, method: t.operasionalKaryawanId ? 'Dana Operasional' : t.method }; })}
+                                                                    jumlah={safeMoney(payForm.amount)} kasOpsi={AKUN_KAS_OPSI} kelas="w-full p-2 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-teal-400 outline-none bg-white" dataAttr="data-bhp-bayar-dari"
+                                                                    danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={Array.isArray(bagiHasilPromosi) ? bagiHasilPromosi : []} employees={employees} />
+                                                            </div>
                                                             <div className="grid grid-cols-2 gap-2">
                                                                 <input type="date" className="p-2 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-teal-400 outline-none" value={payForm.date} onChange={e => setPayForm(prev => ({ ...prev, date: e.target.value }))} />
-                                                                <select className="p-2 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-teal-400 outline-none" value={payForm.method} onChange={e => setPayForm(prev => ({ ...prev, method: e.target.value }))} disabled={!!payForm.operasionalKaryawanId}>
-                                                                    <option>Transfer</option><option>Tunai</option><option>QRIS</option><option>Dana Operasional</option>
-                                                                </select>
                                                                 <input type="number" min="0" className="p-2 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-teal-400 outline-none" placeholder={`Nominal (sisa ${formatRupiah(sisa)})`} value={payForm.amount} onChange={e => setPayForm(prev => ({ ...prev, amount: e.target.value }))} />
                                                                 <input type="text" className="p-2 text-xs border border-gray-200 rounded-lg focus:ring-1 focus:ring-teal-400 outline-none" placeholder="Catatan" value={payForm.note} onChange={e => setPayForm(prev => ({ ...prev, note: e.target.value }))} />
                                                             </div>
@@ -17720,7 +17738,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                         <input type="number" min="0" className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all text-right" placeholder="Nominal Pembayaran" value={form.invoiceDp?.amount || ''} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), amount: e.target.value } })}/>
                                         <input type="date" className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" value={form.invoiceDp?.date || form.date} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), date: e.target.value } })}/>
-                                        <select className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" value={form.invoiceDp?.method || 'Transfer'} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), method: e.target.value } })}><option>Transfer</option><option>Tunai</option><option>QRIS</option><option>Debit</option></select>
+                                        <PilihCaraTerima className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" value={form.invoiceDp?.method || 'Transfer'} onChange={v => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), method: v } })} dataAttr="data-inv-dp-diterima" />
                                     </div>
                                 </div>
 
@@ -17929,7 +17947,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                 {/* Tombol aksi — icon only */}
                                                 <div className="flex gap-1.5 items-center">
                                                     <button onClick={() => setDetailInvId(inv.id)} title="Rincian" className="bg-blue-50 hover:bg-blue-100 text-blue-700 p-2 rounded-lg border border-blue-100 transition-colors"><IconEye /></button>
-                                                    {status !== 'Lunas' && <button onClick={() => { setPayInvId(inv.id); setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '' }); }} title="Bayar" className="bg-green-50 hover:bg-green-100 text-green-700 p-2 rounded-lg border border-green-100 transition-colors"><IconCash /></button>}
+                                                    {status !== 'Lunas' && <button data-inv-bayar-buka={inv.id} onClick={() => { setPayInvId(inv.id); setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '' }); }} title="Bayar" className="bg-green-50 hover:bg-green-100 text-green-700 p-2 rounded-lg border border-green-100 transition-colors"><IconCash /></button>}
                                                     {status !== 'Lunas' && <button onClick={() => { const token = getOrCreateInvShareToken(inv.id); if (token) setInvShareModal({ inv, token }); }} title="Tagih via WhatsApp" className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 p-2 rounded-lg border border-emerald-200 transition-colors flex items-center justify-center"><svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.123.553 4.112 1.523 5.837L.057 23.25a.75.75 0 00.921.921l5.45-1.467A11.945 11.945 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.9 0-3.7-.5-5.27-1.38l-.38-.22-3.93 1.06 1.03-3.84-.24-.38A9.96 9.96 0 012 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg></button>}
                                                     <button onClick={() => { setEditId(inv.id); setForm({ ...emptyInvoice, ...inv, invoiceItems: prepareItemsForForm(getInvoiceItems(inv)), invoiceDp: getInvoiceDp(inv) }); setEditModalOpen(true); }} title="Edit Invoice" className="bg-purple-50 hover:bg-purple-100 text-purple-700 p-2 rounded-lg border border-purple-100 transition-colors"><IconEdit /></button>
                                                     <button onClick={() => printInvoice(inv)} title="Cetak Invoice" className="bg-slate-50 hover:bg-slate-100 text-slate-700 p-2 rounded-lg border border-slate-100 transition-colors"><IconPrinter /></button>
@@ -18010,7 +18028,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                             <div><label className="block text-xs font-bold text-gray-600 mb-1">Nominal *</label><input type="number" min="1" className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400 text-right" placeholder="0" value={payForm.amount} onChange={e => setPayForm(p => ({ ...p, amount: e.target.value }))} autoFocus /></div>
                                             <div><label className="block text-xs font-bold text-gray-600 mb-1">Tanggal</label><input type="date" className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400" value={payForm.date} onChange={e => setPayForm(p => ({ ...p, date: e.target.value }))} /></div>
                                         </div>
-                                        <div><label className="block text-xs font-bold text-gray-600 mb-1">Metode</label><select className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400" value={payForm.method} onChange={e => setPayForm(p => ({ ...p, method: e.target.value }))}><option>Transfer</option><option>Tunai</option><option>QRIS</option><option>Debit</option></select></div>
+                                        <div><label className="block text-xs font-bold text-gray-600 mb-1">Diterima di</label><PilihCaraTerima className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400" value={payForm.method} onChange={v => setPayForm(p => ({ ...p, method: v }))} dataAttr="data-inv-bayar-diterima" /></div>
                                         <div><label className="block text-xs font-bold text-gray-600 mb-1">Catatan</label><input type="text" className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400" placeholder="Opsional" value={payForm.note} onChange={e => setPayForm(p => ({ ...p, note: e.target.value }))} /></div>
                                         <div>
                                             <label className="block text-xs font-bold text-gray-600 mb-1">Bukti Transfer</label>
@@ -20460,7 +20478,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const out = [], byKey = new Map();
                 rows.forEach(row => {
                     if (row.ket !== GAJI_SENSITIF_LABEL) { out.push(row); return; }
-                    const k = `${row.sumber}|${row.date}`;
+                    const k = `${row.sumber}|${row.date}|${row.akun || ''}`;
                     if (byKey.has(k)) { byKey.get(k).nominal += row.nominal; return; }
                     const merged = { ...row, ref: '-' };
                     byKey.set(k, merged); out.push(merged);
@@ -20472,6 +20490,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const tahunIni = String(new Date().getFullYear());
             const [fYear, setFYear] = useState(tahunIni);
             const [fMonth, setFMonth] = useState('');
+            // Buku Kas per akun: '' semua | 'tunai' | 'bca' | 'dana' (Tahap 2)
+            const [akunKasFilter, setAkunKasFilter] = useState('');
             const period = fYear === 'semua' ? '' : (fMonth ? `${fYear}-${fMonth}` : fYear);
             const setPeriodeCepat = (y, m) => { setFYear(y); setFMonth(m); };
             const [searchTerm, setSearchTerm] = useState('');
@@ -20591,7 +20611,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 status: normalizeCashAdvanceStatus(item),
                 note: (!canViewSens && isSensitiveSalaryEmp(emp)) ? '' : (item.note || ''),
                 // Kasbon dari lebih bayar komisi: uangnya sudah keluar sebagai gaji → bukan uang keluar baru
-                bukanKasKeluar: isKasbonLebihBayar(item)
+                bukanKasKeluar: isKasbonLebihBayar(item),
+                akun: akunKasBayar(item, 'bca')
             }))), [employees, canViewSens]);
 
             // ===== Gaji & kasbon driver (menu SIJEK) — dibayar dari kas perusahaan =====
@@ -20664,10 +20685,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const allInvoiceCashEvents = safeFinanceInvoices.filter(isVisibleRecord).flatMap(inv => {
                 const events = [];
                 const dpAmount = getInvoiceDpAmount(inv);
-                if (dpAmount > 0) events.push({ inv, date: getInvoiceDp(inv).date || inv.date, amount: dpAmount, sumber: 'DP Invoice' });
+                if (dpAmount > 0) events.push({ inv, date: getInvoiceDp(inv).date || inv.date, amount: dpAmount, sumber: 'DP Invoice', akun: akunDariMetode(getInvoiceDp(inv).method, 'bca') });
                 getInvoicePayments(inv).forEach(p => {
                     const amount = safeMoney(p.amount);
-                    if (amount > 0) events.push({ inv, date: p.date || inv.date, amount, sumber: 'Invoice' });
+                    if (amount > 0) events.push({ inv, date: p.date || inv.date, amount, sumber: 'Invoice', akun: akunKasBayar(p, 'bca') });
                 });
                 return events;
             });
@@ -20722,13 +20743,19 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             // Setoran saldo DP sendiri bukan pendapatan (kewajiban) — hanya masuk Buku Kas.
             // Sisa dana operasional yang dinolkan & tidak kembali = uang keluar (Buku Kas)
             const danaHilangBaris = safeArray(danaOperasional).filter(d => d && !d.isDeleted && d.type === 'penyelesaian' && d.kembali === 'tidak')
-                .map(d => ({ date: d.tanggal || '-', ref: d.id || '-', sumber: 'Dana operasional dinolkan', ket: `${d.karyawanNama || '-'}${d.keterangan ? ' · ' + d.keterangan : ''}`, nominal: safeMoney(d.nominal) }));
-            const cashInRows = [
-                ...invoiceCashEvents.map(e => ({ date: e.date || '-', ref: e.inv.id || '-', sumber: e.sumber, ket: e.inv.customer || '-', nominal: e.amount })),
-                ...clientDpRows.map(dp => ({ date: dp.date || '-', ref: dp.id || '-', sumber: 'Saldo DP Klien', ket: dp.clientName || '-', nominal: safeMoney(dp.amount) })),
-                ...expenseRows.filter(r => r.type === 'Uang Masuk').map(r => ({ date: r.date || '-', ref: r.id || '-', sumber: 'Pemasukan', ket: getExpenseLabel(r), nominal: safeMoney(r.amount) }))
+                .map(d => ({ date: d.tanggal || '-', ref: d.id || '-', sumber: 'Dana operasional dinolkan', ket: `${d.karyawanNama || '-'}${d.keterangan ? ' · ' + d.keterangan : ''}`, nominal: safeMoney(d.nominal), akun: 'dana' }));
+            // Pindah dana antar akun (tidak mengubah total kas): transfer dana operasional ke karyawan & pengembalian sisanya
+            const pindahDanaBaris = safeArray(danaOperasional).filter(d => d && !d.isDeleted && safeMoney(d.nominal) > 0).flatMap(d => {
+                const nama = d.karyawanNama || '-';
+                if (!d.type || d.type === 'keluar') { const dari = d.dari === 'tunai' ? 'tunai' : 'bca'; return [{ date: d.tanggal || '-', ref: d.id || '-', dari, ke: 'dana', nominal: safeMoney(d.nominal), ket: `Dana operasional ke ${nama}${d.keterangan ? ' · ' + d.keterangan : ''}` }]; }
+                if (d.type === 'penyelesaian' && (d.kembali === 'rekening' || d.kembali === 'tunai' || !d.kembali)) { const ke = d.kembali === 'tunai' ? 'tunai' : 'bca'; return [{ date: d.tanggal || '-', ref: d.id || '-', dari: 'dana', ke, nominal: safeMoney(d.nominal), ket: `Sisa dana operasional ${nama} dikembalikan${d.keterangan ? ' · ' + d.keterangan : ''}` }]; }
+                return [];
+            });
+            const cashInRowsSemua = [
+                ...invoiceCashEvents.map(e => ({ date: e.date || '-', ref: e.inv.id || '-', sumber: e.sumber, ket: e.inv.customer || '-', nominal: e.amount, akun: e.akun })),
+                ...clientDpRows.map(dp => ({ date: dp.date || '-', ref: dp.id || '-', sumber: 'Saldo DP Klien', ket: dp.clientName || '-', nominal: safeMoney(dp.amount), akun: akunDariMetode(dp.method, 'bca') })),
+                ...expenseRows.filter(r => r.type === 'Uang Masuk').map(r => ({ date: r.date || '-', ref: r.id || '-', sumber: 'Pemasukan', ket: getExpenseLabel(r), nominal: safeMoney(r.amount), akun: akunDariMetode(r.method, 'tunai') }))
             ].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
-            const totalCashIn = cashInRows.reduce((s, r) => s + r.nominal, 0);
 
             // Kewajiban: Saldo DP Klien (liability - uang muka yang belum dipakai)
             const totalSaldoDpMasukAll = (clients || []).filter(isVisibleRecord)
@@ -20756,15 +20783,15 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const passEmpFilters = (row) => (employeeFilter === 'Semua' || String(row.empId) === String(employeeFilter)) && (divisionFilter === 'Semua' || row.division === divisionFilter);
             const getExpensePaidEvents = (e) => {
                 const pays = safeArray(e.payments).filter(p => safeMoney(p.amount) > 0);
-                if (pays.length > 0) return pays.map(p => ({ date: p.date || e.date, amount: safeMoney(p.amount) }));
+                if (pays.length > 0) return pays.map(p => ({ date: p.date || e.date, amount: safeMoney(p.amount), akun: akunKasBayar(p, 'tunai') }));
                 const unpaidStatus = e.paymentStatus === 'Belum Dibayar' || e.paymentStatus === 'Dibayar Sebagian';
-                return unpaidStatus ? [] : [{ date: e.date, amount: safeMoney(e.amount) }];
+                return unpaidStatus ? [] : [{ date: e.date, amount: safeMoney(e.amount), akun: akunDariMetode(e.method, 'tunai') }];
             };
             const getWagePaidEvents = (r) => {
                 const pays = safeArray(r.payments).filter(p => safeMoney(p.amount) > 0);
-                if (pays.length > 0) return pays.map(p => ({ date: p.date || r.date, amount: safeMoney(p.amount) }));
+                if (pays.length > 0) return pays.map(p => ({ date: p.date || r.date, amount: safeMoney(p.amount), akun: akunKasBayar(p, 'bca') }));
                 const isLegacy = !Array.isArray(r.payments);
-                return (isLegacy || r.paymentStatus === 'lunas') ? [{ date: r.date, amount: r.netSalary }] : [];
+                return (isLegacy || r.paymentStatus === 'lunas') ? [{ date: r.date, amount: r.netSalary, akun: 'bca' }] : [];
             };
             // ===== Laba Rugi: AKRUAL (bawaan, seperti Accurate/Kledo) atau BASIS KAS =====
             // Akrual: pendapatan di tanggal invoice; bahan di tanggal nota (nilai penuh, sisa = hutang vendor); biaya di tanggal biaya;
@@ -20908,23 +20935,33 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 ...allUnifiedNotes.flatMap(note => {
                     const base = { ref: note.id || '-', sumber: 'Pembelian Bahan', ket: note.vendor || '-' };
                     const pays = safeArray(note.payments).filter(p => (parseFloat(p.amount) || 0) > 0);
-                    if (pays.length > 0) return pays.map(p => ({ ...base, date: p.date || note.date || '-', nominal: parseFloat(p.amount) || 0 }));
+                    if (pays.length > 0) return pays.map(p => ({ ...base, date: p.date || note.date || '-', nominal: parseFloat(p.amount) || 0, akun: akunKasBayar(p, 'bca') }));
                     const paid = notePaid(note);
-                    return paid > 0 ? [{ ...base, date: note.date || '-', nominal: paid }] : [];
+                    return paid > 0 ? [{ ...base, date: note.date || '-', nominal: paid, akun: akunDariMetode(note.method, 'bca') }] : [];
                 }),
-                ...allWageRows.filter(r => !pakaiFilterKaryawan || passEmpFilters(r)).flatMap(r => getWagePaidEvents(r).map(ev => ({ date: ev.date || '-', ref: r.id || '-', sumber: 'Gaji', ket: r.empName, nominal: ev.amount }))),
-                ...allCashAdvanceRows.filter(r => !r.bukanKasKeluar && (!pakaiFilterKaryawan || passEmpFilters(r))).map(r => ({ date: r.date || '-', ref: r.id || '-', sumber: 'Kasbon', ket: r.empName, nominal: r.amount })),
-                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Keluar').flatMap(e => getExpensePaidEvents(e).map(ev => ({ date: ev.date || '-', ref: e.id || '-', sumber: 'Biaya Operasional', ket: getExpenseLabel(e), nominal: ev.amount }))),
-                ...safeArray(bagiHasilPromosi).filter(isVisibleRecord).flatMap(b => safeArray(b.payments).map(p => ({ date: p.date || b.tanggal || '-', ref: b.id || '-', sumber: 'Bagi Hasil Promosi', ket: b.nama || '-', nominal: safeMoney(p.amount) }))),
+                ...allWageRows.filter(r => !pakaiFilterKaryawan || passEmpFilters(r)).flatMap(r => getWagePaidEvents(r).map(ev => ({ date: ev.date || '-', ref: r.id || '-', sumber: 'Gaji', ket: r.empName, nominal: ev.amount, akun: ev.akun }))),
+                ...allCashAdvanceRows.filter(r => !r.bukanKasKeluar && (!pakaiFilterKaryawan || passEmpFilters(r))).map(r => ({ date: r.date || '-', ref: r.id || '-', sumber: 'Kasbon', ket: r.empName, nominal: r.amount, akun: r.akun })),
+                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Keluar').flatMap(e => getExpensePaidEvents(e).map(ev => ({ date: ev.date || '-', ref: e.id || '-', sumber: 'Biaya Operasional', ket: getExpenseLabel(e), nominal: ev.amount, akun: ev.akun }))),
+                ...safeArray(bagiHasilPromosi).filter(isVisibleRecord).flatMap(b => safeArray(b.payments).map(p => ({ date: p.date || b.tanggal || '-', ref: b.id || '-', sumber: 'Bagi Hasil Promosi', ket: b.nama || '-', nominal: safeMoney(p.amount), akun: akunKasBayar(p, 'bca') }))),
                 // Gaji driver (SIJEK): per tanggal bayar; rekap lama = lunas pada tanggal rekap
-                ...allDriverRekap.filter(() => !pakaiFilterKaryawan || filterDriverAktif).flatMap(r => drvRekapKasKeluar(r).map(ev => ({ date: ev.date || '-', ref: r.id || '-', sumber: 'Gaji Driver', ket: `${r.driverName || '-'}${ev.note ? ' · ' + ev.note : ''}`, nominal: ev.amount }))),
+                ...allDriverRekap.filter(() => !pakaiFilterKaryawan || filterDriverAktif).flatMap(r => drvRekapKasKeluar(r).map(ev => ({ date: ev.date || '-', ref: r.id || '-', sumber: 'Gaji Driver', ket: `${r.driverName || '-'}${ev.note ? ' · ' + ev.note : ''}`, nominal: ev.amount, akun: ev.akun || 'tunai' }))),
                 // Kasbon driver: kas keluar saat kasbon diberikan (potongan saat gajian tidak dicatat lagi)
-                ...allDriverKasbon.filter(() => !pakaiFilterKaryawan || filterDriverAktif).map(k => ({ date: k.tanggal || '-', ref: k.id || '-', sumber: 'Kasbon Driver', ket: `${k.driverName || '-'}${k.keterangan ? ' · ' + k.keterangan : ''}`, nominal: safeMoney(k.jumlah) }))
+                ...allDriverKasbon.filter(() => !pakaiFilterKaryawan || filterDriverAktif).map(k => ({ date: k.tanggal || '-', ref: k.id || '-', sumber: 'Kasbon Driver', ket: `${k.driverName || '-'}${k.keterangan ? ' · ' + k.keterangan : ''}`, nominal: safeMoney(k.jumlah), akun: akunKasBayar(k, 'bca') }))
             ];
-            const cashOutRows = gabungBarisSensitif(kasKeluarBaris(true).filter(r => r.nominal > 0 && isInPeriod(r.date) && (!normalizedSearch || [r.date, r.ref, r.sumber, r.ket].join(' ').toLowerCase().includes(normalizedSearch)))
+            const cashOutRowsSemua = gabungBarisSensitif(kasKeluarBaris(true).filter(r => r.nominal > 0 && isInPeriod(r.date) && (!normalizedSearch || [r.date, r.ref, r.sumber, r.ket].join(' ').toLowerCase().includes(normalizedSearch)))
              .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0)));
+            // Filter akun: baris akun itu + pindah dana masuk/keluar akun itu (pada "Semua", pindah dana tidak ditampilkan karena saling meniadakan)
+            const pindahPeriode = pindahDanaBaris.filter(r => isInPeriod(r.date) && (!normalizedSearch || [r.date, r.ref, 'pindah dana', r.ket].join(' ').toLowerCase().includes(normalizedSearch)));
+            const urutTgl = (a, b) => new Date(a.date || 0) - new Date(b.date || 0);
+            const cashInRows = akunKasFilter
+                ? [...cashInRowsSemua.filter(r => r.akun === akunKasFilter), ...pindahPeriode.filter(r => r.ke === akunKasFilter).map(r => ({ date: r.date, ref: r.ref, sumber: 'Pindah dana', ket: `${r.ket} (dari ${AKUN_KAS_NAMA[r.dari]})`, nominal: r.nominal, akun: r.ke, pindah: true }))].sort(urutTgl)
+                : cashInRowsSemua;
+            const cashOutRows = akunKasFilter
+                ? [...cashOutRowsSemua.filter(r => r.akun === akunKasFilter), ...pindahPeriode.filter(r => r.dari === akunKasFilter).map(r => ({ date: r.date, ref: r.ref, sumber: 'Pindah dana', ket: `${r.ket} (ke ${AKUN_KAS_NAMA[r.ke]})`, nominal: r.nominal, akun: r.dari, pindah: true }))].sort(urutTgl)
+                : cashOutRowsSemua;
+            const totalCashIn = cashInRows.reduce((s, r) => s + r.nominal, 0);
             // Buku Kas: tabel dibagi per halaman (25 baris); TOTAL tetap dari semua baris pada periode/pencarian
-            const cashResetKey = `${period}|${searchTerm}|${employeeFilter}|${divisionFilter}|${cashAdvanceStatusFilter}`;
+            const cashResetKey = `${period}|${searchTerm}|${employeeFilter}|${divisionFilter}|${cashAdvanceStatusFilter}|${akunKasFilter}`;
             const { page: cashInPage, setPage: setCashInPage, totalPages: cashInTotalPages, paged: pagedCashInRows, total: cashInTotal } = usePagination(cashInRows, 25, cashResetKey);
             const { page: cashOutPage, setPage: setCashOutPage, totalPages: cashOutTotalPages, paged: pagedCashOutRows, total: cashOutTotal } = usePagination(cashOutRows, 25, cashResetKey);
             const totalBebanKas = cashOutRows.reduce((s, r) => s + r.nominal, 0);
@@ -20934,17 +20971,31 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             // Saldo kas awal (uang kas sebelum aplikasi dipakai) diisi sekali: { tanggal, nominal } = saldo pada awal tanggal itu.
             // Tanggal tidak valid dianggap paling awal agar tetap terhitung (sama seperti Buku Kas "Semua tahun")
             const tglKas = (d) => { const v = String(d || ''); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v; const t = new Date(v); return isNaN(t.getTime()) ? '0000-00-00' : toLocalDateStr(t); };
+            // Saldo kas awal: { tanggal, nominal, tunai?, bca? } — nominal = tunai + bca (perangkat lama tetap membaca nominal).
+            // Data lama tanpa pembagian: seluruh nominal dianggap di Bank BCA sampai diubah.
             const saldoAwalSet = templates?.saldoKasAwal && /^\d{4}-\d{2}-\d{2}$/.test(String(templates.saldoKasAwal.tanggal || ''))
-                ? { tanggal: templates.saldoKasAwal.tanggal, nominal: Number(templates.saldoKasAwal.nominal) || 0 } : null;
+                ? (() => {
+                    const sa = templates.saldoKasAwal, nominal = Number(sa.nominal) || 0;
+                    const dibagi = sa.tunai != null || sa.bca != null;
+                    const tunai = dibagi ? (Number(sa.tunai) || 0) : 0;
+                    const bca = dibagi ? (Number(sa.bca) || 0) : nominal;
+                    return { tanggal: sa.tanggal, nominal: dibagi ? tunai + bca : nominal, tunai, bca, dibagi };
+                })() : null;
             const kasSemua = [
-                ...allInvoiceCashEvents.map(e => ({ t: tglKas(e.date), v: e.amount })),
-                ...(clients || []).filter(isVisibleRecord).flatMap(c => safeArray(c.clientDpPayments).filter(isVisibleRecord).map(dp => ({ t: tglKas(dp.date), v: safeMoney(dp.amount) }))),
-                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Masuk').map(e => ({ t: tglKas(e.date), v: safeMoney(e.amount) })),
-                ...kasKeluarBaris(false).filter(r => r.nominal > 0).map(r => ({ t: tglKas(r.date), v: -r.nominal })),
+                ...allInvoiceCashEvents.map(e => ({ t: tglKas(e.date), v: e.amount, a: e.akun })),
+                ...(clients || []).filter(isVisibleRecord).flatMap(c => safeArray(c.clientDpPayments).filter(isVisibleRecord).map(dp => ({ t: tglKas(dp.date), v: safeMoney(dp.amount), a: akunDariMetode(dp.method, 'bca') }))),
+                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Masuk').map(e => ({ t: tglKas(e.date), v: safeMoney(e.amount), a: akunDariMetode(e.method, 'tunai') })),
+                ...kasKeluarBaris(false).filter(r => r.nominal > 0).map(r => ({ t: tglKas(r.date), v: -r.nominal, a: r.akun || 'bca' })),
             ].filter(r => r.v);
+            // Pindah dana antar akun (total tetap): dipakai hanya untuk saldo per akun
+            const kasPindah = pindahDanaBaris.flatMap(r => [{ t: tglKas(r.date), v: -r.nominal, a: r.dari }, { t: tglKas(r.date), v: r.nominal, a: r.ke }]);
             const kasDari = saldoAwalSet ? saldoAwalSet.tanggal : '';
             // Saldo pada awal tanggal D (sebelum transaksi tanggal D)
             const saldoSebelum = (D) => (saldoAwalSet ? saldoAwalSet.nominal : 0) + kasSemua.reduce((sum, r) => r.t >= kasDari && r.t < D ? sum + r.v : sum, 0);
+            const AKUN_KAS_URUT = ['tunai', 'bca', 'dana'];
+            const saldoAkunSebelum = (D, a) => (saldoAwalSet ? (a === 'tunai' ? saldoAwalSet.tunai : a === 'bca' ? saldoAwalSet.bca : 0) : 0)
+                + kasSemua.reduce((sum, r) => r.a === a && r.t >= kasDari && r.t < D ? sum + r.v : sum, 0)
+                + kasPindah.reduce((sum, r) => r.a === a && r.t >= kasDari && r.t < D ? sum + r.v : sum, 0);
             const saldoKas = (() => {
                 let mulai = '', akhir = '9999-12-31';
                 if (period.length === 4) { mulai = `${period}-01-01`; akhir = `${Number(period) + 1}-01-01`; }
@@ -20956,18 +21007,28 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const keluar = dalam.reduce((x, r) => r.v < 0 ? x - r.v : x, 0);
                 const awal = dari ? saldoSebelum(dari) : (saldoAwalSet ? saldoAwalSet.nominal : 0);
                 const tglAkhir = akhir === '9999-12-31' ? '' : (() => { const t = new Date(`${akhir}T00:00:00`); t.setDate(t.getDate() - 1); return toLocalDateStr(t); })();
-                return { awal, masuk, keluar, akhir: awal + masuk - keluar, tglAwal: dari, tglAkhir, mulaiSetelahPeriode: !!(kasDari && (!mulai || kasDari > mulai)) };
+                // Per akun: Kas Tunai / Bank BCA / Dana Op. (pindah dana ikut dihitung; totalnya 0)
+                const perAkun = AKUN_KAS_URUT.map(a => {
+                    const aw = saldoAkunSebelum(dari || '0000-00-00', a);
+                    const masukA = dalam.reduce((x, r) => r.a === a && r.v > 0 ? x + r.v : x, 0);
+                    const keluarA = dalam.reduce((x, r) => r.a === a && r.v < 0 ? x - r.v : x, 0);
+                    const pindahA = kasPindah.reduce((x, r) => r.a === a && r.t >= dari && r.t < akhir ? x + r.v : x, 0);
+                    return { akun: a, awal: aw, masuk: masukA, keluar: keluarA, pindah: pindahA, akhir: aw + masukA - keluarA + pindahA };
+                });
+                return { awal, masuk, keluar, akhir: awal + masuk - keluar, tglAwal: dari, tglAkhir, mulaiSetelahPeriode: !!(kasDari && (!mulai || kasDari > mulai)), perAkun };
             })();
             const besok = (() => { const t = new Date(); t.setDate(t.getDate() + 1); return toLocalDateStr(t); })();
             const kasHariIni = saldoSebelum(besok);
+            const kasHariIniPerAkun = AKUN_KAS_URUT.map(a => ({ akun: a, saldo: saldoAkunSebelum(besok, a) }));
             const fmtTglKas = (t) => formatDate(`${t}T00:00:00`);
             const filterKasAktif = !!normalizedSearch || employeeFilter !== 'Semua' || divisionFilter !== 'Semua';
             const simpanSaldoAwal = () => {
                 const tanggal = String(saldoForm?.tanggal || '');
-                const nominal = Number(String(saldoForm?.nominal ?? '').replace(/\D/g, ''));
+                const angka = (v) => String(v ?? '').replace(/\D/g, '');
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) { showToast('Isi tanggal saldo kas awal.', 'error'); return; }
-                if (!String(saldoForm?.nominal ?? '').replace(/\D/g, '')) { showToast('Isi nominal saldo kas awal (boleh 0).', 'error'); return; }
-                setTemplates(prev => ({ ...(prev || {}), saldoKasAwal: { tanggal, nominal } }));
+                if (!angka(saldoForm?.tunai) && !angka(saldoForm?.bca)) { showToast('Isi saldo Kas Tunai dan/atau Bank BCA (boleh 0).', 'error'); return; }
+                const tunai = Number(angka(saldoForm?.tunai)) || 0, bca = Number(angka(saldoForm?.bca)) || 0;
+                setTemplates(prev => ({ ...(prev || {}), saldoKasAwal: { tanggal, nominal: tunai + bca, tunai, bca } }));
                 setSaldoForm(null);
                 showToast('Saldo kas awal disimpan.');
             };
@@ -21384,7 +21445,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const kaskeluarRows = cashOutRows;
                 const totalKasMasuk = kasmasukRows.reduce((s, r) => s + r.nominal, 0);
                 const totalKasKeluar = kaskeluarRows.reduce((s, r) => s + r.nominal, 0);
-                const renderRows = (rows) => rows.map(r => `<tr><td>${r.date}</td><td>${r.ref}</td><td>${r.sumber}</td><td>${r.ket}</td><td class="text-right">${formatRupiah(r.nominal)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-center" style="color:#999;font-style:italic;">Tidak ada data.</td></tr>';
+                const renderRows = (rows) => rows.map(r => `<tr><td>${escapeHtmlText(r.date)}</td><td>${escapeHtmlText(r.ref)}</td><td>${escapeHtmlText(r.sumber)}</td><td>${escapeHtmlText(AKUN_KAS_NAMA[r.akun] || '-')}</td><td>${escapeHtmlText(r.ket)}</td><td class="text-right">${formatRupiah(r.nominal)}</td></tr>`).join('') || '<tr><td colspan="6" class="text-center" style="color:#999;font-style:italic;">Tidak ada data.</td></tr>';
                 const cbContent = `
                     <!DOCTYPE html>
                     <html>
@@ -21421,24 +21482,29 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 <tr><td>− Kas keluar</td><td class="text-right">${formatRupiah(saldoKas.keluar)}</td></tr>
                                 <tr class="total-row"><td>Saldo akhir (${saldoKas.tglAkhir ? `per ${fmtTglKas(saldoKas.tglAkhir)}` : 'seluruh data'})</td><td class="text-right">${formatRupiah(saldoKas.akhir)}</td></tr>
                             </tbody>
+                        </table>
+                        <table>
+                            <thead><tr><th>Akun</th><th class="text-right">Awal</th><th class="text-right">Masuk</th><th class="text-right">Keluar</th><th class="text-right">Pindah dana</th><th class="text-right">Akhir</th></tr></thead>
+                            <tbody>${safeArray(saldoKas.perAkun).map(x => `<tr><td>${x.akun === 'dana' ? 'Dana Op. (di karyawan)' : AKUN_KAS_NAMA[x.akun]}</td><td class="text-right">${formatRupiah(x.awal)}</td><td class="text-right">${formatRupiah(x.masuk)}</td><td class="text-right">${formatRupiah(x.keluar)}</td><td class="text-right">${x.pindah ? (x.pindah > 0 ? '+' : '−') + formatRupiah(Math.abs(x.pindah)) : '–'}</td><td class="text-right"><b>${formatRupiah(x.akhir)}</b></td></tr>`).join('')}</tbody>
                         </table>`}
+                        ${akunKasFilter ? `<p class="periode">Tabel di bawah hanya akun <b>${AKUN_KAS_NAMA[akunKasFilter]}</b> (termasuk pindah dana).</p>` : ''}
                         <h3>KAS MASUK</h3>
                         <table>
-                            <thead><tr><th>Tanggal</th><th>Referensi</th><th>Sumber</th><th>Keterangan</th><th class="text-right">Nominal (Rp)</th></tr></thead>
+                            <thead><tr><th>Tanggal</th><th>Referensi</th><th>Sumber</th><th>Akun</th><th>Keterangan</th><th class="text-right">Nominal (Rp)</th></tr></thead>
                             <tbody>
                                 ${renderRows(kasmasukRows)}
-                                <tr class="total-row"><td colspan="4">TOTAL KAS MASUK</td><td class="text-right">${formatRupiah(totalKasMasuk)}</td></tr>
+                                <tr class="total-row"><td colspan="5">TOTAL KAS MASUK</td><td class="text-right">${formatRupiah(totalKasMasuk)}</td></tr>
                             </tbody>
                         </table>
                         <h3>KAS KELUAR</h3>
                         <table>
-                            <thead><tr><th>Tanggal</th><th>Referensi</th><th>Sumber</th><th>Keterangan</th><th class="text-right">Nominal (Rp)</th></tr></thead>
+                            <thead><tr><th>Tanggal</th><th>Referensi</th><th>Sumber</th><th>Akun</th><th>Keterangan</th><th class="text-right">Nominal (Rp)</th></tr></thead>
                             <tbody>
                                 ${renderRows(kaskeluarRows)}
-                                <tr class="total-row"><td colspan="4">TOTAL KAS KELUAR</td><td class="text-right">${formatRupiah(totalKasKeluar)}</td></tr>
-                                ${unpaidExpenseTotal > 0 ? `<tr><td colspan="4" style="color:#92400e;font-style:italic;">Catatan: biaya belum dibayar (tidak masuk kas)</td><td class="text-right" style="color:#92400e;">${formatRupiah(unpaidExpenseTotal)}</td></tr>` : ''}
-                                ${unpaidWageTotal > 0 ? `<tr><td colspan="4" style="color:#92400e;font-style:italic;">Catatan: gaji belum dibayar (tidak masuk kas)</td><td class="text-right" style="color:#92400e;">${formatRupiah(unpaidWageTotal)}</td></tr>` : ''}
-                                ${unpaidDriverWageTotal > 0 ? `<tr><td colspan="4" style="color:#92400e;font-style:italic;">Catatan: gaji driver belum dibayar (tidak masuk kas)</td><td class="text-right" style="color:#92400e;">${formatRupiah(unpaidDriverWageTotal)}</td></tr>` : ''}
+                                <tr class="total-row"><td colspan="5">TOTAL KAS KELUAR</td><td class="text-right">${formatRupiah(totalKasKeluar)}</td></tr>
+                                ${unpaidExpenseTotal > 0 ? `<tr><td colspan="5" style="color:#92400e;font-style:italic;">Catatan: biaya belum dibayar (tidak masuk kas)</td><td class="text-right" style="color:#92400e;">${formatRupiah(unpaidExpenseTotal)}</td></tr>` : ''}
+                                ${unpaidWageTotal > 0 ? `<tr><td colspan="5" style="color:#92400e;font-style:italic;">Catatan: gaji belum dibayar (tidak masuk kas)</td><td class="text-right" style="color:#92400e;">${formatRupiah(unpaidWageTotal)}</td></tr>` : ''}
+                                ${unpaidDriverWageTotal > 0 ? `<tr><td colspan="5" style="color:#92400e;font-style:italic;">Catatan: gaji driver belum dibayar (tidak masuk kas)</td><td class="text-right" style="color:#92400e;">${formatRupiah(unpaidDriverWageTotal)}</td></tr>` : ''}
                             </tbody>
                         </table>
                         <div class="footer">Dicetak pada: ${printedDate}</div>
@@ -21675,6 +21741,12 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                             <span className="text-gray-700">Kas (Buku Kas)</span>
                                             <span className={`font-black ${kasHariIni < 0 ? 'text-red-600' : 'text-blue-700'}`}>{formatRupiah(kasHariIni)}</span>
                                         </div>
+                                        {kasHariIniPerAkun.map(x => (
+                                            <div key={x.akun} className="flex justify-between pl-3 text-sm" data-keu-kas-akun={x.akun}>
+                                                <span className="text-gray-600">{AKUN_KAS_IKON[x.akun]} {x.akun === 'dana' ? 'Dana Op. di karyawan' : AKUN_KAS_NAMA[x.akun]}</span>
+                                                <span className={`font-bold ${x.saldo < 0 ? 'text-red-600' : 'text-gray-800'}`}>{formatRupiah(x.saldo)}</span>
+                                            </div>
+                                        ))}
                                         <p className="text-xs text-blue-600 italic">{saldoAwalSet ? `Saldo kas awal ${formatRupiah(saldoAwalSet.nominal)} per ${fmtTglKas(saldoAwalSet.tanggal)} + kas masuk − kas keluar sampai hari ini.` : 'Saldo kas awal belum diisi (dianggap Rp 0) — isi di tab Buku Kas.'}</p>
                                     </div>
                                 </div>
@@ -21845,6 +21917,30 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                         </div>
                                     </div>
                                 )}
+                                {!saldoKas.belumAda && saldoKas.perAkun && (
+                                    <div className="mt-4" data-keu-saldo-akun-tabel>
+                                        <div className="text-xs font-bold text-gray-600 mb-1.5">Per akun</div>
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-xs sm:text-sm border-collapse" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                                <thead><tr className="text-gray-500 border-b border-gray-200"><th className="text-left py-1.5 pr-2 font-semibold">Akun</th><th className="text-right py-1.5 px-2 font-semibold">Awal</th><th className="text-right py-1.5 px-2 font-semibold">Masuk</th><th className="text-right py-1.5 px-2 font-semibold">Keluar</th><th className="text-right py-1.5 px-2 font-semibold">Pindah dana</th><th className="text-right py-1.5 pl-2 font-semibold">Akhir</th></tr></thead>
+                                                <tbody>
+                                                    {saldoKas.perAkun.map(x => (
+                                                        <tr key={x.akun} className="border-b border-gray-100" data-keu-saldo-akun={x.akun}>
+                                                            <td className="py-1.5 pr-2 font-bold text-gray-800 whitespace-nowrap">{AKUN_KAS_IKON[x.akun]} {x.akun === 'dana' ? 'Dana Op. (di karyawan)' : AKUN_KAS_NAMA[x.akun]}</td>
+                                                            <td className="py-1.5 px-2 text-right">{formatRupiah(x.awal)}</td>
+                                                            <td className="py-1.5 px-2 text-right text-green-700">{formatRupiah(x.masuk)}</td>
+                                                            <td className="py-1.5 px-2 text-right text-red-700">{formatRupiah(x.keluar)}</td>
+                                                            <td className="py-1.5 px-2 text-right text-gray-600">{x.pindah ? `${x.pindah > 0 ? '+' : '−'}${formatRupiah(Math.abs(x.pindah))}` : '–'}</td>
+                                                            <td className={`py-1.5 pl-2 text-right font-black ${x.akhir < 0 ? 'text-red-700' : 'text-gray-900'}`} data-keu-saldo-akun-akhir={Math.round(x.akhir)}>{formatRupiah(x.akhir)}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <p className="text-[11px] text-gray-500 mt-1.5">Pindah dana = transfer dana operasional ke karyawan &amp; pengembalian sisanya (hanya pindah tempat, total tidak berubah).{saldoKas.perAkun.some(x => x.akun === 'dana' && x.akhir < 0) ? ' Dana Op. minus = uang pribadi karyawan (talangan) yang belum diganti.' : ''}</p>
+                                        {saldoAwalSet && !saldoAwalSet.dibagi && <p className="text-[11px] text-amber-700 mt-1" data-keu-saldo-belum-dibagi>Saldo kas awal belum dibagi Tunai / BCA — sementara seluruhnya dianggap di Bank BCA. Tekan <b>Ubah</b> untuk membaginya.</p>}
+                                    </div>
+                                )}
                                 <div className="mt-3 space-y-1 text-xs text-gray-500">
                                     {!saldoKas.belumAda && saldoKas.akhir < 0 && <p className="text-red-600" data-keu-saldo-minus>Saldo minus: kemungkinan saldo kas awal belum diisi atau ada kas masuk yang belum dicatat.</p>}
                                     {saldoKas.mulaiSetelahPeriode && <p data-keu-saldo-mulai>Saldo kas awal tercatat per {fmtTglKas(kasDari)}, jadi periode ini dihitung mulai tanggal itu.</p>}
@@ -21858,10 +21954,14 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                             <label className="text-xs font-bold text-gray-600">Per tanggal
                                                 <input type="date" className="mt-1 w-full border border-gray-300 rounded-lg p-2 text-sm font-normal" value={saldoForm.tanggal} onChange={e => setSaldoForm(f => ({ ...f, tanggal: e.target.value }))} data-keu-saldo-tgl />
                                             </label>
-                                            <label className="text-xs font-bold text-gray-600">Nominal (Rp)
-                                                <input type="text" inputMode="numeric" className="mt-1 w-full border border-gray-300 rounded-lg p-2 text-sm font-normal" placeholder="0" value={saldoForm.nominal === '' ? '' : Number(String(saldoForm.nominal).replace(/\D/g, '') || 0).toLocaleString('id-ID')} onChange={e => setSaldoForm(f => ({ ...f, nominal: e.target.value.replace(/\D/g, '') }))} data-keu-saldo-nominal />
-                                            </label>
+                                            <div className="hidden sm:block"></div>
+                                            {[['tunai', '💵 Kas Tunai (Rp)', 'hitung uang di laci'], ['bca', '🏦 Bank BCA (Rp)', 'lihat saldo rekening / mutasi']].map(([k, l, ket]) => (
+                                                <label key={k} className="text-xs font-bold text-gray-600">{l} <span className="font-normal text-gray-400">· {ket}</span>
+                                                    <input type="text" inputMode="numeric" className="mt-1 w-full border border-gray-300 rounded-lg p-2 text-sm font-normal" placeholder="0" value={String(saldoForm[k] ?? '') === '' ? '' : Number(String(saldoForm[k]).replace(/\D/g, '') || 0).toLocaleString('id-ID')} onChange={e => setSaldoForm(f => ({ ...f, [k]: e.target.value.replace(/\D/g, '') }))} {...{ [`data-keu-saldo-${k}`]: '' }} />
+                                                </label>
+                                            ))}
                                         </div>
+                                        <p className="text-xs text-gray-500 mt-2">Total saldo kas awal: <b>{formatRupiah((Number(String(saldoForm.tunai ?? '').replace(/\D/g, '')) || 0) + (Number(String(saldoForm.bca ?? '').replace(/\D/g, '')) || 0))}</b></p>
                                         <div className="flex flex-wrap gap-2 mt-3">
                                             <button type="button" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold" onClick={simpanSaldoAwal} data-keu-saldo-simpan>Simpan</button>
                                             <button type="button" className="px-4 py-2 rounded-lg bg-white border border-gray-300 text-gray-700 text-sm font-bold" onClick={() => setSaldoForm(null)} data-keu-saldo-batal>Batal</button>
@@ -21871,12 +21971,19 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 ) : (
                                     <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                                         {saldoAwalSet
-                                            ? <span className="text-gray-600" data-keu-saldo-info>Saldo kas awal: <b>{formatRupiah(saldoAwalSet.nominal)}</b> per {fmtTglKas(saldoAwalSet.tanggal)}</span>
+                                            ? <span className="text-gray-600" data-keu-saldo-info>Saldo kas awal: <b>{formatRupiah(saldoAwalSet.nominal)}</b>{saldoAwalSet.dibagi ? ` (Tunai ${formatRupiah(saldoAwalSet.tunai)} · BCA ${formatRupiah(saldoAwalSet.bca)})` : ''} per {fmtTglKas(saldoAwalSet.tanggal)}</span>
                                             : <span className="text-amber-700" data-keu-saldo-info>Saldo kas awal belum diisi — dianggap Rp 0.</span>}
-                                        <button type="button" className="px-3 py-1.5 rounded-lg border border-indigo-200 text-indigo-700 font-bold bg-white" onClick={() => setSaldoForm(saldoAwalSet ? { tanggal: saldoAwalSet.tanggal, nominal: String(saldoAwalSet.nominal) } : { tanggal: '', nominal: '' })} data-keu-saldo-ubah>{saldoAwalSet ? 'Ubah' : 'Isi saldo kas awal'}</button>
+                                        <button type="button" className="px-3 py-1.5 rounded-lg border border-indigo-200 text-indigo-700 font-bold bg-white" onClick={() => setSaldoForm(saldoAwalSet ? { tanggal: saldoAwalSet.tanggal, tunai: String(saldoAwalSet.tunai), bca: String(saldoAwalSet.bca) } : { tanggal: '', tunai: '', bca: '' })} data-keu-saldo-ubah>{saldoAwalSet ? 'Ubah' : 'Isi saldo kas awal'}</button>
                                     </div>
                                 )}
                             </Card></div>
+                            <div className="flex flex-wrap items-center gap-2" data-keu-akun-filter>
+                                <span className="text-xs font-bold text-gray-600">Tampilkan akun:</span>
+                                {[['', 'Semua'], ['tunai', '💵 Kas Tunai'], ['bca', '🏦 Bank BCA'], ['dana', '💼 Dana Op.']].map(([v, l]) => (
+                                    <button key={v || 'semua'} type="button" data-keu-akun-pilih={v || 'semua'} aria-pressed={akunKasFilter === v} onClick={() => setAkunKasFilter(v)} className={`px-3 py-1.5 rounded-full text-xs font-bold border ${akunKasFilter === v ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-300'}`}>{l}</button>
+                                ))}
+                                {akunKasFilter && <span className="text-[11px] text-gray-500 w-full">Menampilkan transaksi {AKUN_KAS_NAMA[akunKasFilter]} saja, termasuk pindah dana masuk/keluar akun ini.</span>}
+                            </div>
                             <Card>
                                 <h3 className="text-lg font-bold text-gray-800 mb-4">Buku Kas Masuk</h3>
                                 <div className="overflow-x-auto hidden md:block">
@@ -21886,25 +21993,27 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                 <th className="p-3">Tanggal</th>
                                                 <th className="p-3">Referensi</th>
                                                 <th className="p-3">Sumber</th>
+                                                <th className="p-3">Akun</th>
                                                 <th className="p-3">Keterangan</th>
                                                 <th className="p-3 text-right">Nominal</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {pagedCashInRows.map((r, i) => (
-                                                <tr key={i} className="border-b border-gray-100 hover:bg-gray-50">
+                                                <tr key={i} className="border-b border-gray-100 hover:bg-gray-50" data-keu-kas-baris={r.akun || ''}>
                                                     <td className="p-3">{r.date}</td>
                                                     <td className="p-3 font-mono text-xs">{r.ref}</td>
-                                                    <td className="p-3"><span className="px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-800">{r.sumber}</span></td>
+                                                    <td className="p-3"><span className={`px-2 py-0.5 rounded-full text-xs font-bold ${r.pindah ? 'bg-gray-100 text-gray-700' : 'bg-green-100 text-green-800'}`}>{r.sumber}</span></td>
+                                                    <td className="p-3 whitespace-nowrap text-xs font-bold text-gray-700">{AKUN_KAS_IKON[r.akun] || ''} {AKUN_KAS_NAMA[r.akun] || '-'}</td>
                                                     <td className="p-3">{r.ket}</td>
                                                     <td className="p-3 text-right font-black text-green-700">{formatRupiah(r.nominal)}</td>
                                                 </tr>
                                             ))}
                                             {cashInRows.length === 0 && (
-                                                <tr><td colSpan="5" className="p-6 text-center text-gray-500 italic">Belum ada data kas masuk pada periode ini.</td></tr>
+                                                <tr><td colSpan="6" className="p-6 text-center text-gray-500 italic">Belum ada data kas masuk pada periode ini.</td></tr>
                                             )}
                                             <tr className="bg-green-50 font-black border-t-2 border-green-400">
-                                                <td colSpan="4" className="p-3 text-green-800">TOTAL KAS MASUK</td>
+                                                <td colSpan="5" className="p-3 text-green-800">TOTAL KAS MASUK{akunKasFilter ? ` — ${AKUN_KAS_NAMA[akunKasFilter]}` : ''}</td>
                                                 <td className="p-3 text-right text-green-800">{formatRupiah(totalCashIn)}</td>
                                             </tr>
                                         </tbody>
@@ -21916,7 +22025,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                             <div className="flex-1 min-w-0">
                                                 <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                                                     <span className="font-mono text-xs text-gray-500">{r.ref}</span>
-                                                    <span className="px-1.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-800">{r.sumber}</span>
+                                                    <span className={`px-1.5 py-0.5 rounded-full text-xs font-bold ${r.pindah ? 'bg-gray-100 text-gray-700' : 'bg-green-100 text-green-800'}`}>{r.sumber}</span>
+                                                    <span className="text-[11px] font-bold text-gray-600 whitespace-nowrap">{AKUN_KAS_IKON[r.akun] || ''} {AKUN_KAS_NAMA[r.akun] || ''}</span>
                                                 </div>
                                                 <div className="text-sm text-gray-700 truncate">{r.ket}</div>
                                                 <div className="text-xs text-gray-400 mt-0.5">{r.date}</div>
@@ -21943,25 +22053,27 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                 <th className="p-3">Tanggal</th>
                                                 <th className="p-3">Referensi</th>
                                                 <th className="p-3">Sumber</th>
+                                                <th className="p-3">Akun</th>
                                                 <th className="p-3">Keterangan</th>
                                                 <th className="p-3 text-right">Nominal</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {pagedCashOutRows.map((r, i) => (
-                                                <tr key={i} className="border-b border-gray-100 hover:bg-gray-50">
+                                                <tr key={i} className="border-b border-gray-100 hover:bg-gray-50" data-keu-kas-baris={r.akun || ''}>
                                                     <td className="p-3">{r.date}</td>
                                                     <td className="p-3 font-mono text-xs">{r.ref}</td>
-                                                    <td className="p-3"><span className="px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">{r.sumber}</span></td>
+                                                    <td className="p-3"><span className={`px-2 py-0.5 rounded-full text-xs font-bold ${r.pindah ? 'bg-gray-100 text-gray-700' : 'bg-red-100 text-red-800'}`}>{r.sumber}</span></td>
+                                                    <td className="p-3 whitespace-nowrap text-xs font-bold text-gray-700">{AKUN_KAS_IKON[r.akun] || ''} {AKUN_KAS_NAMA[r.akun] || '-'}</td>
                                                     <td className="p-3">{r.ket}</td>
                                                     <td className="p-3 text-right font-black text-red-700">{formatRupiah(r.nominal)}</td>
                                                 </tr>
                                             ))}
                                             {cashOutRows.length === 0 && (
-                                                <tr><td colSpan="5" className="p-6 text-center text-gray-500 italic">Belum ada data kas keluar pada periode ini.</td></tr>
+                                                <tr><td colSpan="6" className="p-6 text-center text-gray-500 italic">Belum ada data kas keluar pada periode ini.</td></tr>
                                             )}
                                             <tr className="bg-red-50 font-black border-t-2 border-red-400">
-                                                <td colSpan="4" className="p-3 text-red-800">TOTAL KAS KELUAR</td>
+                                                <td colSpan="5" className="p-3 text-red-800">TOTAL KAS KELUAR{akunKasFilter ? ` — ${AKUN_KAS_NAMA[akunKasFilter]}` : ''}</td>
                                                 <td className="p-3 text-right text-red-800">{formatRupiah(totalBebanKas)}</td>
                                             </tr>
                                         </tbody>
@@ -21973,7 +22085,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                             <div className="flex-1 min-w-0">
                                                 <div className="flex items-center gap-2 mb-0.5 flex-wrap">
                                                     <span className="font-mono text-xs text-gray-500">{r.ref}</span>
-                                                    <span className="px-1.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800">{r.sumber}</span>
+                                                    <span className={`px-1.5 py-0.5 rounded-full text-xs font-bold ${r.pindah ? 'bg-gray-100 text-gray-700' : 'bg-red-100 text-red-800'}`}>{r.sumber}</span>
+                                                    <span className="text-[11px] font-bold text-gray-600 whitespace-nowrap">{AKUN_KAS_IKON[r.akun] || ''} {AKUN_KAS_NAMA[r.akun] || ''}</span>
                                                 </div>
                                                 <div className="text-sm text-gray-700 truncate">{r.ket}</div>
                                                 <div className="text-xs text-gray-400 mt-0.5">{r.date}</div>
@@ -23884,7 +23997,7 @@ ${getRekapShareLink(rekap)}
                 if (getRekapPaidTotal(rekap) === null) { showToast('Rekap lama ini tercatat lunas tanpa rincian pembayaran, jadi tidak bisa dibayar lagi.', 'error'); return; }
                 const net = rekap.netSalary != null ? safeMoney(rekap.netSalary) : Math.max(0, safeMoney(rekap.grossSalary ?? rekap.totalWage) - safeMoney(rekap.cashAdvanceDeduction));
                 if (amount > getRekapSisa(rekap) + 0.01) { showToast('Jumlah melebihi sisa yang harus dibayar.', 'error'); return; }
-                const newPayment = { id: genId('PAY-'), date: payFormDate || toLocalDateStr(), amount, method: payFormMethod || 'Transfer', note: payFormNote || '', operasionalKaryawanId: payFormOperasionalKaryawanId || '', createdAt: new Date().toISOString() };
+                const newPayment = { id: genId('PAY-'), date: payFormDate || toLocalDateStr(), amount, method: payFormMethod || 'Transfer', note: payFormNote || '', operasionalKaryawanId: payFormOperasionalKaryawanId || '', kasAkun: payFormOperasionalKaryawanId ? 'dana' : akunDariMetode(payFormMethod, 'bca'), createdAt: new Date().toISOString() };
                 setRekapKinerja(prev => (prev || []).map(r => {
                     if (String(r.id) !== String(rekapId)) return r;
                     const updatedPayments = [...(r.payments || []), newPayment];
@@ -24402,7 +24515,7 @@ ${getRekapShareLink(rekap)}
             // ===== Export Excel Rekap Kinerja (gaji Direksi & Marketing tidak ikut bila akun tidak boleh melihat) =====
             const xlRekapSemua = safeRekapForReport.filter(isVisibleRecord).filter(r => { const e = visibleEmployees.find(x => String(x.id) === String(r.empId)); return canViewSens || !(e && isSensitiveEmp(e)); })
                 .sort((a, b) => (b.dateProcessed || '').localeCompare(a.dateProcessed || '') || String(b.id).localeCompare(String(a.id)));
-            const xlSumberGaji = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : 'Kas Perusahaan';
+            const xlSumberGaji = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : AKUN_KAS_NAMA[akunKasBayar(p, 'bca')] || 'Bank BCA';
             const xlDibayarRekap = (r) => { const p = getRekapPaidTotal(r); return p === null ? getRekapNet(r) : p; };
             const xlStatusRekap = (r) => { const b = getRekapPayBadge(r); return getRekapPaidTotal(r) === null ? 'Sudah Dibayar (data lama)' : b; };
             const sheetsRekap = [
@@ -26258,7 +26371,7 @@ ${getRekapShareLink(rekap)}
                                                     <div className="font-black text-orange-700">{formatRupiah(sisaBayar)}</div>
                                                 </div>
                                             </div>
-                                            {payments.filter(p => safeMoney(p.amount) > 0).length > 0 && <div data-rk-sumber-ringkas className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500"><span className="font-bold">Dibayar dari:</span>{ringkasSumberBayar(payments, employees).map(s => <ChipSumberDana key={s.key} dana={s.dana} label={s.label} nilai={s.amount} />)}</div>}
+                                            {payments.filter(p => safeMoney(p.amount) > 0).length > 0 && <div data-rk-sumber-ringkas className="flex flex-wrap items-center gap-1.5 text-xs text-gray-500"><span className="font-bold">Dibayar dari:</span>{ringkasSumberBayar(payments, employees).map(s => <ChipSumberDana key={s.key} dana={s.dana} akun={s.akun} label={s.label} nilai={s.amount} />)}</div>}
                                             <div>
                                                 <div className="flex items-center justify-between mb-2">
                                                     <div className="text-xs font-bold text-gray-500 uppercase tracking-wide">Riwayat Pembayaran</div>
@@ -26278,7 +26391,7 @@ ${getRekapShareLink(rekap)}
                                                                     <tr key={pay.id} className={`border-b border-gray-100 ${idx % 2 === 1 ? 'bg-gray-50' : ''}`}>
                                                                         <td className="p-2.5 text-gray-700">{pay.date || '-'}</td>
                                                                         <td data-rk-bayar-sumber={pay.operasionalKaryawanId ? `dana:${pay.operasionalKaryawanId}` : 'kas'} className="p-2.5 text-gray-700">
-                                                                            <ChipSumberDana dana={!!pay.operasionalKaryawanId} label={pay.operasionalKaryawanId ? `Dana ${namaPemegangDana(pay.operasionalKaryawanId, employees)}` : 'Kas perusahaan'} />
+                                                                            <ChipSumberDana dana={!!pay.operasionalKaryawanId} akun={akunKasBayar(pay, 'bca')} label={pay.operasionalKaryawanId ? `Dana ${namaPemegangDana(pay.operasionalKaryawanId, employees)}` : AKUN_KAS_NAMA[akunKasBayar(pay, 'bca')]} />
                                                                             {pay.method && pay.method !== '-' && <div className="text-[11px] text-gray-400 mt-0.5">{pay.method}</div>}
                                                                         </td>
                                                                         <td className="p-2.5 text-right font-black text-green-700">{formatRupiah(safeMoney(pay.amount))}</td>
@@ -26301,49 +26414,20 @@ ${getRekapShareLink(rekap)}
                                                                 <input type="number" value={payFormAmount} onChange={e => setPayFormAmount(e.target.value)} placeholder={`Maks ${formatRupiah(sisaBayar)}`} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400" />
                                                             </div>
                                                             <div>
-                                                                <label className="text-xs text-gray-500 mb-1 block">Metode</label>
-                                                                <select value={payFormMethod} onChange={e => setPayFormMethod(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400">
-                                                                    <option>Transfer</option>
-                                                                    <option>Tunai</option>
-                                                                    <option>Dompet Digital</option>
-                                                                </select>
-                                                            </div>
-                                                        </div>
-                                                        <div className="grid grid-cols-2 gap-2">
-                                                            <div>
                                                                 <label className="text-xs text-gray-500 mb-1 block">Tanggal</label>
                                                                 <input type="date" value={payFormDate} onChange={e => setPayFormDate(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400" />
                                                             </div>
-                                                            <div>
-                                                                <label className="text-xs text-gray-500 mb-1 block">Catatan (opsional)</label>
-                                                                <input type="text" value={payFormNote} onChange={e => setPayFormNote(e.target.value)} placeholder="Misal: Bayar tahap 1" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400" />
-                                                            </div>
                                                         </div>
-                                                        {(() => {
-                                                            const empsWithDana = (employees || []).filter(isVisibleRecord).filter(emp => isAktifDana(emp.id, danaOperasional));
-                                                            if (empsWithDana.length === 0) return null;
-                                                            const rkEmpId = payFormOperasionalKaryawanId || '';
-                                                            const rkStats = rkEmpId ? getDanaSaldoKaryawan(rkEmpId, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi) : null;
-                                                            const rkHasPool = rkStats ? (rkStats.totalIn > 0 || rkStats.totalTalangan > 0) : false;
-                                                            return (
-                                                                <div>
-                                                                    <label className="text-xs text-gray-500 mb-1 block">Sumber Dana</label>
-                                                                    <select value={rkEmpId} onChange={e => setPayFormOperasionalKaryawanId(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400">
-                                                                        <option value="">Kas Perusahaan</option>
-                                                                        {empsWithDana.map(emp => {
-                                                                            const s = getDanaSaldoKaryawan(emp.id, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi);
-                                                                            const hasPool = s.totalIn > 0 || s.totalTalangan > 0;
-                                                                            return <option key={emp.id} value={emp.id}>{hasPool ? `Dana Pool — ${emp.name} (sisa ${formatRupiah(Math.max(0, s.saldo))})` : `Dana Sendiri — ${emp.name} (belum ada pool)`}</option>;
-                                                                        })}
-                                                                    </select>
-                                                                    {rkEmpId && !rkHasPool && (
-                                                                        <div className="mt-1.5 text-[10px] text-blue-700 font-bold bg-blue-50 border border-blue-200 rounded-lg px-2 py-1.5">
-                                                                            💼 Akan dicatat sebagai dana pribadi karyawan. Transfer dana untuk melunasi nanti.
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-                                                            );
-                                                        })()}
+                                                        <div>
+                                                            <label className="text-xs text-gray-500 mb-1 block">Dibayar dari</label>
+                                                            <PilihSumberDanaOps nilai={payFormOperasionalKaryawanId ? `dana:${payFormOperasionalKaryawanId}` : akunDariMetode(payFormMethod, 'bca')} onUbah={v => { const t = terapkanDibayarDari(v, payFormMethod, 'Tunai'); setPayFormMethod(t.method); setPayFormOperasionalKaryawanId(t.operasionalKaryawanId); }}
+                                                                jumlah={String(payFormAmount || '').replace(/[^0-9]/g, '')} kasOpsi={AKUN_KAS_OPSI} kelas="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400 bg-white" dataAttr="data-rk-bayar-dari"
+                                                                danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} />
+                                                        </div>
+                                                        <div>
+                                                            <label className="text-xs text-gray-500 mb-1 block">Catatan (opsional)</label>
+                                                            <input type="text" value={payFormNote} onChange={e => setPayFormNote(e.target.value)} placeholder="Misal: Bayar tahap 1" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-400" />
+                                                        </div>
                                                         <button onClick={() => handleAddPayment(rekap.id)} className="w-full py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-bold text-sm">+ Simpan Pembayaran</button>
                                                     </div>
                                                 </div>
@@ -29974,11 +30058,11 @@ ${getRekapShareLink(rekap)}
         const DRV_STATUS_BAYAR_LABEL = { belum: 'Belum dibayar', sebagian: 'Dibayar sebagian', lunas: 'Sudah dibayar' };
         // Uang yang benar-benar keluar (untuk Buku Kas): per tanggal bayar; rekap lama = lunas pada tanggal rekap
         const drvRekapKasKeluar = (r) => drvRekapLama(r)
-            ? (drvRekapNet(r) > 0 ? [{ date: r.tanggalRekap, amount: drvRekapNet(r), lama: true }] : [])
-            : drvRekapBayar(r).map(p => ({ date: p.date || r.tanggalRekap, amount: safeMoney(p.amount), method: p.method || '', note: p.note || '' }));
+            ? (drvRekapNet(r) > 0 ? [{ date: r.tanggalRekap, amount: drvRekapNet(r), lama: true, akun: 'tunai' }] : [])
+            : drvRekapBayar(r).map(p => ({ date: p.date || r.tanggalRekap, amount: safeMoney(p.amount), method: p.method || '', note: p.note || '', akun: akunKasBayar(p, 'tunai') }));
         // ===== Link "Bukti Penyerahan Dana Operasional" untuk karyawan (#dana=<token>) =====
         const DANA_KOLOM_SHARE = ['companyLogoMini', 'companyName', 'companySubtitle', 'companyContact', 'companyAddress', 'showSignatureOnPrint', 'signatureSize', 'printMode', 'logoSize'];
-        const caraDanaLabel = (d) => d && d.dari === 'tunai' ? '💵 Tunai (uang cash)' : '🏦 Transfer dari rekening kantor';
+        const caraDanaLabel = (d) => d && d.dari === 'tunai' ? '💵 Kas Tunai (uang cash)' : '🏦 Transfer dari Bank BCA';
         const htmlStrukDana = ({ d, tpl, bukti }) => {
             const nama = d.karyawanNama || '-';
             const judul = namaFileCetak('Bukti Dana', nama, fmtTglStruk(d.tanggal));
@@ -32464,7 +32548,7 @@ ${getRekapShareLink(rekap)}
                 showToast(nominal > 0 ? `Apresiasi ${formatRupiah(nominal)} disimpan` : 'Apresiasi dihapus', 'success');
             };
             // ----- Pembayaran gaji driver (masuk Buku Kas di Laporan Keuangan per tanggal bayar) -----
-            const bukaBayarRekap = (r) => setBayarRekap({ id: r.id, tanggal: toLocalDateStr(), jumlah: drvRekapSisa(r) ? String(drvRekapSisa(r)) : '', metode: 'Tunai', catatan: '', sumber: '' });
+            const bukaBayarRekap = (r) => setBayarRekap({ id: r.id, tanggal: toLocalDateStr(), jumlah: drvRekapSisa(r) ? String(drvRekapSisa(r)) : '', metode: 'Tunai', catatan: '', sumber: 'tunai' });
             const simpanBayarRekap = () => {
                 const f = bayarRekap; if (!f) return;
                 const r = (driverRekapGaji || []).find(x => x && x.id === f.id && !x.isDeleted);
@@ -32475,9 +32559,10 @@ ${getRekapShareLink(rekap)}
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(String(f.tanggal || ''))) { showToast('Isi tanggal bayar', 'error'); return; }
                 if (jumlah > drvRekapSisa(r) + 0.01) { showToast(`Jumlah melebihi sisa yang harus dibayar (${formatRupiah(drvRekapSisa(r))})`, 'error'); return; }
                 const now = new Date().toISOString();
-                const pay = { id: genId('PAY-'), date: f.tanggal, amount: jumlah, method: f.metode || 'Tunai', note: String(f.catatan || '').trim().slice(0, 100), createdAt: now };
-                // Dibayar dari dana operasional seorang karyawan (bukan rekening/tunai kantor)
-                if (sumberDanaEmpId(f.sumber)) pay.operasionalKaryawanId = sumberDanaEmpId(f.sumber);
+                // "Dibayar dari": Kas Tunai / Bank BCA / dana operasional seorang karyawan
+                const dariT = terapkanDibayarDari(f.sumber || akunDariMetode(f.metode, 'tunai'), f.metode || 'Tunai', 'Tunai');
+                const pay = { id: genId('PAY-'), date: f.tanggal, amount: jumlah, method: dariT.method, kasAkun: dariT.kasAkun, note: String(f.catatan || '').trim().slice(0, 100), createdAt: now };
+                if (dariT.operasionalKaryawanId) pay.operasionalKaryawanId = dariT.operasionalKaryawanId;
                 setDriverRekapGaji(prev => (prev || []).map(x => x && x.id === r.id ? { ...x, payments: [...safeArray(x.payments), pay], _syncUpdatedAt: now } : x));
                 setBayarRekap(b => b ? { ...b, jumlah: '', catatan: '' } : b);
                 showToast(`Pembayaran ${formatRupiah(jumlah)} dicatat`, 'success');
@@ -33217,14 +33302,11 @@ ${getRekapShareLink(rekap)}
                                                     <label className="block text-xs font-bold text-gray-600">Tanggal bayar<input type="date" value={bayarRekap.tanggal} onChange={e=>ubah('tanggal', e.target.value)} className="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-normal" data-eks-bayar-tanggal /></label>
                                                     <label className="block text-xs font-bold text-gray-600">Jumlah (Rp)<input type="text" inputMode="numeric" value={safeMoney(bayarRekap.jumlah) ? Number(safeMoney(bayarRekap.jumlah)).toLocaleString('id-ID') : ''} onChange={e=>ubah('jumlah', e.target.value.replace(/\D/g, ''))} placeholder={`Maks ${formatRupiah(drvRekapSisa(r))}`} className="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-bold" data-eks-bayar-jumlah /></label>
                                                 </div>
-                                                <div className="grid grid-cols-2 gap-2">
-                                                    <label className="block text-xs font-bold text-gray-600">Metode<select value={bayarRekap.metode} onChange={e=>ubah('metode', e.target.value)} className="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-normal bg-white" data-eks-bayar-metode><option>Tunai</option><option>Transfer</option></select></label>
-                                                    <label className="block text-xs font-bold text-gray-600 min-w-0">Catatan<input value={bayarRekap.catatan} maxLength={100} onChange={e=>ubah('catatan', e.target.value)} placeholder="opsional" className="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-normal" data-eks-bayar-catatan /></label>
-                                                </div>
-                                                <label className="block text-xs font-bold text-gray-600">Sumber dana
-                                                    <PilihSumberDanaOps nilai={bayarRekap.sumber || ''} onUbah={v=>ubah('sumber', v)} jumlah={safeMoney(String(bayarRekap.jumlah || '').replace(/\D/g, ''))}
-                                                        kasOpsi={[['', 'Kas Perusahaan (rekening / tunai)']]} kelas="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-normal bg-white" dataAttr="data-eks-bayar-sumber" {...propsDana} />
+                                                <label className="block text-xs font-bold text-gray-600">Dibayar dari
+                                                    <PilihSumberDanaOps nilai={bayarRekap.sumber || akunDariMetode(bayarRekap.metode, 'tunai')} onUbah={v=>ubah('sumber', v)} jumlah={safeMoney(String(bayarRekap.jumlah || '').replace(/\D/g, ''))}
+                                                        kasOpsi={AKUN_KAS_OPSI} kelas="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-normal bg-white" dataAttr="data-eks-bayar-sumber" {...propsDana} />
                                                 </label>
+                                                <label className="block text-xs font-bold text-gray-600 min-w-0">Catatan<input value={bayarRekap.catatan} maxLength={100} onChange={e=>ubah('catatan', e.target.value)} placeholder="opsional" className="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-normal" data-eks-bayar-catatan /></label>
                                                 <button type="button" onClick={simpanBayarRekap} className="w-full bg-blue-600 text-white rounded-lg py-2 text-sm font-black" data-eks-bayar-simpan>Simpan pembayaran</button>
                                             </div>
                                         )}
@@ -33485,7 +33567,7 @@ ${getRekapShareLink(rekap)}
                                                 <div><label className="block text-xs text-gray-600 mb-1">Tanggal</label><input type="date" value={kasbonForm.tanggal} onChange={e=>setKasbonForm(f=>({...f,tanggal:e.target.value}))} className="w-full border rounded px-2 py-1.5 text-xs" /></div>
                                                 <div><label className="block text-xs text-gray-600 mb-1">Nominal (Rp)</label><input type="number" min="0" value={kasbonForm.jumlah} onChange={e=>setKasbonForm(f=>({...f,jumlah:e.target.value}))} className="w-full border rounded px-2 py-1.5 text-xs" placeholder="0" /></div>
                                             </div>
-                                            <div><label className="block text-xs text-gray-600 mb-1">Dari</label><PilihSumberDanaOps nilai={kasbonForm.dari || 'rekening'} onUbah={v=>setKasbonForm(f=>({...f,dari:v}))} jumlah={kasbonForm.jumlah} kasOpsi={[['rekening', 'Rekening'], ['tunai', 'Tunai']]} kelas="w-full border rounded px-2 py-1.5 text-xs" dataAttr="data-kasbon-drv-dari" {...propsDana} /></div>
+                                            <div><label className="block text-xs text-gray-600 mb-1">Dibayar dari</label><PilihSumberDanaOps nilai={kasbonForm.dari || 'rekening'} onUbah={v=>setKasbonForm(f=>({...f,dari:v}))} jumlah={kasbonForm.jumlah} kasOpsi={[['rekening', '🏦 Bank BCA'], ['tunai', '💵 Kas Tunai']]} kelas="w-full border rounded px-2 py-1.5 text-xs" dataAttr="data-kasbon-drv-dari" {...propsDana} /></div>
                                             <div><label className="block text-xs text-gray-600 mb-1">Keterangan</label><input value={kasbonForm.keterangan} onChange={e=>setKasbonForm(f=>({...f,keterangan:e.target.value}))} className="w-full border rounded px-2 py-1.5 text-xs" placeholder="Opsional" /></div>
                                             <div className="flex gap-2 justify-end">
                                                 <button onClick={()=>setShowKasbonAddForm(false)} className="px-3 py-1.5 bg-gray-100 rounded text-xs">Batal</button>
