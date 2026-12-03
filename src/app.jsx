@@ -2092,15 +2092,15 @@
         const AKUN_SISTEM = {
             '1-1100': 'Kas Tunai', '1-1200': 'Bank BCA', '1-1300': 'Dana Operasional di Karyawan', '1-1400': 'Piutang Usaha',
             '1-1500': 'Piutang Kasbon Karyawan', '1-1510': 'Piutang Kasbon Driver',
-            '1-2100': 'Mesin & Peralatan', '1-2200': 'Kendaraan', '1-2300': 'Komputer & Elektronik', '1-2400': 'Perabot & Renovasi',
+            '1-2100': 'Mesin & Peralatan', '1-2200': 'Kendaraan', '1-2300': 'Komputer & Elektronik', '1-2400': 'Perabot & Renovasi', '1-2900': 'Akumulasi Penyusutan',
             '2-1100': 'Hutang Vendor Bahan', '2-1200': 'Hutang Biaya', '2-1300': 'Hutang Gaji Karyawan', '2-1310': 'Hutang Gaji Driver',
             '2-1400': 'Hutang Komisi Marketing', '2-1500': 'Saldo DP Klien (uang muka)', '2-1600': 'Hutang Bagi Hasil Promosi', '2-3000': 'Pinjaman',
             '3-1000': 'Modal Pemilik', '3-2000': 'Prive (diambil pemilik)', '3-8000': 'Laba Ditahan', '3-9000': 'Laba Tahun Berjalan',
             '4-1000': 'Penjualan', '4-2000': 'Pendapatan Jasa', '4-3000': 'Ongkir Ditagihkan', '4-9000': 'Pendapatan Lain-lain', '4-9990': 'Pemasukan Belum Dikategorikan',
-            '5-1000': 'Bahan Baku', '5-1900': 'HPP Lain-lain', '5-2000': 'Upah Produksi',
+            '5-1000': 'Bahan Baku', '5-1900': 'HPP Lain-lain', '5-2000': 'Upah Produksi', '5-4000': 'Penyusutan Mesin Produksi', '6-4000': 'Penyusutan Kendaraan & Kantor',
             '6-1000': 'Gaji Kantor', '6-1100': 'Komisi Marketing', '6-1110': 'Bagi Hasil Direksi', '6-1400': 'Gaji Driver', '6-3300': 'Bagi Hasil Promosi',
             '6-2985': 'Dana Operasional Tidak Kembali', '6-2990': 'Beban Lain-lain', '6-2999': 'Biaya Belum Dikategorikan',
-            '7-1000': 'Bunga & Bagi Hasil Bank', '8-1100': 'Bunga & Biaya Pinjaman'
+            '7-1000': 'Bunga & Bagi Hasil Bank', '7-2000': 'Laba Penjualan Aset', '8-1100': 'Bunga & Biaya Pinjaman', '8-2000': 'Rugi Pelepasan Aset'
         };
         const AKUN_KAS_KODE = { tunai: '1-1100', bca: '1-1200', dana: '1-1300' };
         const JENIS_AKUN = { '1': 'aset', '2': 'kewajiban', '3': 'modal', '4': 'pend', '5': 'hpp', '6': 'beban', '7': 'pendlain', '8': 'bebanlain' };
@@ -2119,6 +2119,60 @@
             if (inf.g === 'cicilan') return '2-3000';
             if (inf.g === 'prive') return '3-2000';
             return inf.a || AKUN_KATEGORI_TAMBAHAN[inf.g] || (inf.g === 'aset' ? '1-2100' : '6-2990');
+        };
+        // ===== Aset Tetap (Tahap 3B) — disimpan di templates.asetTetap (khusus Admin) =====
+        // { id: 'AST-001', n, kel, tgl, harga, umur (bulan), sisa (nilai sisa), lok, pj, seri, catatan, biayaId,
+        //   status: 'aktif' | 'jual' | 'rusak', tglLepas, hargaJual, akunJual: 'bca' | 'tunai', isDeleted }
+        // Penyusutan garis lurus mulai bulan pembelian, dicatat di akhir bulan. Produksi → HPP; lainnya → Beban Usaha.
+        const KELOMPOK_ASET = [
+            { k: 'mesin', n: 'Mesin produksi', umur: 60, prod: true, akun: '1-2100', x: 'mesin jahit, obras, overdeck, mesin potong, press sablon' },
+            { k: 'bordir', n: 'Mesin bordir', umur: 96, prod: true, akun: '1-2100', x: 'mesin bordir komputer' },
+            { k: 'alatprod', n: 'Peralatan produksi', umur: 48, prod: true, akun: '1-2100', x: 'meja potong, setrika uap, kompresor' },
+            { k: 'kendaraan', n: 'Kendaraan', umur: 48, prod: false, akun: '1-2200', x: 'motor / mobil pengiriman' },
+            { k: 'komputer', n: 'Komputer & elektronik', umur: 48, prod: false, akun: '1-2300', x: 'laptop, printer, CCTV, fingerprint' },
+            { k: 'perabot', n: 'Perabot & renovasi', umur: 48, prod: false, akun: '1-2400', x: 'meja, kursi, lemari, renovasi besar' }
+        ];
+        const infoKelompokAset = (k) => KELOMPOK_ASET.find(x => x.k === k) || KELOMPOK_ASET[0];
+        // Kategori Biaya "Beli …" → kelompok aset bawaan
+        const KELOMPOK_DARI_KATEGORI = { mesin: 'mesin', kendaraan: 'kendaraan', komputer: 'komputer', perabot: 'perabot' };
+        const KATEGORI_SERVIS_ASET = ['Perawatan & Servis Mesin', 'Perawatan Kendaraan'];
+        const daftarAsetTetap = (templates) => safeArray(templates && templates.asetTetap).filter(a => a && !a.isDeleted && a.id);
+        const bulanGeser = (ym, n) => { const [y, m] = String(ym).split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+        const akhirBulanTgl = (ym) => { const [y, m] = String(ym).split('-').map(Number); return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; };
+        const asetDilepas = (a) => a && (a.status === 'jual' || a.status === 'rusak') && /^\d{4}-\d{2}-\d{2}$/.test(String(a.tglLepas || ''));
+        // Jadwal penyusutan sampai bulan `sampaiYM` (inklusif). Bulan pelepasan & sesudahnya tidak disusutkan.
+        // Nilai per bulan dibulatkan ke rupiah dan totalnya pas = harga − nilai sisa.
+        const jadwalSusutAset = (a, sampaiYM) => {
+            const tgl = String(a && a.tgl || '');
+            if (!/^\d{4}-\d{2}/.test(tgl)) return [];
+            const umur = Math.max(1, Math.round(Number(a.umur) || 0));
+            const dasar = Math.max(0, safeMoney(a.harga) - safeMoney(a.sisa));
+            if (!(dasar > 0)) return [];
+            const batas = asetDilepas(a) ? bulanGeser(String(a.tglLepas).slice(0, 7), -1) : sampaiYM;
+            const mulai = tgl.slice(0, 7), out = [];
+            for (let i = 1; i <= umur; i++) {
+                const ym = bulanGeser(mulai, i - 1);
+                if (ym > batas) break;
+                out.push({ m: ym, t: akhirBulanTgl(ym), v: Math.round(dasar * i / umur) - Math.round(dasar * (i - 1) / umur) });
+            }
+            return out;
+        };
+        // Ringkasan satu aset per tanggal X: akumulasi, nilai buku, bulan berjalan
+        const ringkasAset = (a, X) => {
+            const jadwal = jadwalSusutAset(a, String(X).slice(0, 7)).filter(j => j.t <= X);
+            const akum = jadwal.reduce((t, j) => t + j.v, 0);
+            const umur = Math.max(1, Math.round(Number(a.umur) || 0));
+            const harga = safeMoney(a.harga);
+            const dilepas = asetDilepas(a) && String(a.tglLepas) <= X;
+            return { akum, nilaiBuku: dilepas ? 0 : harga - akum, bulan: jadwal.length, sisaBulan: Math.max(0, umur - jadwal.length), perBulan: Math.max(0, harga - safeMoney(a.sisa)) / umur, dilepas, habis: jadwal.length >= umur };
+        };
+        // Hasil pelepasan (jual / rusak): akumulasi s/d bulan sebelum dilepas, nilai buku, laba (+) / rugi (−)
+        const hasilLepasAset = (a) => {
+            if (!asetDilepas(a)) return null;
+            const akum = jadwalSusutAset(a, String(a.tglLepas).slice(0, 7)).reduce((t, j) => t + j.v, 0);
+            const nilaiBuku = safeMoney(a.harga) - akum;
+            const terima = a.status === 'jual' ? safeMoney(a.hargaJual) : 0;
+            return { akum, nilaiBuku, terima, hasil: terima - nilaiBuku };
         };
         const akunKategoriMasuk = (inf) => {
             if (!inf) return '4-9990';
@@ -14259,7 +14313,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const [biayaSubTab, setBiayaSubTab] = useState('biaya');
             const emptyItem = () => ({ id: genId('BI-'), desc: '', qty: '1', unit: 'pcs', price: '' });
             // payMode/payAmount/payDate/payMethod/payDana: isian pembayaran saat input (tidak ikut disimpan sebagai kolom)
-            const emptyForm = { date: toLocalDateStr(), type: 'Uang Keluar', category: '', kategoriPerItem: false, items: [emptyItem()], method: 'Transfer', party: '', note: '', discountType: 'Rp', discountValue: '', payMode: 'belum', payAmount: '', payDate: '', payMethod: '', payDana: '', payBukti: '', fotoNota: '' };
+            const emptyForm = { date: toLocalDateStr(), type: 'Uang Keluar', category: '', kategoriPerItem: false, items: [emptyItem()], method: 'Transfer', party: '', note: '', discountType: 'Rp', discountValue: '', payMode: 'belum', payAmount: '', payDate: '', payMethod: '', payDana: '', payBukti: '', fotoNota: '', asetId: '' };
             // Pesan salah kategori di form: { umum: '', item: { [idx]: '' } }
             const [salahKat, setSalahKat] = useState({ umum: '', item: {} });
             // Admin: tambah kategori baru { jenis, n, g } | null
@@ -14598,7 +14652,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 
             const handleSubmit = (e) => {
                 e.preventDefault();
-                const { payMode, payAmount, payDate, payMethod, payDana, payBukti, fotoNota, ...formData } = form;
+                const { payMode, payAmount, payDate, payMethod, payDana, payBukti, fotoNota, asetId, ...formData } = form;
                 const items = formData.items || [];
                 const gross = calcFormTotal(items);
                 const discountAmt = formData.discountType === '%'
@@ -14650,7 +14704,9 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 // Foto nota dari form; kode link share lama tetap dipakai saat diedit (link yang sudah dikirim tetap berlaku)
                 const perItemSimpan = !!formData.kategoriPerItem && formData.type !== 'Uang Masuk';
                 const itemsSimpan = items.map(it => { if (perItemSimpan) return it; const { kategori, ...sisa } = it; return sisa; });
-                const row = { ...formData, method: (!existing && formData.type === 'Uang Keluar' && payments[0]) ? payments[0].method : formData.method, kategoriPerItem: perItemSimpan, category: perItemSimpan ? '' : formData.category, amount, grossAmount: gross, discountAmount: discountAmt, items: itemsSimpan, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), ...(existing && existing.sumberPosisi ? { sumberPosisi: true } : {}), _syncUpdatedAt: now };
+                // Servis untuk aset tertentu (opsional) → riwayat servis di Aset Tetap
+                const asetOk = !perItemSimpan && KATEGORI_SERVIS_ASET.includes(formData.category) && asetId && daftarAsetTetap(templates).some(a => a.id === asetId);
+                const row = { ...formData, ...(asetOk ? { asetId } : {}), method: (!existing && formData.type === 'Uang Keluar' && payments[0]) ? payments[0].method : formData.method, kategoriPerItem: perItemSimpan, category: perItemSimpan ? '' : formData.category, amount, grossAmount: gross, discountAmount: discountAmt, items: itemsSimpan, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), ...(existing && existing.sumberPosisi ? { sumberPosisi: true } : {}), _syncUpdatedAt: now };
                 setExpenses(prev => editId ? (prev || []).map(item => String(item.id) === String(editId) ? row : item) : [row, ...(prev || [])]);
                 setForm(emptyForm); setEditId(null); setSalahKat({ umum: '', item: {} });
                 showToast(editId ? "Data biaya diperbarui." : "Data biaya ditambahkan.", "success");
@@ -14661,7 +14717,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const hasIt = item.items && item.items.length > 0;
                 const ei = hasIt ? item.items : [{ id: genId('BI-'), desc: item.category || '', qty: '1', unit: '', price: String(safeMoney(item.grossAmount || item.amount)) }];
                 setSalahKat({ umum: '', item: {} });
-                setForm({ ...emptyForm, date: item.date || emptyForm.date, type: item.type || 'Uang Keluar', category: item.category || '', kategoriPerItem: !!item.kategoriPerItem && item.type !== 'Uang Masuk', items: ei, method: item.method || 'Tunai', party: item.party || '', note: item.note || '', discountType: item.discountType || 'Rp', discountValue: item.discountValue || '', fotoNota: item.fotoNota || '' });
+                setForm({ ...emptyForm, date: item.date || emptyForm.date, type: item.type || 'Uang Keluar', category: item.category || '', kategoriPerItem: !!item.kategoriPerItem && item.type !== 'Uang Masuk', items: ei, method: item.method || 'Tunai', party: item.party || '', note: item.note || '', discountType: item.discountType || 'Rp', discountValue: item.discountValue || '', fotoNota: item.fotoNota || '', asetId: item.asetId || '' });
                 setDetailId(null);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             };
@@ -14903,6 +14959,15 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                             : inf.g === 'piutang' ? 'Pelunasan tagihan lama: saldo bertambah, tidak dihitung pendapatan lagi.'
                                             : inf.g === 'kontra' ? 'Refund: mengurangi biaya, bukan pendapatan.' : '';
                                         return ket ? <div data-biaya-kategori-ket={inf.g} className="mt-1.5 text-xs font-semibold text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-2.5 py-1.5">{inf.admin ? '🔒 ' : ''}{ket}</div> : null; })()}
+                                    {!perItemForm && isKeluar && KATEGORI_SERVIS_ASET.includes(form.category) && daftarAsetTetap(templates).filter(a => !asetDilepas(a)).length > 0 && (
+                                        <label className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-600" data-biaya-aset-blok>
+                                            <span className="font-bold">🔧 Untuk aset <span className="font-normal text-gray-400">(opsional, masuk riwayat servis)</span></span>
+                                            <select value={form.asetId || ''} onChange={e => setForm(f => ({ ...f, asetId: e.target.value }))} className="p-1.5 border border-gray-200 rounded-lg text-xs bg-white max-w-full" data-biaya-aset>
+                                                <option value="">— tidak dipilih —</option>
+                                                {daftarAsetTetap(templates).filter(a => !asetDilepas(a) || a.id === form.asetId).map(a => <option key={a.id} value={a.id}>{a.id} · {a.n}{a.lok ? ` (${a.lok})` : ''}</option>)}
+                                            </select>
+                                        </label>
+                                    )}
                                 </div>
 
                                 {/* Row 3: Catatan */}
@@ -20508,6 +20573,227 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
         const UR_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
         const UR_BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
+        // ===== Panel Aset Tetap (Laporan Keuangan › Aset Tetap). Ubah data hanya Admin. =====
+        const cetakLabelAset = (list, templates) => {
+            const esc = escapeHtmlText;
+            const isi = safeArray(list).map(a => `<div class="lbl"><div class="pt">${esc(templates?.companyName || 'SIMPATI KONVEKSI')}</div><div class="kd">${esc(a.id)}</div><div class="nm">${esc(a.n || '')}</div><div class="kt">${esc(infoKelompokAset(a.kel).n)} · beli ${esc(fmtTglStruk(a.tgl))}${a.seri ? ' · SN ' + esc(a.seri) : ''}</div></div>`).join('');
+            const html = `<!DOCTYPE html><html><head><title>Label Aset</title><style>@page{size:A4;margin:8mm}body{font-family:Arial,Helvetica,sans-serif;margin:0}.grid{display:grid;grid-template-columns:repeat(3,62mm);gap:3mm}.lbl{border:1px dashed #999;border-radius:2mm;padding:2.5mm 3mm;height:30mm;box-sizing:border-box;overflow:hidden}.pt{font-size:7pt;color:#555;text-transform:uppercase;letter-spacing:.5px}.kd{font-size:18pt;font-weight:900;margin:1mm 0}.nm{font-size:9pt;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kt{font-size:7pt;color:#444;margin-top:1mm}</style></head><body><div class="grid">${isi}</div></body></html>`;
+            const w = window.open('', '_blank');
+            if (!w) return false;
+            w.document.open(); w.document.write(html); w.document.close(); w.focus(); setTimeout(() => w.print(), 250);
+            return true;
+        };
+        const AsetTetapPanel = ({ templates, setTemplates, expenses, showToast, isAdmin, hariIni, employees }) => {
+            const asetList = daftarAsetTetap(templates);
+            const [form, setForm] = React.useState(null);
+            const [detailId, setDetailId] = React.useState(null);
+            const [lepas, setLepas] = React.useState(null);
+            const [konfirmHapus, setKonfirmHapus] = React.useState(false);
+            const [tampilLepas, setTampilLepas] = React.useState(false);
+            const visExp = safeArray(expenses).filter(isVisibleRecord);
+            // Pembelian lewat Biaya (kategori "Beli …") yang belum didaftarkan sebagai aset
+            const terdaftar = new Set(asetList.map(a => String(a.biayaId || '')).filter(Boolean));
+            const belumDaftar = visExp.filter(e => e.type !== 'Uang Masuk' && !terdaftar.has(String(e.id))).map(e => {
+                const b = bagianKategoriBiaya(e, templates).filter(x => x.info && x.info.g === 'aset');
+                if (!b.length) return null;
+                return { e, nilai: Math.round(b.reduce((t, x) => t + safeMoney(e.amount) * x.porsi, 0)), kel: KELOMPOK_DARI_KATEGORI[b[0].info.kel] || 'mesin' };
+            }).filter(Boolean);
+            const ringkas = asetList.map(a => ({ a, r: ringkasAset(a, hariIni) }));
+            const aktif = ringkas.filter(x => !x.r.dilepas);
+            const totHarga = aktif.reduce((t, x) => t + safeMoney(x.a.harga), 0);
+            const totAkum = aktif.reduce((t, x) => t + x.r.akum, 0);
+            const susutBln = aktif.filter(x => !x.r.habis).reduce((o, x) => { const p = infoKelompokAset(x.a.kel).prod; o[p ? 'prod' : 'kantor'] += x.r.perBulan; return o; }, { prod: 0, kantor: 0 });
+            const bukaTambah = (dari) => {
+                const kel = dari ? dari.kel : 'mesin';
+                setForm({ id: '', n: dari ? (getExpenseItemsTitle(dari.e) || getExpenseLabel(dari.e)) : '', kel, tgl: dari ? dari.e.date : hariIni, harga: dari ? String(dari.nilai) : '', umur: String(infoKelompokAset(kel).umur / 12), sisa: '', lok: '', pj: '', seri: '', catatan: '', biayaId: dari ? dari.e.id : '' });
+            };
+            const simpan = () => {
+                const f = form; if (!f) return;
+                const harga = Math.round(Number(String(f.harga).replace(/\D/g, '')) || 0);
+                const umurTh = Number(String(f.umur).replace(',', '.')) || 0;
+                const sisa = Math.round(Number(String(f.sisa).replace(/\D/g, '')) || 0);
+                if (!String(f.n || '').trim()) return showToast('Isi nama aset.', 'error');
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(String(f.tgl || ''))) return showToast('Isi tanggal beli.', 'error');
+                if (!(harga > 0)) return showToast('Isi harga beli.', 'error');
+                if (harga < BATAS_NILAI_ASET && !f.id) return showToast(`Aset minimal ${formatRupiah(BATAS_NILAI_ASET)}. Barang lebih murah cukup dicatat di Biaya (Peralatan Kecil).`, 'error');
+                if (!(umurTh > 0) || umurTh > 30) return showToast('Umur pakai 0,5 – 30 tahun.', 'error');
+                if (sisa >= harga) return showToast('Nilai sisa harus lebih kecil dari harga beli.', 'error');
+                const now = new Date().toISOString();
+                const data = { n: String(f.n).trim().slice(0, 80), kel: f.kel, tgl: f.tgl, harga, umur: Math.round(umurTh * 12), sisa, lok: String(f.lok || '').trim().slice(0, 60), pj: String(f.pj || '').trim().slice(0, 60), seri: String(f.seri || '').trim().slice(0, 60), catatan: String(f.catatan || '').trim().slice(0, 200), biayaId: f.biayaId || '', _u: now };
+                setTemplates(prev => {
+                    const lama = safeArray(prev && prev.asetTetap);
+                    if (f.id) return { ...(prev || {}), asetTetap: lama.map(a => a && a.id === f.id ? { ...a, ...data } : a) };
+                    const n = Math.max(0, ...lama.map(a => Number(String(a && a.id || '').replace(/\D/g, '')) || 0));
+                    return { ...(prev || {}), asetTetap: [...lama, { id: `AST-${String(n + 1).padStart(3, '0')}`, status: 'aktif', ...data }] };
+                });
+                setForm(null);
+                showToast(f.id ? 'Aset diperbarui.' : 'Aset ditambahkan.');
+            };
+            const ubahAset = (id, patch) => setTemplates(prev => ({ ...(prev || {}), asetTetap: safeArray(prev && prev.asetTetap).map(a => a && a.id === id ? { ...a, ...patch, _u: new Date().toISOString() } : a) }));
+            const simpanLepas = () => {
+                const f = lepas; if (!f) return;
+                const a = asetList.find(x => x.id === f.id); if (!a) return;
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(String(f.tgl || ''))) return showToast('Isi tanggal.', 'error');
+                if (f.tgl < a.tgl) return showToast('Tanggal tidak boleh sebelum tanggal beli.', 'error');
+                const hargaJual = f.status === 'jual' ? Math.round(Number(String(f.harga).replace(/\D/g, '')) || 0) : 0;
+                if (f.status === 'jual' && !(hargaJual > 0)) return showToast('Isi harga jual.', 'error');
+                ubahAset(a.id, { status: f.status, tglLepas: f.tgl, hargaJual, akunJual: f.akun === 'tunai' ? 'tunai' : 'bca' });
+                setLepas(null);
+                showToast(f.status === 'jual' ? 'Penjualan aset dicatat.' : 'Aset dicatat rusak / dibuang.');
+            };
+            const det = detailId ? asetList.find(a => a.id === detailId) : null;
+            const detR = det ? ringkasAset(det, hariIni) : null;
+            const servis = det ? visExp.filter(e => String(e.asetId || '') === det.id).sort((x, y) => String(y.date).localeCompare(String(x.date))) : [];
+            const hasilDet = det ? hasilLepasAset(det) : null;
+            const inp = 'mt-1 w-full p-2 border border-gray-300 rounded-lg text-sm font-normal bg-white';
+            const daftarTampil = ringkas.filter(x => tampilLepas || !x.r.dilepas);
+            return (
+                <div className="space-y-4" data-aset-panel>
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                        {[['Harga beli', totHarga, `${aktif.length} aset aktif`, 'harga'], ['Sudah disusutkan', totAkum, 'akumulasi penyusutan', 'akum'], ['Nilai buku', totHarga - totAkum, 'masuk Neraca', 'buku'], ['Penyusutan / bulan', susutBln.prod + susutBln.kantor, `produksi ${formatRupiah(Math.round(susutBln.prod))} · kantor ${formatRupiah(Math.round(susutBln.kantor))}`, 'bulan']].map(([l, v, k, key]) => (
+                            <div key={key} className="bg-white border border-gray-200 rounded-xl p-3" data-aset-ringkas={key} data-nilai={Math.round(v)}>
+                                <div className="text-xs text-gray-500">{l}</div>
+                                <div className="text-lg font-black text-gray-900 tabular-nums">{formatRupiah(Math.round(v))}</div>
+                                <div className="text-[11px] text-gray-500">{k}</div>
+                            </div>
+                        ))}
+                    </div>
+                    {belumDaftar.length > 0 && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-aset-belum-daftar={belumDaftar.length}>
+                            <div className="font-bold mb-1.5">⚠ {belumDaftar.length} pembelian aset di menu Biaya belum didaftarkan — belum disusutkan.</div>
+                            <div className="space-y-1.5">
+                                {belumDaftar.map(x => (
+                                    <div key={x.e.id} className="flex flex-wrap items-center gap-2 bg-white/70 rounded-lg px-2.5 py-1.5" data-aset-belum-baris={x.e.id}>
+                                        <span className="flex-1 min-w-[160px]"><b>{getExpenseItemsTitle(x.e) || getExpenseLabel(x.e)}</b> <span className="text-xs text-gray-600">· {fmtTglStruk(x.e.date)} · {x.e.id} · {formatRupiah(x.nilai)}</span></span>
+                                        {isAdmin && <button type="button" onClick={() => bukaTambah(x)} className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-xs font-black" data-aset-daftarkan={x.e.id}>Daftarkan</button>}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    <Card>
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <h3 className="text-lg font-bold text-gray-800">Daftar Aset Tetap</h3>
+                            <div className="flex flex-wrap gap-2">
+                                <label className="inline-flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={tampilLepas} onChange={e => setTampilLepas(e.target.checked)} data-aset-tampil-lepas /> Tampilkan yang sudah dijual / dibuang</label>
+                                {aktif.length > 0 && <button type="button" onClick={() => { if (!cetakLabelAset(aktif.map(x => x.a), templates)) showToast('Izinkan pop-up untuk mencetak label.', 'error'); }} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold" data-aset-label-semua>🏷 Cetak label</button>}
+                                {isAdmin && <button type="button" onClick={() => bukaTambah(null)} className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-black" data-aset-tambah>➕ Tambah Aset</button>}
+                            </div>
+                        </div>
+                        {daftarTampil.length === 0 ? <p className="text-sm text-gray-500 italic py-4 text-center">Belum ada aset. {isAdmin ? 'Tekan Tambah Aset, atau Daftarkan pembelian dari menu Biaya.' : 'Aset hanya bisa ditambah Admin.'}</p> : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-sm border-collapse" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                    <thead><tr className="text-gray-500 border-b border-gray-200 text-left"><th className="py-2 pr-2 font-semibold">Aset</th><th className="py-2 px-2 font-semibold">Kelompok</th><th className="py-2 px-2 font-semibold">Beli</th><th className="py-2 px-2 font-semibold text-right">Harga</th><th className="py-2 px-2 font-semibold text-right">Umur</th><th className="py-2 pl-2 font-semibold text-right">Nilai buku</th></tr></thead>
+                                    <tbody>
+                                        {daftarTampil.map(({ a, r }) => (
+                                            <tr key={a.id} className="border-b border-gray-100 hover:bg-gray-50 cursor-pointer" onClick={() => { setDetailId(a.id); setKonfirmHapus(false); }} data-aset-baris={a.id}>
+                                                <td className="py-2 pr-2 min-w-[180px]"><div className="font-bold text-gray-900"><span className="font-mono text-xs text-indigo-700 mr-1.5">{a.id}</span>{a.n}</div><div className="text-[11px] text-gray-500">{[a.lok, a.pj].filter(Boolean).join(' · ') || '—'}{r.dilepas ? (a.status === 'jual' ? ' · DIJUAL' : ' · RUSAK/DIBUANG') : r.habis ? ' · sudah habis disusutkan' : ''}</div></td>
+                                                <td className="py-2 px-2 whitespace-nowrap">{infoKelompokAset(a.kel).n}</td>
+                                                <td className="py-2 px-2 whitespace-nowrap">{fmtTglStruk(a.tgl)}</td>
+                                                <td className="py-2 px-2 text-right">{formatRupiah(safeMoney(a.harga))}</td>
+                                                <td className="py-2 px-2 text-right whitespace-nowrap">{(Number(a.umur) / 12).toLocaleString('id-ID')} th</td>
+                                                <td className="py-2 pl-2 text-right font-bold" data-aset-nilai-buku={Math.round(r.nilaiBuku)}>{formatRupiah(Math.round(r.nilaiBuku))}
+                                                    <div className="h-1 bg-gray-100 rounded mt-1"><div className="h-1 bg-emerald-500 rounded" style={{ width: `${safeMoney(a.harga) > 0 ? Math.max(0, Math.min(100, r.nilaiBuku / safeMoney(a.harga) * 100)) : 0}%` }}></div></div></td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                        <p className="text-[11px] text-gray-500 mt-2">Penyusutan garis lurus mulai bulan pembelian, dihitung sendiri tiap akhir bulan. Mesin &amp; peralatan produksi → HPP; kendaraan, komputer, perabot → Beban Usaha. Aset dibeli sebelum tanggal mulai pembukuan otomatis jadi saldo awal.</p>
+                    </Card>
+
+                    {det && (
+                        <div className="fixed inset-0 bg-black/50 z-[100] overflow-y-auto" data-aset-detail={det.id}>
+                            <div className="flex min-h-full items-start sm:items-center justify-center p-3 sm:p-4">
+                                <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg">
+                                    <div className="px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3">
+                                        <div><div className="font-mono text-xs text-indigo-700">{det.id}</div><h3 className="text-lg font-black text-gray-800">{det.n}</h3><div className="text-xs text-gray-500">{infoKelompokAset(det.kel).n} · {[det.lok, det.pj, det.seri ? 'SN ' + det.seri : ''].filter(Boolean).join(' · ') || 'lokasi belum diisi'}</div></div>
+                                        <button type="button" onClick={() => setDetailId(null)} className="text-gray-400 hover:text-gray-700 text-2xl leading-none px-1" data-aset-detail-tutup aria-label="Tutup">×</button>
+                                    </div>
+                                    <div className="p-5 space-y-3 text-sm">
+                                        <div className="divide-y divide-gray-100">
+                                            {[[`Harga beli (${fmtTglStruk(det.tgl)})`, formatRupiah(safeMoney(det.harga))], [`Sudah disusutkan (${detR.bulan} bulan)`, formatRupiah(Math.round(detR.akum))], ['Nilai buku', formatRupiah(Math.round(detR.nilaiBuku))], ['Penyusutan / bulan', formatRupiah(Math.round(detR.perBulan))], ['Sisa umur', detR.dilepas ? '—' : `${detR.sisaBulan} bulan`]].map(([l, v]) => <div key={l} className="flex justify-between gap-3 py-1.5"><span className="text-gray-600">{l}</span><b className="tabular-nums">{v}</b></div>)}
+                                        </div>
+                                        {det.biayaId && <p className="text-xs text-gray-500">Dari Biaya {det.biayaId}{safeArray(expenses).some(e => String(e.id) === String(det.biayaId) && isVisibleRecord(e)) ? '' : ' (biaya asalnya sudah dihapus — dianggap barang dari pemilik)'}</p>}
+                                        {hasilDet && <div className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs" data-aset-hasil-lepas={Math.round(hasilDet.hasil)}>{det.status === 'jual' ? `Dijual ${fmtTglStruk(det.tglLepas)} seharga ${formatRupiah(hasilDet.terima)} (masuk ${det.akunJual === 'tunai' ? 'Kas Tunai' : 'Bank BCA'})` : `Rusak / dibuang ${fmtTglStruk(det.tglLepas)}`} · nilai buku {formatRupiah(Math.round(hasilDet.nilaiBuku))} → <b className={hasilDet.hasil >= 0 ? 'text-emerald-700' : 'text-red-700'}>{hasilDet.hasil >= 0 ? 'laba' : 'rugi'} {formatRupiah(Math.round(Math.abs(hasilDet.hasil)))}</b></div>}
+                                        <div>
+                                            <div className="text-xs font-black tracking-widest text-gray-500 uppercase mb-1">Riwayat servis</div>
+                                            {servis.length === 0 ? <p className="text-xs text-gray-500">Belum ada. Di menu Biaya, kategori Perawatan &amp; Servis Mesin / Perawatan Kendaraan, pilih aset ini di "Untuk aset".</p> : (<>
+                                                {servis.map(e => <div key={e.id} className="flex justify-between gap-3 py-1 text-xs border-b border-gray-100" data-aset-servis={e.id}><span>{fmtTglStruk(e.date)} · {getExpenseItemsTitle(e) || getExpenseLabel(e)}</span><b className="tabular-nums">{formatRupiah(safeMoney(e.amount))}</b></div>)}
+                                                <div className="flex justify-between gap-3 py-1 text-xs font-black" data-aset-servis-total={Math.round(servis.reduce((t, e) => t + safeMoney(e.amount), 0))}><span>Total servis</span><span className="tabular-nums">{formatRupiah(servis.reduce((t, e) => t + safeMoney(e.amount), 0))}</span></div>
+                                            </>)}
+                                        </div>
+                                    </div>
+                                    <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap gap-2 bg-gray-50 rounded-b-2xl">
+                                        <button type="button" onClick={() => { if (!cetakLabelAset([det], templates)) showToast('Izinkan pop-up untuk mencetak label.', 'error'); }} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold">🏷 Cetak label</button>
+                                        {isAdmin && !detR.dilepas && <button type="button" onClick={() => { setForm({ ...det, harga: String(det.harga), umur: String(Number(det.umur) / 12), sisa: det.sisa ? String(det.sisa) : '' }); setDetailId(null); }} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold" data-aset-ubah>✏️ Ubah</button>}
+                                        {isAdmin && !asetDilepas(det) && <button type="button" onClick={() => setLepas({ id: det.id, status: 'jual', tgl: hariIni, harga: '', akun: 'bca' })} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold" data-aset-jual>💰 Jual</button>}
+                                        {isAdmin && !asetDilepas(det) && <button type="button" onClick={() => setLepas({ id: det.id, status: 'rusak', tgl: hariIni, harga: '', akun: 'bca' })} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold" data-aset-rusak>🗑 Rusak / dibuang</button>}
+                                        {isAdmin && asetDilepas(det) && <button type="button" onClick={() => { ubahAset(det.id, { status: 'aktif', tglLepas: '', hargaJual: 0 }); showToast('Pelepasan dibatalkan — aset aktif lagi.'); }} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold" data-aset-batal-lepas>↶ Batalkan jual / buang</button>}
+                                        {isAdmin && (konfirmHapus
+                                            ? <span className="flex items-center gap-2 text-xs"><b>Hapus aset ini dari daftar?</b><button type="button" onClick={() => { ubahAset(det.id, { isDeleted: true }); setDetailId(null); showToast('Aset dihapus dari daftar.'); }} className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold" data-aset-hapus-ya>Hapus</button><button type="button" onClick={() => setKonfirmHapus(false)} className="px-2.5 py-1 rounded-lg bg-white border font-bold">Batal</button></span>
+                                            : <button type="button" onClick={() => setKonfirmHapus(true)} className="ml-auto px-3 py-1.5 rounded-lg border border-red-200 bg-white text-red-600 text-xs font-bold" data-aset-hapus>Hapus</button>)}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {lepas && (
+                        <div className="fixed inset-0 bg-black/50 z-[110] overflow-y-auto" data-aset-lepas-modal>
+                            <div className="flex min-h-full items-center justify-center p-4">
+                                <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-3">
+                                    <h3 className="text-lg font-black text-gray-800">{lepas.status === 'jual' ? '💰 Jual aset' : '🗑 Aset rusak / dibuang'}</h3>
+                                    <label className="block text-xs font-bold text-gray-600">Tanggal<input type="date" className={inp} value={lepas.tgl} onChange={e => setLepas(f => ({ ...f, tgl: e.target.value }))} data-aset-lepas-tgl /></label>
+                                    {lepas.status === 'jual' && (<>
+                                        <label className="block text-xs font-bold text-gray-600">Harga jual (Rp)<input type="text" inputMode="numeric" className={inp} value={lepas.harga ? Number(String(lepas.harga).replace(/\D/g, '') || 0).toLocaleString('id-ID') : ''} onChange={e => setLepas(f => ({ ...f, harga: e.target.value.replace(/\D/g, '') }))} data-aset-lepas-harga /></label>
+                                        <label className="block text-xs font-bold text-gray-600">Diterima di<select className={inp} value={lepas.akun} onChange={e => setLepas(f => ({ ...f, akun: e.target.value }))} data-aset-lepas-akun><option value="bca">🏦 Bank BCA</option><option value="tunai">💵 Kas Tunai</option></select></label>
+                                    </>)}
+                                    <p className="text-xs text-gray-500">{lepas.status === 'jual' ? 'Selisih harga jual dengan nilai buku dicatat sebagai laba / rugi penjualan aset.' : 'Nilai buku yang tersisa dicatat sebagai rugi.'} Penyusutan berhenti mulai bulan ini.</p>
+                                    <div className="flex justify-end gap-2">
+                                        <button type="button" onClick={() => setLepas(null)} className="px-4 py-2 rounded-xl bg-white border border-gray-300 text-sm font-bold">Batal</button>
+                                        <button type="button" onClick={simpanLepas} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-black" data-aset-lepas-simpan>Simpan</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {form && (
+                        <div className="fixed inset-0 bg-black/50 z-[110] overflow-y-auto" data-aset-form>
+                            <div className="flex min-h-full items-start sm:items-center justify-center p-3 sm:p-4">
+                                <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg">
+                                    <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between"><h3 className="text-lg font-black text-gray-800">{form.id ? `Ubah ${form.id}` : '➕ Tambah Aset'}</h3><button type="button" onClick={() => setForm(null)} className="text-gray-400 text-2xl leading-none px-1" aria-label="Tutup">×</button></div>
+                                    <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        {form.biayaId && <p className="sm:col-span-2 text-xs text-indigo-800 bg-indigo-50 border border-indigo-100 rounded-lg px-3 py-2">Dari Biaya {form.biayaId}. Nama, tanggal, dan harga sudah terisi. Tinggal pilih kelompok &amp; lokasi.</p>}
+                                        <label className="sm:col-span-2 block text-xs font-bold text-gray-600">Nama aset<input className={inp} value={form.n} onChange={e => setForm(f => ({ ...f, n: e.target.value }))} placeholder="Cth: Mesin jahit high speed" data-aset-f-nama /></label>
+                                        <label className="block text-xs font-bold text-gray-600">Kelompok
+                                            <select className={inp} value={form.kel} onChange={e => { const k = e.target.value; setForm(f => ({ ...f, kel: k, umur: f.id ? f.umur : String(infoKelompokAset(k).umur / 12) })); }} data-aset-f-kel>
+                                                {KELOMPOK_ASET.map(k => <option key={k.k} value={k.k}>{k.n} ({k.umur / 12} th)</option>)}
+                                            </select>
+                                        </label>
+                                        <label className="block text-xs font-bold text-gray-600">Tanggal beli<input type="date" className={inp} value={form.tgl} onChange={e => setForm(f => ({ ...f, tgl: e.target.value }))} data-aset-f-tgl /></label>
+                                        <label className="block text-xs font-bold text-gray-600">Harga beli + ongkir/pasang (Rp)<input type="text" inputMode="numeric" className={inp} value={form.harga ? Number(String(form.harga).replace(/\D/g, '') || 0).toLocaleString('id-ID') : ''} onChange={e => setForm(f => ({ ...f, harga: e.target.value.replace(/\D/g, '') }))} data-aset-f-harga /></label>
+                                        <label className="block text-xs font-bold text-gray-600">Umur pakai (tahun)<input type="text" inputMode="decimal" className={inp} value={form.umur} onChange={e => setForm(f => ({ ...f, umur: e.target.value.replace(/[^\d.,]/g, '') }))} data-aset-f-umur /></label>
+                                        <label className="block text-xs font-bold text-gray-600">Nilai sisa <span className="font-normal text-gray-400">(taksiran jual di akhir umur, boleh 0)</span><input type="text" inputMode="numeric" className={inp} value={form.sisa ? Number(String(form.sisa).replace(/\D/g, '') || 0).toLocaleString('id-ID') : ''} onChange={e => setForm(f => ({ ...f, sisa: e.target.value.replace(/\D/g, '') }))} data-aset-f-sisa /></label>
+                                        <label className="block text-xs font-bold text-gray-600">Lokasi / bagian<input className={inp} value={form.lok} onChange={e => setForm(f => ({ ...f, lok: e.target.value }))} placeholder="Cth: Jahit, Bordir, Kantor" data-aset-f-lok /></label>
+                                        <label className="block text-xs font-bold text-gray-600">Penanggung jawab<input className={inp} list="aset-pj-daftar" value={form.pj} onChange={e => setForm(f => ({ ...f, pj: e.target.value }))} placeholder="opsional" /><datalist id="aset-pj-daftar">{safeArray(employees).filter(isVisibleRecord).map(e => <option key={e.id} value={e.name} />)}</datalist></label>
+                                        <label className="block text-xs font-bold text-gray-600">No. seri<input className={inp} value={form.seri} onChange={e => setForm(f => ({ ...f, seri: e.target.value }))} placeholder="opsional" /></label>
+                                        <label className="sm:col-span-2 block text-xs font-bold text-gray-600">Catatan<input className={inp} value={form.catatan} onChange={e => setForm(f => ({ ...f, catatan: e.target.value }))} placeholder="opsional" /></label>
+                                        {(() => { const h = Number(String(form.harga).replace(/\D/g, '')) || 0, u = Math.round((Number(String(form.umur).replace(',', '.')) || 0) * 12), s0 = Number(String(form.sisa).replace(/\D/g, '')) || 0; return h > 0 && u > 0 ? <p className="sm:col-span-2 text-xs text-gray-600" data-aset-f-info>Penyusutan: <b>{formatRupiah(Math.round(Math.max(0, h - s0) / u))} / bulan</b> selama {u} bulan, mulai bulan pembelian · masuk {infoKelompokAset(form.kel).prod ? 'HPP (biaya produksi)' : 'Beban Usaha'}.{!form.biayaId && !form.id ? ' Aset ini tidak lewat menu Biaya, jadi dicatat sebagai barang dari pemilik (menambah modal). Pembelian baru sebaiknya dicatat di Biaya lalu didaftarkan.' : ''}</p> : null; })()}
+                                    </div>
+                                    <div className="px-5 py-3 border-t border-gray-100 flex justify-end gap-2 bg-gray-50 rounded-b-2xl">
+                                        <button type="button" onClick={() => setForm(null)} className="px-4 py-2 rounded-xl bg-white border border-gray-300 text-sm font-bold">Batal</button>
+                                        <button type="button" onClick={simpan} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-black" data-aset-f-simpan>Simpan</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
         // ===== Koreksi Akun (Admin): transaksi lama yang tercatat Kas Tunai karena bawaannya dulu "Tunai" → pindahkan ke Bank BCA =====
         // Sumber: Biaya (pembayaran uang keluar, biaya lama tanpa rincian bayar, pemasukan) & Gaji Driver (SIJEK).
         // Hanya mengubah cara bayar (method → Transfer, kasAkun → bca). Nominal, kategori & laba tetap. Koreksi terakhir bisa diurungkan
@@ -20992,7 +21278,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 if (d.type === 'penyelesaian' && (d.kembali === 'rekening' || d.kembali === 'tunai' || !d.kembali)) { const ke = d.kembali === 'tunai' ? 'tunai' : 'bca'; return [{ date: d.tanggal || '-', ref: d.id || '-', dari: 'dana', ke, nominal: safeMoney(d.nominal), ket: `Sisa dana operasional ${nama} dikembalikan${d.keterangan ? ' · ' + d.keterangan : ''}` }]; }
                 return [];
             });
+            // Uang masuk dari penjualan aset tetap
+            const penjualanAsetBaris = daftarAsetTetap(templates).filter(a => asetDilepas(a) && a.status === 'jual' && safeMoney(a.hargaJual) > 0)
+                .map(a => ({ date: a.tglLepas, ref: a.id, sumber: 'Penjualan aset', ket: a.n || '-', nominal: safeMoney(a.hargaJual), akun: a.akunJual === 'tunai' ? 'tunai' : 'bca' }));
             const cashInRowsSemua = [
+                ...penjualanAsetBaris.filter(r => isInPeriod(r.date) && (!normalizedSearch || [r.date, r.ref, r.sumber, r.ket].join(' ').toLowerCase().includes(normalizedSearch))),
                 ...invoiceCashEvents.map(e => ({ date: e.date || '-', ref: e.inv.id || '-', sumber: e.sumber, ket: e.inv.customer || '-', nominal: e.amount, akun: e.akun })),
                 ...clientDpRows.map(dp => ({ date: dp.date || '-', ref: dp.id || '-', sumber: 'Saldo DP Klien', ket: dp.clientName || '-', nominal: safeMoney(dp.amount), akun: akunDariMetode(dp.method, 'bca') })),
                 ...expenseRows.filter(r => r.type === 'Uang Masuk').map(r => ({ date: r.date || '-', ref: r.id || '-', sumber: 'Pemasukan', ket: getExpenseLabel(r), nominal: safeMoney(r.amount), akun: akunDariMetode(r.method, 'bca') }))
@@ -21040,6 +21330,9 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             // Prive, beli mesin, modal masuk, pinjaman, pelunasan piutang lama: BUKAN laba-rugi (tetap tercatat di Buku Kas).
             // Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode itu, dikelompokkan menurut asal transaksinya.
             const visibleExpensesLR = React.useMemo(() => (expenses || []).filter(isVisibleRecord), [expenses]);
+            // Aset tetap (Tahap 3B): penyusutan dihitung sampai bulan berjalan
+            const asetTetapList = daftarAsetTetap(templates);
+            const bulanIniKeu = toLocalMonthStr(new Date());
             // Semua kejadian laba-rugi dikumpulkan SEKALI per dasar (akrual / kas) per tampilan, lalu dijumlah per periode (laporan + 12 bulan grafik)
             const bulanTglCache = new Map();
             const bulanDariTgl = (v) => {
@@ -21146,6 +21439,13 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 });
                 // Dana operasional yang dinolkan & tidak kembali = kerugian
                 danaHilangBaris.forEach(d => { if (inP(d.date)) tambah('beban', 'danahilang', 'Dana operasional tidak kembali', d.nominal); });
+                // Aset tetap (akrual): penyusutan tiap akhir bulan + laba/rugi saat dijual / dibuang
+                if (!kas) asetTetapList.forEach(a => {
+                    const kel = infoKelompokAset(a.kel);
+                    jadwalSusutAset(a, bulanIniKeu).forEach(j => { if (inP(j.t)) tambah(kel.prod ? 'hpp' : 'beban', kel.prod ? 'susutprod' : 'susut', kel.prod ? 'Penyusutan mesin produksi' : 'Penyusutan kendaraan & kantor', j.v); });
+                    const h = hasilLepasAset(a);
+                    if (h && Math.abs(h.hasil) > 0 && inP(a.tglLepas)) { if (h.hasil > 0) tambah('pend', 'labaaset', 'Laba penjualan aset', h.hasil); else tambah('beban', 'rugiaset', 'Rugi pelepasan aset', -h.hasil); }
+                });
                 return out;
             };
             const hitungLR = (p, basis) => {
@@ -21154,7 +21454,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     if (p && !(e.m && (p.length === 4 ? e.m.slice(0, 4) === p : e.m === p))) return;
                     const k = e.g + '|' + e.key; const x = peta.get(k) || { g: e.g, key: e.key, label: e.label, nilai: 0 }; x.nilai += e.v; peta.set(k, x);
                 });
-                const URUT = { penjualan: 1, ongkir: 2, dpklien: 3, piutanglama: 4, bahan: 1, upah: 9, gajikantor: 1, komisi: 2, driver: 3, bhdireksi: 4, bhpromosi: 5, refund: 80, danahilang: 85, belum: 99, 'lain?': 90 };
+                const URUT = { penjualan: 1, ongkir: 2, dpklien: 3, piutanglama: 4, labaaset: 85, susutprod: 10, susut: 70, rugiaset: 86, bahan: 1, upah: 9, gajikantor: 1, komisi: 2, driver: 3, bhdireksi: 4, bhpromosi: 5, refund: 80, danahilang: 85, belum: 99, 'lain?': 90 };
                 const daftar = (g) => [...peta.values()].filter(x => x.g === g).map(x => ({ ...x, nilai: Math.round(x.nilai) })).filter(x => x.nilai !== 0)
                     .sort((a, b) => (URUT[a.key] || 50) - (URUT[b.key] || 50) || b.nilai - a.nilai);
                 const pend = daftar('pend'), hpp = daftar('hpp'), beban = daftar('beban');
@@ -21226,6 +21526,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 ...allInvoiceCashEvents.map(e => ({ t: tglKas(e.date), v: e.amount, a: e.akun })),
                 ...(clients || []).filter(isVisibleRecord).flatMap(c => safeArray(c.clientDpPayments).filter(isVisibleRecord).map(dp => ({ t: tglKas(dp.date), v: safeMoney(dp.amount), a: akunDariMetode(dp.method, 'bca') }))),
                 ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Masuk').map(e => ({ t: tglKas(e.date), v: safeMoney(e.amount), a: akunDariMetode(e.method, 'bca') })),
+                ...penjualanAsetBaris.map(r => ({ t: tglKas(r.date), v: r.nominal, a: r.akun })),
                 ...kasKeluarBaris(false).filter(r => r.nominal > 0).map(r => ({ t: tglKas(r.date), v: -r.nominal, a: r.akun || 'bca' })),
             ].filter(r => r.v);
             // Pindah dana antar akun (total tetap): dipakai hanya untuk saldo per akun
@@ -21357,6 +21658,27 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 // Dana operasional: pindah dana antar akun kas; yang dinolkan & tidak kembali = beban
                 pindahDanaBaris.forEach(r => je(r.date, r.ref, 'Pindah dana', r.ket, [[KAS(r.ke), r.nominal], [KAS(r.dari), -r.nominal]]));
                 danaHilangBaris.forEach(d => je(d.date, d.ref, 'Dana operasional tidak kembali', d.ket, [['6-2985', d.nominal], ['1-1300', -d.nominal]], [['operasi', 'Dana operasional tidak kembali', 1]]));
+                // Aset tetap: perolehan (bila tidak lewat Biaya = barang dari pemilik → modal), penyusutan bulanan, penjualan / dibuang
+                const biayaPeta = new Map(visibleExpensesLR.map(e => [String(e.id), e]));
+                asetTetapList.forEach(a => {
+                    const kel = infoKelompokAset(a.kel), harga = safeMoney(a.harga);
+                    const eAsal = a.biayaId ? biayaPeta.get(String(a.biayaId)) : null;
+                    if (!eAsal) je(a.tgl, a.id, 'Aset (tanpa nota Biaya, dari pemilik)', a.n, [[kel.akun, harga], ['3-1000', -harga]]);
+                    else {
+                        // Biaya mencatat aset di akun kategorinya; pindahkan ke akun kelompok aset bila berbeda
+                        const bAset = bagianKategoriBiaya(eAsal, templates).find(b => b.info && b.info.g === 'aset');
+                        const akunBiaya = bAset ? akunKategoriKeluar(bAset.info) : kel.akun;
+                        if (akunBiaya !== kel.akun) je(a.tgl, a.id, 'Pindah kelompok aset', a.n, [[kel.akun, harga], [akunBiaya, -harga]]);
+                    }
+                    jadwalSusutAset(a, bulanIniKeu).forEach(j => je(j.t, a.id, 'Penyusutan aset', a.n, [[kel.prod ? '5-4000' : '6-4000', j.v], ['1-2900', -j.v]]));
+                    const h = hasilLepasAset(a);
+                    if (h) {
+                        const l = [[kel.akun, -harga], ['1-2900', h.akum]];
+                        if (h.terima > 0) l.push([KAS(a.akunJual === 'tunai' ? 'tunai' : 'bca'), h.terima]);
+                        if (h.hasil > 0) l.push(['7-2000', -h.hasil]); else if (h.hasil < 0) l.push(['8-2000', -h.hasil]);
+                        je(a.tglLepas, a.id, a.status === 'jual' ? 'Penjualan aset' : 'Aset rusak / dibuang', a.n, l, h.terima > 0 ? [['investasi', 'Penjualan aset tetap', 1]] : undefined);
+                    }
+                });
                 J.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0);
                 // Mulai pembukuan (= tanggal saldo kas awal): saldo awal semua akun neraca dihitung dari data sebelum tanggal itu,
                 // kecuali Kas Tunai & Bank BCA yang diisi sendiri. Modal awal = penyeimbang (aset − kewajiban), laba sebelum tanggal mulai ikut di dalamnya.
@@ -21946,6 +22268,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 { id: 'dashboard', label: 'Dashboard' },
                 { id: 'laba-rugi', label: 'Laporan L/R' },
                 { id: 'laporan', label: 'Neraca & Laporan' },
+                { id: 'aset', label: 'Aset Tetap' },
                 { id: 'buku-kas', label: 'Buku Kas' },
                 { id: 'detail', label: 'Detail' },
                 ...(canViewSens ? [{ id: 'komisi-marketing', label: 'Komisi Marketing' }] : []),
@@ -22502,6 +22825,9 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             </div>
                         );
                     })()}
+
+                    {/* Tab: Aset Tetap (Tahap 3B) */}
+                    {activeFinanceTab === 'aset' && <AsetTetapPanel templates={templates} setTemplates={setTemplates} expenses={expenses} showToast={showToast} isAdmin={isAdminKeu} hariIni={hariIniKeu} employees={employees} />}
 
                     {/* Tab: Buku Kas */}
                     {activeFinanceTab === 'buku-kas' && (
