@@ -511,6 +511,25 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - **Mulai Pembukuan**.
 - Dashboard menampilkan **Posisi keuangan hari ini**: kas & bank, piutang, aset, kewajiban, modal.
 
+## Pembukuan — Tahap 3B (Aset Tetap)
+
+- Laporan Keuangan › **Aset Tetap**. Semua yang punya akses Laporan Keuangan bisa melihat; yang bisa mengubah hanya **Admin**.
+- Data disimpan di `templates.asetTetap`, isinya `{ id: 'AST-001', n, kel, tgl, harga, umur (bulan), sisa, lok, pj, seri, catatan, biayaId, status: aktif | jual | rusak, tglLepas, hargaJual, akunJual }`.
+- **Kelompok & umur bawaan**: mesin produksi 5 th; mesin bordir 8 th; peralatan produksi, kendaraan, komputer & elektronik, perabot & renovasi 4 th. Umur bisa diubah per aset. Minimal nilai aset Rp 1.000.000.
+- **Penyusutan garis lurus**, mulai bulan pembelian, dicatat otomatis tiap akhir bulan sampai bulan berjalan.
+  - Produksi → HPP (Penyusutan Mesin Produksi); lainnya → Beban Usaha.
+  - Masuk ke Laporan L/R akrual dan jurnal (akun Akumulasi Penyusutan 1-2900).
+- **Dari menu Biaya**: pembelian kategori "Beli …" muncul sebagai pengingat "belum didaftarkan". Tombol **Daftarkan** mengisi nama, tanggal, harga, dan kelompok.
+  - Aset yang tidak lewat Biaya (aset lama atau barang dari pemilik) dicatat menambah modal pemilik.
+  - Aset yang dibeli sebelum tanggal mulai pembukuan otomatis jadi saldo awal (harga beli − akumulasi).
+- **Jual / rusak-dibuang**:
+  - penyusutan berhenti mulai bulan itu;
+  - selisih dengan nilai buku → Laba Penjualan Aset (7-2000) atau Rugi Pelepasan Aset (8-2000);
+  - uang hasil jual masuk Buku Kas (Bank BCA / Kas Tunai) dan Arus Kas bagian investasi;
+  - bisa dibatalkan.
+- **Riwayat servis**: di Biaya kategori Perawatan & Servis Mesin atau Perawatan Kendaraan ada pilihan **Untuk aset** (`expense.asetId`). Riwayatnya tampil di detail aset.
+- **Cetak label** kode aset (3 kolom per baris di A4) untuk ditempel di mesin.
+
 ## Export Excel (.xlsx)
 
 Tombol **⬇ Excel** ada di 6 menu: Daftar Biaya, Daftar Invoice, Nota Pembelian Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK.
@@ -539,6 +558,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Pembukuan Tahap 3B: Aset Tetap (penyusutan otomatis, daftarkan dari Biaya, jual/rusak, riwayat servis, cetak label)
 - ✅ Pembukuan Tahap 3A: jurnal otomatis, Mulai Pembukuan, Neraca, Arus Kas, Neraca Saldo, Buku Besar, posisi keuangan di Dashboard
 - ✅ Bawaan Bank BCA di Biaya & gaji driver + alat Koreksi Akun (Kas Tunai → Bank BCA) untuk data lama
 - ✅ Pembukuan Tahap 2: "Dibayar dari / Diterima di" (Kas Tunai / Bank BCA / Dana Op.) di semua form bayar, Buku Kas & saldo per akun, saldo kas awal Tunai + BCA, daftar kategori lengkap
