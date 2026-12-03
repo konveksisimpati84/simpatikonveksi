@@ -580,6 +580,32 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - `specLabaRugi`, `specNeraca`, `specArusKas`, `specPerubahanModal`, `specNeracaSaldo`, `specBukuBesar`, `specJurnal`, `specAset`, `specPaketAkuntan` (di `LaporanKeuanganView`);
   - satu spec dipakai untuk Excel dan cetak.
 
+## Kalkulator HPP: pengaman hapus & Tempat Sampah
+
+- Semua tombol hapus di Kalkulator HPP **bertanya dulu**: riwayat, penawaran, riwayat Price List, Master Bahan, Master Ongkos, preset, dan panduan bahan. **Hapus Semua** riwayat harus mengetik kata `HAPUS`.
+- Item yang dihapus masuk **🗑 Tempat Sampah** (`app_data` id `hpp_tempat_sampah`, ikut sinkron 3 arah seperti data HPP lain).
+  - Isinya `{ id, jenis, nama, data (utuh), t, oleh }`. Data lebih dari 30 hari dibuang otomatis.
+  - Ada tombol **↶ Kembalikan**, **Kembalikan semua**, dan **Hapus permanen** (juga bertanya dulu).
+  - Bisa dibuka dari HP atau laptop mana pun.
+- Setelah menghapus, muncul **"… dihapus · Batalkan ↶"** selama 10 detik.
+- Kode: `buangKeSampah`, `kembalikanDariSampah`, `mintaHapus` (di `HppKalkulatorView`).
+
+## Laporan Keuangan: Ringkasan & header ringkas
+
+- **Header satu baris:** Tahun, Bulan, chip Bulan ini / Bulan lalu / Tahun ini / Tahun lalu / Semua, lalu **🔍 Filter** dan **🖨 Cetak ▾**.
+  - Panel Filter (Cari, Karyawan, Divisi, Status Kasbon) tersembunyi secara bawaan. Bila ada filter yang dipakai, muncul tanda **"Filter aktif"** + tombol hapus filter.
+  - Menu Cetak berisi Laba Rugi, Buku Kas, dan Biaya per Instansi.
+- Tab satu baris (bisa digeser di HP). Tab pertama bernama **Ringkasan** (dulu Dashboard).
+- **Ringkasan**, dari atas ke bawah:
+  - baris peringatan: piutang > 90 hari, biaya belum berkategori, mulai pembukuan, bulan lalu belum tutup buku, saldo kas minus;
+  - 4 kartu: Pendapatan, Laba bersih, Kas & bank hari ini, Piutang;
+  - tren 6 bulan, Posisi uang hari ini, Ke mana biaya keluar, Yang masih harus dibayar, Pelanggan terbesar, dan Neraca ringkas;
+  - setiap kotak punya tautan "›" ke laporan lengkapnya.
+  - Rincian Laba Rugi tidak lagi diulang di Ringkasan.
+- Grafik **arus kas & saldo kas per bulan** pindah ke tab **Buku Kas**.
+- **Perbaikan hitungan "Ke mana biaya keluar":** semua baris HPP + Beban masuk tepat satu kelompok, dengan tambahan kelompok **Penyusutan aset** dan **Lainnya**. Totalnya sekarang selalu = Total HPP + Total Beban Usaha. Sebelumnya penyusutan kendaraan dan bagi hasil investor tidak terhitung, dan penyusutan mesin tercampur ke "Bahan".
+- Perubahan dibanding periode lalu memakai **persen hanya bila kedua angka positif**. Bila ada rugi atau angka negatif, ditulis **selisih rupiah**, karena persen dari rugi menyesatkan.
+
 ## Laporan Keuangan: tampilan baru (Laba Rugi, Pusat Laporan, Umur Piutang/Hutang)
 
 - **Basis Kas dihapus.** Laba Rugi, grafik Dashboard, Cetak, dan Excel selalu **akrual**, sama dengan Neraca dan Paket Akuntan. Uang yang benar-benar masuk dan keluar dilihat di **Arus Kas / Buku Kas**; di bawah Laba Rugi ada tombol "Lihat Arus Kas ›".
@@ -645,6 +671,8 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Kalkulator HPP: konfirmasi hapus, Tempat Sampah 30 hari, tombol Batalkan
+- ✅ Laporan Keuangan: Ringkasan baru yang ringkas, header satu baris (Filter & Cetak dalam menu), tab satu baris, komposisi biaya lengkap
 - ✅ Laporan Keuangan: Basis Kas dihapus; Laba Rugi dengan kartu ringkasan, pembanding, % pendapatan, rincian per baris, tren 6 bulan; Pusat Laporan; Umur Piutang & Umur Hutang
 - ✅ 🔒 Kunci Biaya: transaksi Biaya terkunci hanya terlihat oleh akun ber-akses "Lihat Biaya Terkunci" (bawaan Admin); staf melihat "🔒 Biaya terkunci" tanpa rincian di Laporan Keuangan
 - ✅ Pembukuan Tahap 4: Excel & Cetak/PDF untuk setiap laporan, laporan Perubahan Modal, Paket Akuntan (7 sheet, termasuk Jurnal)
