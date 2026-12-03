@@ -255,6 +255,19 @@
         // Akses khusus "Cek Scan Asli" (tab audit absensi + nama pengedit): akun Admin lama yang belum pernah diatur otomatis punya,
         // selain itu harus dicentang di Master Akun
         const hasCekScanAccess = (account) => !!account && !account.isDeleted && (account.cekScanAsli === true || (account.cekScanAsli == null && account.role === 'Admin'));
+        // Akses khusus "Lihat Biaya Terkunci": melihat & mengunci transaksi Biaya 🔒 (bawaan: akun Admin)
+        const hasBiayaKunciAccess = (account) => !!account && !account.isDeleted && (account.biayaKunciLihat === true || (account.biayaKunciLihat == null && account.role === 'Admin'));
+        const LABEL_BIAYA_TERKUNCI = '🔒 Biaya terkunci';
+        const biayaTerkunci = (e) => !!(e && e.terkunci === true);
+        // Untuk akun tanpa akses: nominal, tanggal, akun kas & kategori (agar laporan tetap benar) dipertahankan; rincian dibuang
+        const samarkanBiaya = (e) => ({
+            id: e.id, date: e.date, type: e.type, category: e.category, kategoriPerItem: !!e.kategoriPerItem, method: e.method,
+            amount: e.amount, grossAmount: e.grossAmount, discountAmount: e.discountAmount, paymentStatus: e.paymentStatus,
+            isDeleted: e.isDeleted, deletedAt: e.deletedAt, _syncUpdatedAt: e._syncUpdatedAt, terkunci: true, _samar: true,
+            party: '', note: '',
+            items: safeArray(e.items).filter(Boolean).map(it => ({ id: it.id, desc: '', qty: it.qty, unit: it.unit, price: it.price, ...(it.kategori ? { kategori: it.kategori } : {}) })),
+            payments: safeArray(e.payments).filter(Boolean).map(p => ({ id: p.id, date: p.date, amount: p.amount, method: p.method, kasAkun: p.kasAkun, operasionalKaryawanId: p.operasionalKaryawanId || '' })),
+        });
         const findAccountOfUser = (accounts, user) => {
             if (!user) return null;
             const list = (Array.isArray(accounts) ? accounts : []).filter(a => a && !a.isDeleted);
@@ -1921,11 +1934,13 @@
 
         // Nama transaksi Biaya: kategori opsional, nama diambil dari uraian item (data lama: judul di kolom kategori)
         const getExpenseItemsTitle = (e) => {
+            if (e && e._samar) return LABEL_BIAYA_TERKUNCI;
             const descs = safeArray(e?.items).map(it => String(it?.desc || '').trim()).filter(Boolean);
             if (descs.length === 0) return '';
             return descs.length > 1 ? `${descs[0]} +${descs.length - 1} item` : descs[0];
         };
         const getExpenseLabel = (e) => {
+            if (e && e._samar) return LABEL_BIAYA_TERKUNCI;
             const cat = String(e?.category || '').trim();
             const title = getExpenseItemsTitle(e);
             if (cat && title && title.toLowerCase() !== cat.toLowerCase()) return `${cat} · ${title}`;
@@ -14427,11 +14442,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 </div>
             );
         };
-        const BiayaView = ({ expenses, setExpenses, showToast, templates, setTemplates = null, kartuKredit, setKartuKredit, transaksiKartu, setTransaksiKartu, employees, danaOperasional, purchaseNotes, rekapKinerja = [], bagiHasilPromosi = [], bukaBiayaDana = null, lihatSelisihKas = true, isAdmin = true, orders = [], namaPencetak = '' }) => {
+        const BiayaView = ({ expenses, setExpenses, showToast, templates, setTemplates = null, kartuKredit, setKartuKredit, transaksiKartu, setTransaksiKartu, employees, danaOperasional, purchaseNotes, rekapKinerja = [], bagiHasilPromosi = [], bukaBiayaDana = null, lihatSelisihKas = true, isAdmin = true, orders = [], namaPencetak = '', bolehKunci = false }) => {
             const [biayaSubTab, setBiayaSubTab] = useState('biaya');
             const emptyItem = () => ({ id: genId('BI-'), desc: '', qty: '1', unit: 'pcs', price: '' });
             // payMode/payAmount/payDate/payMethod/payDana: isian pembayaran saat input (tidak ikut disimpan sebagai kolom)
-            const emptyForm = { date: toLocalDateStr(), type: 'Uang Keluar', category: '', kategoriPerItem: false, items: [emptyItem()], method: 'Transfer', party: '', note: '', discountType: 'Rp', discountValue: '', payMode: 'belum', payAmount: '', payDate: '', payMethod: '', payDana: '', payBukti: '', fotoNota: '', asetId: '' };
+            const emptyForm = { date: toLocalDateStr(), type: 'Uang Keluar', category: '', kategoriPerItem: false, items: [emptyItem()], method: 'Transfer', party: '', note: '', discountType: 'Rp', discountValue: '', payMode: 'belum', payAmount: '', payDate: '', payMethod: '', payDana: '', payBukti: '', fotoNota: '', asetId: '', terkunci: false };
             // Pesan salah kategori di form: { umum: '', item: { [idx]: '' } }
             const [salahKat, setSalahKat] = useState({ umum: '', item: {} });
             // Admin: tambah kategori baru { jenis, n, g } | null
@@ -14770,7 +14785,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 
             const handleSubmit = (e) => {
                 e.preventDefault();
-                const { payMode, payAmount, payDate, payMethod, payDana, payBukti, fotoNota, asetId, ...formData } = form;
+                const { payMode, payAmount, payDate, payMethod, payDana, payBukti, fotoNota, asetId, terkunci: kunciForm, ...formData } = form;
                 const items = formData.items || [];
                 const gross = calcFormTotal(items);
                 const discountAmt = formData.discountType === '%'
@@ -14807,6 +14822,12 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 if (discountAmt > gross + 0.01) return showToast(`Diskon (${formatRupiah(discountAmt)}) lebih besar dari total item (${formatRupiah(gross)}). Periksa kembali diskonnya.`, "error");
                 const now = new Date().toISOString();
                 const existing = editId ? (expenses || []).find(i => String(i.id) === String(editId)) : null;
+                // 🔒 Kunci: hanya akun yang punya akses; transaksi terkunci tidak boleh lewat Dana Op. / ditautkan ke order (agar tidak tampak di menu staf)
+                const kunciSimpan = bolehKunci ? !!kunciForm : !!(existing && existing.terkunci);
+                if (kunciSimpan) {
+                    if (payDana || safeArray(existing && existing.payments).some(p => p && p.operasionalKaryawanId)) return showToast('Transaksi terkunci hanya bisa dibayar dari Bank BCA / Kas Tunai, bukan Dana Operasional karyawan.', 'error');
+                    if (items.some(it => it && (it.orderId || it.instansi))) return showToast('Transaksi terkunci tidak bisa ditautkan ke order / instansi.', 'error');
+                }
                 if (tolakTerkunci(showToast, formData.date, existing && existing.date, (!existing && formData.type === 'Uang Keluar' && (payMode === 'lunas' || payMode === 'sebagian')) ? (payDate || formData.date) : '')) return;
                 let payments = existing?.payments || [];
                 const paidLama = payments.reduce((s, p) => s + safeMoney(p.amount), 0);
@@ -14825,7 +14846,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const itemsSimpan = items.map(it => { if (perItemSimpan) return it; const { kategori, ...sisa } = it; return sisa; });
                 // Servis untuk aset tertentu (opsional) → riwayat servis di Aset Tetap
                 const asetOk = !perItemSimpan && KATEGORI_SERVIS_ASET.includes(formData.category) && asetId && daftarAsetTetap(templates).some(a => a.id === asetId);
-                const row = { ...formData, ...(asetOk ? { asetId } : {}), method: (!existing && formData.type === 'Uang Keluar' && payments[0]) ? payments[0].method : formData.method, kategoriPerItem: perItemSimpan, category: perItemSimpan ? '' : formData.category, amount, grossAmount: gross, discountAmount: discountAmt, items: itemsSimpan, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), ...(existing && existing.sumberPosisi ? { sumberPosisi: true } : {}), _syncUpdatedAt: now };
+                const row = { ...formData, ...(asetOk ? { asetId } : {}), method: (!existing && formData.type === 'Uang Keluar' && payments[0]) ? payments[0].method : formData.method, kategoriPerItem: perItemSimpan, category: perItemSimpan ? '' : formData.category, amount, grossAmount: gross, discountAmount: discountAmt, items: itemsSimpan, id: editId || genId('EXP-'), payments, paymentStatus, ...(fotoNota ? { fotoNota } : {}), ...(existing && existing.shareToken ? { shareToken: existing.shareToken } : {}), ...(existing && existing.sumberPosisi ? { sumberPosisi: true } : {}), _syncUpdatedAt: now , ...(kunciSimpan ? { terkunci: true } : (existing && existing.terkunci ? { terkunci: false } : {})) };
                 setExpenses(prev => editId ? (prev || []).map(item => String(item.id) === String(editId) ? row : item) : [row, ...(prev || [])]);
                 setForm(emptyForm); setEditId(null); setSalahKat({ umum: '', item: {} });
                 showToast(editId ? "Data biaya diperbarui." : "Data biaya ditambahkan.", "success");
@@ -14836,7 +14857,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const hasIt = item.items && item.items.length > 0;
                 const ei = hasIt ? item.items : [{ id: genId('BI-'), desc: item.category || '', qty: '1', unit: '', price: String(safeMoney(item.grossAmount || item.amount)) }];
                 setSalahKat({ umum: '', item: {} });
-                setForm({ ...emptyForm, date: item.date || emptyForm.date, type: item.type || 'Uang Keluar', category: item.category || '', kategoriPerItem: !!item.kategoriPerItem && item.type !== 'Uang Masuk', items: ei, method: item.method || 'Tunai', party: item.party || '', note: item.note || '', discountType: item.discountType || 'Rp', discountValue: item.discountValue || '', fotoNota: item.fotoNota || '', asetId: item.asetId || '' });
+                setForm({ ...emptyForm, terkunci: !!item.terkunci, date: item.date || emptyForm.date, type: item.type || 'Uang Keluar', category: item.category || '', kategoriPerItem: !!item.kategoriPerItem && item.type !== 'Uang Masuk', items: ei, method: item.method || 'Tunai', party: item.party || '', note: item.note || '', discountType: item.discountType || 'Rp', discountValue: item.discountValue || '', fotoNota: item.fotoNota || '', asetId: item.asetId || '' });
                 setDetailId(null);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             };
@@ -14869,6 +14890,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const pf = payForm[itemId] || emptyPayForm;
                 const amt = safeMoney(pf.amount);
                 if (amt <= 0) return showToast('Isi nominal pembayaran.', 'error');
+                if (targetItem.terkunci && pf.operasionalKaryawanId) return showToast('Transaksi terkunci hanya bisa dibayar dari Bank BCA / Kas Tunai.', 'error');
                 if (tolakTerkunci(showToast, pf.date || toLocalDateStr())) return;
                 const sisaTagihan = Math.max(0, safeMoney(targetItem.amount) - getExpensePaid(targetItem));
                 if (amt > sisaTagihan + 0.01) return showToast(`Pembayaran melebihi sisa tagihan (sisa: ${formatRupiah(sisaTagihan)}).`, 'error');
@@ -14959,10 +14981,21 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             };
 
             // "Dibayar dari": Kas Tunai / Bank BCA / dana operasional karyawan — dipakai di form & pop-up bayar
-            const renderDibayarDari = (nilai, amt, onUbah, kelas = '', dataAttr = 'data-biaya-dari') => (
+            const renderDibayarDari = (nilai, amt, onUbah, kelas = '', dataAttr = 'data-biaya-dari', tanpaDana = false) => (
                 <PilihSumberDanaOps nilai={nilai} onUbah={onUbah} jumlah={amt} kasOpsi={AKUN_KAS_OPSI} kelas={kelas} dataAttr={dataAttr}
-                    danaOperasional={danaOperasional} purchaseNotes={purchaseNotes || []} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} />
+                    danaOperasional={danaOperasional} purchaseNotes={purchaseNotes || []} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={tanpaDana ? [] : employees} />
             );
+            // 🔒 Kunci / buka kunci dari rincian (hanya akun yang punya akses "Lihat Biaya Terkunci")
+            const ubahKunciBiaya = (item) => {
+                if (!bolehKunci || !item) return;
+                const kunci = !item.terkunci;
+                if (kunci) {
+                    if (safeArray(item.payments).some(p => p && p.operasionalKaryawanId)) { showToast('Tidak bisa dikunci: ada pembayaran dari Dana Operasional karyawan. Ubah pembayarannya ke Bank BCA / Kas Tunai dulu.', 'error'); return; }
+                    if (safeArray(item.items).some(it => it && (it.orderId || it.instansi))) { showToast('Tidak bisa dikunci: ada item yang ditautkan ke order / instansi. Hapus tautannya dulu.', 'error'); return; }
+                }
+                setExpenses(prev => (prev || []).map(x => { if (String(x.id) !== String(item.id)) return x; return { ...x, terkunci: kunci }; }));
+                showToast(kunci ? '🔒 Transaksi dikunci — hanya terlihat oleh akun yang punya akses Lihat Biaya Terkunci.' : '🔓 Kunci dibuka — transaksi terlihat lagi oleh semua akun menu Biaya.', 'success');
+            };
 
             const formGross = calcFormTotal(form.items);
             const formDiscountAmt = form.discountType === '%'
@@ -15145,7 +15178,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <td className="px-3 py-1.5 text-right font-bold text-gray-700 font-variant-numeric tabular-nums">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</td>
                                                         <td className="px-1 py-1.5 text-center"><button type="button" onClick={() => removeItem(idx)} disabled={form.items.length <= 1} className="text-red-300 hover:text-red-500 font-black text-base leading-none disabled:opacity-20 transition-colors">✕</button></td>
                                                     </tr>
-                                                    <tr><td colSpan="6" className="px-2 pb-2 pt-0"><div className="flex flex-wrap items-center gap-2">{perItemForm && <div className="w-full sm:w-72"><PilihKategoriBiaya kecil idx={'pc' + idx} value={it.kategori || ''} onChange={v => { setSalahKat(x => { const item = { ...x.item }; delete item[idx]; return { ...x, item }; }); updateItem(idx, 'kategori', v); }} jenis="keluar" templates={templates} isAdmin={isAdmin} riwayat={kategoriRiwayat} salah={salahKat.item[idx] || ''} onTambah={setTemplates ? tambahKategori : null} /></div>}{form.type !== 'Uang Masuk' && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'pc')}</div></td></tr>
+                                                    <tr><td colSpan="6" className="px-2 pb-2 pt-0"><div className="flex flex-wrap items-center gap-2">{perItemForm && <div className="w-full sm:w-72"><PilihKategoriBiaya kecil idx={'pc' + idx} value={it.kategori || ''} onChange={v => { setSalahKat(x => { const item = { ...x.item }; delete item[idx]; return { ...x, item }; }); updateItem(idx, 'kategori', v); }} jenis="keluar" templates={templates} isAdmin={isAdmin} riwayat={kategoriRiwayat} salah={salahKat.item[idx] || ''} onTambah={setTemplates ? tambahKategori : null} /></div>}{form.type !== 'Uang Masuk' && !form.terkunci && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'pc')}</div></td></tr>
                                                 </React.Fragment>))}
                                             </tbody>
                                             <tfoot>
@@ -15180,7 +15213,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <input type="number" min="0" className="w-full px-2 py-2 border border-gray-200 rounded-lg text-sm text-right focus:ring-1 focus:ring-blue-300 outline-none" placeholder="0" value={it.price} onChange={e => updateItem(idx, 'price', e.target.value)} />
                                                     </label>
                                                 </div>
-                                                <div className="pl-7 flex flex-wrap items-center gap-2">{perItemForm && <div className="w-full sm:w-72"><PilihKategoriBiaya kecil idx={'hp' + idx} value={it.kategori || ''} onChange={v => { setSalahKat(x => { const item = { ...x.item }; delete item[idx]; return { ...x, item }; }); updateItem(idx, 'kategori', v); }} jenis="keluar" templates={templates} isAdmin={isAdmin} riwayat={kategoriRiwayat} salah={salahKat.item[idx] || ''} onTambah={setTemplates ? tambahKategori : null} /></div>}{form.type !== 'Uang Masuk' && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'hp')}</div>
+                                                <div className="pl-7 flex flex-wrap items-center gap-2">{perItemForm && <div className="w-full sm:w-72"><PilihKategoriBiaya kecil idx={'hp' + idx} value={it.kategori || ''} onChange={v => { setSalahKat(x => { const item = { ...x.item }; delete item[idx]; return { ...x, item }; }); updateItem(idx, 'kategori', v); }} jenis="keluar" templates={templates} isAdmin={isAdmin} riwayat={kategoriRiwayat} salah={salahKat.item[idx] || ''} onTambah={setTemplates ? tambahKategori : null} /></div>}{form.type !== 'Uang Masuk' && !form.terkunci && <PilihTautanBiaya idx={idx} orderId={it.orderId || ''} instansi={it.instansi || ''} orders={orders} onPilih={v => setTautanItem(idx, v)} />}{fotoItemForm(it, idx, 'hp')}</div>
                                                 <div className="flex justify-between items-center pl-7 text-sm">
                                                     <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wide">Subtotal</span>
                                                     <span className="font-bold text-gray-700 tabular-nums">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</span>
@@ -15254,7 +15287,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 </label>
                                                 <div className="block sm:col-span-2">
                                                     <span className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Dibayar dari</span>
-                                                    {renderDibayarDari(form.payDana ? `dana:${form.payDana}` : akunDariMetode(form.payMethod || form.method, 'bca'), nominal, v => setForm(f => { const t = terapkanDibayarDari(v, f.payMethod || f.method, 'Tunai'); return { ...f, payMethod: t.method, payDana: t.operasionalKaryawanId }; }), 'w-full p-2 border border-gray-200 rounded-lg text-sm bg-white', 'data-biaya-form-dari')}
+                                                    {renderDibayarDari(form.payDana ? `dana:${form.payDana}` : akunDariMetode(form.payMethod || form.method, 'bca'), nominal, v => setForm(f => { const t = terapkanDibayarDari(v, f.payMethod || f.method, 'Tunai'); return { ...f, payMethod: t.method, payDana: t.operasionalKaryawanId }; }), 'w-full p-2 border border-gray-200 rounded-lg text-sm bg-white', 'data-biaya-form-dari', !!form.terkunci)}
                                                 </div>
                                                 {mode === 'sebagian' && safeMoney(form.payAmount) > 0 && (
                                                     <p className="text-[11px] text-gray-500 sm:col-span-2 lg:col-span-4">Sisa tagihan setelah bayar: <b className="text-red-600">{formatRupiah(Math.max(0, formTotal - safeMoney(form.payAmount)))}</b></p>
@@ -15284,6 +15317,16 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     const sudah = ex ? getExpensePaid(ex) : 0;
                                     return <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-xs text-gray-600">Sudah dibayar: <b className="text-emerald-700">{formatRupiah(sudah)}</b> dari {formatRupiah(formTotal)}. Pembayaran dicatat / dihapus lewat tombol rincian di daftar.</div>;
                                 })()}
+
+                                {bolehKunci && (
+                                    <label data-biaya-form-kunci className={`flex items-start gap-3 rounded-xl border-2 px-4 py-3 cursor-pointer ${form.terkunci ? 'border-violet-400 bg-violet-50' : 'border-gray-200 bg-white'}`}>
+                                        <input type="checkbox" className="mt-1 w-4 h-4 accent-violet-700" checked={!!form.terkunci} onChange={e => { const on = e.target.checked; setForm(f => ({ ...f, terkunci: on, ...(on ? { payDana: '', items: safeArray(f.items).map(it => { const { orderId: _o, instansi: _i, ...sisa } = it || {}; return sisa; }) } : {}) })); }} />
+                                        <span className="min-w-0">
+                                            <span className="block text-sm font-black text-violet-900">🔒 Kunci transaksi ini</span>
+                                            <span className="block text-xs text-gray-600">Hanya terlihat oleh akun yang punya akses <b>Lihat Biaya Terkunci</b>. Akun lain tidak melihatnya di menu Biaya. Dibayar dari Bank BCA / Kas Tunai saja, tanpa tautan order.</span>
+                                        </span>
+                                    </label>
+                                )}
 
                                 {/* Actions */}
                                 <div className="flex justify-end gap-2 pt-1">
@@ -15388,6 +15431,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     const sisaUmum = Math.round(safeMoney(item.amount) - tautanItem.reduce((t, x) => t + x.nilai, 0));
                                     const bagianKat = bagianKategoriBiaya(item, templates);
                                     const tandaBaris = (<>
+                                        {bolehKunci && item.terkunci && <span data-biaya-kunci-badge={item.id} className="inline-block mt-0.5 mr-1 text-[10px] font-bold text-violet-800 bg-violet-100 border border-violet-300 rounded-full px-2 py-0.5">🔒 Terkunci</span>}
                                         {bagianKat.map((b, bi) => { const g = b.info ? b.info.g : ''; const warna = !b.info ? 'text-red-700 bg-red-50 border-red-200' : g === 'hpp' ? 'text-amber-800 bg-amber-50 border-amber-200' : g === 'beban' ? 'text-sky-800 bg-sky-50 border-sky-200' : g === 'pend' ? 'text-green-800 bg-green-50 border-green-200' : 'text-fuchsia-800 bg-fuchsia-50 border-fuchsia-200';
                                             const ekor = !b.info ? '' : g === 'prive' ? ' · bukan biaya (prive)' : g === 'aset' ? ' · bukan biaya (aset)' : g === 'cicilan' ? ' · bukan biaya (pokok pinjaman)' : (g === 'modal' || g === 'pinjaman' || g === 'piutang') ? ' · bukan pendapatan' : g === 'kontra' ? ' · mengurangi biaya' : '';
                                             return <span key={'k' + bi} data-biaya-kategori-chip={b.info ? b.info.g : 'belum'} className={`inline-block mt-0.5 mr-1 text-[10px] font-bold border rounded-full px-2 py-0.5 ${warna}`}>{b.info ? b.info.n + ekor : `⚠ ${b.nama ? `“${b.nama}” (kategori lama)` : 'belum dikategorikan'}`}</span>; })}
@@ -15565,6 +15609,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     <div className="flex items-center gap-2 flex-wrap mb-0.5">
                                         <Badge status={item.type} />
                                         {payStatusBadge(status)}
+                                        {bolehKunci && item.terkunci && <span data-biaya-detail-kunci className="text-[11px] font-bold text-violet-800 bg-violet-100 border border-violet-300 rounded-full px-2 py-0.5">🔒 Terkunci</span>}
                                         <span className="text-xs text-gray-500 font-mono">{item.date}</span>
                                     </div>
                                     <div className="font-black text-gray-900 text-base break-words">{title}</div>
@@ -15668,7 +15713,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <input type="date" className="p-2 border border-blue-200 rounded-lg text-sm bg-white" value={pf.date} onChange={e => setPf({ date: e.target.value })} />
                                                     <div className="col-span-2">
                                                         <span className="block text-[10px] font-bold text-blue-700 uppercase tracking-wide mb-0.5">Dibayar dari</span>
-                                                        {renderDibayarDari(nilaiDibayarDari(pf, 'bca'), safeMoney(pf.amount), v => setPf(terapkanDibayarDari(v, pf.method, 'Tunai')), 'w-full p-2 border border-blue-200 rounded-lg text-sm bg-white', 'data-biaya-bayar-dari')}
+                                                        {renderDibayarDari(nilaiDibayarDari(pf, 'bca'), safeMoney(pf.amount), v => setPf(terapkanDibayarDari(v, pf.method, 'Tunai')), 'w-full p-2 border border-blue-200 rounded-lg text-sm bg-white', 'data-biaya-bayar-dari', !!item.terkunci)}
                                                     </div>
                                                     <input className="col-span-2 p-2 border border-blue-200 rounded-lg text-sm bg-white" placeholder="Keterangan (opsional)" value={pf.note} onChange={e => setPf({ note: e.target.value })} />
                                                     <div data-biaya-bayar-bukti className="col-span-2 flex items-center gap-2 text-xs">
@@ -15693,6 +15738,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             </div>
                             <div className="px-5 py-3 border-t bg-gray-50 flex flex-wrap justify-end gap-2">
                                 {<button type="button" onClick={() => { setDeleteConfirmId(item.id); setDetailId(null); }} className="px-3 py-2 rounded-lg text-sm font-bold text-red-600 bg-red-50 border border-red-200 hover:bg-red-100 mr-auto">Hapus</button>}
+                                {bolehKunci && <button type="button" data-biaya-kunci-toggle={item.id} onClick={() => ubahKunciBiaya(item)} className={`px-3 py-2 rounded-lg text-sm font-bold border ${item.terkunci ? 'text-violet-800 bg-violet-50 border-violet-300 hover:bg-violet-100' : 'text-gray-700 bg-white border-gray-300 hover:bg-gray-100'}`}>{item.terkunci ? '🔓 Buka kunci' : '🔒 Kunci'}</button>}
                                 <button type="button" onClick={() => printReceipt(item)} className="px-3 py-2 rounded-lg text-sm font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100">Cetak Bukti</button>
                                 {bisaLinkBiaya(item) && <button type="button" data-biaya-detail-link onClick={() => bukaKirimBiaya(item)} className="px-3 py-2 rounded-lg text-sm font-bold text-green-700 bg-green-50 border border-green-200 hover:bg-green-100">🔗 Link / WhatsApp</button>}
                                 {<button type="button" onClick={() => startEdit(item)} className="px-3 py-2 rounded-lg text-sm font-bold text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100">Edit</button>}
@@ -21154,7 +21200,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
         const KOREKSI_AKUN_SUMBER = [['biaya', 'Biaya (uang keluar)'], ['masuk', 'Biaya (uang masuk)'], ['driver', 'Gaji Driver (SIJEK)']];
         const calonKoreksiAkun = (expenses, driverRekapGaji) => {
             const out = [];
-            safeArray(expenses).filter(isVisibleRecord).forEach(e => {
+            safeArray(expenses).filter(isVisibleRecord).filter(e => !(e && e._samar)).forEach(e => {
                 const label = `${getExpenseLabel(e)}${e.party ? ' · ' + e.party : ''}`;
                 if (e.type === 'Uang Masuk') {
                     if (safeMoney(e.amount) > 0 && akunDariMetode(e.method, 'bca') === 'tunai') out.push({ k: `bm:${e.id}`, src: 'masuk', id: e.id, date: e.date || '', ket: label, ref: e.id, nominal: safeMoney(e.amount), method: e.method });
@@ -21512,7 +21558,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 if (!normalizedSearch) return true;
                 return [row.id, row.empName, row.division, ...row.items.map(item => `${item.orderId} ${item.client} ${item.type}`)].join(' ').toLowerCase().includes(normalizedSearch);
             };
-            const cocokBiaya = (row) => !normalizedSearch || [row.date, row.type, row.category, getExpenseItemsTitle(row), row.amount, row.method, row.party, row.note].join(' ').toLowerCase().includes(normalizedSearch);
+            const cocokBiaya = (row) => !normalizedSearch || [row.date, row.type, row._samar ? '' : row.category, getExpenseItemsTitle(row), row.amount, row.method, row.party, row.note].join(' ').toLowerCase().includes(normalizedSearch);
             const invoiceMatchesSearch = (inv) => !normalizedSearch || [inv.id, inv.date, inv.customer, inv.marketing, inv.type, inv.paymentStatus, inv.note, ...getInvoiceItems(inv).map(item => item.productionType)].join(' ').toLowerCase().includes(normalizedSearch);
             const materialRows = allMaterialRows.filter(row => isInPeriod(row.date) && cocokBahan(row));
 
@@ -21748,15 +21794,16 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         if (!inP(ev.date)) return;
                         bagian.forEach(b => {
                             const v = ev.amount * b.porsi, inf = b.info, g = inf ? inf.g : '';
+                            const nm = e._samar ? LABEL_BIAYA_TERKUNCI : (inf ? inf.n : '');
                             if (masuk) {
                                 if (!inf) tambah('pend', 'lain?', 'Pemasukan lain (belum dikategorikan)', v);
-                                else if (g === 'pend') tambah('pend', 'lain:' + inf.n, inf.n, v);
+                                else if (g === 'pend') tambah('pend', 'lain:' + nm, nm, v);
                                 else if (g === 'kontra') tambah('beban', 'refund', 'Refund dari vendor (mengurangi biaya)', -v);
                                 else if (g === 'piutang' && kas) tambah('pend', 'piutanglama', 'Pelunasan piutang lama', v);
                             } else {
                                 if (!inf) tambah('beban', 'belum', 'Belum dikategorikan', v);
-                                else if (g === 'hpp') tambah('hpp', 'kat:' + inf.n, inf.n, v);
-                                else if (g === 'beban') tambah('beban', 'kat:' + inf.n, inf.n, v);
+                                else if (g === 'hpp') tambah('hpp', 'kat:' + nm, nm, v);
+                                else if (g === 'beban') tambah('beban', 'kat:' + nm, nm, v);
                             }
                         });
                     });
@@ -30715,18 +30762,21 @@ ${getRekapShareLink(rekap)}
             const canManageCekScan = bolehAturAkses(hasCekScanAccess);
             const canManageGaji = bolehAturAkses(hasGajiSensitifEdit);
             const canManageDanaOps = bolehAturAkses(hasDanaOpsKelola);
+            const canManageBiayaKunci = bolehAturAkses(hasBiayaKunciAccess);
             const AKSES_KHUSUS = [
                 { key: 'cekScanAsli', label: 'Cek Scan Asli', boleh: canManageCekScan },
                 { key: 'gajiSensitifLihat', label: 'Lihat Gaji Direksi & Marketing', boleh: canManageGaji },
                 { key: 'gajiSensitifEdit', label: 'Edit Gaji Direksi & Marketing', boleh: canManageGaji },
                 { key: 'danaOpsKelola', label: 'Kelola Dana Operasional', boleh: canManageDanaOps },
+                { key: 'biayaKunciLihat', label: '🔒 Lihat Biaya Terkunci', boleh: canManageBiayaKunci },
             ];
             // Nilai centang dibuat tegas saat form dibuka (akun Admin lama: tercentang)
-            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc) });
+            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc), biayaKunciLihat: hasBiayaKunciAccess(acc) });
             const AKSES_KUNCI = [
                 { has: hasCekScanAccess, pesan: 'Minimal satu akun harus tetap punya akses Cek Scan Asli.' },
                 { has: hasGajiSensitifEdit, pesan: 'Minimal satu akun harus tetap punya akses Edit Gaji Direksi & Marketing.' },
                 { has: hasDanaOpsKelola, pesan: 'Minimal satu akun harus tetap punya akses Kelola Dana Operasional.' },
+                { has: hasBiayaKunciAccess, pesan: 'Minimal satu akun harus tetap punya akses Lihat Biaya Terkunci.' },
             ];
             const cekPemegangTerakhir = (nextList) => {
                 for (const k of AKSES_KUNCI) if (masihAdaPemegang(safeAccounts, k.has) && !masihAdaPemegang(nextList, k.has)) return k.pesan;
@@ -30770,7 +30820,7 @@ ${getRekapShareLink(rekap)}
                             ))}
                             {renderAksesKhususItems(target, setTarget)}
                         </div>
-                        <p className="text-[11px] text-gray-500 mt-2">Cek Scan Asli, Gaji Direksi & Marketing, dan Kelola Dana Operasional bisa diatur juga untuk Admin, dan hanya bisa diubah oleh akun yang punya akses tersebut. Edit gaji otomatis termasuk Lihat. Tanpa Kelola Dana Operasional, menu Dana Operasional hanya bisa dilihat.</p>
+                        <p className="text-[11px] text-gray-500 mt-2">Cek Scan Asli, Gaji Direksi & Marketing, Kelola Dana Operasional, dan Lihat Biaya Terkunci bisa diatur juga untuk Admin, dan hanya bisa diubah oleh akun yang punya akses tersebut. Edit gaji otomatis termasuk Lihat. Tanpa Kelola Dana Operasional, menu Dana Operasional hanya bisa dilihat.</p>
                     </div>
                 );
             };
@@ -30793,6 +30843,7 @@ ${getRekapShareLink(rekap)}
                     gajiSensitifLihat: canManageGaji && (newAcc.gajiSensitifLihat === true || newAcc.gajiSensitifEdit === true),
                     gajiSensitifEdit: canManageGaji && newAcc.gajiSensitifEdit === true,
                     danaOpsKelola: canManageDanaOps && newAcc.danaOpsKelola === true,
+                    biayaKunciLihat: canManageBiayaKunci && newAcc.biayaKunciLihat === true,
                 };
                 setAccounts(prev => [...(prev||[]), { ...newAccRest, ...aksesBaru, ...makePasswordFields(newPlainPassword), id: genId('ACC-'), _syncUpdatedAt: now }]);
                 setShowForm(false);
@@ -30818,6 +30869,7 @@ ${getRekapShareLink(rekap)}
                 if (!canManageCekScan) editRest.cekScanAsli = awalSebelum.cekScanAsli;
                 if (!canManageGaji) { editRest.gajiSensitifLihat = awalSebelum.gajiSensitifLihat; editRest.gajiSensitifEdit = awalSebelum.gajiSensitifEdit; }
                 if (!canManageDanaOps) editRest.danaOpsKelola = awalSebelum.danaOpsKelola;
+                if (!canManageBiayaKunci) editRest.biayaKunciLihat = awalSebelum.biayaKunciLihat;
                 if (editRest.gajiSensitifEdit === true) editRest.gajiSensitifLihat = true;
                 const pesanTerakhir = cekPemegangTerakhir(safeAccounts.map(a => String(a.id) === String(editAcc.id) ? { ...a, ...editRest } : a));
                 if (pesanTerakhir) { showToast(pesanTerakhir, "error"); return; }
@@ -42621,6 +42673,22 @@ ${getRekapShareLink(rekap)}
             // Akses gaji Direksi & Marketing untuk akun yang sedang login (dicentang di Master Akun)
             const myLoginAccount = findAccountOfUser(accounts, authUser);
             const gajiSensitif = React.useMemo(() => ({ lihat: hasGajiSensitifLihat(myLoginAccount), edit: hasGajiSensitifEdit(myLoginAccount) }), [myLoginAccount?.id, myLoginAccount?.role, myLoginAccount?.gajiSensitifLihat, myLoginAccount?.gajiSensitifEdit, myLoginAccount?.isDeleted]);
+            // 🔒 Biaya terkunci: akun tanpa akses tidak melihatnya di menu Biaya; menu lain memakai versi tersamar (nominal tetap, rincian dibuang)
+            const lihatBiayaKunci = hasBiayaKunciAccess(myLoginAccount);
+            const adaBiayaKunci = React.useMemo(() => safeArray(expenses).some(biayaTerkunci), [expenses]);
+            const expensesBiaya = React.useMemo(() => (lihatBiayaKunci || !adaBiayaKunci) ? expenses : safeArray(expenses).filter(e => !biayaTerkunci(e)), [expenses, lihatBiayaKunci, adaBiayaKunci]);
+            const expensesSamar = React.useMemo(() => (lihatBiayaKunci || !adaBiayaKunci) ? expenses : safeArray(expenses).map(e => biayaTerkunci(e) ? samarkanBiaya(e) : e), [expenses, lihatBiayaKunci, adaBiayaKunci]);
+            // Simpan dari akun tanpa akses: transaksi terkunci selalu dikembalikan apa adanya (tidak bisa diubah / dihapus)
+            const updateExpensesTanpaKunci = (updater) => updateExpenses(prev => {
+                const asli = safeArray(prev);
+                const kunci = asli.filter(biayaTerkunci);
+                if (!kunci.length) return typeof updater === 'function' ? updater(asli) : updater;
+                const idKunci = new Set(kunci.map(e => String(e.id)));
+                const lihat = asli.map(e => idKunci.has(String(e.id)) ? samarkanBiaya(e) : e);
+                const next = typeof updater === 'function' ? updater(lihat) : updater;
+                return [...safeArray(next).filter(e => !(e && (idKunci.has(String(e.id)) || e._samar))), ...kunci];
+            });
+            const setExpensesAman = lihatBiayaKunci ? updateExpenses : updateExpensesTanpaKunci;
             // ===== Cek versi baru: bandingkan nomor versi index.html di hosting dengan yang sedang dipakai =====
             // Tiap 30 menit & saat aplikasi dibuka kembali; hanya akun yang sudah masuk & bila dibuka dari hosting (http/https)
             const [versiBaru, setVersiBaru] = useState('');
@@ -43605,18 +43673,18 @@ ${getRekapShareLink(rekap)}
                             <div className={`max-w-6xl mx-auto print:max-w-none print:mx-0 pb-12 ${activeTab === 'label_maker' ? 'hidden' : ''}`}>
                                 {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
-                                {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
+                                {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} /></div>}
-                                {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
+                                {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
-                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
-                                {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expenses} setExpenses={updateExpenses} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
-                                {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
+                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
+                                {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
+                                {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView isAdmin={authUser?.role === 'Admin'} templates={templates} setTemplates={updateTemplates} showToast={showToast} izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
-                                    karyawanProps={{ employees, setEmployees: updateEmployees, showToast, templates, gajiSensitif, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi, bukaKasbonReq: danaBukaReq && danaBukaReq.jenis === 'kasbon' ? danaBukaReq : null }}
+                                    karyawanProps={{ employees, setEmployees: updateEmployees, showToast, templates, gajiSensitif, danaOperasional, purchaseNotes, expenses: expensesSamar, rekapKinerja, bagiHasilPromosi, bukaKasbonReq: danaBukaReq && danaBukaReq.jenis === 'kasbon' ? danaBukaReq : null }}
                                     klienProps={{ clients, setClients: updateClients, invoices, setInvoices: updateInvoices, showToast, templates }}
                                     onLihatNotaVendor={canOpen('pembelian_bahan') ? (vendor) => { setNotaVendorReq({ vendor, t: Date.now() }); setActiveTab('pembelian_bahan'); } : null} /></div>}
-                                {tabMounted('laporan_keuangan', canOpen('laporan_keuangan')) && <div hidden={!tabVisible('laporan_keuangan')}><MenuBeku aktif={tabVisible('laporan_keuangan')}><LaporanKeuanganView orders={ordersTampil} employees={employees} rekapKinerja={rekapKinerja} driverRekapGaji={driverRekapGaji} driverKasbon={driverKasbon} expenses={expenses} invoices={invoices} clients={clients} templates={templates} setTemplates={updateTemplates} showToast={showToast} purchaseNotes={purchaseNotes} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} danaOperasional={danaOperasional} setExpenses={updateExpenses} setDriverRekapGaji={updateDriverRekapGaji} investors={investors} investorBagiHasil={investorBagiHasil} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} driverTransactions={driverTransactions} drivers={drivers} /></MenuBeku></div>}
+                                {tabMounted('laporan_keuangan', canOpen('laporan_keuangan')) && <div hidden={!tabVisible('laporan_keuangan')}><MenuBeku aktif={tabVisible('laporan_keuangan')}><LaporanKeuanganView orders={ordersTampil} employees={employees} rekapKinerja={rekapKinerja} driverRekapGaji={driverRekapGaji} driverKasbon={driverKasbon} expenses={expensesSamar} invoices={invoices} clients={clients} templates={templates} setTemplates={updateTemplates} showToast={showToast} purchaseNotes={purchaseNotes} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} danaOperasional={danaOperasional} setExpenses={setExpensesAman} setDriverRekapGaji={updateDriverRekapGaji} investors={investors} investorBagiHasil={investorBagiHasil} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} driverTransactions={driverTransactions} drivers={drivers} /></MenuBeku></div>}
                                 {tabMounted('laporan_order', canOpen('laporan_order')) && <div hidden={!tabVisible('laporan_order')}><MenuBeku aktif={tabVisible('laporan_order')}><LaporanOrderView orders={ordersTampil} employees={employees} templates={templates} showToast={showToast} /></MenuBeku></div>}
                                 {tabMounted('investor', canOpen('investor')) && <div hidden={!tabVisible('investor')}><InvestorView investors={investors} setInvestors={updateInvestors} investorBagiHasil={investorBagiHasil} setInvestorBagiHasil={updateInvestorBagiHasil} invoices={invoices} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('ekspedisi', canOpen('ekspedisi')) && <div hidden={!tabVisible('ekspedisi')}><MenuBeku aktif={tabVisible('ekspedisi')}><EkspedisiView drivers={drivers} setDrivers={updateDrivers} driverTarifs={driverTarifs} setDriverTarifs={updateDriverTarifs} driverTransactions={driverTransactions} setDriverTransactions={updateDriverTransactions} driverRekapGaji={driverRekapGaji} setDriverRekapGaji={updateDriverRekapGaji} driverKasbon={driverKasbon} setDriverKasbon={updateDriverKasbon} showToast={showToast} templates={templates} setTemplates={updateTemplates} isAdmin={authUser?.role === 'Admin'} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} namaPengguna={authUser?.name || authUser?.username || ''} bukaDanaReq={danaBukaReq && (danaBukaReq.jenis === 'gajidrv' || danaBukaReq.jenis === 'kasbondrv') ? danaBukaReq : null} /></MenuBeku></div>}

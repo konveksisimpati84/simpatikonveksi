@@ -580,6 +580,26 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - `specLabaRugi`, `specNeraca`, `specArusKas`, `specPerubahanModal`, `specNeracaSaldo`, `specBukuBesar`, `specJurnal`, `specAset`, `specPaketAkuntan` (di `LaporanKeuanganView`);
   - satu spec dipakai untuk Excel dan cetak.
 
+## 🔒 Kunci Biaya (transaksi khusus Admin Super)
+
+- **Hak akses:** Master Akun › centang **🔒 Lihat Biaya Terkunci** (`account.biayaKunciLihat`).
+  - Bawaannya hanya akun **Admin**.
+  - Hanya pemegang akses yang bisa memberi atau mencabutnya, dan minimal satu akun harus tetap punya.
+  - Pemeriksa: `hasBiayaKunciAccess()`.
+- **Mengunci:** di form Biaya (centang **🔒 Kunci transaksi ini**) atau di rincian (tombol 🔒 Kunci / 🔓 Buka kunci). Disimpan sebagai `expense.terkunci = true / false`.
+- **Akun tanpa akses:**
+  - **Menu Biaya:** transaksi terkunci tidak tampil sama sekali (daftar, total, pencarian, Excel, cetak, foto).
+  - **Menu lain** (Laporan Keuangan, Dana Op., Invoice, Laporan Kinerja, Pembelian Bahan, Karyawan):
+    - menerima versi tersamar (`samarkanBiaya`), yaitu nominal, tanggal, akun kas, dan kategori tetap, tetapi uraian, penerima, catatan, dan foto dibuang;
+    - Buku Kas dan jurnal menulis **"🔒 Biaya terkunci"**, dan Laba Rugi menggabungkannya menjadi satu baris;
+    - saldo kas, laba, dan Neraca tetap sama dengan Admin.
+  - **Saat menyimpan:** transaksi terkunci selalu dikembalikan apa adanya (`updateExpensesTanpaKunci`), jadi tidak bisa diubah atau dihapus.
+- **Transaksi terkunci:**
+  - hanya bisa dibayar dari **Bank BCA / Kas Tunai** (bukan Dana Op. karyawan);
+  - tidak bisa ditautkan ke order / instansi;
+  - dengan begitu tidak muncul di menu staf lain.
+- **Batasan:** ini menyembunyikan di tampilan aplikasi. Data tetap terunduh ke perangkat, jadi bukan pengamanan tingkat server.
+
 ## Export Excel (.xlsx)
 
 Tombol **⬇ Excel** ada di 6 menu: Daftar Biaya, Daftar Invoice, Nota Pembelian Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK.
@@ -608,6 +628,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ 🔒 Kunci Biaya: transaksi Biaya terkunci hanya terlihat oleh akun ber-akses "Lihat Biaya Terkunci" (bawaan Admin); staf melihat "🔒 Biaya terkunci" tanpa rincian di Laporan Keuangan
 - ✅ Pembukuan Tahap 4: Excel & Cetak/PDF untuk setiap laporan, laporan Perubahan Modal, Paket Akuntan (7 sheet, termasuk Jurnal)
 - ✅ Pembukuan Tahap 3C: Investor masuk laporan + Catat Pelunasan, Jurnal Manual, Tutup Buku (kunci di semua menu)
 - ✅ Pembukuan Tahap 3B: Aset Tetap (penyusutan otomatis, daftarkan dari Biaya, jual/rusak, riwayat servis, cetak label)
