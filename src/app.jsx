@@ -7322,7 +7322,7 @@ ${blocks}
         // jadi data lama otomatis terpetakan & perangkat lama tetap bisa membaca. Pembayaran baru juga menyimpan kasAkun.
         const AKUN_KAS_NAMA = { tunai: 'Kas Tunai', bca: 'Bank BCA', dana: 'Dana Op.' };
         const AKUN_KAS_IKON = { tunai: '💵', bca: '🏦', dana: '💼' };
-        const AKUN_KAS_OPSI = [['tunai', '💵 Kas Tunai'], ['bca', '🏦 Bank BCA']];
+        const AKUN_KAS_OPSI = [['bca', '🏦 Bank BCA'], ['tunai', '💵 Kas Tunai']];
         // Metode/cara bayar → akun: Tunai/Cash/COD → Kas Tunai; Transfer/QRIS/Debit/lainnya → Bank BCA (QRIS masuk BCA)
         const akunDariMetode = (m, bawaan = 'bca') => {
             const s = String(m || '').trim().toLowerCase();
@@ -7361,7 +7361,7 @@ ${blocks}
         // Pilihan "Diterima di" untuk uang masuk (invoice, DP, saldo DP klien, pemasukan Biaya): cara tetap disimpan apa adanya
         const PilihCaraTerima = ({ value, onChange, className = '', dataAttr = 'data-cara-terima' }) => {
             const v = String(value || 'Transfer');
-            const daftar = ['Tunai', 'Transfer', 'QRIS', 'Debit'];
+            const daftar = ['Transfer', 'QRIS', 'Debit', 'Tunai'];
             const lbl = (m) => `${m} → ${akunDariMetode(m) === 'tunai' ? '💵 Kas Tunai' : '🏦 Bank BCA'}`;
             return (
                 <select className={className} value={v} onChange={e => onChange(e.target.value)} {...{ [dataAttr]: akunDariMetode(v) }}>
@@ -14219,13 +14219,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const [biayaSubTab, setBiayaSubTab] = useState('biaya');
             const emptyItem = () => ({ id: genId('BI-'), desc: '', qty: '1', unit: 'pcs', price: '' });
             // payMode/payAmount/payDate/payMethod/payDana: isian pembayaran saat input (tidak ikut disimpan sebagai kolom)
-            const emptyForm = { date: toLocalDateStr(), type: 'Uang Keluar', category: '', kategoriPerItem: false, items: [emptyItem()], method: 'Tunai', party: '', note: '', discountType: 'Rp', discountValue: '', payMode: 'belum', payAmount: '', payDate: '', payMethod: '', payDana: '', payBukti: '', fotoNota: '' };
+            const emptyForm = { date: toLocalDateStr(), type: 'Uang Keluar', category: '', kategoriPerItem: false, items: [emptyItem()], method: 'Transfer', party: '', note: '', discountType: 'Rp', discountValue: '', payMode: 'belum', payAmount: '', payDate: '', payMethod: '', payDana: '', payBukti: '', fotoNota: '' };
             // Pesan salah kategori di form: { umum: '', item: { [idx]: '' } }
             const [salahKat, setSalahKat] = useState({ umum: '', item: {} });
             // Admin: tambah kategori baru { jenis, n, g } | null
             const [katBaru, setKatBaru] = useState(null);
             const [kategoriLamaBuka, setKategoriLamaBuka] = useState(false);
-            const emptyPayForm = { date: toLocalDateStr(), amount: '', method: 'Tunai', note: '', operasionalKaryawanId: '', proofImage: '' };
+            const emptyPayForm = { date: toLocalDateStr(), amount: '', method: 'Transfer', note: '', operasionalKaryawanId: '', proofImage: '' };
             const [form, setForm] = useState(emptyForm);
             const [editId, setEditId] = useState(null);
             const [searchTerm, setSearchTerm] = useState('');
@@ -14332,12 +14332,12 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             // Bagian transaksi yang dibayar dari sumber terpilih (0–1)
             const porsiSumber = (item) => {
                 if (!sumberFilter) return 1;
-                if (item.type === 'Uang Masuk') return (sumberFilter === 'kas' || sumberFilter === akunDariMetode(item.method, 'tunai')) ? 1 : 0;
+                if (item.type === 'Uang Masuk') return (sumberFilter === 'kas' || sumberFilter === akunDariMetode(item.method, 'bca')) ? 1 : 0;
                 const total = safeMoney(item.amount);
                 const pas = (p) => {
                     const eid = String(p?.operasionalKaryawanId || '');
                     if (sumberFilter === 'kas') return !eid;
-                    if (sumberFilter === 'tunai' || sumberFilter === 'bca') return !eid && akunKasBayar(p, 'tunai') === sumberFilter;
+                    if (sumberFilter === 'tunai' || sumberFilter === 'bca') return !eid && akunKasBayar(p, 'bca') === sumberFilter;
                     if (sumberFilter === 'dana') return !!eid;
                     return eid && sumberFilter === `dana:${eid}`;
                 };
@@ -14427,7 +14427,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             };
             const namaDanaBiaya = (item) => [...new Set(safeArray(item.payments).map(p => String(p?.operasionalKaryawanId || '')).filter(Boolean))].map(id => namaPemegangDana(id, employees));
             // ===== Export Excel Biaya =====
-            const xlSumberBayar = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : AKUN_KAS_NAMA[akunKasBayar(p, 'tunai')] || 'Kas Tunai';
+            const xlSumberBayar = (p) => p && p.operasionalKaryawanId ? `Dana Op. ${namaPemegangDana(p.operasionalKaryawanId, employees)}` : AKUN_KAS_NAMA[akunKasBayar(p, 'bca')] || 'Bank BCA';
             const xlSumberBiaya = (x) => [...new Set(safeArray(x.payments).filter(p => p && safeMoney(p.amount) > 0).map(xlSumberBayar))].join(', ');
             const xlLampiranBiaya = (x) => { const g = lampiranBiaya(x); const nota = g.filter(a => a.nota).length, bukti = g.length - nota; return [nota ? `${nota} nota` : '', bukti ? `${bukti} bukti` : ''].filter(Boolean).join(' · '); };
             const xlTautanItem = (it) => { const oid = String(it && it.orderId || '').trim(); if (oid) { const o = safeArray(orders).find(x => String(x.id) === oid); return o ? `${oid} · ${o.client || ''}` : oid; } return String(it && it.instansi || '').trim(); };
@@ -14603,7 +14603,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     const amt = payMode === 'lunas' ? amount : safeMoney(payAmount);
                     if (amt <= 0) return showToast("Isi nominal yang dibayar, atau pilih Belum dibayar.", "error");
                     if (amt > amount + 0.01) return showToast(`Nominal dibayar melebihi total (${formatRupiah(amount)}).`, "error");
-                    payments = [{ id: genId('BPAY-'), date: payDate || formData.date || toLocalDateStr(now), amount: amt, method: payMethod || formData.method || 'Tunai', kasAkun: payDana ? 'dana' : akunDariMetode(payMethod || formData.method, 'tunai'), note: '', operasionalKaryawanId: payDana || '', ...(payBukti ? { proofImage: payBukti } : {}) }];
+                    payments = [{ id: genId('BPAY-'), date: payDate || formData.date || toLocalDateStr(now), amount: amt, method: payMethod || formData.method || 'Transfer', kasAkun: payDana ? 'dana' : akunDariMetode(payMethod || formData.method, 'bca'), note: '', operasionalKaryawanId: payDana || '', ...(payBukti ? { proofImage: payBukti } : {}) }];
                 }
                 const paid = payments.reduce((s, p) => s + safeMoney(p.amount), 0);
                 const paymentStatus = formData.type === 'Uang Masuk' ? 'Lunas' : (paid <= 0 ? 'Belum Dibayar' : paid >= amount - 0.01 ? 'Lunas' : 'Dibayar Sebagian');
@@ -14656,7 +14656,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const sisaTagihan = Math.max(0, safeMoney(targetItem.amount) - getExpensePaid(targetItem));
                 if (amt > sisaTagihan + 0.01) return showToast(`Pembayaran melebihi sisa tagihan (sisa: ${formatRupiah(sisaTagihan)}).`, 'error');
                 const now = new Date().toISOString();
-                const pay = { id: genId('BPAY-'), date: pf.date || toLocalDateStr(now), amount: amt, method: pf.method || 'Tunai', kasAkun: akunKasBayar(pf, 'tunai'), note: pf.note || '', operasionalKaryawanId: pf.operasionalKaryawanId || '', ...(pf.proofImage ? { proofImage: pf.proofImage } : {}), ...(pf.proofImage && safeArray(pf.buktiLain).length ? { buktiLain: safeArray(pf.buktiLain).slice(0, BUKTI_BAYAR_MAKS - 1) } : {}) };
+                const pay = { id: genId('BPAY-'), date: pf.date || toLocalDateStr(now), amount: amt, method: pf.method || 'Transfer', kasAkun: akunKasBayar(pf, 'bca'), note: pf.note || '', operasionalKaryawanId: pf.operasionalKaryawanId || '', ...(pf.proofImage ? { proofImage: pf.proofImage } : {}), ...(pf.proofImage && safeArray(pf.buktiLain).length ? { buktiLain: safeArray(pf.buktiLain).slice(0, BUKTI_BAYAR_MAKS - 1) } : {}) };
                 setExpenses(prev => (prev || []).map(item => {
                     if (String(item.id) !== String(itemId)) return item;
                     const newPays = [...(item.payments || []), pay];
@@ -15025,7 +15025,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 </label>
                                                 <div className="block sm:col-span-2">
                                                     <span className="block text-[10px] font-bold text-gray-400 uppercase tracking-wide mb-0.5">Dibayar dari</span>
-                                                    {renderDibayarDari(form.payDana ? `dana:${form.payDana}` : akunDariMetode(form.payMethod || form.method, 'tunai'), nominal, v => setForm(f => { const t = terapkanDibayarDari(v, f.payMethod || f.method, 'Tunai'); return { ...f, payMethod: t.method, payDana: t.operasionalKaryawanId }; }), 'w-full p-2 border border-gray-200 rounded-lg text-sm bg-white', 'data-biaya-form-dari')}
+                                                    {renderDibayarDari(form.payDana ? `dana:${form.payDana}` : akunDariMetode(form.payMethod || form.method, 'bca'), nominal, v => setForm(f => { const t = terapkanDibayarDari(v, f.payMethod || f.method, 'Tunai'); return { ...f, payMethod: t.method, payDana: t.operasionalKaryawanId }; }), 'w-full p-2 border border-gray-200 rounded-lg text-sm bg-white', 'data-biaya-form-dari')}
                                                 </div>
                                                 {mode === 'sebagian' && safeMoney(form.payAmount) > 0 && (
                                                     <p className="text-[11px] text-gray-500 sm:col-span-2 lg:col-span-4">Sisa tagihan setelah bayar: <b className="text-red-600">{formatRupiah(Math.max(0, formTotal - safeMoney(form.payAmount)))}</b></p>
@@ -15347,7 +15347,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
                                     <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Kategori</div><div className="text-gray-800 font-semibold">{item.category || '-'}</div></div>
                                     <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">{isMasuk ? 'Diterima dari' : 'Kepada (penerima)'}</div><div className="text-gray-800 font-semibold break-words">{item.party || '-'}</div></div>
-                                    <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">{item.type === 'Uang Masuk' ? 'Diterima di' : 'Metode'}</div><div className="text-gray-800 font-semibold">{item.type === 'Uang Masuk' ? `${item.method || 'Tunai'} → ${AKUN_KAS_NAMA[akunDariMetode(item.method, 'tunai')]}` : (item.method || '-')}</div></div>
+                                    <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">{item.type === 'Uang Masuk' ? 'Diterima di' : 'Metode'}</div><div className="text-gray-800 font-semibold">{item.type === 'Uang Masuk' ? `${item.method || 'Transfer'} → ${AKUN_KAS_NAMA[akunDariMetode(item.method, 'bca')]}` : (item.method || '-')}</div></div>
                                     <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Catatan</div><div className="text-gray-800 break-words">{item.note || '-'}</div></div>
                                 </div>
                                 {(
@@ -15409,7 +15409,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     {(item.payments || []).map(pay => (
                                                         <div key={pay.id} data-biaya-bayar={pay.id} className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-2 text-xs flex-wrap">
                                                             <span className="text-gray-500">{pay.date}</span>
-                                                            {!pay.operasionalKaryawanId && <span data-akun-kas={akunKasBayar(pay, 'tunai')} className="text-gray-600 font-semibold">{labelAkunKas(pay, employees, 'tunai')}</span>}
+                                                            {!pay.operasionalKaryawanId && <span data-akun-kas={akunKasBayar(pay, 'bca')} className="text-gray-600 font-semibold">{labelAkunKas(pay, employees, 'bca')}</span>}
                                                             <span className="font-bold text-green-700 tabular-nums">{formatRupiah(pay.amount)}</span>
                                                             {pay.operasionalKaryawanId && <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-full px-2 py-0.5">💼 {namaPemegangDana(pay.operasionalKaryawanId, employees)}</span>}
                                                             {pay.note && <span className="text-gray-500">{pay.note}</span>}
@@ -15439,7 +15439,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <input type="date" className="p-2 border border-blue-200 rounded-lg text-sm bg-white" value={pf.date} onChange={e => setPf({ date: e.target.value })} />
                                                     <div className="col-span-2">
                                                         <span className="block text-[10px] font-bold text-blue-700 uppercase tracking-wide mb-0.5">Dibayar dari</span>
-                                                        {renderDibayarDari(nilaiDibayarDari(pf, 'tunai'), safeMoney(pf.amount), v => setPf(terapkanDibayarDari(v, pf.method, 'Tunai')), 'w-full p-2 border border-blue-200 rounded-lg text-sm bg-white', 'data-biaya-bayar-dari')}
+                                                        {renderDibayarDari(nilaiDibayarDari(pf, 'bca'), safeMoney(pf.amount), v => setPf(terapkanDibayarDari(v, pf.method, 'Tunai')), 'w-full p-2 border border-blue-200 rounded-lg text-sm bg-white', 'data-biaya-bayar-dari')}
                                                     </div>
                                                     <input className="col-span-2 p-2 border border-blue-200 rounded-lg text-sm bg-white" placeholder="Keterangan (opsional)" value={pf.note} onChange={e => setPf({ note: e.target.value })} />
                                                     <div data-biaya-bayar-bukti className="col-span-2 flex items-center gap-2 text-xs">
@@ -20468,7 +20468,201 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
         const UR_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
         const UR_BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-        const LaporanKeuanganView = ({ orders, employees, rekapKinerja, expenses = [], invoices = [], clients = [], templates, setTemplates, showToast, purchaseNotes = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, driverRekapGaji = [], driverKasbon = [], danaOperasional = [], setExpenses = null, absensiRawLogs = [], absensiEdits = [], driverTransactions = [], drivers = [] }) => {
+        // ===== Koreksi Akun (Admin): transaksi lama yang tercatat Kas Tunai karena bawaannya dulu "Tunai" → pindahkan ke Bank BCA =====
+        // Sumber: Biaya (pembayaran uang keluar, biaya lama tanpa rincian bayar, pemasukan) & Gaji Driver (SIJEK).
+        // Hanya mengubah cara bayar (method → Transfer, kasAkun → bca). Nominal, kategori & laba tetap. Koreksi terakhir bisa diurungkan
+        // (cara bayar lamanya disimpan di templates.koreksiAkunArsip).
+        const KOREKSI_AKUN_SUMBER = [['biaya', 'Biaya (uang keluar)'], ['masuk', 'Biaya (uang masuk)'], ['driver', 'Gaji Driver (SIJEK)']];
+        const calonKoreksiAkun = (expenses, driverRekapGaji) => {
+            const out = [];
+            safeArray(expenses).filter(isVisibleRecord).forEach(e => {
+                const label = `${getExpenseLabel(e)}${e.party ? ' · ' + e.party : ''}`;
+                if (e.type === 'Uang Masuk') {
+                    if (safeMoney(e.amount) > 0 && akunDariMetode(e.method, 'bca') === 'tunai') out.push({ k: `bm:${e.id}`, src: 'masuk', id: e.id, date: e.date || '', ket: label, ref: e.id, nominal: safeMoney(e.amount), method: e.method });
+                    return;
+                }
+                const pays = safeArray(e.payments);
+                const adaBayar = pays.some(p => p && safeMoney(p.amount) > 0);
+                if (adaBayar) {
+                    pays.forEach((p, i) => {
+                        if (!p || !(safeMoney(p.amount) > 0) || p.operasionalKaryawanId || akunKasBayar(p, 'bca') !== 'tunai') return;
+                        out.push({ k: `b:${e.id}:${p.id != null ? p.id : 'i' + i}`, src: 'biaya', id: e.id, payId: p.id, idx: i, date: p.date || e.date || '', ket: label, ref: e.id, nominal: safeMoney(p.amount), method: p.method });
+                    });
+                } else if (!(e.paymentStatus === 'Belum Dibayar' || e.paymentStatus === 'Dibayar Sebagian') && safeMoney(e.amount) > 0 && akunDariMetode(e.method, 'bca') === 'tunai') {
+                    out.push({ k: `bl:${e.id}`, src: 'biaya', id: e.id, date: e.date || '', ket: label, ref: e.id, nominal: safeMoney(e.amount), method: e.method, lama: true });
+                }
+            });
+            safeArray(driverRekapGaji).filter(isVisibleRecord).forEach(r => {
+                safeArray(r.payments).forEach((p, i) => {
+                    if (!p || !(safeMoney(p.amount) > 0) || p.operasionalKaryawanId || akunKasBayar(p, 'bca') !== 'tunai') return;
+                    out.push({ k: `d:${r.id}:${p.id != null ? p.id : 'i' + i}`, src: 'driver', id: r.id, payId: p.id, idx: i, date: p.date || r.tanggalRekap || '', ket: `Gaji ${r.driverName || 'driver'}`, ref: r.id, nominal: safeMoney(p.amount), method: p.method });
+                });
+            });
+            return out.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        };
+        // Terapkan (ke: 'bca') atau kembalikan (pakai arsip) cara bayar pada data
+        const ubahAkunBiaya = (list, kunci, ganti) => list.map(e => {
+            if (!e || !kunci.has(String(e.id))) return e;
+            let berubah = false;
+            let baru = e;
+            const gm = ganti(e.type === 'Uang Masuk' ? `bm:${e.id}` : `bl:${e.id}`);
+            if (gm) { baru = { ...baru, method: gm.method }; berubah = true; }
+            if (Array.isArray(e.payments)) {
+                const pays = e.payments.map((p, i) => {
+                    const g = p ? ganti(`b:${e.id}:${p.id != null ? p.id : 'i' + i}`) : null;
+                    if (!g) return p;
+                    berubah = true;
+                    const q = { ...p, method: g.method };
+                    if (g.kasAkun == null) delete q.kasAkun; else q.kasAkun = g.kasAkun;
+                    return q;
+                });
+                if (berubah) baru = { ...baru, payments: pays };
+            }
+            return berubah ? { ...baru, _syncUpdatedAt: new Date().toISOString() } : e;
+        });
+        const ubahAkunDriver = (list, kunci, ganti) => list.map(r => {
+            if (!r || !kunci.has(String(r.id)) || !Array.isArray(r.payments)) return r;
+            let berubah = false;
+            const pays = r.payments.map((p, i) => {
+                const g = p ? ganti(`d:${r.id}:${p.id != null ? p.id : 'i' + i}`) : null;
+                if (!g) return p;
+                berubah = true;
+                const q = { ...p, method: g.method };
+                if (g.kasAkun == null) delete q.kasAkun; else q.kasAkun = g.kasAkun;
+                return q;
+            });
+            return berubah ? { ...r, payments: pays, _syncUpdatedAt: new Date().toISOString() } : r;
+        });
+        const KoreksiAkunKas = ({ expenses, setExpenses, driverRekapGaji, setDriverRekapGaji, templates, setTemplates, showToast, onTutup }) => {
+            const calon = React.useMemo(() => calonKoreksiAkun(expenses, driverRekapGaji), [expenses, driverRekapGaji]);
+            const [sumber, setSumber] = React.useState('');
+            const [dari, setDari] = React.useState('');
+            const [sampai, setSampai] = React.useState('');
+            const [pilih, setPilih] = React.useState(() => new Set());
+            const [batas, setBatas] = React.useState(50);
+            const [konfirm, setKonfirm] = React.useState(false);
+            const [konfirmUrung, setKonfirmUrung] = React.useState(false);
+            const arsip = templates && templates.koreksiAkunArsip && Array.isArray(templates.koreksiAkunArsip.items) ? templates.koreksiAkunArsip : null;
+            const tampil = calon.filter(c => (!sumber || c.src === sumber) && (!dari || String(c.date).slice(0, 10) >= dari) && (!sampai || String(c.date).slice(0, 10) <= sampai));
+            const terpilih = calon.filter(c => pilih.has(c.k));
+            const totalPilih = terpilih.reduce((t, c) => t + c.nominal, 0);
+            const semuaTampilDipilih = tampil.length > 0 && tampil.every(c => pilih.has(c.k));
+            const ubahPilih = (k, on) => setPilih(prev => { const n = new Set(prev); if (on) n.add(k); else n.delete(k); return n; });
+            const pilihSemua = () => setPilih(prev => { const n = new Set(prev); if (semuaTampilDipilih) tampil.forEach(c => n.delete(c.k)); else tampil.forEach(c => n.add(c.k)); return n; });
+            const masukTotal = terpilih.filter(c => c.src === 'masuk').reduce((t, c) => t + c.nominal, 0);
+            const keluarTotal = totalPilih - masukTotal;
+            const terapkan = () => {
+                if (!terpilih.length) return;
+                const peta = new Map(terpilih.map(c => [c.k, c]));
+                const ganti = (k) => peta.has(k) ? { method: 'Transfer', kasAkun: 'bca' } : null;
+                const idBiaya = new Set(terpilih.filter(c => c.src !== 'driver').map(c => String(c.id)));
+                const idDriver = new Set(terpilih.filter(c => c.src === 'driver').map(c => String(c.id)));
+                // Arsip untuk urungkan: cara bayar lama per baris (kasAkun null = sebelumnya tidak ada)
+                const items = terpilih.map(c => {
+                    let ka = null;
+                    if (c.src === 'driver') { const r = safeArray(driverRekapGaji).find(x => String(x.id) === String(c.id)); const p = r && safeArray(r.payments)[c.idx]; ka = p && p.kasAkun != null ? p.kasAkun : null; }
+                    else if (c.k.startsWith('b:')) { const e = safeArray(expenses).find(x => String(x.id) === String(c.id)); const p = e && safeArray(e.payments)[c.idx]; ka = p && p.kasAkun != null ? p.kasAkun : null; }
+                    return { k: c.k, id: c.id, src: c.src, m: c.method == null ? '' : c.method, ka, v: c.nominal };
+                });
+                if (idBiaya.size && setExpenses) setExpenses(prev => ubahAkunBiaya(safeArray(prev), idBiaya, ganti));
+                if (idDriver.size && setDriverRekapGaji) setDriverRekapGaji(prev => ubahAkunDriver(safeArray(prev), idDriver, ganti));
+                setTemplates(prev => ({ ...(prev || {}), koreksiAkunArsip: { t: new Date().toISOString(), items } }));
+                setPilih(new Set()); setKonfirm(false);
+                showToast(`${items.length} transaksi dipindahkan ke Bank BCA.`);
+            };
+            const urungkan = () => {
+                if (!arsip) return;
+                const peta = new Map(arsip.items.map(x => [x.k, x]));
+                const ganti = (k) => { const x = peta.get(k); return x ? { method: x.m, kasAkun: x.ka } : null; };
+                const idBiaya = new Set(arsip.items.filter(x => x.src !== 'driver').map(x => String(x.id)));
+                const idDriver = new Set(arsip.items.filter(x => x.src === 'driver').map(x => String(x.id)));
+                if (idBiaya.size && setExpenses) setExpenses(prev => ubahAkunBiaya(safeArray(prev), idBiaya, ganti));
+                if (idDriver.size && setDriverRekapGaji) setDriverRekapGaji(prev => ubahAkunDriver(safeArray(prev), idDriver, ganti));
+                setTemplates(prev => { const { koreksiAkunArsip, ...rest } = prev || {}; return rest; });
+                setKonfirmUrung(false);
+                showToast(`Koreksi terakhir diurungkan (${arsip.items.length} transaksi kembali seperti semula).`);
+            };
+            const labelSrc = Object.fromEntries(KOREKSI_AKUN_SUMBER);
+            return (
+                <div className="fixed inset-0 bg-black/50 z-[100] overflow-y-auto" data-koreksi-akun-panel>
+                    <div className="flex min-h-full items-start sm:items-center justify-center p-3 sm:p-4">
+                        <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl">
+                            <div className="px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3">
+                                <div>
+                                    <h3 className="text-lg font-black text-gray-800">Koreksi Akun: Kas Tunai → Bank BCA</h3>
+                                    <p className="text-xs text-gray-500 mt-0.5">Dulu bawaan form Biaya &amp; gaji driver adalah "Tunai". Centang transaksi yang sebenarnya lewat <b>transfer</b>. Hanya keterangan akunnya yang berubah — nominal, kategori dan laba tetap.</p>
+                                </div>
+                                <button type="button" onClick={onTutup} className="text-gray-400 hover:text-gray-700 text-2xl leading-none px-1" data-koreksi-akun-tutup aria-label="Tutup">×</button>
+                            </div>
+                            <div className="p-5 space-y-3">
+                                {arsip && (
+                                    <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900 flex flex-wrap items-center gap-2" data-koreksi-akun-arsip={arsip.items.length}>
+                                        <span>Koreksi terakhir: <b>{arsip.items.length}</b> transaksi ({formatRupiah(arsip.items.reduce((t, x) => t + safeMoney(x.v), 0))}) dipindah ke Bank BCA.</span>
+                                        {konfirmUrung
+                                            ? <span className="flex gap-2 items-center"><span className="font-bold">Kembalikan ke cara bayar semula?</span><button type="button" onClick={urungkan} className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold" data-koreksi-akun-urung-ya>Ya, urungkan</button><button type="button" onClick={() => setKonfirmUrung(false)} className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 font-bold">Batal</button></span>
+                                            : <button type="button" onClick={() => setKonfirmUrung(true)} className="px-2.5 py-1 rounded-lg bg-white border border-indigo-300 text-indigo-700 font-bold" data-koreksi-akun-urung>↶ Urungkan</button>}
+                                    </div>
+                                )}
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <label className="text-xs font-bold text-gray-600">Sumber
+                                        <select value={sumber} onChange={e => setSumber(e.target.value)} className="mt-1 w-full p-2 border border-gray-300 rounded-lg text-sm font-normal bg-white" data-koreksi-akun-sumber>
+                                            <option value="">Semua sumber</option>
+                                            {KOREKSI_AKUN_SUMBER.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                                        </select>
+                                    </label>
+                                    <label className="text-xs font-bold text-gray-600">Dari tanggal
+                                        <input type="date" value={dari} onChange={e => setDari(e.target.value)} className="mt-1 w-full p-2 border border-gray-300 rounded-lg text-sm font-normal" data-koreksi-akun-dari />
+                                    </label>
+                                    <label className="text-xs font-bold text-gray-600">Sampai tanggal
+                                        <input type="date" value={sampai} onChange={e => setSampai(e.target.value)} className="mt-1 w-full p-2 border border-gray-300 rounded-lg text-sm font-normal" data-koreksi-akun-sampai />
+                                    </label>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                                    <span className="text-gray-600" data-koreksi-akun-jumlah={tampil.length}><b>{tampil.length}</b> transaksi tercatat 💵 Kas Tunai · {formatRupiah(tampil.reduce((t, c) => t + c.nominal, 0))}</span>
+                                    {tampil.length > 0 && <button type="button" onClick={pilihSemua} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs font-bold text-gray-700" data-koreksi-akun-semua>{semuaTampilDipilih ? '☐ Batal pilih semua' : `☑ Pilih semua (${tampil.length})`}</button>}
+                                </div>
+                                <div className="border border-gray-200 rounded-xl divide-y divide-gray-100 max-h-[50vh] overflow-y-auto">
+                                    {tampil.length === 0 && <div className="p-6 text-center text-sm text-gray-500 italic" data-koreksi-akun-kosong>Tidak ada transaksi Kas Tunai pada pilihan ini.</div>}
+                                    {tampil.slice(0, batas).map(c => (
+                                        <label key={c.k} className={`flex items-start gap-3 px-3 py-2.5 cursor-pointer ${pilih.has(c.k) ? 'bg-blue-50' : 'hover:bg-gray-50'}`} data-koreksi-akun-baris={c.k}>
+                                            <input type="checkbox" className="mt-1 w-4 h-4 shrink-0" checked={pilih.has(c.k)} onChange={e => ubahPilih(c.k, e.target.checked)} data-koreksi-akun-cek={c.k} />
+                                            <span className="flex-1 min-w-0">
+                                                <span className="block text-sm font-bold text-gray-800 break-words">{c.ket}</span>
+                                                <span className="block text-[11px] text-gray-500">{c.date ? fmtTglStruk(c.date) : '-'} · {labelSrc[c.src]} · {c.ref}{c.lama ? ' · data lama tanpa rincian bayar' : ''} · cara: {c.method || '-'}</span>
+                                            </span>
+                                            <span className="text-right shrink-0">
+                                                <span className="block text-sm font-black text-gray-800 tabular-nums">{formatRupiah(c.nominal)}</span>
+                                                <span className="block text-[11px] font-bold">{pilih.has(c.k) ? <span className="text-blue-700">💵 → 🏦 BCA</span> : <span className="text-amber-700">💵 Tunai</span>}</span>
+                                            </span>
+                                        </label>
+                                    ))}
+                                    {tampil.length > batas && <button type="button" onClick={() => setBatas(b => b + 50)} className="w-full py-2 text-xs font-bold text-blue-700 hover:bg-blue-50" data-koreksi-akun-lagi>Tampilkan {Math.min(50, tampil.length - batas)} lagi (dari {tampil.length - batas} sisanya)</button>}
+                                </div>
+                                {terpilih.length > 0 && (
+                                    <div className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-700" data-koreksi-akun-dampak>
+                                        Dipilih <b>{terpilih.length}</b> transaksi ({formatRupiah(totalPilih)}).
+                                        {keluarTotal > 0 && <> Uang keluar {formatRupiah(keluarTotal)}: saldo Kas Tunai <b>naik</b>, saldo Bank BCA <b>turun</b>.</>}
+                                        {masukTotal > 0 && <> Uang masuk {formatRupiah(masukTotal)}: saldo Kas Tunai <b>turun</b>, saldo Bank BCA <b>naik</b>.</>}
+                                        {' '}Total kas tetap sama.
+                                    </div>
+                                )}
+                            </div>
+                            <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap justify-end gap-2 bg-gray-50 rounded-b-2xl">
+                                {konfirm ? (<>
+                                    <span className="text-sm font-bold text-gray-700 self-center">Pindahkan {terpilih.length} transaksi ke Bank BCA?</span>
+                                    <button type="button" onClick={() => setKonfirm(false)} className="px-4 py-2 rounded-xl bg-white border border-gray-300 text-sm font-bold">Batal</button>
+                                    <button type="button" onClick={terapkan} className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-black" data-koreksi-akun-ya>Ya, pindahkan</button>
+                                </>) : (<>
+                                    <button type="button" onClick={onTutup} className="px-4 py-2 rounded-xl bg-white border border-gray-300 text-sm font-bold">Tutup</button>
+                                    <button type="button" disabled={!terpilih.length} onClick={() => setKonfirm(true)} className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-black disabled:opacity-50" data-koreksi-akun-simpan>Pindahkan {terpilih.length || ''} ke Bank BCA</button>
+                                </>)}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+        const LaporanKeuanganView = ({ orders, employees, rekapKinerja, expenses = [], invoices = [], clients = [], templates, setTemplates, showToast, purchaseNotes = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, driverRekapGaji = [], driverKasbon = [], danaOperasional = [], setExpenses = null, setDriverRekapGaji = null, absensiRawLogs = [], absensiEdits = [], driverTransactions = [], drivers = [] }) => {
             // Gaji Direksi & Marketing: tanpa akses "Lihat", tetap DIHITUNG di semua total (kas & laba benar),
             // tapi ditampilkan gabungan tanpa nama/rincian per orang
             const canViewSens = gajiSensitif ? !!gajiSensitif.lihat : authUser?.role === 'Admin';
@@ -20492,6 +20686,9 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const [fMonth, setFMonth] = useState('');
             // Buku Kas per akun: '' semua | 'tunai' | 'bca' | 'dana' (Tahap 2)
             const [akunKasFilter, setAkunKasFilter] = useState('');
+            const [koreksiAkunBuka, setKoreksiAkunBuka] = useState(false);
+            const isAdminKeu = authUser?.role === 'Admin';
+            const jumlahCalonKoreksi = React.useMemo(() => isAdminKeu ? calonKoreksiAkun(expenses, driverRekapGaji).length : 0, [isAdminKeu, expenses, driverRekapGaji]);
             const period = fYear === 'semua' ? '' : (fMonth ? `${fYear}-${fMonth}` : fYear);
             const setPeriodeCepat = (y, m) => { setFYear(y); setFMonth(m); };
             const [searchTerm, setSearchTerm] = useState('');
@@ -20754,7 +20951,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const cashInRowsSemua = [
                 ...invoiceCashEvents.map(e => ({ date: e.date || '-', ref: e.inv.id || '-', sumber: e.sumber, ket: e.inv.customer || '-', nominal: e.amount, akun: e.akun })),
                 ...clientDpRows.map(dp => ({ date: dp.date || '-', ref: dp.id || '-', sumber: 'Saldo DP Klien', ket: dp.clientName || '-', nominal: safeMoney(dp.amount), akun: akunDariMetode(dp.method, 'bca') })),
-                ...expenseRows.filter(r => r.type === 'Uang Masuk').map(r => ({ date: r.date || '-', ref: r.id || '-', sumber: 'Pemasukan', ket: getExpenseLabel(r), nominal: safeMoney(r.amount), akun: akunDariMetode(r.method, 'tunai') }))
+                ...expenseRows.filter(r => r.type === 'Uang Masuk').map(r => ({ date: r.date || '-', ref: r.id || '-', sumber: 'Pemasukan', ket: getExpenseLabel(r), nominal: safeMoney(r.amount), akun: akunDariMetode(r.method, 'bca') }))
             ].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
 
             // Kewajiban: Saldo DP Klien (liability - uang muka yang belum dipakai)
@@ -20783,9 +20980,9 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const passEmpFilters = (row) => (employeeFilter === 'Semua' || String(row.empId) === String(employeeFilter)) && (divisionFilter === 'Semua' || row.division === divisionFilter);
             const getExpensePaidEvents = (e) => {
                 const pays = safeArray(e.payments).filter(p => safeMoney(p.amount) > 0);
-                if (pays.length > 0) return pays.map(p => ({ date: p.date || e.date, amount: safeMoney(p.amount), akun: akunKasBayar(p, 'tunai') }));
+                if (pays.length > 0) return pays.map(p => ({ date: p.date || e.date, amount: safeMoney(p.amount), akun: akunKasBayar(p, 'bca') }));
                 const unpaidStatus = e.paymentStatus === 'Belum Dibayar' || e.paymentStatus === 'Dibayar Sebagian';
-                return unpaidStatus ? [] : [{ date: e.date, amount: safeMoney(e.amount), akun: akunDariMetode(e.method, 'tunai') }];
+                return unpaidStatus ? [] : [{ date: e.date, amount: safeMoney(e.amount), akun: akunDariMetode(e.method, 'bca') }];
             };
             const getWagePaidEvents = (r) => {
                 const pays = safeArray(r.payments).filter(p => safeMoney(p.amount) > 0);
@@ -20944,7 +21141,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Keluar').flatMap(e => getExpensePaidEvents(e).map(ev => ({ date: ev.date || '-', ref: e.id || '-', sumber: 'Biaya Operasional', ket: getExpenseLabel(e), nominal: ev.amount, akun: ev.akun }))),
                 ...safeArray(bagiHasilPromosi).filter(isVisibleRecord).flatMap(b => safeArray(b.payments).map(p => ({ date: p.date || b.tanggal || '-', ref: b.id || '-', sumber: 'Bagi Hasil Promosi', ket: b.nama || '-', nominal: safeMoney(p.amount), akun: akunKasBayar(p, 'bca') }))),
                 // Gaji driver (SIJEK): per tanggal bayar; rekap lama = lunas pada tanggal rekap
-                ...allDriverRekap.filter(() => !pakaiFilterKaryawan || filterDriverAktif).flatMap(r => drvRekapKasKeluar(r).map(ev => ({ date: ev.date || '-', ref: r.id || '-', sumber: 'Gaji Driver', ket: `${r.driverName || '-'}${ev.note ? ' · ' + ev.note : ''}`, nominal: ev.amount, akun: ev.akun || 'tunai' }))),
+                ...allDriverRekap.filter(() => !pakaiFilterKaryawan || filterDriverAktif).flatMap(r => drvRekapKasKeluar(r).map(ev => ({ date: ev.date || '-', ref: r.id || '-', sumber: 'Gaji Driver', ket: `${r.driverName || '-'}${ev.note ? ' · ' + ev.note : ''}`, nominal: ev.amount, akun: ev.akun || 'bca' }))),
                 // Kasbon driver: kas keluar saat kasbon diberikan (potongan saat gajian tidak dicatat lagi)
                 ...allDriverKasbon.filter(() => !pakaiFilterKaryawan || filterDriverAktif).map(k => ({ date: k.tanggal || '-', ref: k.id || '-', sumber: 'Kasbon Driver', ket: `${k.driverName || '-'}${k.keterangan ? ' · ' + k.keterangan : ''}`, nominal: safeMoney(k.jumlah), akun: akunKasBayar(k, 'bca') }))
             ];
@@ -20984,7 +21181,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const kasSemua = [
                 ...allInvoiceCashEvents.map(e => ({ t: tglKas(e.date), v: e.amount, a: e.akun })),
                 ...(clients || []).filter(isVisibleRecord).flatMap(c => safeArray(c.clientDpPayments).filter(isVisibleRecord).map(dp => ({ t: tglKas(dp.date), v: safeMoney(dp.amount), a: akunDariMetode(dp.method, 'bca') }))),
-                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Masuk').map(e => ({ t: tglKas(e.date), v: safeMoney(e.amount), a: akunDariMetode(e.method, 'tunai') })),
+                ...(expenses || []).filter(isVisibleRecord).filter(e => e.type === 'Uang Masuk').map(e => ({ t: tglKas(e.date), v: safeMoney(e.amount), a: akunDariMetode(e.method, 'bca') })),
                 ...kasKeluarBaris(false).filter(r => r.nominal > 0).map(r => ({ t: tglKas(r.date), v: -r.nominal, a: r.akun || 'bca' })),
             ].filter(r => r.v);
             // Pindah dana antar akun (total tetap): dipakai hanya untuk saldo per akun
@@ -21977,6 +22174,13 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     </div>
                                 )}
                             </Card></div>
+                            {isAdminKeu && setExpenses && (jumlahCalonKoreksi > 0 || (templates && templates.koreksiAkunArsip)) && (
+                                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex flex-wrap items-center gap-2" data-koreksi-akun-banner={jumlahCalonKoreksi}>
+                                    <span className="flex-1 min-w-[200px]">{jumlahCalonKoreksi > 0 ? <><b>{jumlahCalonKoreksi}</b> transaksi Biaya / gaji driver tercatat 💵 Kas Tunai. Dulu bawaannya "Tunai", jadi sebagian mungkin sebenarnya transfer.</> : 'Semua transaksi Biaya / gaji driver sudah dicek.'}</span>
+                                    <button type="button" onClick={() => setKoreksiAkunBuka(true)} className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-black" data-koreksi-akun-buka>Koreksi Akun</button>
+                                </div>
+                            )}
+                            {koreksiAkunBuka && <KoreksiAkunKas expenses={expenses} setExpenses={setExpenses} driverRekapGaji={driverRekapGaji} setDriverRekapGaji={setDriverRekapGaji} templates={templates} setTemplates={setTemplates} showToast={showToast} onTutup={() => setKoreksiAkunBuka(false)} />}
                             <div className="flex flex-wrap items-center gap-2" data-keu-akun-filter>
                                 <span className="text-xs font-bold text-gray-600">Tampilkan akun:</span>
                                 {[['', 'Semua'], ['tunai', '💵 Kas Tunai'], ['bca', '🏦 Bank BCA'], ['dana', '💼 Dana Op.']].map(([v, l]) => (
@@ -30058,8 +30262,8 @@ ${getRekapShareLink(rekap)}
         const DRV_STATUS_BAYAR_LABEL = { belum: 'Belum dibayar', sebagian: 'Dibayar sebagian', lunas: 'Sudah dibayar' };
         // Uang yang benar-benar keluar (untuk Buku Kas): per tanggal bayar; rekap lama = lunas pada tanggal rekap
         const drvRekapKasKeluar = (r) => drvRekapLama(r)
-            ? (drvRekapNet(r) > 0 ? [{ date: r.tanggalRekap, amount: drvRekapNet(r), lama: true, akun: 'tunai' }] : [])
-            : drvRekapBayar(r).map(p => ({ date: p.date || r.tanggalRekap, amount: safeMoney(p.amount), method: p.method || '', note: p.note || '', akun: akunKasBayar(p, 'tunai') }));
+            ? (drvRekapNet(r) > 0 ? [{ date: r.tanggalRekap, amount: drvRekapNet(r), lama: true, akun: 'bca' }] : [])
+            : drvRekapBayar(r).map(p => ({ date: p.date || r.tanggalRekap, amount: safeMoney(p.amount), method: p.method || '', note: p.note || '', akun: akunKasBayar(p, 'bca') }));
         // ===== Link "Bukti Penyerahan Dana Operasional" untuk karyawan (#dana=<token>) =====
         const DANA_KOLOM_SHARE = ['companyLogoMini', 'companyName', 'companySubtitle', 'companyContact', 'companyAddress', 'showSignatureOnPrint', 'signatureSize', 'printMode', 'logoSize'];
         const caraDanaLabel = (d) => d && d.dari === 'tunai' ? '💵 Kas Tunai (uang cash)' : '🏦 Transfer dari Bank BCA';
@@ -31750,7 +31954,7 @@ ${getRekapShareLink(rekap)}
                     const r = (driverRekapGaji || []).find(x => x && !x.isDeleted && String(x.id) === String(bukaDanaReq.id));
                     if (!r) return;
                     setActiveSubTab('gaji');
-                    setBayarRekap({ id: r.id, tanggal: toLocalDateStr(), jumlah: '', metode: 'Tunai', catatan: '', sumber: '' });
+                    setBayarRekap({ id: r.id, tanggal: toLocalDateStr(), jumlah: '', metode: 'Transfer', catatan: '', sumber: 'bca' });
                 } else if (bukaDanaReq.jenis === 'kasbondrv') {
                     const k = (driverKasbon || []).find(x => x && !x.isDeleted && String(x.id) === String(bukaDanaReq.id));
                     if (!k) return;
@@ -31832,7 +32036,7 @@ ${getRekapShareLink(rekap)}
                     totalTips,
                     tipsPerTrip,
                     // Status bayar: dibayar lewat tombol 💰 Bayar (bisa sebagian) atau langsung lunas saat rekap dibuat
-                    payments: (rekapLangsungBayar && gajiDiterima > 0) ? [{ id: genId('PAY-'), date: toLocalDateStr(), amount: gajiDiterima, method: 'Tunai', note: '', createdAt: new Date().toISOString() }] : [],
+                    payments: (rekapLangsungBayar && gajiDiterima > 0) ? [{ id: genId('PAY-'), date: toLocalDateStr(), amount: gajiDiterima, method: 'Transfer', kasAkun: 'bca', note: '', createdAt: new Date().toISOString() }] : [],
                     potonganKasbon: potongan,
                     apresiasi,
                     apresiasiNote: apresiasi > 0 ? String(rekapApresiasiNote || '').trim() : '',
@@ -32548,7 +32752,7 @@ ${getRekapShareLink(rekap)}
                 showToast(nominal > 0 ? `Apresiasi ${formatRupiah(nominal)} disimpan` : 'Apresiasi dihapus', 'success');
             };
             // ----- Pembayaran gaji driver (masuk Buku Kas di Laporan Keuangan per tanggal bayar) -----
-            const bukaBayarRekap = (r) => setBayarRekap({ id: r.id, tanggal: toLocalDateStr(), jumlah: drvRekapSisa(r) ? String(drvRekapSisa(r)) : '', metode: 'Tunai', catatan: '', sumber: 'tunai' });
+            const bukaBayarRekap = (r) => setBayarRekap({ id: r.id, tanggal: toLocalDateStr(), jumlah: drvRekapSisa(r) ? String(drvRekapSisa(r)) : '', metode: 'Transfer', catatan: '', sumber: 'bca' });
             const simpanBayarRekap = () => {
                 const f = bayarRekap; if (!f) return;
                 const r = (driverRekapGaji || []).find(x => x && x.id === f.id && !x.isDeleted);
@@ -32560,7 +32764,7 @@ ${getRekapShareLink(rekap)}
                 if (jumlah > drvRekapSisa(r) + 0.01) { showToast(`Jumlah melebihi sisa yang harus dibayar (${formatRupiah(drvRekapSisa(r))})`, 'error'); return; }
                 const now = new Date().toISOString();
                 // "Dibayar dari": Kas Tunai / Bank BCA / dana operasional seorang karyawan
-                const dariT = terapkanDibayarDari(f.sumber || akunDariMetode(f.metode, 'tunai'), f.metode || 'Tunai', 'Tunai');
+                const dariT = terapkanDibayarDari(f.sumber || akunDariMetode(f.metode, 'bca'), f.metode || 'Transfer', 'Tunai');
                 const pay = { id: genId('PAY-'), date: f.tanggal, amount: jumlah, method: dariT.method, kasAkun: dariT.kasAkun, note: String(f.catatan || '').trim().slice(0, 100), createdAt: now };
                 if (dariT.operasionalKaryawanId) pay.operasionalKaryawanId = dariT.operasionalKaryawanId;
                 setDriverRekapGaji(prev => (prev || []).map(x => x && x.id === r.id ? { ...x, payments: [...safeArray(x.payments), pay], _syncUpdatedAt: now } : x));
@@ -33303,7 +33507,7 @@ ${getRekapShareLink(rekap)}
                                                     <label className="block text-xs font-bold text-gray-600">Jumlah (Rp)<input type="text" inputMode="numeric" value={safeMoney(bayarRekap.jumlah) ? Number(safeMoney(bayarRekap.jumlah)).toLocaleString('id-ID') : ''} onChange={e=>ubah('jumlah', e.target.value.replace(/\D/g, ''))} placeholder={`Maks ${formatRupiah(drvRekapSisa(r))}`} className="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-bold" data-eks-bayar-jumlah /></label>
                                                 </div>
                                                 <label className="block text-xs font-bold text-gray-600">Dibayar dari
-                                                    <PilihSumberDanaOps nilai={bayarRekap.sumber || akunDariMetode(bayarRekap.metode, 'tunai')} onUbah={v=>ubah('sumber', v)} jumlah={safeMoney(String(bayarRekap.jumlah || '').replace(/\D/g, ''))}
+                                                    <PilihSumberDanaOps nilai={bayarRekap.sumber || akunDariMetode(bayarRekap.metode, 'bca')} onUbah={v=>ubah('sumber', v)} jumlah={safeMoney(String(bayarRekap.jumlah || '').replace(/\D/g, ''))}
                                                         kasOpsi={AKUN_KAS_OPSI} kelas="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-normal bg-white" dataAttr="data-eks-bayar-sumber" {...propsDana} />
                                                 </label>
                                                 <label className="block text-xs font-bold text-gray-600 min-w-0">Catatan<input value={bayarRekap.catatan} maxLength={100} onChange={e=>ubah('catatan', e.target.value)} placeholder="opsional" className="mt-1 w-full border rounded-lg px-2 py-1.5 text-sm font-normal" data-eks-bayar-catatan /></label>
@@ -41980,7 +42184,7 @@ ${getRekapShareLink(rekap)}
                                     karyawanProps={{ employees, setEmployees: updateEmployees, showToast, templates, gajiSensitif, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi, bukaKasbonReq: danaBukaReq && danaBukaReq.jenis === 'kasbon' ? danaBukaReq : null }}
                                     klienProps={{ clients, setClients: updateClients, invoices, setInvoices: updateInvoices, showToast, templates }}
                                     onLihatNotaVendor={canOpen('pembelian_bahan') ? (vendor) => { setNotaVendorReq({ vendor, t: Date.now() }); setActiveTab('pembelian_bahan'); } : null} /></div>}
-                                {tabMounted('laporan_keuangan', canOpen('laporan_keuangan')) && <div hidden={!tabVisible('laporan_keuangan')}><MenuBeku aktif={tabVisible('laporan_keuangan')}><LaporanKeuanganView orders={ordersTampil} employees={employees} rekapKinerja={rekapKinerja} driverRekapGaji={driverRekapGaji} driverKasbon={driverKasbon} expenses={expenses} invoices={invoices} clients={clients} templates={templates} setTemplates={updateTemplates} showToast={showToast} purchaseNotes={purchaseNotes} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} danaOperasional={danaOperasional} setExpenses={updateExpenses} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} driverTransactions={driverTransactions} drivers={drivers} /></MenuBeku></div>}
+                                {tabMounted('laporan_keuangan', canOpen('laporan_keuangan')) && <div hidden={!tabVisible('laporan_keuangan')}><MenuBeku aktif={tabVisible('laporan_keuangan')}><LaporanKeuanganView orders={ordersTampil} employees={employees} rekapKinerja={rekapKinerja} driverRekapGaji={driverRekapGaji} driverKasbon={driverKasbon} expenses={expenses} invoices={invoices} clients={clients} templates={templates} setTemplates={updateTemplates} showToast={showToast} purchaseNotes={purchaseNotes} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} danaOperasional={danaOperasional} setExpenses={updateExpenses} setDriverRekapGaji={updateDriverRekapGaji} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} driverTransactions={driverTransactions} drivers={drivers} /></MenuBeku></div>}
                                 {tabMounted('laporan_order', canOpen('laporan_order')) && <div hidden={!tabVisible('laporan_order')}><MenuBeku aktif={tabVisible('laporan_order')}><LaporanOrderView orders={ordersTampil} employees={employees} templates={templates} showToast={showToast} /></MenuBeku></div>}
                                 {tabMounted('investor', canOpen('investor')) && <div hidden={!tabVisible('investor')}><InvestorView investors={investors} setInvestors={updateInvestors} investorBagiHasil={investorBagiHasil} setInvestorBagiHasil={updateInvestorBagiHasil} invoices={invoices} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('ekspedisi', canOpen('ekspedisi')) && <div hidden={!tabVisible('ekspedisi')}><MenuBeku aktif={tabVisible('ekspedisi')}><EkspedisiView drivers={drivers} setDrivers={updateDrivers} driverTarifs={driverTarifs} setDriverTarifs={updateDriverTarifs} driverTransactions={driverTransactions} setDriverTransactions={updateDriverTransactions} driverRekapGaji={driverRekapGaji} setDriverRekapGaji={updateDriverRekapGaji} driverKasbon={driverKasbon} setDriverKasbon={updateDriverKasbon} showToast={showToast} templates={templates} setTemplates={updateTemplates} isAdmin={authUser?.role === 'Admin'} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} namaPengguna={authUser?.name || authUser?.username || ''} bukaDanaReq={danaBukaReq && (danaBukaReq.jenis === 'gajidrv' || danaBukaReq.jenis === 'kasbondrv') ? danaBukaReq : null} /></MenuBeku></div>}
