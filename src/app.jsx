@@ -36648,7 +36648,7 @@ ${getRekapShareLink(rekap)}
             </td></tr></tbody></table>
             <script>window.onload=function(){setTimeout(function(){window.print()},400)}<\/script></body></html>`;
         };
-        const HppKalkulatorView = ({ supabaseClient, showToast, templates }) => {
+        const HppKalkulatorView = ({ supabaseClient, showToast, templates, namaPengguna = '' }) => {
             const DB_KEY_MATERIALS   = 'hpp_master_materials';
             const DB_KEY_LABOR       = 'hpp_master_labor';
             const DB_KEY_PRESETS     = 'hpp_custom_presets';
@@ -36661,6 +36661,7 @@ ${getRekapShareLink(rekap)}
             const DB_KEY_PRICE_LIST_DATE  = 'hpp_price_list_date';
             const DB_KEY_SAVED_PRICE_LISTS = 'hpp_saved_price_lists';
             const DB_KEY_PANDUAN_BAHAN = 'hpp_panduan_bahan';
+            const DB_KEY_SAMPAH = 'hpp_tempat_sampah'; // item terhapus (30 hari) — bisa dikembalikan
 
             const DEFAULT_MASTER_MATERIALS = [
                 { id: 'MAT-1', name: 'Kain Cotton Combed 30s', unit: 'Kg',    price: 115000 },
@@ -36864,6 +36865,10 @@ ${getRekapShareLink(rekap)}
             const [pendingPrint, setPendingPrint] = React.useState(false);
             const printMetaRef = React.useRef({ clientName: '' });
             const [panduanBahan, setPanduanBahan] = React.useState(() => readHppCache(DB_KEY_PANDUAN_BAHAN)?.value ?? []);
+            const [tempatSampah, setTempatSampah] = React.useState(() => readHppCache(DB_KEY_SAMPAH)?.value ?? []);
+            const [konfirmHapus, setKonfirmHapus] = React.useState(null); // { judul, ket, ketik, aksi }
+            const [ketikHapus, setKetikHapus] = React.useState('');
+            const [urungHapus, setUrungHapus] = React.useState(null); // { pesan, ids, t }
             const [showPanduanForm, setShowPanduanForm] = React.useState(false);
             const [editingPanduanId, setEditingPanduanId] = React.useState(null);
             const [panduanForm, setPanduanForm] = React.useState({ jenisProduk: '', kat: '', bahan: '', lebarBahan: '', lebarSat: 'cm', qty: '', sat: 'meter', ket: '' });
@@ -36884,19 +36889,19 @@ ${getRekapShareLink(rekap)}
             //   digabung per item (gabung 3 arah) agar perubahan dari perangkat lain tidak tertimpa
             // - Gagal membaca cloud -> tidak pernah menimpa cloud; dicoba ulang otomatis
             const HPP_SMALL_KEYS = [DB_KEY_PRESETS, DB_KEY_HIDDEN_PRESETS, DB_KEY_MATERIALS, DB_KEY_LABOR, DB_KEY_PANDUAN_BAHAN];
-            const HPP_LARGE_KEYS = [DB_KEY_ORDERS, DB_KEY_QUOTATIONS, DB_KEY_PRICE_LIST_ITEMS, DB_KEY_PRICE_LIST_TITLE, DB_KEY_PRICE_LIST_NOTE, DB_KEY_PRICE_LIST_DATE, DB_KEY_SAVED_PRICE_LISTS];
+            const HPP_LARGE_KEYS = [DB_KEY_ORDERS, DB_KEY_QUOTATIONS, DB_KEY_PRICE_LIST_ITEMS, DB_KEY_PRICE_LIST_TITLE, DB_KEY_PRICE_LIST_NOTE, DB_KEY_PRICE_LIST_DATE, DB_KEY_SAVED_PRICE_LISTS, DB_KEY_SAMPAH];
             const HPP_ALL_KEYS = [...HPP_SMALL_KEYS, ...HPP_LARGE_KEYS];
             const hppValues = {
                 [DB_KEY_MATERIALS]: masterMaterials, [DB_KEY_LABOR]: masterLabor, [DB_KEY_PRESETS]: customPresets,
                 [DB_KEY_HIDDEN_PRESETS]: hiddenBuiltinPresets, [DB_KEY_ORDERS]: savedOrders, [DB_KEY_QUOTATIONS]: savedQuotations,
                 [DB_KEY_PRICE_LIST_ITEMS]: priceListItems, [DB_KEY_PRICE_LIST_TITLE]: priceListTitle, [DB_KEY_PRICE_LIST_NOTE]: priceListNote,
-                [DB_KEY_PRICE_LIST_DATE]: priceListDate, [DB_KEY_SAVED_PRICE_LISTS]: savedPriceLists, [DB_KEY_PANDUAN_BAHAN]: panduanBahan,
+                [DB_KEY_PRICE_LIST_DATE]: priceListDate, [DB_KEY_SAVED_PRICE_LISTS]: savedPriceLists, [DB_KEY_PANDUAN_BAHAN]: panduanBahan, [DB_KEY_SAMPAH]: tempatSampah,
             };
             const hppSetters = {
                 [DB_KEY_MATERIALS]: setMasterMaterials, [DB_KEY_LABOR]: setMasterLabor, [DB_KEY_PRESETS]: setCustomPresets,
                 [DB_KEY_HIDDEN_PRESETS]: setHiddenBuiltinPresets, [DB_KEY_ORDERS]: setSavedOrders, [DB_KEY_QUOTATIONS]: setSavedQuotations,
                 [DB_KEY_PRICE_LIST_ITEMS]: setPriceListItems, [DB_KEY_PRICE_LIST_TITLE]: setPriceListTitle, [DB_KEY_PRICE_LIST_NOTE]: setPriceListNote,
-                [DB_KEY_PRICE_LIST_DATE]: setPriceListDate, [DB_KEY_SAVED_PRICE_LISTS]: setSavedPriceLists, [DB_KEY_PANDUAN_BAHAN]: setPanduanBahan,
+                [DB_KEY_PRICE_LIST_DATE]: setPriceListDate, [DB_KEY_SAVED_PRICE_LISTS]: setSavedPriceLists, [DB_KEY_PANDUAN_BAHAN]: setPanduanBahan, [DB_KEY_SAMPAH]: setTempatSampah,
             };
             const hppValuesRef = React.useRef(hppValues);
             hppValuesRef.current = hppValues;
@@ -37194,14 +37199,14 @@ ${getRekapShareLink(rekap)}
             const jumlahNamaPreset = daftarPreset.reduce((m, x) => { const k = normPreset(x.title); m[k] = (m[k] || 0) + 1; return m; }, {});
             const presetTerakhirTampil = presetTerakhir.map(k => daftarPreset.find(x => x.key === k)).filter(Boolean);
             const pakaiPreset = (item) => { item.pakai(); catatPresetDipakai(item.key); setPresetPanelBuka(false); setPresetCari(''); setPresetKelola(false); };
-            const hapusPreset = (item) => { if (!item.preset) return; if (!window.confirm(`Hapus preset "${item.title}"?`)) return; deleteCustomPreset(item.preset.id); };
+            const hapusPreset = (item) => { if (!item.preset) return; mintaHapus(`Hapus preset "${item.title}"?`, '', () => deleteCustomPreset(item.preset.id)); };
             const saveCurrentAsPreset = () => {
                 const title = (orderName || 'Preset Baru').trim();
                 const newPreset = { id:'PRESET-'+Date.now(), title, orderName:title, waste:orderWaste, materials:JSON.parse(JSON.stringify(activeMaterials)), labor:JSON.parse(JSON.stringify(activeLabor)), bopListrik, bopSewa, bopTransport, bopLain, bopMode, bopPctRate, bopJamOverhead, bopJamPekerja, bopJamPerHari, bopJamHariPerBulan, bopJamMenitPerPcs, marginPct, komisiPct, entertainPct };
                 setCustomPresets(prev => [...prev, newPreset]);
                 showToast(`Preset "${title}" disimpan!`, 'success');
             };
-            const deleteCustomPreset = (id) => { setCustomPresets(prev => prev.filter(p => p.id !== id)); showToast('Preset dihapus.', 'info'); };
+            const deleteCustomPreset = (id) => { const p = customPresets.find(x => x.id === id); if (p) buangKeSampah('preset', [p]); };
             const hideBuiltinPreset = (key) => { setHiddenBuiltinPresets(prev => [...prev, key]); showToast('Preset disembunyikan.', 'info'); };
             const startRenamePreset = (p) => { setEditingPresetId(p.id); setEditingPresetTitle(p.title); };
             const saveRenamePreset = () => {
@@ -37283,13 +37288,72 @@ ${getRekapShareLink(rekap)}
                 setSelectedHistoryIds(new Set());
                 showToast(`Kategori diperbarui untuk ${ids.size} item.`, 'success');
             };
-            const deleteHistoryItem = (id) => {
-                setSavedOrders(prev => prev.filter(o => o.id !== id));
-                if (editingOrderId === id) setEditingOrderId(null);
-                setSelectedHistoryIds(prev => { const next = new Set(prev); next.delete(id); return next; });
-                showToast('Item dihapus.', 'info');
+            // ===== Tempat Sampah (30 hari) + konfirmasi + Batalkan =====
+            const SAMPAH_JENIS = {
+                riwayat: { label: 'Riwayat HPP', set: setSavedOrders, nama: (x) => x.name || 'Riwayat', depan: true },
+                penawaran: { label: 'Penawaran', set: setSavedQuotations, nama: (x) => x.name || x.quoNumber || 'Penawaran', depan: true },
+                pricelist: { label: 'Riwayat Price List', set: setSavedPriceLists, nama: (x) => x.title || 'Price List', depan: true },
+                bahan: { label: 'Master Bahan', set: setMasterMaterials, nama: (x) => x.name || 'Bahan', depan: false },
+                ongkos: { label: 'Master Ongkos', set: setMasterLabor, nama: (x) => x.job || x.name || 'Ongkos', depan: false },
+                preset: { label: 'Preset', set: setCustomPresets, nama: (x) => x.name || x.title || 'Preset', depan: false },
+                panduan: { label: 'Panduan Bahan', set: setPanduanBahan, nama: (x) => [x.kat, x.bahan].filter(Boolean).join(' · ') || 'Panduan', depan: false },
             };
-            const clearHistory = () => { setSavedOrders([]); setEditingOrderId(null); setSelectedHistoryIds(new Set()); showToast('Semua riwayat dihapus.', 'info'); };
+            const SAMPAH_HARI = 30;
+            const sisaHariSampah = (t) => Math.max(0, SAMPAH_HARI - Math.floor((Date.now() - new Date(t).getTime()) / 86400000));
+            // Pindahkan item ke Tempat Sampah: hilang dari daftarnya, disimpan utuh di sampah, lalu tampilkan tombol Batalkan
+            const buangKeSampah = (jenis, items, pesan) => {
+                const J = SAMPAH_JENIS[jenis]; const arr = safeArray(items).filter(Boolean);
+                if (!J || !arr.length) return;
+                const t = new Date().toISOString(), oleh = namaPengguna || '';
+                const masuk = arr.map((x, i) => ({ id: `TS-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 7)}`, jenis, nama: J.nama(x), data: x, t, oleh }));
+                const idSet = new Set(arr.map(x => String(x.id)));
+                J.set(prev => safeArray(prev).filter(x => !idSet.has(String(x && x.id))));
+                setTempatSampah(prev => [...masuk, ...safeArray(prev)]);
+                setUrungHapus({ pesan: pesan || `"${masuk[0].nama}" dihapus`, ids: masuk.map(m => m.id), t: Date.now() });
+            };
+            // Kembalikan dari sampah ke daftar asalnya (tidak menggandakan bila id sudah ada)
+            const kembalikanDariSampah = (ids, diam = false) => {
+                const idSet = new Set(ids);
+                const ambil = safeArray(tempatSampah).filter(e => idSet.has(e.id));
+                if (!ambil.length) return;
+                Object.keys(SAMPAH_JENIS).forEach(jenis => {
+                    const data = ambil.filter(e => e.jenis === jenis).map(e => e.data).filter(Boolean);
+                    if (!data.length) return;
+                    const J = SAMPAH_JENIS[jenis];
+                    J.set(prev => { const ada = new Set(safeArray(prev).map(x => String(x && x.id))); const baru = data.filter(x => !ada.has(String(x.id))); return J.depan ? [...baru, ...safeArray(prev)] : [...safeArray(prev), ...baru]; });
+                });
+                setTempatSampah(prev => safeArray(prev).filter(e => !idSet.has(e.id)));
+                if (!diam) showToast(ambil.length > 1 ? `${ambil.length} item dikembalikan.` : `"${ambil[0].nama}" dikembalikan.`, 'success');
+            };
+            const hapusPermanenSampah = (ids) => { const idSet = new Set(ids); setTempatSampah(prev => safeArray(prev).filter(e => !idSet.has(e.id))); };
+            // Isi sampah yang sudah lebih dari 30 hari dibuang otomatis
+            React.useEffect(() => {
+                if (safeArray(tempatSampah).some(e => sisaHariSampah(e.t) <= 0)) setTempatSampah(prev => safeArray(prev).filter(e => sisaHariSampah(e.t) > 0));
+            }, [tempatSampah]);
+            // Tombol "Batalkan" hilang sendiri setelah 10 detik
+            React.useEffect(() => {
+                if (!urungHapus) return;
+                const tm = setTimeout(() => setUrungHapus(u => (u && u.t === urungHapus.t ? null : u)), 10000);
+                return () => clearTimeout(tm);
+            }, [urungHapus]);
+            const mintaHapus = (judul, ket, aksi, ketik = false) => { setKetikHapus(''); setKonfirmHapus({ judul, ket, aksi, ketik }); };
+            const deleteHistoryItem = (id) => {
+                const item = savedOrders.find(o => o.id === id);
+                if (!item) return;
+                mintaHapus(`Hapus riwayat "${item.name || 'tanpa nama'}"?`, [item.qty ? `${item.qty} pcs` : '', item.hppPcs ? `HPP ${item.hppPcs} / pcs` : '', item.date ? `dibuat ${item.date}` : ''].filter(Boolean).join(' · '), () => {
+                    buangKeSampah('riwayat', [item]);
+                    if (editingOrderId === id) setEditingOrderId(null);
+                    setSelectedHistoryIds(prev => { const next = new Set(prev); next.delete(id); return next; });
+                });
+            };
+            const clearHistory = () => {
+                if (!savedOrders.length) { showToast('Riwayat sudah kosong.', 'info'); return; }
+                const semua = [...savedOrders];
+                mintaHapus(`Hapus SEMUA riwayat (${semua.length} item)?`, 'Semua riwayat pindah ke Tempat Sampah (bisa dikembalikan 30 hari).', () => {
+                    buangKeSampah('riwayat', semua, `${semua.length} riwayat dihapus`);
+                    setEditingOrderId(null); setSelectedHistoryIds(new Set());
+                }, true);
+            };
 
             // ── Quotation helpers ─────────────────────────────────────────────────
             const generateQuoNumber = () => {
@@ -37379,8 +37443,9 @@ ${getRekapShareLink(rekap)}
             };
 
             const deletePriceListHistory = (id) => {
-                setSavedPriceLists(prev => prev.filter(p => p.id !== id));
-                showToast('Riwayat dihapus.', 'info');
+                const pl = savedPriceLists.find(p => p.id === id);
+                if (!pl) return;
+                mintaHapus(`Hapus riwayat Price List "${pl.title || 'Price List'}"?`, `${safeArray(pl.items).length} produk${pl.date ? ` · ${pl.date}` : ''}`, () => buangKeSampah('pricelist', [pl]));
             };
 
             const addQuotationItemManual = () => {
@@ -37445,7 +37510,7 @@ ${getRekapShareLink(rekap)}
                 showToast(`Penawaran ${q.quoNumber} dibuka.`, 'info');
             };
 
-            const deleteQuotation = (id) => { setSavedQuotations(prev => prev.filter(q => q.id !== id)); showToast('Penawaran dihapus.', 'info'); };
+            const deleteQuotation = (id) => { const q = savedQuotations.find(x => x.id === id); if (!q) return; mintaHapus(`Hapus penawaran "${q.name || q.quoNumber || ''}"?`, [q.quoNumber, q.date].filter(Boolean).join(' · '), () => buangKeSampah('penawaran', [q])); };
 
             const printQuotation = (q) => {
                 printMetaRef.current = { clientName: q.clientName || '', name: q.name || '' };
@@ -37470,12 +37535,12 @@ ${getRekapShareLink(rekap)}
                 setEditDraft({ id:'MAT-'+Date.now(), name:'', unit:'Pcs', price:0 });
                 setEditModal({ type:'material', isNew:true });
             };
-            const deleteMasterMaterial = (id) => { setMasterMaterials(prev => prev.filter(m => m.id !== id)); };
+            const deleteMasterMaterial = (id) => { const m = masterMaterials.find(x => x.id === id); if (!m) return; mintaHapus(`Hapus bahan "${m.name || ''}" dari Master Harga?`, `${m.unit || ''}${m.price ? ` · Rp ${Number(m.price).toLocaleString('id-ID')}` : ''}`, () => buangKeSampah('bahan', [m])); };
             const addNewMasterLabor = () => {
                 setEditDraft({ id:'LBR-'+Date.now(), job:'', rate:0 });
                 setEditModal({ type:'labor', isNew:true });
             };
-            const deleteMasterLabor = (id) => { setMasterLabor(prev => prev.filter(l => l.id !== id)); };
+            const deleteMasterLabor = (id) => { const l = masterLabor.find(x => x.id === id); if (!l) return; mintaHapus(`Hapus ongkos "${l.job || ''}" dari Master Harga?`, l.rate ? `Rp ${Number(l.rate).toLocaleString('id-ID')}` : '', () => buangKeSampah('ongkos', [l])); };
 
             // Modal edit state
             const [editModal, setEditModal] = React.useState(null); // { type: 'material'|'labor', data: {...} }
@@ -37558,8 +37623,63 @@ ${getRekapShareLink(rekap)}
                             <button onClick={() => setActiveSection('panduan_bahan')} className={activeSection === 'panduan_bahan' ? TAB_CLASS_ACTIVE : TAB_CLASS_INACTIVE}>
                                 <i className="fa-solid fa-book-open mr-1.5"></i>Panduan Bahan {panduanBahan.length > 0 && `(${panduanBahan.length})`}
                             </button>
+                            {(tempatSampah.length > 0 || activeSection === 'sampah') && <button data-hpp-tab-sampah onClick={() => setActiveSection('sampah')} className={activeSection === 'sampah' ? TAB_CLASS_ACTIVE : TAB_CLASS_INACTIVE}>
+                                🗑 Tempat Sampah ({tempatSampah.length})
+                            </button>}
                         </div>
                     </div>
+
+                    {/* ── Konfirmasi hapus & tombol Batalkan ── */}
+                    {konfirmHapus && (
+                        <div className="fixed inset-0 z-[140] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setKonfirmHapus(null)}>
+                            <div data-hpp-konfirm className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-2xl p-5" onClick={e => e.stopPropagation()}>
+                                <div className="font-black text-gray-900 text-base break-words" data-hpp-konfirm-judul>{konfirmHapus.judul}</div>
+                                {konfirmHapus.ket && <div className="text-sm text-gray-500 mt-0.5 break-words">{konfirmHapus.ket}</div>}
+                                {konfirmHapus.ketik
+                                    ? <><div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">Semua item pindah ke <b>Tempat Sampah</b> (bisa dikembalikan {SAMPAH_HARI} hari). Untuk melanjutkan, ketik <b>HAPUS</b>:</div>
+                                        <input data-hpp-konfirm-ketik value={ketikHapus} onChange={e => setKetikHapus(e.target.value)} autoFocus className="mt-2 w-full border-2 border-rose-300 rounded-xl px-3 py-2 font-black tracking-widest text-rose-800 uppercase" placeholder="HAPUS" /></>
+                                    : <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">🗑 Masuk <b>Tempat Sampah</b>, masih bisa dikembalikan selama <b>{SAMPAH_HARI} hari</b>.</div>}
+                                <div className="flex justify-end gap-2 mt-4">
+                                    <button type="button" data-hpp-konfirm-batal onClick={() => setKonfirmHapus(null)} className="px-4 py-2 rounded-xl bg-gray-100 border border-gray-200 font-bold text-gray-700">Batal</button>
+                                    <button type="button" data-hpp-konfirm-ya disabled={konfirmHapus.ketik && ketikHapus.trim().toUpperCase() !== 'HAPUS'} onClick={() => { const a = konfirmHapus.aksi; setKonfirmHapus(null); a && a(); }} className="px-4 py-2 rounded-xl bg-rose-600 text-white font-black disabled:bg-rose-200">{konfirmHapus.ketik ? 'Hapus semua' : 'Ya, hapus'}</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {urungHapus && (
+                        <div data-hpp-urung className="fixed left-3 right-3 sm:left-auto sm:right-6 sm:w-96 bottom-20 sm:bottom-6 z-[135] rounded-2xl bg-gray-900 text-white shadow-2xl px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                            <span className="min-w-0 break-words">🗑 {urungHapus.pesan}</span>
+                            <button type="button" data-hpp-urung-batal onClick={() => { kembalikanDariSampah(urungHapus.ids, true); setUrungHapus(null); showToast('Penghapusan dibatalkan.', 'success'); }} className="shrink-0 font-black text-indigo-300 hover:text-indigo-200">Batalkan ↶</button>
+                        </div>
+                    )}
+
+                    {/* ── SECTION: TEMPAT SAMPAH ── */}
+                    {activeSection === 'sampah' && (
+                        <div className="space-y-4" data-hpp-sampah>
+                            <div className="bg-slate-900 rounded-2xl p-5 text-white flex flex-wrap items-center justify-between gap-3">
+                                <div><h3 className="font-bold text-lg">🗑 Tempat Sampah</h3><p className="text-slate-400 text-xs">Item terhapus disimpan {SAMPAH_HARI} hari, lalu hilang otomatis. Tersimpan di cloud — bisa dibuka dari perangkat mana pun.</p></div>
+                                <div className="flex flex-wrap gap-2">
+                                    <button type="button" onClick={() => setActiveSection('history')} className="text-xs bg-white/10 hover:bg-white/20 border border-white/20 px-3 py-2 rounded-xl">‹ Kembali ke Riwayat</button>
+                                    {tempatSampah.length > 1 && <button type="button" data-hpp-sampah-semua onClick={() => kembalikanDariSampah(tempatSampah.map(e => e.id))} className="text-xs bg-indigo-500 hover:bg-indigo-400 border border-indigo-400 px-3 py-2 rounded-xl font-bold">↶ Kembalikan semua</button>}
+                                </div>
+                            </div>
+                            <div className="bg-white rounded-2xl p-3 sm:p-5 shadow-sm border border-slate-200">
+                                {tempatSampah.length === 0 && <p className="text-center text-slate-400 py-10 text-sm">Tempat Sampah kosong.</p>}
+                                {tempatSampah.map(e => (
+                                    <div key={e.id} data-hpp-sampah-item={e.id} data-jenis={e.jenis} className="flex flex-wrap items-start justify-between gap-2 py-3 border-b border-slate-100 last:border-b-0">
+                                        <div className="min-w-0">
+                                            <div className="font-bold text-slate-900 break-words">{e.nama} <span className="text-[10px] font-bold rounded-full px-2 py-0.5 bg-slate-100 text-slate-600 align-middle">{(SAMPAH_JENIS[e.jenis] || {}).label || e.jenis}</span></div>
+                                            <div className="text-[11px] text-slate-500">dihapus {new Date(e.t).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{e.oleh ? ` oleh ${e.oleh}` : ''} · sisa {sisaHariSampah(e.t)} hari</div>
+                                        </div>
+                                        <div className="flex gap-2 shrink-0">
+                                            <button type="button" data-hpp-sampah-kembali={e.id} onClick={() => kembalikanDariSampah([e.id])} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200">↶ Kembalikan</button>
+                                            <button type="button" data-hpp-sampah-permanen={e.id} onClick={() => mintaHapus(`Hapus permanen "${e.nama}"?`, 'Item ini tidak bisa dikembalikan lagi.', () => { hapusPermanenSampah([e.id]); showToast('Dihapus permanen.', 'info'); })} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-white text-rose-700 border border-rose-200">Hapus permanen</button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     {/* ── SECTION: KALKULATOR ───────────────────────────────────── */}
                     {activeSection === 'calculator' && (
@@ -38307,7 +38427,10 @@ ${getRekapShareLink(rekap)}
                                         </button>
                                         </>
                                     )}
-                                    <button onClick={clearHistory} className="text-xs bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 px-3 py-2 rounded-xl transition">
+                                    <button data-hpp-sampah-buka onClick={() => setActiveSection('sampah')} className="text-xs bg-white/10 hover:bg-white/20 text-slate-200 border border-white/20 px-3 py-2 rounded-xl transition">
+                                        🗑 Tempat Sampah ({tempatSampah.length})
+                                    </button>
+                                    <button data-hpp-hapus-semua onClick={clearHistory} className="text-xs bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 px-3 py-2 rounded-xl transition">
                                         <i className="fa-solid fa-trash-can mr-1"></i>Hapus Semua
                                     </button>
                                 </div>
@@ -39619,9 +39742,9 @@ ${getRekapShareLink(rekap)}
                             showToast(editingPanduanId ? 'Panduan diperbarui.' : 'Panduan ditambahkan.', 'success');
                         };
                         const deletePanduan = (id) => {
-                            if (!window.confirm('Hapus panduan ini? Tindakan tidak bisa dibatalkan.')) return;
-                            setPanduanBahan(prev => prev.filter(p => p.id !== id));
-                            showToast('Panduan dihapus.', 'success');
+                            const pd = panduanBahan.find(p => p.id === id);
+                            if (!pd) return;
+                            mintaHapus('Hapus panduan ini?', [pd.kat, pd.bahan].filter(Boolean).join(' · '), () => buangKeSampah('panduan', [pd]));
                         };
                         const CAT_COLORS = { SD:'bg-blue-100 text-blue-700', SMP:'bg-emerald-100 text-emerald-700', SMA:'bg-amber-100 text-amber-700', Dewasa:'bg-purple-100 text-purple-700', Kaos:'bg-pink-100 text-pink-700', Jaket:'bg-violet-100 text-violet-700', Almamater:'bg-red-100 text-red-700', Seragam:'bg-cyan-100 text-cyan-700', Olahraga:'bg-orange-100 text-orange-700', Lainnya:'bg-slate-100 text-slate-600' };
                         return (
@@ -44007,7 +44130,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('master_akun', canOpen('master_akun')) && <div hidden={!tabVisible('master_akun')}><MasterAkunView accounts={accounts} setAccounts={updateAccounts} employees={employees} showToast={showToast} authUser={authUser} maintenance={maintenance} onSetMaintenance={setMaintenanceMode} /></div>}
                                 {tabMounted('stock_barang', canOpen('stock_barang')) && <div hidden={!tabVisible('stock_barang')}><StockBarangView stockItems={stockItems} setStockItems={updateStockItems} clients={clients} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('absensi_finger', canOpen('absensi_finger')) && <div hidden={!tabVisible('absensi_finger')}><AbsensiFingerView employees={employees} setEmployees={updateEmployees} absensiEdits={absensiEdits} setAbsensiEdits={updateAbsensiEdits} absensiRawLogs={absensiRawLogs} refreshAbsensiRawLogs={refreshAbsensiRawLogs} showToast={showToast} templates={templates} setTemplates={updateTemplates} authUser={authUser} accounts={accounts} /></div>}
-                                {activeTab === 'hpp_kalkulator' && canOpen('hpp_kalkulator') && <HppKalkulatorView supabaseClient={supabaseClient} showToast={showToast} templates={templates} />}
+                                {activeTab === 'hpp_kalkulator' && canOpen('hpp_kalkulator') && <HppKalkulatorView supabaseClient={supabaseClient} showToast={showToast} templates={templates} namaPengguna={authUser?.name || authUser?.username || ''} />}
                                 {activeMenuAllowed === false && (
                                     <Card>
                                         <div className="text-center py-10 text-gray-500 font-bold">Menu ini tidak tersedia untuk akun Anda.</div>
