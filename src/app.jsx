@@ -2067,14 +2067,34 @@
             ...KATEGORI_BIAYA_BAWAAN[jenis === 'masuk' ? 'masuk' : 'keluar'],
             ...safeArray(templates && templates.kategoriBiayaTambahan).filter(k => k && !k.isDeleted && k.n && (k.jenis || 'keluar') === (jenis === 'masuk' ? 'masuk' : 'keluar'))
         ];
+        // Pencarian kategori cepat: peta nama → kategori, dibuat sekali per isi templates
+        const petaKategoriCache = new WeakMap();
+        let petaKategoriPolos = null;
+        const petaKategoriBiaya = (templates) => {
+            const kunci = templates && typeof templates === 'object' ? templates : null;
+            let c = kunci ? petaKategoriCache.get(kunci) : petaKategoriPolos;
+            if (!c) {
+                const buat = (jenis) => { const m = new Map(); daftarKategoriBiaya(jenis, templates).forEach(k => { const q = normKategori(k.n); if (!m.has(q)) m.set(q, k); }); return m; };
+                c = { keluar: buat('keluar'), masuk: buat('masuk') };
+                if (kunci) petaKategoriCache.set(kunci, c); else petaKategoriPolos = c;
+            }
+            return c;
+        };
         const infoKategoriBiaya = (nama, jenis, templates) => {
             const q = normKategori(nama);
             if (!q) return null;
-            return daftarKategoriBiaya(jenis, templates).find(k => normKategori(k.n) === q) || null;
+            return petaKategoriBiaya(templates)[jenis === 'masuk' ? 'masuk' : 'keluar'].get(q) || null;
         };
         const nilaiItemBiaya = (it) => Math.round(safeMoney(it && it.qty) * safeMoney(it && it.price));
         // Bagian nilai satu transaksi per kategori: [{ info, nama, porsi }] — porsi (0–1) dari total setelah diskon
+        const bagianKategoriCache = new WeakMap();
         const bagianKategoriBiaya = (e, templates) => {
+            if (e && typeof e === 'object') { const c = bagianKategoriCache.get(e); if (c && c.t === templates) return c.v; }
+            const v = hitungBagianKategoriBiaya(e, templates);
+            if (e && typeof e === 'object') bagianKategoriCache.set(e, { t: templates, v });
+            return v;
+        };
+        const hitungBagianKategoriBiaya = (e, templates) => {
             const jenis = jenisKategoriBiaya(e);
             if (e && e.kategoriPerItem && jenis === 'keluar') {
                 const items = safeArray(e.items).filter(Boolean);
@@ -20752,10 +20772,23 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             // Prive, beli mesin, modal masuk, pinjaman, pelunasan piutang lama: BUKAN laba-rugi (tetap tercatat di Buku Kas).
             // Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode itu, dikelompokkan menurut asal transaksinya.
             const visibleExpensesLR = React.useMemo(() => (expenses || []).filter(isVisibleRecord), [expenses]);
-            const hitungLR = (inP, basis) => {
+            // Semua kejadian laba-rugi dikumpulkan SEKALI per dasar (akrual / kas) per tampilan, lalu dijumlah per periode (laporan + 12 bulan grafik)
+            const bulanTglCache = new Map();
+            const bulanDariTgl = (v) => {
+                if (!v) return '';
+                let m = bulanTglCache.get(v);
+                if (m === undefined) { const d = new Date(v); m = isNaN(d.getTime()) ? '' : toLocalMonthStr(d); bulanTglCache.set(v, m); }
+                return m;
+            };
+            const kejadianLRCache = {};
+            const kejadianLR = (basis) => kejadianLRCache[basis] || (kejadianLRCache[basis] = kumpulkanKejadianLR(basis));
+            const kumpulkanKejadianLR = (basis) => {
                 const kas = basis === 'kas';
-                const peta = new Map();
-                const tambah = (g, key, label, v) => { if (!v) return; const k = g + '|' + key; const x = peta.get(k) || { g, key, label, nilai: 0 }; x.nilai += v; peta.set(k, x); };
+                const out = [];
+                let tglKini = '';
+                // inP di sini hanya mencatat tanggal kejadian; penyaringan periode dilakukan saat menjumlah
+                const inP = (d) => { tglKini = d; return true; };
+                const tambah = (g, key, label, v) => { if (v) out.push({ m: bulanDariTgl(tglKini), g, key, label, v }); };
                 // Pendapatan dari invoice
                 if (!kas) {
                     safeFinanceInvoices.filter(isVisibleRecord).forEach(inv => {
@@ -20845,6 +20878,14 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 });
                 // Dana operasional yang dinolkan & tidak kembali = kerugian
                 danaHilangBaris.forEach(d => { if (inP(d.date)) tambah('beban', 'danahilang', 'Dana operasional tidak kembali', d.nominal); });
+                return out;
+            };
+            const hitungLR = (p, basis) => {
+                const peta = new Map();
+                kejadianLR(basis).forEach(e => {
+                    if (p && !(e.m && (p.length === 4 ? e.m.slice(0, 4) === p : e.m === p))) return;
+                    const k = e.g + '|' + e.key; const x = peta.get(k) || { g: e.g, key: e.key, label: e.label, nilai: 0 }; x.nilai += e.v; peta.set(k, x);
+                });
                 const URUT = { penjualan: 1, ongkir: 2, dpklien: 3, piutanglama: 4, bahan: 1, upah: 9, gajikantor: 1, komisi: 2, driver: 3, bhdireksi: 4, bhpromosi: 5, refund: 80, danahilang: 85, belum: 99, 'lain?': 90 };
                 const daftar = (g) => [...peta.values()].filter(x => x.g === g).map(x => ({ ...x, nilai: Math.round(x.nilai) })).filter(x => x.nilai !== 0)
                     .sort((a, b) => (URUT[a.key] || 50) - (URUT[b.key] || 50) || b.nilai - a.nilai);
@@ -20854,7 +20895,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const belumKategori = Math.round(((peta.get('beban|belum') || {}).nilai || 0) + ((peta.get('pend|lain?') || {}).nilai || 0));
                 return { basis, pend, hpp, beban, totalPend, totalHPP, labaKotor: totalPend - totalHPP, totalBeban, labaBersih: totalPend - totalHPP - totalBeban, belumKategori };
             };
-            const lr = hitungLR(isInPeriod, basisLR);
+            const lr = hitungLR(period, basisLR);
             const totalPendapatan = lr.totalPend, totalHPP = lr.totalHPP, labaKotor = lr.labaKotor, totalBebanUsaha = lr.totalBeban, labaBersih = lr.labaBersih;
             const totalBeban = totalHPP + totalBebanUsaha;
             // Posisi per hari ini (tidak ikut periode): hutang biaya, gaji karyawan belum dibayar, komisi belum direkap
@@ -20966,7 +21007,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const adaSaldo = k.mulai <= hariIniStr && (!kasDari || k.akhir > kasDari);
                 return { ...k, masuk, keluar, saldo: adaSaldo ? saldoSebelum(k.akhir) : null };
             });
-            const grafikLaba = grafikKelompok.map(k => { const r = hitungLR(cekPeriode(k.p), basisLR); return { ...k, pendapatan: r.totalPend, laba: r.labaBersih }; });
+            const grafikLaba = grafikKelompok.map(k => { const r = hitungLR(k.p, basisLR); return { ...k, pendapatan: r.totalPend, laba: r.labaBersih }; });
             // Komposisi biaya = rincian totalBeban
             const komposisiBiaya = (() => {
                 const jml = (arr, f) => arr.filter(f).reduce((t, x) => t + x.nilai, 0);
