@@ -484,6 +484,10 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - bukan biaya: **Bayar Cicilan Pokok Pinjaman**;
   - pendapatan: Pendapatan Jasa dan Bunga & Bagi Hasil Bank.
 - Saran otomatis diperluas. Barang "Beli …" di bawah Rp 1.000.000 disarankan masuk Peralatan Kecil.
+- **Bawaan Bank BCA**: Biaya (input, Catat Pembayaran, Diterima di) dan bayar gaji driver SIJEK kini bawaannya Bank BCA / Transfer (dulu Tunai). Di semua pilihan, Bank BCA ditaruh paling atas. Data lama tanpa cara bayar dianggap Bank BCA.
+- **Koreksi Akun** (Admin, Laporan Keuangan › Buku Kas): menampilkan transaksi Biaya (uang keluar, biaya lama tanpa rincian bayar, uang masuk) dan gaji driver yang tercatat Kas Tunai.
+  - Bisa disaring per sumber dan tanggal, dicentang satu-satu atau "Pilih semua", lalu dipindah ke Bank BCA (`method` → Transfer, `kasAkun` → bca). Nominal, kategori, dan laba tetap.
+  - Koreksi terakhir bisa diurungkan. Cara bayar lamanya disimpan di `templates.koreksiAkunArsip`.
 
 ## Export Excel (.xlsx)
 
@@ -513,6 +517,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Bawaan Bank BCA di Biaya & gaji driver + alat Koreksi Akun (Kas Tunai → Bank BCA) untuk data lama
 - ✅ Pembukuan Tahap 2: "Dibayar dari / Diterima di" (Kas Tunai / Bank BCA / Dana Op.) di semua form bayar, Buku Kas & saldo per akun, saldo kas awal Tunai + BCA, daftar kategori lengkap
 - ✅ Pembukuan Tahap 1: kategori Biaya wajib + Sesuaikan Kategori Lama, divisi Produksi/Kantor, kunci hapus nota/biaya yang sudah dibayar, Laba Rugi akrual (+ Basis Kas)
 - ✅ Tambah: Export Excel (.xlsx) bergaris dengan kop & TOTAL ikut filter di Biaya, Invoice, Nota Bahan, Rekap Kinerja, Dana Operasional, dan SIJEK
