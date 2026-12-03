@@ -21424,6 +21424,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const [divisionFilter, setDivisionFilter] = useState('Semua');
             const [cashAdvanceStatusFilter, setCashAdvanceStatusFilter] = useState('Semua');
             const [activeFinanceTab, setActiveFinanceTab] = useState('dashboard');
+            const [filterBuka, setFilterBuka] = useState(false); // panel Cari / Karyawan / Divisi / Kasbon
+            const [cetakBuka, setCetakBuka] = useState(false); // menu 🖨 Cetak
             // Dasar Laba Rugi: 'akrual' (bawaan, seperti Accurate/Kledo) atau 'kas' (uang yang benar-benar masuk/keluar)
             // Laba Rugi selalu akrual (Basis Kas dihapus; uang masuk/keluar nyata ada di Arus Kas & Buku Kas)
             const basisLR = 'akrual';
@@ -22398,6 +22400,41 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 });
                 return [...peta.values()].filter(x => Math.abs(x.v) >= 0.5).sort((a, b) => String(b.t || '').localeCompare(String(a.t || '')) || Math.abs(b.v) - Math.abs(a.v));
             };
+            // Grafik tren 6 bulan (pendapatan & laba bersih) — dipakai di Ringkasan & Laba Rugi
+            const blokTren6 = (kelas = '', tanpaJudul = false) => {
+                const akhirTren = period.length === 7 ? period : period.length === 4 ? (period === bulanIniKeu.slice(0, 4) ? bulanIniKeu : `${period}-12`) : bulanIniKeu;
+                const tren = [5, 4, 3, 2, 1, 0].map(i => { const m = bulanGeser(akhirTren, -i); const r = hitungLR(m, 'akrual'); return { m, pend: r.totalPend, laba: r.labaBersih }; });
+                const iPilih = lrTrenPilih != null && lrTrenPilih >= 0 && lrTrenPilih < 6 ? lrTrenPilih : 5;
+                const maks = Math.max(1, ...tren.map(t => Math.max(t.pend, t.laba))), mins = Math.min(0, ...tren.map(t => t.laba));
+                const H = 160, atas = 8, skala = (H - atas) / (maks - mins), y0 = atas + maks * skala;
+                const y = (v) => y0 - v * skala;
+                return (
+                            <div className={kelas} data-lr-tren>
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                    {!tanpaJudul && <h4 className="font-bold text-gray-700 text-sm">Tren 6 bulan</h4>}
+                                    <div className="flex gap-3 text-xs text-gray-500"><span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#2a78d6' }}></span>Pendapatan</span><span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#1baf7a' }}></span>Laba bersih</span>{tren.some(t => t.laba < 0) && <span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#dc2626' }}></span>Rugi</span>}</div>
+                                </div>
+                                <div className="text-xs text-gray-600 mt-1" data-lr-tren-pilih={tren[iPilih].m}><b>{namaPeriodePendek(tren[iPilih].m)}</b>: pendapatan <b>{formatRupiah(tren[iPilih].pend)}</b> · laba bersih <b className={tren[iPilih].laba < 0 ? 'text-red-600' : 'text-emerald-700'}>{formatRupiah(tren[iPilih].laba)}</b></div>
+                                <svg viewBox={`0 0 600 ${H + 26}`} className="w-full max-w-3xl mt-1" role="img" aria-label="Grafik pendapatan dan laba bersih 6 bulan">
+                                    <line x1="0" x2="600" y1={y0} y2={y0} stroke="#d1d5db" />
+                                    {tren.map((t, i) => {
+                                        const x = i * 100 + 14, pilih = i === iPilih;
+                                        const hp = Math.max(0, y0 - y(t.pend)), hl = Math.abs(y(t.laba) - y0);
+                                        return (
+                                            <g key={t.m} onClick={() => setLrTrenPilih(i)} style={{ cursor: 'pointer' }} data-lr-tren-bulan={t.m} data-pend={Math.round(t.pend)} data-laba={Math.round(t.laba)}>
+                                                <rect x={i * 100} y="0" width="100" height={H + 26} fill={pilih ? '#eef2ff' : 'transparent'} />
+                                                <rect x={x} y={y0 - hp} width="34" height={hp} rx="4" fill="#2a78d6" />
+                                                <rect x={x + 38} y={t.laba >= 0 ? y0 - hl : y0} width="34" height={hl} rx="4" fill={t.laba >= 0 ? '#1baf7a' : '#dc2626'} />
+                                                <text x={i * 100 + 50} y={H + 20} textAnchor="middle" fontSize="12" fill="#374151" fontWeight={pilih ? 800 : 400}>{namaPeriodePendek(t.m).split(' ')[0]}</text>
+                                                <title>{`${namaPeriodePendek(t.m)}: pendapatan ${formatRupiah(t.pend)}, laba ${formatRupiah(t.laba)}`}</title>
+                                            </g>
+                                        );
+                                    })}
+                                </svg>
+                                <p className="text-[11px] text-gray-400">Sentuh bulan untuk melihat angkanya.</p>
+                            </div>
+                );
+            };
             // Laba (rugi) periode p yang terjadi SEBELUM tanggal mulai pembukuan (di Neraca sudah masuk Modal awal)
             const labaSebelumMulai = (p, mulai) => {
                 if (!mulai) return 0;
@@ -22512,18 +22549,23 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const adaSaldo = k.mulai <= hariIniStr && (!kasDari || k.akhir > kasDari);
                 return { ...k, masuk, keluar, saldo: adaSaldo ? saldoSebelum(k.akhir) : null };
             });
-            const grafikLaba = grafikKelompok.map(k => { const r = hitungLR(k.p, basisLR); return { ...k, pendapatan: r.totalPend, laba: r.labaBersih }; });
             // Komposisi biaya = rincian totalBeban
             const komposisiBiaya = (() => {
-                const jml = (arr, f) => arr.filter(f).reduce((t, x) => t + x.nilai, 0);
-                return [
-                    { label: 'Bahan baku & pembantu', nilai: jml(lr.hpp, x => x.key !== 'upah'), warna: '#2a78d6' },
-                    { label: 'Upah produksi', nilai: jml(lr.hpp, x => x.key === 'upah'), warna: '#eb6834' },
-                    { label: 'Operasional', nilai: jml(lr.beban, x => x.key.startsWith('kat:') || ['refund', 'belum', 'danahilang'].includes(x.key)), warna: '#1baf7a' },
-                    { label: 'Gaji kantor', nilai: jml(lr.beban, x => x.key === 'gajikantor'), warna: '#4a6fa5' },
-                    { label: 'Komisi & bagi hasil', nilai: jml(lr.beban, x => ['komisi', 'bhdireksi', 'bhpromosi'].includes(x.key)), warna: '#eda100' },
-                    { label: 'Gaji driver', nilai: jml(lr.beban, x => x.key === 'driver'), warna: '#8a5cd6' },
-                ].filter(x => x.nilai > 0);
+                // Semua baris HPP + Beban Usaha masuk tepat satu kelompok → jumlahnya = Total HPP + Total Beban Usaha
+                const kel = [
+                    { id: 'bahan', label: 'Bahan baku & pembantu', warna: '#2a78d6', cocok: x => x.g === 'hpp' && !['upah', 'susutprod'].includes(x.key) },
+                    { id: 'upah', label: 'Upah produksi', warna: '#eb6834', cocok: x => x.key === 'upah' },
+                    { id: 'ops', label: 'Operasional', warna: '#1baf7a', cocok: x => x.g === 'beban' && (x.key.startsWith('kat:') || ['refund', 'belum', 'danahilang'].includes(x.key)) },
+                    { id: 'kantor', label: 'Gaji kantor', warna: '#4a6fa5', cocok: x => x.key === 'gajikantor' },
+                    { id: 'komisi', label: 'Komisi & bagi hasil', warna: '#eda100', cocok: x => ['komisi', 'bhdireksi', 'bhpromosi'].includes(x.key) },
+                    { id: 'driver', label: 'Gaji driver', warna: '#8a5cd6', cocok: x => x.key === 'driver' },
+                    { id: 'susut', label: 'Penyusutan aset', warna: '#64748b', cocok: x => ['susutprod', 'susut'].includes(x.key) },
+                ];
+                const semua = [...lr.hpp.map(x => ({ ...x, g: 'hpp' })), ...lr.beban.map(x => ({ ...x, g: 'beban' }))];
+                const hasil = kel.map(k => ({ label: k.label, warna: k.warna, nilai: 0 }));
+                const lain = { label: 'Lainnya (bagi hasil investor, rugi aset, jurnal)', warna: '#a3a3a3', nilai: 0 };
+                semua.forEach(x => { const i = kel.findIndex(k => k.cocok(x)); if (i >= 0) hasil[i].nilai += x.nilai; else lain.nilai += x.nilai; });
+                return [...hasil, lain].filter(x => x.nilai > 0);
             })();
 
             // Piutang (for balance sheet)
@@ -22961,7 +23003,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             };
 
             const financeTabList = [
-                { id: 'dashboard', label: 'Dashboard' },
+                { id: 'dashboard', label: 'Ringkasan' },
                 { id: 'laba-rugi', label: 'Laporan L/R' },
                 { id: 'laporan', label: 'Neraca & Laporan' },
                 { id: 'aset', label: 'Aset Tetap' },
@@ -22972,339 +23014,243 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
 
             return (
                 <div className="space-y-6">
-                    <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-                        <div>
-                            <h2 className="text-2xl font-bold text-gray-800">Laporan Keuangan</h2>
-                            <p className="text-gray-500 text-sm mt-1">Standar akuntansi UMKM — terhubung otomatis dari semua modul.</p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            <button onClick={handlePrintPL} className="bg-[#1e3a5f] hover:bg-[#16304f] text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2 text-sm"><IconPrinter /> Cetak Laba Rugi</button>
-                            <button onClick={handlePrintCashBook} className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2 text-sm"><IconPrinter /> Cetak Buku Kas</button>
-                            <button onClick={handlePrint} className="bg-gray-600 hover:bg-gray-700 text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2 text-sm"><IconPrinter /> Cetak Biaya per Instansi</button>
+                    <div className="flex flex-wrap items-center justify-between gap-2" data-keu-header>
+                        <h2 className="text-xl sm:text-2xl font-bold text-gray-800">Laporan Keuangan</h2>
+                        <div className="flex flex-wrap items-center gap-1.5" data-keu-periode>
+                            <select data-keu-tahun value={fYear} onChange={e => { setFYear(e.target.value); if (e.target.value === 'semua') setFMonth(''); }} className="py-2 px-2.5 border border-gray-300 rounded-xl text-sm font-bold bg-white">
+                                {tahunOpsi.map(y => <option key={y} value={y}>{y}</option>)}
+                                <option value="semua">Semua tahun</option>
+                            </select>
+                            <select data-keu-bulan value={fMonth} disabled={fYear === 'semua'} onChange={e => setFMonth(e.target.value)} className="py-2 px-2.5 border border-gray-300 rounded-xl text-sm font-bold bg-white disabled:bg-gray-100 disabled:text-gray-400">
+                                <option value="">Semua bulan</option>
+                                {NAMA_BULAN.map((b, i) => <option key={b} value={String(i + 1).padStart(2, '0')}>{b}</option>)}
+                            </select>
+                            {(() => { const d = new Date(); const lalu = new Date(d.getFullYear(), d.getMonth() - 1, 1); return [
+                                { id: 'bulan_ini', label: 'Bulan ini', y: tahunIni, m: String(d.getMonth() + 1).padStart(2, '0') },
+                                { id: 'bulan_lalu', label: 'Bulan lalu', y: String(lalu.getFullYear()), m: String(lalu.getMonth() + 1).padStart(2, '0') },
+                                { id: 'tahun_ini', label: 'Tahun ini', y: tahunIni, m: '' },
+                                { id: 'tahun_lalu', label: 'Tahun lalu', y: String(Number(tahunIni) - 1), m: '' },
+                                { id: 'semua', label: 'Semua', y: 'semua', m: '' },
+                            ]; })().map(c => (
+                                <button key={c.id} type="button" data-keu-cepat={c.id} onClick={() => setPeriodeCepat(c.y, c.m)}
+                                    className={`px-2.5 py-1.5 rounded-full text-xs font-bold border ${fYear === c.y && fMonth === c.m ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'}`}>{c.label}</button>
+                            ))}
+                            <button type="button" data-keu-filter-buka onClick={() => setFilterBuka(v => !v)} className={`px-3 py-1.5 rounded-xl text-xs font-black border ${filterBuka || filterKasAktif || cashAdvanceStatusFilter !== 'Semua' ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-white border-gray-300 text-gray-700'}`}>🔍 Filter{(() => { const n = [!!normalizedSearch, employeeFilter !== 'Semua', divisionFilter !== 'Semua', cashAdvanceStatusFilter !== 'Semua'].filter(Boolean).length; return n ? ` (${n})` : ''; })()}</button>
+                            <div className="relative">
+                                <button type="button" data-keu-cetak-menu onClick={() => setCetakBuka(v => !v)} className="px-3 py-1.5 rounded-xl text-xs font-black border border-gray-300 bg-white text-gray-700 inline-flex items-center gap-1"><IconPrinter /> Cetak ▾</button>
+                                {cetakBuka && (<>
+                                    <div className="fixed inset-0 z-[60]" onClick={() => setCetakBuka(false)}></div>
+                                    <div className="absolute right-0 mt-1 z-[61] w-56 rounded-xl border border-gray-200 bg-white shadow-xl py-1" data-keu-cetak-pilihan>
+                                        {[['Cetak Laba Rugi', handlePrintPL], ['Cetak Buku Kas', handlePrintCashBook], ['Cetak Biaya per Instansi', handlePrint]].map(([l, fn]) => <button key={l} type="button" onClick={() => { setCetakBuka(false); fn(); }} className="block w-full text-left px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">{l}</button>)}
+                                    </div>
+                                </>)}
+                            </div>
                         </div>
                     </div>
-                    <div className={`grid ${financeTabList.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'} sm:flex gap-1 bg-gray-100 p-1 rounded-xl`} data-keu-tabs>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div data-keu-rentang className="text-xs text-slate-600">Periode: <b>{rentangPeriode()}</b></div>
+                        {!filterBuka && (filterKasAktif || cashAdvanceStatusFilter !== 'Semua') && (
+                            <div data-keu-filter-aktif className="flex flex-wrap items-center gap-1.5 text-xs rounded-full bg-amber-50 border border-amber-200 text-amber-900 px-3 py-1">
+                                <b>Filter aktif:</b>
+                                {normalizedSearch && <span>cari “{searchTerm}”</span>}
+                                {employeeFilter !== 'Semua' && <span>· karyawan {(visibleEmployees.find(e => String(e.id) === String(employeeFilter)) || {}).name || employeeFilter}</span>}
+                                {divisionFilter !== 'Semua' && <span>· divisi {divisionFilter}</span>}
+                                {cashAdvanceStatusFilter !== 'Semua' && <span>· kasbon {cashAdvanceStatusFilter}</span>}
+                                <button type="button" data-keu-filter-reset onClick={() => { setSearchTerm(''); setSearchInput(''); setEmployeeFilter('Semua'); setDivisionFilter('Semua'); setCashAdvanceStatusFilter('Semua'); }} className="font-black underline ml-1">✕ Hapus filter</button>
+                            </div>
+                        )}
+                    </div>
+                    {filterBuka && (
+                        <Card>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end" data-keu-filter>
+                                <div className="sm:col-span-2 lg:col-span-1">
+                                    <label className="block text-xs font-bold text-gray-600 mb-1">Cari Data</label>
+                                    <input type="text" className="w-full p-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm" placeholder="Cari order, instansi, vendor, karyawan..." value={searchInput} onChange={e => setSearchInput(e.target.value)} />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-600 mb-1">Karyawan</label>
+                                    <select className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white" value={employeeFilter} onChange={e => setEmployeeFilter(e.target.value)}>
+                                        <option value="Semua">Semua Karyawan</option>
+                                        {visibleEmployees.filter(emp => canViewSens || !isSensitiveSalaryEmp(emp)).map(emp => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-600 mb-1">Divisi</label>
+                                    <select className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white" value={divisionFilter} onChange={e => setDivisionFilter(e.target.value)}>
+                                        <option value="Semua">Semua Divisi</option>
+                                        {[...new Set(visibleEmployees.flatMap(emp => getEmployeeDivisions(emp)).filter(Boolean).filter(div => canViewSens || !SENSITIVE_SALARY_DIVISIONS.includes(div)))].map(div => <option key={div} value={div}>{div}</option>)}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-600 mb-1">Status Kasbon</label>
+                                    <select className="w-full p-2.5 border border-gray-300 rounded-lg text-sm bg-white" value={cashAdvanceStatusFilter} onChange={e => setCashAdvanceStatusFilter(e.target.value)}>
+                                        <option value="Semua">Semua Status</option>
+                                        <option value="Belum Dipotong">Belum Dipotong</option>
+                                        <option value="Dipotong Sebagian">Dipotong Sebagian</option>
+                                        <option value="Lunas">Lunas</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
+                                <p className="text-[11px] text-gray-500">Filter memengaruhi Laba Rugi, Ringkasan, Buku Kas &amp; Detail. Neraca, Arus Kas &amp; saldo kas selalu seluruh data.</p>
+                                <div className="flex gap-2">
+                                    <button type="button" onClick={() => { setPeriodeCepat(tahunIni, ''); setSearchTerm(''); setSearchInput(''); setEmployeeFilter('Semua'); setDivisionFilter('Semua'); setCashAdvanceStatusFilter('Semua'); }} className="px-3 py-2 border border-gray-300 rounded-lg font-bold text-sm text-gray-700 hover:bg-gray-50">Reset Filter</button>
+                                    <button type="button" onClick={() => setFilterBuka(false)} className="px-3 py-2 rounded-lg font-bold text-sm bg-gray-800 text-white">Tutup</button>
+                                </div>
+                            </div>
+                        </Card>
+                    )}
+                    <div className="flex gap-1 bg-gray-100 p-1 rounded-xl overflow-x-auto" style={{ scrollbarWidth: 'none' }} data-keu-tabs>
                         {financeTabList.map(tab => (
                             <button key={tab.id} onClick={() => setActiveFinanceTab(tab.id)}
-                                className={`sm:flex-1 min-w-0 py-2 px-2 sm:px-3 rounded-lg text-xs sm:text-sm leading-tight sm:leading-5 font-bold transition-all ${activeFinanceTab === tab.id ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>
+                                className={`shrink-0 whitespace-nowrap py-2 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-bold transition-all ${activeFinanceTab === tab.id ? 'bg-white text-blue-700 shadow' : 'text-gray-600 hover:bg-white/60'}`}>
                                 {tab.label}
                             </button>
                         ))}
                     </div>
 
-                    <Card>
-                        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-                            <div data-keu-periode className="md:col-span-4 flex flex-wrap items-end gap-2">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-600 mb-1">Tahun</label>
-                                    <select data-keu-tahun value={fYear} onChange={e => { setFYear(e.target.value); if (e.target.value === 'semua') setFMonth(''); }} className="p-3 border border-gray-300 rounded-lg text-sm font-bold bg-white min-w-[140px]">
-                                        {tahunOpsi.map(y => <option key={y} value={y}>{y}</option>)}
-                                        <option value="semua">Semua tahun</option>
-                                    </select>
+                    {/* Tab: Ringkasan (dulu Dashboard) — ringkas; rincian ada di tab masing-masing */}
+                    {activeFinanceTab === 'dashboard' && (() => {
+                        const pB = periodeBanding(period, 'lalu');
+                        const B = pB ? hitungLR(pB, 'akrual') : null;
+                        const ubahP = (a, b) => Math.abs(b) < 0.5 ? null : (a - b) / Math.abs(b) * 100;
+                        const Ubah = ({ a, b, naikBaik }) => {
+                            if (!B) return null;
+                            const naik = a > b, beda = Math.abs(a - b);
+                            if (beda < 0.5) return null;
+                            const c = (a >= 0 && b > 0) ? ubahP(a, b) : null; // persen hanya bermakna bila keduanya positif
+                            return <span className={naik === naikBaik ? 'text-emerald-700' : 'text-red-600'}>{naik ? '▲' : '▼'} {c === null ? rpRingkas(beda) : teksPersen(Math.abs(c))} <span className="text-gray-400 font-semibold">vs {namaPeriodePendek(pB)}</span></span>;
+                        };
+                        const N = dataJurnal ? hitungNeraca(hariIniKeu) : null;
+                        const prevYM = bulanGeser(bulanIniKeu, -1);
+                        const mulaiBuku = dataJurnal ? dataJurnal.mulai : '';
+                        const belumTutup = mulaiBuku && mulaiBuku.slice(0, 7) <= prevYM && (!TUTUP_BUKU_SAMPAI || TUTUP_BUKU_SAMPAI < prevYM);
+                        const kasMinus = kasHariIniPerAkun.filter(x => x.saldo < -0.5);
+                        const arusPer = grafikArus.filter(k => period.length === 7 ? k.p === period : true);
+                        const masukPer = arusPer.reduce((t, k) => t + k.masuk, 0), keluarPer = arusPer.reduce((t, k) => t + k.keluar, 0);
+                        const kewajibanBaris = [
+                            ['dp-customer', 'Saldo DP customer (belum jadi invoice)', sisaSaldoDpKewajiban, totalSaldoDpMasukAll > 0 ? `masuk ${formatRupiah(totalSaldoDpMasukAll)} · dipakai ${formatRupiah(totalSaldoDpDipakaiAll)}` : ''],
+                            ['hutang-vendor', 'Hutang vendor bahan', totalVendorDebt, ''],
+                            ['hutang-biaya', 'Hutang biaya', hutangBiayaSemua, ''],
+                            ['gaji-belum', 'Gaji karyawan belum dibayar', gajiBelumDibayarSemua, ''],
+                            ['komisi-belum', 'Komisi marketing belum direkap', komisiBelumDirekapSemua, ''],
+                            ['gaji-driver-belum', 'Gaji driver belum dibayar (SIJEK)', totalGajiDriverBelumDibayar, ''],
+                        ].filter(x => x[2] > 0);
+                        const totalKewajibanRingkas = kewajibanBaris.reduce((t, x) => t + x[2], 0);
+                        const totKomp = komposisiBiaya.reduce((t, x) => t + x.nilai, 0);
+                        const top5 = klienTerbesar.slice(0, 5), maxKlien = Math.max(1, ...top5.map(k => k.nilai));
+                        const Kartu = ({ judul, link, onLink, children, attr = {} }) => (
+                            <div className="bg-white border border-gray-200 rounded-2xl p-4 min-w-0" {...attr}>
+                                <div className="flex items-baseline justify-between gap-2 mb-2"><h3 className="text-sm sm:text-base font-black text-gray-800">{judul}</h3>{link && <button type="button" onClick={onLink} className="text-xs font-bold text-indigo-700 whitespace-nowrap">{link} ›</button>}</div>
+                                {children}
+                            </div>
+                        );
+                        const Baris = ({ label, nilai, attr = {}, tebal = false, sub = '', merah = false }) => (
+                            <div className={`flex justify-between gap-3 py-2 text-sm ${tebal ? 'font-black border-t border-gray-400 mt-1' : 'border-b border-gray-100'}`} {...attr}>
+                                <span className="min-w-0 text-gray-700">{label}{sub && <span className="block text-[11px] text-gray-400">{sub}</span>}</span>
+                                <span className={`whitespace-nowrap tabular-nums font-bold ${merah ? 'text-red-600' : 'text-gray-900'}`}>{formatRupiah(Math.round(nilai))}</span>
+                            </div>
+                        );
+                        const lebih90 = umurPiutang[3];
+                        return (
+                        <div className="space-y-4" data-keu-ringkasan>
+                            {(lebih90.nilai > 0 || lr.belumKategori !== 0 || belumTutup || (dataJurnal && !mulaiBuku) || kasMinus.length > 0) && (
+                                <div className="flex flex-wrap gap-2" data-keu-peringatan>
+                                    {lebih90.nilai > 0 && <button type="button" data-keu-piutang-lama onClick={() => { setActiveFinanceTab('laporan'); setLapSub('piutang'); }} className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-red-800">⚠ {rpRingkas(lebih90.nilai)} piutang &gt; 90 hari ({lebih90.n} invoice) ›</button>}
+                                    {lr.belumKategori !== 0 && <span data-keu-belum-kategori={lr.belumKategori} className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-amber-900">{formatRupiah(Math.abs(lr.belumKategori))} transaksi Biaya belum berkategori</span>}
+                                    {dataJurnal && !mulaiBuku && <button type="button" onClick={() => { setActiveFinanceTab('laporan'); setLapSub('mulai'); }} className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-amber-900">Mulai pembukuan belum diisi ›</button>}
+                                    {belumTutup && <button type="button" data-keu-belum-tutup={prevYM} onClick={() => { setActiveFinanceTab('laporan'); setLapSub('tutup'); }} className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-amber-900">{namaBulanTB(prevYM)} belum tutup buku ›</button>}
+                                    {kasMinus.map(x => <span key={x.akun} className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs sm:text-sm font-bold text-red-800">Saldo {x.akun === 'dana' ? 'Dana Op.' : AKUN_KAS_NAMA[x.akun]} minus {formatRupiah(Math.round(x.saldo))}</span>)}
                                 </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-600 mb-1">Bulan</label>
-                                    <select data-keu-bulan value={fMonth} disabled={fYear === 'semua'} onChange={e => setFMonth(e.target.value)} className="p-3 border border-gray-300 rounded-lg text-sm font-bold bg-white min-w-[150px] disabled:bg-gray-100 disabled:text-gray-400">
-                                        <option value="">Semua bulan</option>
-                                        {NAMA_BULAN.map((b, i) => <option key={b} value={String(i + 1).padStart(2, '0')}>{b}</option>)}
-                                    </select>
-                                </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                    {[
-                                        { id: 'tahun_ini', label: 'Tahun ini', y: tahunIni, m: '' },
-                                        { id: 'bulan_ini', label: 'Bulan ini', y: tahunIni, m: String(new Date().getMonth() + 1).padStart(2, '0') },
-                                        { id: 'tahun_lalu', label: 'Tahun lalu', y: String(Number(tahunIni) - 1), m: '' },
-                                        { id: 'semua', label: 'Semua tahun', y: 'semua', m: '' },
-                                    ].map(c => (
-                                        <button key={c.id} type="button" data-keu-cepat={c.id} onClick={() => setPeriodeCepat(c.y, c.m)}
-                                            className={`px-3 py-2 rounded-full text-xs font-bold border ${fYear === c.y && fMonth === c.m ? 'bg-blue-100 border-blue-300 text-blue-800' : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'}`}>{c.label}</button>
-                                    ))}
-                                </div>
-                                <div data-keu-rentang className="sm:ml-auto text-xs text-slate-700 bg-slate-100 rounded-lg px-3 py-2">Periode: <b>{rentangPeriode()}</b></div>
-                            </div>
-                            <div className="md:col-span-2">
-                                <label className="block text-xs font-bold text-gray-600 mb-1">Cari Data</label>
-                                <input type="text" className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm" placeholder="Cari order, instansi, vendor, karyawan..." value={searchInput} onChange={e => setSearchInput(e.target.value)} />
-                            </div>
-                            <button type="button" onClick={() => { setPeriodeCepat(tahunIni, ''); setSearchTerm(''); setSearchInput(''); setEmployeeFilter('Semua'); setDivisionFilter('Semua'); setCashAdvanceStatusFilter('Semua'); }} className="p-3 border border-gray-300 rounded-lg font-bold text-gray-700 hover:bg-gray-50">Reset Filter</button>
-                            <div>
-                                <label className="block text-xs font-bold text-gray-600 mb-1">Karyawan</label>
-                                <select className="w-full p-3 border border-gray-300 rounded-lg text-sm" value={employeeFilter} onChange={e => setEmployeeFilter(e.target.value)}>
-                                    <option value="Semua">Semua Karyawan</option>
-                                    {visibleEmployees.filter(emp => canViewSens || !isSensitiveSalaryEmp(emp)).map(emp => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-gray-600 mb-1">Divisi</label>
-                                <select className="w-full p-3 border border-gray-300 rounded-lg text-sm" value={divisionFilter} onChange={e => setDivisionFilter(e.target.value)}>
-                                    <option value="Semua">Semua Divisi</option>
-                                    {[...new Set(visibleEmployees.flatMap(emp => getEmployeeDivisions(emp)).filter(Boolean).filter(div => canViewSens || !SENSITIVE_SALARY_DIVISIONS.includes(div)))].map(div => <option key={div} value={div}>{div}</option>)}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-gray-600 mb-1">Status Kasbon</label>
-                                <select className="w-full p-3 border border-gray-300 rounded-lg text-sm" value={cashAdvanceStatusFilter} onChange={e => setCashAdvanceStatusFilter(e.target.value)}>
-                                    <option value="Semua">Semua Status</option>
-                                    <option value="Belum Dipotong">Belum Dipotong</option>
-                                    <option value="Dipotong Sebagian">Dipotong Sebagian</option>
-                                    <option value="Lunas">Lunas</option>
-                                </select>
-                            </div>
-                        </div>
-                    </Card>
-
-                    {/* Tab: Dashboard */}
-                    {activeFinanceTab === 'dashboard' && (
-                        <>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs text-gray-500">{basisLR === 'kas' ? 'Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode ini.' : 'Akrual: pendapatan di tanggal invoice; bahan, biaya & gaji di tanggal nota / biaya / rekap walau belum dibayar.'}</span>
-                            </div>
-                            {dataJurnal && (() => {
-                                const N = hitungNeraca(hariIniKeu);
-                                const kasBank = N.aset.filter(x => AKUN_KAS_SET.has(x.a)).reduce((t, x) => t + x.v, 0);
-                                const piutang = N.aset.filter(x => /^1-1[45]/.test(x.a)).reduce((t, x) => t + x.v, 0);
-                                const kotak = [['Kas & bank', kasBank, 'kas'], ['Piutang', piutang, 'piutang'], ['Total aset', N.totalAset, 'aset'], ['Kewajiban', N.totalKewajiban, 'kewajiban'], ['Modal', N.totalModal, 'modal']];
-                                return (
-                                    <div className="bg-white border border-indigo-200 rounded-xl p-4" data-keu-posisi>
-                                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                                            <span className="text-sm font-black text-indigo-900">Posisi keuangan hari ini <span className="font-normal text-gray-500">(Neraca)</span></span>
-                                            <button type="button" onClick={() => { setLapSub('neraca'); setActiveFinanceTab('laporan'); }} className="text-xs font-bold text-indigo-700 underline" data-keu-posisi-buka>Lihat Neraca &amp; laporan ›</button>
-                                        </div>
-                                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                                            {kotak.map(([l, v, k]) => <div key={k} className="rounded-lg bg-indigo-50 px-3 py-2" data-keu-posisi-item={k} data-nilai={Math.round(v)}><div className="text-[11px] text-gray-600">{l}</div><div className={`text-sm font-black tabular-nums ${v < 0 ? 'text-red-700' : 'text-gray-900'}`}>{formatRupiah(Math.round(v))}</div></div>)}
-                                        </div>
-                                        {!dataJurnal.mulai && <p className="text-[11px] text-amber-700 mt-2">Mulai pembukuan belum diisi — saldo kas &amp; modal belum tepat.</p>}
-                                    </div>
-                                );
-                            })()}
-                            {lr.belumKategori !== 0 && (
-                                <div data-keu-belum-kategori={lr.belumKategori} className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">⚠ {formatRupiah(Math.abs(lr.belumKategori))} dari transaksi menu Biaya <b>belum dikategorikan</b> — sementara dihitung sebagai beban / pemasukan lain. Admin bisa merapikannya di menu Biaya › “Sesuaikan sekarang”.</div>
                             )}
-                            {/* PENDAPATAN */}
-                            <div className="bg-green-50 border border-green-200 rounded-xl p-5">
-                                <h3 className="text-base font-black text-green-800 mb-3 uppercase tracking-wide">Pendapatan</h3>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                                    {lr.pend.map(x => (
-                                        <Card key={x.key} className="border-l-4 border-l-green-500">
-                                            <h3 className="text-xs font-bold text-gray-500">{x.label}</h3>
-                                            <p data-keu-pend={x.key} className="text-2xl font-black text-green-700 mt-2">{formatRupiah(x.nilai)}</p>
-                                        </Card>
-                                    ))}
-                                    <Card className="border-l-4 border-l-green-700 bg-green-100">
-                                        <h3 className="text-xs font-black text-green-800">TOTAL PENDAPATAN</h3>
-                                        <p data-keu-total-pendapatan className="text-2xl font-black text-green-800 mt-2">{formatRupiah(totalPendapatan)}</p>
-                                        <p className="text-xs text-green-700 mt-1">{basisLR === 'kas' ? 'Uang diterima periode ini' : 'Menurut tanggal invoice'}</p>
-                                    </Card>
-                                </div>
-                            </div>
-
-                            {/* KEWAJIBAN */}
-                            <div className="bg-orange-50 border border-orange-200 rounded-xl p-5">
-                                <h3 className="text-base font-black text-orange-800 mb-1 uppercase tracking-wide">Kewajiban — Uang Muka Customer (Saldo DP)</h3>
-                                <p className="text-xs text-orange-700 mb-3">Saldo DP bukan pendapatan. Dicatat sebagai kewajiban hingga invoice diterbitkan.</p>
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                    <Card className="border-l-4 border-l-orange-400">
-                                        <h3 className="text-xs font-bold text-gray-500">Total Saldo DP Masuk</h3>
-                                        <p className="text-2xl font-black text-orange-700 mt-2">{formatRupiah(totalSaldoDpMasukAll)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Seluruh uang muka diterima</p>
-                                    </Card>
-                                    <Card className="border-l-4 border-l-amber-500">
-                                        <h3 className="text-xs font-bold text-gray-500">Total Saldo DP Dipakai</h3>
-                                        <p className="text-2xl font-black text-amber-700 mt-2">{formatRupiah(totalSaldoDpDipakaiAll)}</p>
-                                        <p className="text-xs text-gray-500 mt-1">Sudah dikaitkan ke invoice</p>
-                                    </Card>
-                                    <Card className="border-l-4 border-l-orange-700 bg-orange-100">
-                                        <h3 className="text-xs font-black text-orange-800">SISA KEWAJIBAN</h3>
-                                        <p className="text-2xl font-black text-orange-800 mt-2">{formatRupiah(sisaSaldoDpKewajiban)}</p>
-                                        <p className="text-xs text-orange-700 mt-1">Belum diselesaikan ke invoice</p>
-                                    </Card>
-                                </div>
-                            </div>
-
-                            {/* HPP */}
-                            <div className="bg-red-50 border border-red-200 rounded-xl p-5">
-                                <h3 className="text-base font-black text-red-800 mb-1 uppercase tracking-wide">Harga Pokok Produksi (HPP)</h3>
-                                <p className="text-xs text-red-700 mb-3">Biaya langsung produksi: bahan, upah produksi, maklun</p>
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                    {lr.hpp.map(x => (
-                                        <Card key={x.key} className="border-l-4 border-l-red-500">
-                                            <h3 className="text-xs font-bold text-gray-500">{x.label}</h3>
-                                            <p data-keu-hpp={x.key} className="text-2xl font-black text-red-700 mt-2">{formatRupiah(x.nilai)}</p>
-                                            {x.key === 'bahan' && basisLR === 'akrual' && hutangBahanPeriode > 0 && <p data-laba-hutang-bahan={Math.round(hutangBahanPeriode)} className="text-xs text-gray-500 mt-1">termasuk belum dibayar {formatRupiah(hutangBahanPeriode)} (hutang vendor)</p>}
-                                        </Card>
-                                    ))}
-                                    <Card className="border-l-4 border-l-red-700 bg-red-100">
-                                        <h3 className="text-xs font-black text-red-800">TOTAL HPP</h3>
-                                        <p data-keu-total-hpp className="text-2xl font-black text-red-800 mt-2">{formatRupiah(totalHPP)}</p>
-                                    </Card>
-                                </div>
-                            </div>
-
-                            {/* LABA KOTOR */}
-                            <div className={`rounded-xl p-5 border-2 ${labaKotor >= 0 ? 'bg-sky-50 border-sky-300' : 'bg-red-50 border-red-300'}`}>
-                                <h3 className={`text-sm font-black uppercase tracking-wide mb-1 ${labaKotor >= 0 ? 'text-sky-800' : 'text-red-800'}`}>Laba Kotor (Gross Profit)</h3>
-                                <p className={`text-3xl font-black mt-1 ${labaKotor >= 0 ? 'text-sky-700' : 'text-red-700'}`}>{formatRupiah(labaKotor)}</p>
-                                <p className={`text-xs mt-2 ${labaKotor >= 0 ? 'text-sky-600' : 'text-red-600'}`}>Total Pendapatan ({formatRupiah(totalPendapatan)}) dikurangi HPP ({formatRupiah(totalHPP)})</p>
-                            </div>
-
-                            {/* BEBAN USAHA */}
-                            <div className="bg-orange-50 border border-orange-200 rounded-xl p-5">
-                                <h3 className="text-base font-black text-orange-800 mb-1 uppercase tracking-wide">Beban Usaha</h3>
-                                <p className="text-xs text-orange-700 mb-3">Biaya operasional, gaji kantor, komisi & bagi hasil, gaji driver</p>
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                    {lr.beban.map(x => (
-                                        <Card key={x.key} className={`border-l-4 ${x.key === 'belum' ? 'border-l-amber-500' : 'border-l-slate-500'}`}>
-                                            <h3 className="text-xs font-bold text-gray-500">{x.label}</h3>
-                                            <p data-keu-beban={x.key} className={`text-2xl font-black mt-2 ${x.key === 'belum' ? 'text-amber-700' : 'text-slate-700'}`}>{formatRupiah(x.nilai)}</p>
-                                            {x.key === 'driver' && basisLR === 'akrual' && <p data-keu-gaji-driver className="text-xs text-gray-500 mt-1">Ongkir {formatRupiah(totalDriverOngkir)}{totalDriverTips > 0 ? ` + tip ${formatRupiah(totalDriverTips)}` : ''}{totalDriverApresiasi > 0 ? ` + apresiasi ${formatRupiah(totalDriverApresiasi)}` : ''}</p>}
-                                        </Card>
-                                    ))}
-                                    <Card className="border-l-4 border-l-orange-700 bg-orange-100">
-                                        <h3 className="text-xs font-black text-orange-800">TOTAL BEBAN USAHA</h3>
-                                        <p data-keu-total-beban className="text-2xl font-black text-orange-800 mt-2">{formatRupiah(totalBebanUsaha)}</p>
-                                    </Card>
-                                </div>
-                            </div>
-
-                            {/* LABA BERSIH */}
-                            <div className={`rounded-xl p-6 border-2 ${labaBersih >= 0 ? 'bg-blue-50 border-blue-300' : 'bg-red-50 border-red-300'}`}>
-                                <h3 className={`text-base font-black uppercase tracking-wide mb-1 ${labaBersih >= 0 ? 'text-blue-800' : 'text-red-800'}`}>Laba Bersih</h3>
-                                <p data-keu-laba-bersih className={`text-4xl font-black mt-1 ${labaBersih >= 0 ? 'text-blue-700' : 'text-red-700'}`}>{formatRupiah(labaBersih)}</p>
-                                <p className={`text-sm mt-2 ${labaBersih >= 0 ? 'text-blue-600' : 'text-red-600'}`}>Laba Kotor ({formatRupiah(labaKotor)}) dikurangi Beban Usaha ({formatRupiah(totalBebanUsaha)})</p>
-                                <p data-laba-catatan className="text-xs text-slate-600 mt-1">{basisLR === 'kas' ? 'Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode ini.' : 'Akrual: pendapatan di tanggal invoice; bahan, biaya & gaji di tanggal nota / biaya / rekap walau belum dibayar.'} Prive, beli mesin, modal masuk & pinjaman tidak dihitung laba.</p>
-                            </div>
-
-                            {/* POSISI KEUANGAN */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div className="bg-blue-50 border border-blue-200 rounded-xl p-5">
-                                    <div className="flex items-baseline justify-between mb-3">
-                                        <h3 className="text-base font-black text-blue-800 uppercase tracking-wide">Aset</h3>
-                                        <span className="text-[10px] font-bold text-blue-400 uppercase tracking-wide">Posisi per hari ini</span>
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-keu-kpi>
+                                {[
+                                    ['pend', 'Pendapatan', totalPendapatan, <Ubah a={totalPendapatan} b={B ? B.totalPend : 0} naikBaik={true} />],
+                                    ['laba', 'Laba bersih', labaBersih, <>{B && <Ubah a={labaBersih} b={B.labaBersih} naikBaik={true} />}{totalPendapatan > 0 && <span className="text-gray-500 font-semibold">{B && ubahP(labaBersih, B.labaBersih) !== null ? ' · ' : ''}margin {teksPersen(labaBersih / totalPendapatan * 100)}</span>}</>],
+                                    ['kas', 'Kas & bank hari ini', kasHariIni, <span className="text-gray-500 font-semibold">{kasHariIniPerAkun.filter(x => Math.abs(x.saldo) >= 1).map(x => `${x.akun === 'dana' ? 'Dana Op.' : x.akun === 'bca' ? 'BCA' : 'Tunai'} ${rpRingkas(x.saldo).replace('Rp ', '')}`).join(' · ')}</span>],
+                                    ['piutang', 'Piutang pelanggan', totalPiutangInvoice, lebih90.nilai > 0 ? <span className="text-red-600">{rpRingkas(lebih90.nilai)} &gt; 90 hari</span> : <span className="text-gray-500 font-semibold">semua di bawah 90 hari</span>],
+                                ].map(([k, l, v, sub]) => (
+                                    <div key={k} data-keu-kpi-item={k} data-nilai={Math.round(v)} {...(k === 'laba' ? { 'data-keu-laba-bersih': Math.round(v) } : {})} className={`rounded-2xl border p-3 min-w-0 ${k === 'laba' ? (v >= 0 ? 'border-emerald-300 bg-emerald-50' : 'border-red-300 bg-red-50') : 'border-gray-200 bg-white'}`}>
+                                        <div className="text-[11px] font-black tracking-wider text-gray-500 uppercase">{l}</div>
+                                        <div className={`text-lg sm:text-xl font-black whitespace-nowrap ${k === 'laba' ? (v >= 0 ? 'text-emerald-800' : 'text-red-700') : v < 0 ? 'text-red-700' : 'text-gray-900'}`} title={formatRupiah(Math.round(v))}>{rpRingkas(v)}</div>
+                                        <div className="text-xs font-bold leading-snug">{sub}</div>
                                     </div>
-                                    <div className="space-y-2 text-sm">
-                                        <div className="flex justify-between border-b border-blue-100 pb-2">
-                                            <span className="text-gray-700">Piutang Invoice (belum dibayar)</span>
-                                            <span className="font-black text-blue-700">{formatRupiah(totalPiutangInvoice)}</span>
+                                ))}
+                            </div>
+                            <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+                                <div className="lg:col-span-3 min-w-0"><Kartu judul="Pendapatan & laba 6 bulan" link="Laba Rugi lengkap" onLink={() => setActiveFinanceTab('laba-rugi')}>{blokTren6('', true)}</Kartu></div>
+                                <div className="lg:col-span-2 min-w-0"><Kartu judul="Posisi uang hari ini" link="Buku Kas" onLink={() => setActiveFinanceTab('buku-kas')}>
+                                    {kasHariIniPerAkun.map(x => (
+                                        <div key={x.akun} className="flex justify-between gap-3 py-2 text-sm border-b border-gray-100" data-keu-kas-akun={x.akun}>
+                                            <span className="text-gray-700">{AKUN_KAS_IKON[x.akun]} {x.akun === 'dana' ? 'Dana Op. di karyawan' : AKUN_KAS_NAMA[x.akun]}</span>
+                                            <span className={`font-bold tabular-nums ${x.saldo < 0 ? 'text-red-600' : 'text-gray-900'}`}>{formatRupiah(x.saldo)}</span>
                                         </div>
-                                        {totalKasbonOutstanding > 0 && (
-                                        <div className="flex justify-between border-b border-blue-100 pb-2">
-                                            <span className="text-gray-700">Piutang Kasbon Karyawan (belum terpotong)</span>
-                                            <span className="font-black text-blue-700">{formatRupiah(totalKasbonOutstanding)}</span>
-                                        </div>
-                                        )}
-                                        {totalKasbonDriverOutstanding > 0 && (
-                                        <div className="flex justify-between border-b border-blue-100 pb-2" data-keu-kasbon-driver>
-                                            <span className="text-gray-700">Piutang Kasbon Driver (belum terpotong)</span>
-                                            <span className="font-black text-blue-700">{formatRupiah(totalKasbonDriverOutstanding)}</span>
-                                        </div>
-                                        )}
-                                        <div className="flex justify-between border-b border-blue-100 pb-2" data-keu-kas-hari-ini>
-                                            <span className="text-gray-700">Kas (Buku Kas)</span>
-                                            <span className={`font-black ${kasHariIni < 0 ? 'text-red-600' : 'text-blue-700'}`}>{formatRupiah(kasHariIni)}</span>
-                                        </div>
-                                        {kasHariIniPerAkun.map(x => (
-                                            <div key={x.akun} className="flex justify-between pl-3 text-sm" data-keu-kas-akun={x.akun}>
-                                                <span className="text-gray-600">{AKUN_KAS_IKON[x.akun]} {x.akun === 'dana' ? 'Dana Op. di karyawan' : AKUN_KAS_NAMA[x.akun]}</span>
-                                                <span className={`font-bold ${x.saldo < 0 ? 'text-red-600' : 'text-gray-800'}`}>{formatRupiah(x.saldo)}</span>
+                                    ))}
+                                    <div className="flex justify-between gap-3 py-2 text-sm font-black border-t border-gray-400 mt-1" data-keu-kas-hari-ini>
+                                        <span>Total kas &amp; bank</span>
+                                        <span className={`tabular-nums ${kasHariIni < 0 ? 'text-red-600' : ''}`}>{formatRupiah(kasHariIni)}</span>
+                                    </div>
+                                    <div className="text-xs text-gray-500 mt-3">{period.length === 7 ? 'Bulan ini' : 'Periode ini'}: masuk <b className="text-emerald-700">{rpRingkas(masukPer)}</b> · keluar <b className="text-red-600">{rpRingkas(keluarPer)}</b></div>
+                                    {(masukPer > 0 || keluarPer > 0) && <div className="mt-1.5 space-y-1">
+                                        <div className="h-2 rounded-full bg-gray-100 overflow-hidden"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${(masukPer / Math.max(masukPer, keluarPer)) * 100}%` }}></div></div>
+                                        <div className="h-2 rounded-full bg-gray-100 overflow-hidden"><div className="h-full rounded-full bg-red-500" style={{ width: `${(keluarPer / Math.max(masukPer, keluarPer)) * 100}%` }}></div></div>
+                                    </div>}
+                                    {!saldoAwalSet && <p className="text-[11px] text-amber-700 mt-2">Saldo kas awal belum diisi (dianggap Rp 0).</p>}
+                                </Kartu></div>
+                            </div>
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                <Kartu judul="Ke mana biaya keluar" link="" attr={{ 'data-keu-komposisi': Math.round(totKomp) }}>
+                                    <div className="text-xs text-gray-500 -mt-1 mb-2">{labelPeriode()} · {formatRupiah(Math.round(totKomp))}</div>
+                                    {totKomp > 0 ? (<>
+                                        <div className="flex h-2.5 rounded-full overflow-hidden bg-gray-100 mb-2">{komposisiBiaya.map(x => <span key={x.label} style={{ width: `${x.nilai / totKomp * 100}%`, background: x.warna }}></span>)}</div>
+                                        {komposisiBiaya.map(x => (
+                                            <div key={x.label} className="flex justify-between gap-3 py-1.5 text-sm border-b border-gray-100 last:border-b-0">
+                                                <span className="text-gray-700"><span className="inline-block w-2.5 h-2.5 rounded-full mr-2 align-[-1px]" style={{ background: x.warna }}></span>{x.label}</span>
+                                                <span className="font-bold tabular-nums whitespace-nowrap">{rpRingkas(x.nilai)} · {Math.round(x.nilai / totKomp * 100)}%</span>
                                             </div>
                                         ))}
-                                        <p className="text-xs text-blue-600 italic">{saldoAwalSet ? `Saldo kas awal ${formatRupiah(saldoAwalSet.nominal)} per ${fmtTglKas(saldoAwalSet.tanggal)} + kas masuk − kas keluar sampai hari ini.` : 'Saldo kas awal belum diisi (dianggap Rp 0) — isi di tab Buku Kas.'}</p>
-                                    </div>
-                                </div>
-                                <div className="bg-orange-50 border border-orange-200 rounded-xl p-5">
-                                    <div className="flex items-baseline justify-between mb-3">
-                                        <h3 className="text-base font-black text-orange-800 uppercase tracking-wide">Kewajiban</h3>
-                                        <span className="text-[10px] font-bold text-orange-400 uppercase tracking-wide">Posisi per hari ini</span>
-                                    </div>
-                                    <div className="space-y-2 text-sm">
-                                        <div className="flex justify-between border-b border-orange-100 pb-2">
-                                            <span className="text-gray-700">Saldo DP Customer (belum diselesaikan)</span>
-                                            <span className="font-black text-orange-700">{formatRupiah(sisaSaldoDpKewajiban)}</span>
+                                    </>) : <p className="text-sm text-gray-400 italic py-4">Belum ada biaya pada periode ini.</p>}
+                                </Kartu>
+                                <Kartu judul="Yang masih harus dibayar" link="Umur Hutang" onLink={() => { setActiveFinanceTab('laporan'); setLapSub('hutang'); }} attr={{ 'data-keu-kewajiban-ringkas': Math.round(totalKewajibanRingkas) }}>
+                                    {kewajibanBaris.length === 0 && <p className="text-sm text-gray-400 italic py-4">Tidak ada yang belum dibayar.</p>}
+                                    {kewajibanBaris.map(([k, l, v, sub]) => (
+                                        <div key={k} data-keu-kewajiban={k} className="flex justify-between gap-3 py-2 text-sm border-b border-gray-100">
+                                            <span className="text-gray-700 min-w-0">{l}{sub && <span className="block text-[11px] text-gray-400">{sub}</span>}</span>
+                                            <span className="font-bold tabular-nums whitespace-nowrap">{formatRupiah(v)}</span>
                                         </div>
-                                        {[['hutang-vendor', 'Hutang vendor bahan (nota belum lunas)', totalVendorDebt], ['hutang-biaya', 'Hutang biaya (belum dibayar)', hutangBiayaSemua], ['gaji-belum', 'Gaji karyawan belum dibayar', gajiBelumDibayarSemua], ['komisi-belum', 'Komisi marketing belum direkap', komisiBelumDirekapSemua]].filter(x => x[2] > 0).map(([k, l, v]) => (
-                                        <div key={k} data-keu-kewajiban={k} className="flex justify-between border-b border-orange-100 pb-2">
-                                            <span className="text-gray-700">{l}</span>
-                                            <span className="font-black text-orange-700">{formatRupiah(v)}</span>
+                                    ))}
+                                    {kewajibanBaris.length > 0 && <Baris label="Total" nilai={totalKewajibanRingkas} tebal />}
+                                </Kartu>
+                            </div>
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                <Kartu judul={`Pelanggan terbesar · ${labelPeriode()}`} link="Umur Piutang" onLink={() => { setActiveFinanceTab('laporan'); setLapSub('piutang'); }}>
+                                    {top5.length === 0 && <p className="text-sm text-gray-400 italic py-4">Belum ada pendapatan invoice pada periode ini.</p>}
+                                    {top5.map(k => (
+                                        <div key={k.nama} className="py-1.5" data-keu-klien={k.nama}>
+                                            <div className="flex justify-between gap-3 text-sm"><span className="text-gray-700 min-w-0 truncate">{k.nama}</span><span className="font-bold tabular-nums whitespace-nowrap">{rpRingkas(k.nilai)}</span></div>
+                                            <div className="h-1.5 rounded-full bg-gray-100 overflow-hidden mt-1"><div className="h-full rounded-full bg-blue-500" style={{ width: `${k.nilai / maxKlien * 100}%` }}></div></div>
                                         </div>
+                                    ))}
+                                    {klienTerbesar.length > 5 && <p className="text-[11px] text-gray-400 mt-1">Dari pembayaran invoice + saldo DP dipakai. {klienTerbesar.length} pelanggan pada periode ini.</p>}
+                                </Kartu>
+                                <Kartu judul="Posisi keuangan (Neraca)" link="Neraca" onLink={() => { setLapSub('neraca'); setActiveFinanceTab('laporan'); }} attr={{ 'data-keu-posisi': true }}>
+                                    {N ? (<>
+                                        {[['Kas & bank', N.aset.filter(x => AKUN_KAS_SET.has(x.a)).reduce((t, x) => t + x.v, 0), 'kas'], ['Piutang', N.aset.filter(x => /^1-1[45]/.test(x.a)).reduce((t, x) => t + x.v, 0), 'piutang'], ['Total aset', N.totalAset, 'aset'], ['Kewajiban', N.totalKewajiban, 'kewajiban'], ['Modal', N.totalModal, 'modal']].map(([l, v, k]) => (
+                                            <div key={k} data-keu-posisi-item={k} data-nilai={Math.round(v)} className={`flex justify-between gap-3 py-2 text-sm border-b border-gray-100 ${k === 'aset' ? 'font-black' : ''}`}><span className="text-gray-700">{l}</span><span className={`tabular-nums font-bold ${v < 0 ? 'text-red-600' : ''}`}>{formatRupiah(Math.round(v))}</span></div>
                                         ))}
-                                        {totalGajiDriverBelumDibayar > 0 && (
-                                        <div className="flex justify-between border-b border-orange-100 pb-2" data-keu-gaji-driver-belum>
-                                            <span className="text-gray-700">Gaji Driver belum dibayar (SIJEK)</span>
-                                            <span className="font-black text-orange-700">{formatRupiah(totalGajiDriverBelumDibayar)}</span>
-                                        </div>
-                                        )}
-                                    </div>
-                                </div>
+                                        {N.totalAset > 0 && <>
+                                            <div className="flex h-2.5 rounded-full overflow-hidden bg-gray-100 mt-3"><span style={{ width: `${Math.max(0, Math.min(100, N.totalKewajiban / N.totalAset * 100))}%`, background: '#ef4444' }}></span><span style={{ width: `${Math.max(0, Math.min(100, N.totalModal / N.totalAset * 100))}%`, background: '#1baf7a' }}></span></div>
+                                            <div className="text-xs text-gray-500 mt-1">Aset dibiayai <b>{Math.round(N.totalKewajiban / N.totalAset * 100)}%</b> hutang · <b>{Math.round(N.totalModal / N.totalAset * 100)}%</b> modal sendiri · {N.seimbang ? <span className="text-emerald-700 font-bold">✓ seimbang</span> : <span className="text-red-600 font-bold">⚠ tidak seimbang</span>}</div>
+                                        </>}
+                                        {(totalKasbonOutstanding > 0 || totalKasbonDriverOutstanding > 0) && <p className="text-[11px] text-gray-400 mt-2">Piutang termasuk kasbon belum terpotong{totalKasbonOutstanding > 0 ? `: karyawan ${formatRupiah(totalKasbonOutstanding)}` : ''}{totalKasbonDriverOutstanding > 0 ? ` · driver ${formatRupiah(totalKasbonDriverOutstanding)}` : ''}.</p>}
+                                        {!mulaiBuku && <p className="text-[11px] text-amber-700 mt-2">Mulai pembukuan belum diisi — saldo kas &amp; modal belum tepat.</p>}
+                                    </>) : <p className="text-sm text-gray-400 italic py-4">Memuat…</p>}
+                                </Kartu>
                             </div>
-
-                            {/* Grafik keuangan — mengikuti filter periode */}
-                            <div className="space-y-4" data-keu-grafik>
-                                <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                                    <Card>
-                                        <h3 className="text-base font-bold text-gray-800">Arus kas & saldo kas</h3>
-                                        <p className="text-xs text-gray-500 mb-2">{period ? `Per bulan · tahun ${period.slice(0, 4)}${period.length === 7 ? ` · ${NAMA_BULAN[Number(period.slice(5)) - 1]} ditandai` : ''}` : 'Per tahun · semua data'} · garis = saldo kas di akhir {period ? 'bulan' : 'tahun'}</p>
-                                        <GrafikKolom key={`arus-${period}`} namaGrafik="arus-kas"
-                                            data={grafikArus.map(d => ({ ...d, batang: [{ v: d.masuk, warna: '#2a78d6' }, { v: d.keluar, warna: '#eb6834' }], garis: d.saldo }))}
-                                            legenda={[{ label: 'Kas masuk', warna: '#2a78d6' }, { label: 'Kas keluar', warna: '#eb6834' }, { label: 'Saldo kas akhir', garis: true }]}
-                                            rincian={d => `${d.labelPanjang}: masuk ${formatRupiah(d.masuk)} · keluar ${formatRupiah(d.keluar)}${d.saldo != null ? ` · saldo akhir ${formatRupiah(d.saldo)}` : ''}`} />
-                                        <p className="text-[10px] text-gray-400 mt-1.5">Sumber sama dengan Buku Kas (seluruh transaksi kas, tidak ikut pencarian/filter karyawan).{saldoAwalSet ? '' : ' Saldo kas awal belum diisi — dianggap Rp 0.'}</p>
-                                    </Card>
-                                    <Card>
-                                        <h3 className="text-base font-bold text-gray-800">Laba bersih per {period ? 'bulan' : 'tahun'}</h3>
-                                        <p className="text-xs text-gray-500 mb-2">{period ? `Tahun ${period.slice(0, 4)}` : 'Semua data'} · baris bawah = margin laba bersih (laba ÷ pendapatan)</p>
-                                        <GrafikKolom key={`laba-${period}`} namaGrafik="laba"
-                                            data={grafikLaba.map(d => ({ ...d, batang: [{ v: d.laba, warna: d.laba >= 0 ? '#1baf7a' : '#eb6834' }], garis: null }))}
-                                            legenda={[{ label: 'Laba', warna: '#1baf7a' }, { label: 'Rugi', warna: '#eb6834' }]}
-                                            baris={d => d.pendapatan > 0 ? `${Math.round(d.laba / d.pendapatan * 100)}%` : '–'}
-                                            rincian={d => `${d.labelPanjang}: ${d.laba >= 0 ? 'laba' : 'rugi'} ${formatRupiah(Math.abs(d.laba))} · pendapatan ${formatRupiah(d.pendapatan)}${d.pendapatan > 0 ? ` · margin ${Math.round(d.laba / d.pendapatan * 100)}%` : ''}`} />
-                                    </Card>
-                                </div>
-                                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                                    <Card>
-                                        <h3 className="text-base font-bold text-gray-800">Komposisi biaya</h3>
-                                        <p className="text-xs text-gray-500 mb-3">{labelPeriode()} · ke mana uang biaya keluar</p>
-                                        <GrafikDonat items={komposisiBiaya} total={totalBeban} judulTengah="Total biaya" />
-                                    </Card>
-                                    <Card>
-                                        <h3 className="text-base font-bold text-gray-800">Umur piutang</h3>
-                                        <p className="text-xs text-gray-500 mb-3">Posisi per hari ini · sisa tagihan invoice menurut lama sejak tanggal invoice</p>
-                                        <GrafikBaris nama="umur-piutang" rows={umurPiutang.map(k => ({ label: k.label, nilai: k.nilai, warna: k.warna, ket: k.n ? `(${k.n} inv)` : '' }))} />
-                                        <p className="text-xs text-gray-600 mt-3">Total piutang: <b>{formatRupiah(totalPiutangInvoice)}</b></p>
-                                        {umurPiutang[3].nilai > 0 && <p className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2" data-keu-piutang-lama>⚠ {formatRupiah(umurPiutang[3].nilai)} sudah lebih dari 90 hari ({umurPiutang[3].n} invoice) — perlu ditagih.</p>}
-                                    </Card>
-                                    <Card>
-                                        <h3 className="text-base font-bold text-gray-800">10 klien terbesar</h3>
-                                        <p className="text-xs text-gray-500 mb-3">{labelPeriode()} · pembayaran invoice + saldo DP dipakai</p>
-                                        {klienTerbesar.length === 0
-                                            ? <p className="py-8 text-center text-sm text-gray-400 italic">Belum ada pendapatan invoice pada periode ini.</p>
-                                            : <GrafikBaris nama="klien" rows={klienTerbesar.slice(0, 10).map(k => ({ label: k.nama, nilai: k.nilai, warna: '#2a78d6' }))} />}
-                                        {klienTerbesar.length > 10 && <p className="text-xs text-gray-500 mt-3">10 klien ini = {Math.round(klienTerbesar.slice(0, 10).reduce((x, k) => x + k.nilai, 0) / Math.max(1, klienTerbesar.reduce((x, k) => x + k.nilai, 0)) * 100)}% dari pendapatan invoice ({klienTerbesar.length} klien).</p>}
-                                    </Card>
-                                </div>
-                            </div>
-
-                            {/* Grafik */}
-                            <Card>
-                                <h3 className="text-lg font-bold text-gray-800 mb-4">Grafik Pendapatan vs Beban</h3>
-                                {[
-                                    { label: 'Total Pendapatan', value: totalPendapatan, color: 'bg-green-600' },
-                                    { label: 'HPP (Bahan + Upah)', value: totalHPP, color: 'bg-red-500' },
-                                    { label: 'Laba Kotor', value: Math.max(0, labaKotor), color: 'bg-sky-500' },
-                                    { label: 'Beban Usaha', value: totalBebanUsaha, color: 'bg-orange-500' },
-                                    { label: 'Laba Bersih', value: Math.max(0, labaBersih), color: 'bg-blue-600' }
-                                ].map(row => {
-                                    const maxVal = Math.max(totalPendapatan, totalHPP, totalBebanUsaha, Math.abs(labaBersih), 1);
-                                    const width = Math.max(4, Math.round((row.value / maxVal) * 100));
-                                    return (
-                                        <div key={row.label} className="mb-3">
-                                            <div className="flex justify-between text-sm font-bold mb-1"><span>{row.label}</span><span>{formatRupiah(row.value)}</span></div>
-                                            <div className="h-5 bg-gray-100 rounded overflow-hidden"><div className={`h-full ${row.color}`} style={{ width: `${width}%` }}></div></div>
-                                        </div>
-                                    );
-                                })}
-                            </Card>
-                        </>
-                    )}
+                            <p className="text-[11px] text-gray-400" data-laba-catatan>Laba dihitung akrual: pendapatan di tanggal invoice; bahan, biaya &amp; gaji di tanggal nota / biaya / rekap walau belum dibayar. Prive, beli mesin, modal masuk &amp; pinjaman tidak dihitung laba.</p>
+                        </div>
+                        );
+                    })()}
 
                     {/* Tab: Laporan L/R */}
                     {activeFinanceTab === 'laba-rugi' && (() => {
@@ -23315,10 +23261,12 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         const ubah = (a, b) => Math.abs(b) < 0.5 ? (Math.abs(a) < 0.5 ? 0 : null) : (a - b) / Math.abs(b) * 100;
                         const Ubah = ({ a, b, naikBaik }) => {
                             if (!B) return null;
-                            const c = ubah(a, b);
-                            if (c === null) return <span className="text-gray-400">baru</span>;
-                            if (Math.abs(c) < 0.05) return <span className="text-gray-400">–</span>;
-                            return <span className={(c > 0) === naikBaik ? 'text-emerald-700' : 'text-red-600'}>{c > 0 ? '▲' : '▼'} {teksPersen(Math.abs(c))}</span>;
+                            if (Math.abs(a - b) < 0.5) return <span className="text-gray-400">–</span>;
+                            if (Math.abs(b) < 0.5) return <span className="text-gray-400">baru</span>;
+                            const naik = a > b;
+                            // Persen hanya bila keduanya positif; bila ada rugi / negatif tampilkan selisih rupiah
+                            const isi = (a >= 0 && b > 0) ? teksPersen(Math.abs((a - b) / b * 100)) : rpRingkas(Math.abs(a - b));
+                            return <span className={naik === naikBaik ? 'text-emerald-700' : 'text-red-600'}>{naik ? '▲' : '▼'} {isi}</span>;
                         };
                         const porsi = (v) => totalPendapatan > 0 ? teksPersen(v / totalPendapatan * 100) : '–';
                         const namaB = pB ? namaPeriodePendek(pB) : '';
@@ -23357,13 +23305,6 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             ['beban', 'Beban usaha', totalBebanUsaha, B && B.totalBeban, false, ''],
                             ['laba', 'Laba bersih', labaBersih, B && B.labaBersih, true, margin(labaBersih)],
                         ];
-                        // Tren 6 bulan (berakhir di bulan periode; "Semua"/tahun berjalan = bulan ini)
-                        const akhirTren = period.length === 7 ? period : period.length === 4 ? (period === bulanIniKeu.slice(0, 4) ? bulanIniKeu : `${period}-12`) : bulanIniKeu;
-                        const tren = [5, 4, 3, 2, 1, 0].map(i => { const m = bulanGeser(akhirTren, -i); const r = hitungLR(m, 'akrual'); return { m, pend: r.totalPend, laba: r.labaBersih }; });
-                        const iPilih = lrTrenPilih != null && lrTrenPilih >= 0 && lrTrenPilih < 6 ? lrTrenPilih : 5;
-                        const maks = Math.max(1, ...tren.map(t => Math.max(t.pend, t.laba))), mins = Math.min(0, ...tren.map(t => t.laba));
-                        const H = 160, atas = 8, skala = (H - atas) / (maks - mins), y0 = atas + maks * skala;
-                        const y = (v) => y0 - v * skala;
                         return (
                         <div className="space-y-4">
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-lr-kpi>
@@ -23417,30 +23358,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 if (!mulaiBuku || Math.abs(sblm) < 1) return null;
                                 return <div className="mt-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600" data-lr-sebelum-mulai={sblm}>ℹ Periode ini mencakup tanggal sebelum mulai pembukuan ({fmtTglKas(mulaiBuku)}). Laba (rugi) sebelum tanggal itu <b>{formatRupiah(sblm)}</b> sudah masuk <b>Modal awal</b> di Neraca, jadi Laba Tahun Berjalan di Neraca = <b>{formatRupiah(Math.round(labaBersih - sblm))}</b>.</div>;
                             })()}
-                            <div className="mt-5" data-lr-tren>
-                                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                    <h4 className="font-bold text-gray-700 text-sm">Tren 6 bulan</h4>
-                                    <div className="flex gap-3 text-xs text-gray-500"><span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#2a78d6' }}></span>Pendapatan</span><span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#1baf7a' }}></span>Laba bersih</span>{tren.some(t => t.laba < 0) && <span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#dc2626' }}></span>Rugi</span>}</div>
-                                </div>
-                                <div className="text-xs text-gray-600 mt-1" data-lr-tren-pilih={tren[iPilih].m}><b>{namaPeriodePendek(tren[iPilih].m)}</b>: pendapatan <b>{formatRupiah(tren[iPilih].pend)}</b> · laba bersih <b className={tren[iPilih].laba < 0 ? 'text-red-600' : 'text-emerald-700'}>{formatRupiah(tren[iPilih].laba)}</b></div>
-                                <svg viewBox={`0 0 600 ${H + 26}`} className="w-full max-w-3xl mt-1" role="img" aria-label="Grafik pendapatan dan laba bersih 6 bulan">
-                                    <line x1="0" x2="600" y1={y0} y2={y0} stroke="#d1d5db" />
-                                    {tren.map((t, i) => {
-                                        const x = i * 100 + 14, pilih = i === iPilih;
-                                        const hp = Math.max(0, y0 - y(t.pend)), hl = Math.abs(y(t.laba) - y0);
-                                        return (
-                                            <g key={t.m} onClick={() => setLrTrenPilih(i)} style={{ cursor: 'pointer' }} data-lr-tren-bulan={t.m} data-pend={Math.round(t.pend)} data-laba={Math.round(t.laba)}>
-                                                <rect x={i * 100} y="0" width="100" height={H + 26} fill={pilih ? '#eef2ff' : 'transparent'} />
-                                                <rect x={x} y={y0 - hp} width="34" height={hp} rx="4" fill="#2a78d6" />
-                                                <rect x={x + 38} y={t.laba >= 0 ? y0 - hl : y0} width="34" height={hl} rx="4" fill={t.laba >= 0 ? '#1baf7a' : '#dc2626'} />
-                                                <text x={i * 100 + 50} y={H + 20} textAnchor="middle" fontSize="12" fill="#374151" fontWeight={pilih ? 800 : 400}>{namaPeriodePendek(t.m).split(' ')[0]}</text>
-                                                <title>{`${namaPeriodePendek(t.m)}: pendapatan ${formatRupiah(t.pend)}, laba ${formatRupiah(t.laba)}`}</title>
-                                            </g>
-                                        );
-                                    })}
-                                </svg>
-                                <p className="text-[11px] text-gray-400">Sentuh bulan untuk melihat angkanya.</p>
-                            </div>
+                            {blokTren6('mt-5')}
                             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm text-blue-900" data-lr-petunjuk-kas>
                                 <span>💡 Ingin tahu uang yang <b>benar-benar masuk &amp; keluar</b> (cocok dengan saldo BCA)?</span>
                                 <button type="button" data-lr-ke-aruskas onClick={() => { setActiveFinanceTab('laporan'); setLapSub('aruskas'); }} className="px-3 py-1.5 rounded-lg bg-white border border-blue-300 text-blue-800 font-bold text-xs">Lihat Arus Kas ›</button>
@@ -23955,6 +23873,17 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     </div>
                                 )}
                             </Card></div>
+                            <div data-keu-grafik-arus>
+                                <Card>
+                                    <h3 className="text-base font-bold text-gray-800">Arus kas & saldo kas</h3>
+                                    <p className="text-xs text-gray-500 mb-2">{period ? `Per bulan · tahun ${period.slice(0, 4)}${period.length === 7 ? ` · ${NAMA_BULAN[Number(period.slice(5)) - 1]} ditandai` : ''}` : 'Per tahun · semua data'} · garis = saldo kas di akhir {period ? 'bulan' : 'tahun'}</p>
+                                    <GrafikKolom key={`arus-${period}`} namaGrafik="arus-kas"
+                                        data={grafikArus.map(d => ({ ...d, batang: [{ v: d.masuk, warna: '#2a78d6' }, { v: d.keluar, warna: '#eb6834' }], garis: d.saldo }))}
+                                        legenda={[{ label: 'Kas masuk', warna: '#2a78d6' }, { label: 'Kas keluar', warna: '#eb6834' }, { label: 'Saldo kas akhir', garis: true }]}
+                                        rincian={d => `${d.labelPanjang}: masuk ${formatRupiah(d.masuk)} · keluar ${formatRupiah(d.keluar)}${d.saldo != null ? ` · saldo akhir ${formatRupiah(d.saldo)}` : ''}`} />
+                                    <p className="text-[10px] text-gray-400 mt-1.5">Sumber sama dengan Buku Kas (seluruh transaksi kas, tidak ikut pencarian/filter karyawan).{saldoAwalSet ? '' : ' Saldo kas awal belum diisi — dianggap Rp 0.'}</p>
+                                </Card>
+                            </div>
                             {isAdminKeu && setExpenses && (jumlahCalonKoreksi > 0 || (templates && templates.koreksiAkunArsip)) && (
                                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex flex-wrap items-center gap-2" data-koreksi-akun-banner={jumlahCalonKoreksi}>
                                     <span className="flex-1 min-w-[200px]">{jumlahCalonKoreksi > 0 ? <><b>{jumlahCalonKoreksi}</b> transaksi Biaya / gaji driver tercatat 💵 Kas Tunai. Dulu bawaannya "Tunai", jadi sebagian mungkin sebenarnya transfer.</> : 'Semua transaksi Biaya / gaji driver sudah dicek.'}</span>
