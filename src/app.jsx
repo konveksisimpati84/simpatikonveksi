@@ -2087,6 +2087,46 @@
         const KELOMPOK_KATEGORI_LABEL = { hpp: 'HPP · biaya produksi', beban: 'Beban operasional', aset: 'Bukan biaya', cicilan: 'Bukan biaya', prive: 'Bukan biaya', pend: 'Pendapatan', modal: 'Bukan pendapatan', pinjaman: 'Bukan pendapatan', piutang: 'Bukan pendapatan', kontra: 'Bukan pendapatan' };
         const AKUN_KATEGORI_TAMBAHAN = { hpp: '5-1900', beban: '6-2990', pend: '4-9000' };
         const BATAS_NILAI_ASET = 1000000;
+        // ===== Bagan akun (Tahap 3): akun sistem + akun dari kategori Biaya =====
+        // Awalan kode: 1 aset · 2 kewajiban · 3 modal · 4 pendapatan · 5 HPP · 6 beban usaha · 7 pendapatan di luar usaha · 8 beban di luar usaha
+        const AKUN_SISTEM = {
+            '1-1100': 'Kas Tunai', '1-1200': 'Bank BCA', '1-1300': 'Dana Operasional di Karyawan', '1-1400': 'Piutang Usaha',
+            '1-1500': 'Piutang Kasbon Karyawan', '1-1510': 'Piutang Kasbon Driver',
+            '1-2100': 'Mesin & Peralatan', '1-2200': 'Kendaraan', '1-2300': 'Komputer & Elektronik', '1-2400': 'Perabot & Renovasi',
+            '2-1100': 'Hutang Vendor Bahan', '2-1200': 'Hutang Biaya', '2-1300': 'Hutang Gaji Karyawan', '2-1310': 'Hutang Gaji Driver',
+            '2-1400': 'Hutang Komisi Marketing', '2-1500': 'Saldo DP Klien (uang muka)', '2-1600': 'Hutang Bagi Hasil Promosi', '2-3000': 'Pinjaman',
+            '3-1000': 'Modal Pemilik', '3-2000': 'Prive (diambil pemilik)', '3-8000': 'Laba Ditahan', '3-9000': 'Laba Tahun Berjalan',
+            '4-1000': 'Penjualan', '4-2000': 'Pendapatan Jasa', '4-3000': 'Ongkir Ditagihkan', '4-9000': 'Pendapatan Lain-lain', '4-9990': 'Pemasukan Belum Dikategorikan',
+            '5-1000': 'Bahan Baku', '5-1900': 'HPP Lain-lain', '5-2000': 'Upah Produksi',
+            '6-1000': 'Gaji Kantor', '6-1100': 'Komisi Marketing', '6-1110': 'Bagi Hasil Direksi', '6-1400': 'Gaji Driver', '6-3300': 'Bagi Hasil Promosi',
+            '6-2985': 'Dana Operasional Tidak Kembali', '6-2990': 'Beban Lain-lain', '6-2999': 'Biaya Belum Dikategorikan',
+            '7-1000': 'Bunga & Bagi Hasil Bank', '8-1100': 'Bunga & Biaya Pinjaman'
+        };
+        const AKUN_KAS_KODE = { tunai: '1-1100', bca: '1-1200', dana: '1-1300' };
+        const JENIS_AKUN = { '1': 'aset', '2': 'kewajiban', '3': 'modal', '4': 'pend', '5': 'hpp', '6': 'beban', '7': 'pendlain', '8': 'bebanlain' };
+        const jenisAkun = (k) => JENIS_AKUN[String(k || '').charAt(0)] || 'beban';
+        const akunLabaRugi = (k) => /^[4-8]/.test(String(k || ''));
+        const akunNormalDebit = (k) => /^[1568]/.test(String(k || ''));
+        // Nama akun: akun sistem, lalu nama kategori Biaya yang memakai kode itu
+        const namaAkunKeu = (k, templates) => {
+            if (AKUN_SISTEM[k]) return AKUN_SISTEM[k];
+            const kat = [...daftarKategoriBiaya('keluar', templates), ...daftarKategoriBiaya('masuk', templates)].find(x => x.a === k);
+            return kat ? kat.n : k;
+        };
+        // Akun dari kategori Biaya (kategori tambahan tanpa kode memakai kode kelompoknya)
+        const akunKategoriKeluar = (inf) => {
+            if (!inf) return '6-2999';
+            if (inf.g === 'cicilan') return '2-3000';
+            if (inf.g === 'prive') return '3-2000';
+            return inf.a || AKUN_KATEGORI_TAMBAHAN[inf.g] || (inf.g === 'aset' ? '1-2100' : '6-2990');
+        };
+        const akunKategoriMasuk = (inf) => {
+            if (!inf) return '4-9990';
+            if (inf.g === 'modal') return '3-1000';
+            if (inf.g === 'pinjaman') return '2-3000';
+            if (inf.g === 'piutang') return '1-1400';
+            return inf.a || AKUN_KATEGORI_TAMBAHAN[inf.g] || (inf.g === 'kontra' ? '6-2990' : '4-9000');
+        };
         const normKategori = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
         const jenisKategoriBiaya = (e) => (e && e.type === 'Uang Masuk') ? 'masuk' : 'keluar';
         const daftarKategoriBiaya = (jenis, templates) => [
@@ -20700,7 +20740,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const [activeFinanceTab, setActiveFinanceTab] = useState('dashboard');
             // Dasar Laba Rugi: 'akrual' (bawaan, seperti Accurate/Kledo) atau 'kas' (uang yang benar-benar masuk/keluar)
             const [basisLR, setBasisLR] = useState('akrual');
-            const [saldoForm, setSaldoForm] = useState(null); // { tanggal, nominal } saat mengisi/mengubah saldo kas awal
+            const [saldoForm, setSaldoForm] = useState(null); // { tanggal, tunai, bca } saat mengisi/mengubah saldo kas awal
+            // Tab "Neraca & Laporan" (Tahap 3)
+            const [lapSub, setLapSub] = useState('neraca');
+            const [bbAkun, setBbAkun] = useState('1-1200');
+            const [bbBatas, setBbBatas] = useState(200);
             const [instansiBuka, setInstansiBuka] = useState(() => new Set()); // Biaya per Instansi: grup yang dibuka
             const [urutInstansi, setUrutInstansi] = useState('terbaru');
             const safeOrders = React.useMemo(() => (Array.isArray(orders) ? orders : []).filter(isVisibleOrder), [orders]);
@@ -21188,9 +21232,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const kasPindah = pindahDanaBaris.flatMap(r => [{ t: tglKas(r.date), v: -r.nominal, a: r.dari }, { t: tglKas(r.date), v: r.nominal, a: r.ke }]);
             const kasDari = saldoAwalSet ? saldoAwalSet.tanggal : '';
             // Saldo pada awal tanggal D (sebelum transaksi tanggal D)
-            const saldoSebelum = (D) => (saldoAwalSet ? saldoAwalSet.nominal : 0) + kasSemua.reduce((sum, r) => r.t >= kasDari && r.t < D ? sum + r.v : sum, 0);
+            // Dana operasional yang masih dipegang karyawan pada tanggal mulai (dihitung dari data sebelum tanggal itu) ikut jadi saldo awal
+            const danaAwal = kasDari ? [...kasSemua, ...kasPindah].reduce((sum, r) => r.a === 'dana' && r.t < kasDari ? sum + r.v : sum, 0) : 0;
+            const saldoSebelum = (D) => (saldoAwalSet ? saldoAwalSet.nominal : 0) + danaAwal + kasSemua.reduce((sum, r) => r.t >= kasDari && r.t < D ? sum + r.v : sum, 0);
             const AKUN_KAS_URUT = ['tunai', 'bca', 'dana'];
-            const saldoAkunSebelum = (D, a) => (saldoAwalSet ? (a === 'tunai' ? saldoAwalSet.tunai : a === 'bca' ? saldoAwalSet.bca : 0) : 0)
+            const saldoAkunSebelum = (D, a) => (saldoAwalSet ? (a === 'tunai' ? saldoAwalSet.tunai : a === 'bca' ? saldoAwalSet.bca : danaAwal) : 0)
                 + kasSemua.reduce((sum, r) => r.a === a && r.t >= kasDari && r.t < D ? sum + r.v : sum, 0)
                 + kasPindah.reduce((sum, r) => r.a === a && r.t >= kasDari && r.t < D ? sum + r.v : sum, 0);
             const saldoKas = (() => {
@@ -21219,6 +21265,188 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const kasHariIniPerAkun = AKUN_KAS_URUT.map(a => ({ akun: a, saldo: saldoAkunSebelum(besok, a) }));
             const fmtTglKas = (t) => formatDate(`${t}T00:00:00`);
             const filterKasAktif = !!normalizedSearch || employeeFilter !== 'Semua' || divisionFilter !== 'Semua';
+
+            // ===== Tahap 3: JURNAL OTOMATIS (akrual) dari semua data — dasar Neraca, Arus Kas, Neraca Saldo, Buku Besar =====
+            // Tiap kejadian = satu jurnal { t: tanggal, ref, src, ket, l: [[akun, nilai]] } (nilai + = debit, − = kredit; jumlahnya 0).
+            // cf (khusus jurnal yang menggerakkan kas): pengelompokan Arus Kas [[bagian, label, porsi]].
+            // Tidak memakai filter pencarian/karyawan: selalu seluruh perusahaan. Kartu kredit & investor tidak ikut (belum dihubungkan).
+            const perluJurnal = activeFinanceTab === 'laporan' || activeFinanceTab === 'dashboard';
+            const buatJurnalKeu = () => {
+                const J = [];
+                const je = (t, ref, src, ket, l, cf) => {
+                    const baris = l.filter(x => x && x[1] && Math.abs(x[1]) > 0.0001);
+                    if (!baris.length) return;
+                    J.push({ t: tglKas(t), ref: ref == null ? '-' : String(ref), src, ket: ket || '', l: baris, ...(cf ? { cf } : {}) });
+                };
+                const KAS = (a) => AKUN_KAS_KODE[a] || '1-1200';
+                const CF_PELANGGAN = [['operasi', 'Penerimaan dari pelanggan', 1]];
+                // Invoice: piutang & penjualan di tanggal invoice; DP & pembayaran = kas masuk
+                safeFinanceInvoices.filter(isVisibleRecord).forEach(inv => {
+                    const tt = getInvoiceTotals(inv);
+                    const pj = safeMoney(tt.productionTotal), ok = safeMoney(tt.shippingCost);
+                    je(inv.date, inv.id, 'Invoice', inv.customer, [['1-1400', pj + ok], ['4-1000', -pj], ['4-3000', -ok]]);
+                    const dpPakai = getInvoiceLinkedDpAmount(inv);
+                    if (dpPakai > 0) je(inv.date, inv.id, 'Saldo DP klien dipakai', inv.customer, [['2-1500', dpPakai], ['1-1400', -dpPakai]]);
+                });
+                allInvoiceCashEvents.forEach(e => je(e.date, e.inv.id, e.sumber === 'DP Invoice' ? 'DP invoice' : 'Pembayaran invoice', e.inv.customer, [[KAS(e.akun), e.amount], ['1-1400', -e.amount]], CF_PELANGGAN));
+                (clients || []).filter(isVisibleRecord).forEach(c => safeArray(c.clientDpPayments).filter(isVisibleRecord).forEach(dp => {
+                    const v = safeMoney(dp.amount);
+                    je(dp.date, dp.id || c.id, 'Setoran saldo DP klien', c.name, [[KAS(akunDariMetode(dp.method, 'bca')), v], ['2-1500', -v]], CF_PELANGGAN);
+                }));
+                // Biaya: uang keluar → beban/aset/prive/cicilan + hutang biaya; pembayarannya melunasi hutang biaya
+                visibleExpensesLR.forEach(e => {
+                    const v = safeMoney(e.amount); if (!(v > 0)) return;
+                    const bagian = bagianKategoriBiaya(e, templates);
+                    const label = getExpenseLabel(e);
+                    if (e.type === 'Uang Masuk') {
+                        const cf = bagian.map(b => { const g = b.info ? b.info.g : ''; return g === 'modal' ? ['pendanaan', 'Modal masuk dari pemilik', b.porsi] : g === 'pinjaman' ? ['pendanaan', 'Pinjaman diterima', b.porsi] : g === 'piutang' ? ['operasi', 'Penerimaan dari pelanggan', b.porsi] : ['operasi', 'Pemasukan lain-lain', b.porsi]; });
+                        je(e.date, e.id, 'Pemasukan (Biaya)', label, [[KAS(akunDariMetode(e.method, 'bca')), v], ...bagian.map(b => [akunKategoriMasuk(b.info), -v * b.porsi])], cf);
+                        return;
+                    }
+                    je(e.date, e.id, 'Biaya', label, [...bagian.map(b => [akunKategoriKeluar(b.info), v * b.porsi]), ['2-1200', -v]]);
+                    const cf = bagian.map(b => { const g = b.info ? b.info.g : ''; return g === 'aset' ? ['investasi', 'Pembelian aset tetap', b.porsi] : g === 'prive' ? ['pendanaan', 'Prive (diambil pemilik)', b.porsi] : g === 'cicilan' ? ['pendanaan', 'Cicilan pokok pinjaman', b.porsi] : ['operasi', 'Pembayaran biaya operasional', b.porsi]; });
+                    getExpensePaidEvents(e).forEach(ev => je(ev.date, e.id, 'Bayar biaya', label, [['2-1200', ev.amount], [KAS(ev.akun), -ev.amount]], cf));
+                });
+                // Pembelian bahan: bahan baku + hutang vendor; pembayaran melunasi hutang vendor
+                allUnifiedNotes.forEach(n => {
+                    const tot = noteTotal(n), vendor = n.vendor || '-';
+                    je(n.date, n.id, 'Nota bahan', vendor, [['5-1000', tot], ['2-1100', -tot]]);
+                    const CF = [['operasi', 'Pembayaran bahan ke vendor', 1]];
+                    const pays = safeArray(n.payments).filter(p => (parseFloat(p.amount) || 0) > 0);
+                    if (pays.length) pays.forEach(p => { const a = parseFloat(p.amount) || 0; je(p.date || n.date, n.id, 'Bayar nota bahan', vendor, [['2-1100', a], [KAS(akunKasBayar(p, 'bca')), -a]], CF); });
+                    else { const pd = notePaid(n); if (pd > 0) je(n.date, n.id, 'Bayar nota bahan', vendor, [['2-1100', pd], [KAS(akunDariMetode(n.method, 'bca')), -pd]], CF); }
+                });
+                // Gaji karyawan: upah produksi / gaji kantor / bagi hasil direksi / komisi (lewat hutang komisi); potongan kasbon mengurangi piutang kasbon
+                const invPeta = new Map(safeFinanceInvoices.filter(isVisibleRecord).map(i => [String(i.id), i]));
+                allWageRows.forEach(r => {
+                    const debit = r.prodPart + r.kantorPart + r.bagiHasilDireksiSalary + r.commissionSalary;
+                    je(r.date, r.id, 'Rekap gaji', r.empName, [['5-2000', r.prodPart], ['6-1000', r.kantorPart], ['6-1110', r.bagiHasilDireksiSalary], ['2-1400', r.commissionSalary], ['1-1500', -r.cashAdvanceDeduction], ['2-1300', -(debit - r.cashAdvanceDeduction)]]);
+                    getWagePaidEvents(r).forEach(ev => je(ev.date, r.id, 'Bayar gaji', r.empName, [['2-1300', ev.amount], [KAS(ev.akun), -ev.amount]], [['operasi', 'Pembayaran gaji karyawan', 1]]));
+                    // Komisi yang direkap diakui di tanggal invoice-invoicenya (sama dengan Laba Rugi akrual)
+                    if (r.commissionSalary > 0) {
+                        const invs = r.mktInvoiceIds.map(id => invPeta.get(id)).filter(Boolean);
+                        const dasar = invs.reduce((t, i) => t + getInvoiceCommission(i), 0);
+                        if (!invs.length || dasar <= 0) je(r.date, r.id, 'Komisi marketing', r.empName, [['6-1100', r.commissionSalary], ['2-1400', -r.commissionSalary]]);
+                        else invs.forEach(i => { const v = r.commissionSalary * getInvoiceCommission(i) / dasar; je(i.date, i.id, 'Komisi marketing', r.empName, [['6-1100', v], ['2-1400', -v]]); });
+                    }
+                });
+                safeFinanceInvoices.filter(isVisibleRecord).forEach(inv => {
+                    if (inv.commissionRekapId && !deletedRekapIds.has(String(inv.commissionRekapId))) return;
+                    const c = getInvoiceCommission(inv);
+                    if (c > 0) je(inv.date, inv.id, 'Komisi marketing (belum direkap)', inv.marketing || inv.customer, [['6-1100', c], ['2-1400', -c]]);
+                });
+                // Kasbon karyawan = piutang kasbon. Kasbon dari lebih bayar komisi: uangnya sudah keluar sebagai gaji → menutup kelebihan bayar gaji
+                allCashAdvanceRows.forEach(r => {
+                    if (!(r.amount > 0)) return;
+                    if (r.bukanKasKeluar) je(r.date, r.id, 'Kasbon dari lebih bayar komisi', r.empName, [['1-1500', r.amount], ['2-1300', -r.amount]]);
+                    else je(r.date, r.id, 'Kasbon karyawan', r.empName, [['1-1500', r.amount], [KAS(r.akun), -r.amount]], [['operasi', 'Kasbon karyawan & driver', 1]]);
+                });
+                // Gaji & kasbon driver (SIJEK)
+                allDriverRekap.forEach(r => {
+                    const bruto = drvRekapBruto(r), net = drvRekapNet(r);
+                    je(r.tanggalRekap, r.id, 'Rekap gaji driver', r.driverName, [['6-1400', bruto], ['1-1510', -(bruto - net)], ['2-1310', -net]]);
+                    drvRekapKasKeluar(r).forEach(ev => je(ev.date, r.id, 'Bayar gaji driver', r.driverName, [['2-1310', ev.amount], [KAS(ev.akun), -ev.amount]], [['operasi', 'Pembayaran gaji driver', 1]]));
+                });
+                allDriverKasbon.forEach(k => { const v = safeMoney(k.jumlah); je(k.tanggal, k.id, 'Kasbon driver', k.driverName, [['1-1510', v], [KAS(akunKasBayar(k, 'bca')), -v]], [['operasi', 'Kasbon karyawan & driver', 1]]); });
+                // Bagi hasil promosi
+                safeArray(bagiHasilPromosi).filter(isVisibleRecord).forEach(b => {
+                    const nom = calcBagiHasil(b, safeFinanceInvoices).nominal;
+                    je(b.tanggal, b.id, 'Bagi hasil promosi', b.nama, [['6-3300', nom], ['2-1600', -nom]]);
+                    safeArray(b.payments).forEach(p => { const v = safeMoney(p.amount); je(p.date || b.tanggal, b.id, 'Bayar bagi hasil promosi', b.nama, [['2-1600', v], [KAS(akunKasBayar(p, 'bca')), -v]], [['operasi', 'Pembayaran bagi hasil promosi', 1]]); });
+                });
+                // Dana operasional: pindah dana antar akun kas; yang dinolkan & tidak kembali = beban
+                pindahDanaBaris.forEach(r => je(r.date, r.ref, 'Pindah dana', r.ket, [[KAS(r.ke), r.nominal], [KAS(r.dari), -r.nominal]]));
+                danaHilangBaris.forEach(d => je(d.date, d.ref, 'Dana operasional tidak kembali', d.ket, [['6-2985', d.nominal], ['1-1300', -d.nominal]], [['operasi', 'Dana operasional tidak kembali', 1]]));
+                J.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0);
+                // Mulai pembukuan (= tanggal saldo kas awal): saldo awal semua akun neraca dihitung dari data sebelum tanggal itu,
+                // kecuali Kas Tunai & Bank BCA yang diisi sendiri. Modal awal = penyeimbang (aset − kewajiban), laba sebelum tanggal mulai ikut di dalamnya.
+                const mulai = saldoAwalSet ? saldoAwalSet.tanggal : '';
+                if (!mulai) return { jurnal: J, mulai: '', awal: null };
+                const sblm = new Map();
+                J.forEach(e => { if (e.t >= mulai) return; e.l.forEach(([a, v]) => { if (!/^[12]/.test(a)) return; sblm.set(a, (sblm.get(a) || 0) + v); }); });
+                sblm.set('1-1100', saldoAwalSet.tunai); sblm.set('1-1200', saldoAwalSet.bca);
+                const baris = [...sblm.entries()].filter(([, v]) => Math.abs(v) > 0.0001);
+                const modalAwal = -baris.reduce((t, [, v]) => t + v, 0);
+                const awal = { t: mulai, ref: 'SALDO-AWAL', src: 'Saldo awal pembukuan', ket: 'Mulai pembukuan', l: [...baris, ['3-1000', modalAwal]], awal: true, modalAwal };
+                return { jurnal: [awal, ...J.filter(e => e.t >= mulai)], mulai, awal };
+            };
+            const dataJurnal = React.useMemo(() => perluJurnal ? buatJurnalKeu() : null,
+                [perluJurnal, invoices, clients, expenses, purchaseNotes, rekapKinerja, employees, driverRekapGaji, driverKasbon, bagiHasilPromosi, danaOperasional, templates]);
+            // Saldo semua akun sampai tanggal (inklusif), opsional mulai tanggal (inklusif)
+            const saldoAkunJurnal = (sampai, dari = '') => {
+                const m = new Map();
+                if (!dataJurnal) return m;
+                dataJurnal.jurnal.forEach(e => { if (e.t > sampai || (dari && e.t < dari)) return; e.l.forEach(([a, v]) => m.set(a, (m.get(a) || 0) + v)); });
+                return m;
+            };
+            // Rentang tanggal periode terpilih: [awal, akhir]; "semua" = dari awal sampai hari ini
+            const hariIniKeu = toLocalDateStr(new Date());
+            const rentangKeu = (() => {
+                if (period.length === 4) return [`${period}-01-01`, `${period}-12-31`];
+                if (period.length === 7) { const [y, m] = period.split('-').map(Number); return [`${period}-01`, `${period}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`]; }
+                const terakhir = dataJurnal && dataJurnal.jurnal.length ? dataJurnal.jurnal[dataJurnal.jurnal.length - 1].t : '';
+                return ['0000-00-00', terakhir > hariIniKeu ? terakhir : hariIniKeu];
+            })();
+            // NERACA per tanggal X: laba tahun berjalan = laba dari 1 Jan tahun X (atau tanggal mulai) s/d X; tahun-tahun sebelumnya = laba ditahan
+            const hitungNeraca = (X) => {
+                const sal = saldoAkunJurnal(X);
+                const awalTahun = `${X.slice(0, 4)}-01-01`;
+                let labaBerjalan = 0, labaDitahan = 0;
+                if (dataJurnal) dataJurnal.jurnal.forEach(e => { if (e.t > X) return; e.l.forEach(([a, v]) => { if (!akunLabaRugi(a)) return; if (e.t >= awalTahun) labaBerjalan -= v; else labaDitahan -= v; }); });
+                const daftar = (awalan, tanda) => [...sal.entries()].filter(([a, v]) => a.charAt(0) === awalan && Math.abs(v) > 0.5).map(([a, v]) => ({ a, n: namaAkunKeu(a, templates), v: tanda * v })).sort((x, y) => x.a.localeCompare(y.a));
+                const aset = daftar('1', 1), kewajiban = daftar('2', -1), modal = daftar('3', -1);
+                if (Math.abs(labaDitahan) > 0.5) modal.push({ a: '3-8000', n: AKUN_SISTEM['3-8000'], v: labaDitahan });
+                modal.push({ a: '3-9000', n: AKUN_SISTEM['3-9000'], v: labaBerjalan });
+                const jml = (arr) => arr.reduce((t, x) => t + x.v, 0);
+                const totalAset = jml(aset), totalKewajiban = jml(kewajiban), totalModal = jml(modal);
+                return { X, aset, kewajiban, modal, totalAset, totalKewajiban, totalModal, labaBerjalan, labaDitahan, seimbang: Math.abs(totalAset - totalKewajiban - totalModal) < 1 };
+            };
+            // ARUS KAS (metode langsung) untuk rentang [p0, p1]: kas = Kas Tunai + Bank BCA + Dana Op. di karyawan
+            const AKUN_KAS_SET = new Set(['1-1100', '1-1200', '1-1300']);
+            const hitungArusKas = (p0, p1) => {
+                let awal = 0, akhirCek = 0;
+                const bagian = { operasi: new Map(), investasi: new Map(), pendanaan: new Map() };
+                if (dataJurnal) dataJurnal.jurnal.forEach(e => {
+                    if (e.t > p1) return;
+                    const kas = e.l.reduce((t, [a, v]) => AKUN_KAS_SET.has(a) ? t + v : t, 0);
+                    akhirCek += kas;
+                    if (e.t < p0 || e.awal) { awal += kas; return; }
+                    if (Math.abs(kas) < 0.0001) return;
+                    (e.cf || [['operasi', 'Lain-lain', 1]]).forEach(([b, label, porsi]) => { const m = bagian[b] || bagian.operasi; m.set(label, (m.get(label) || 0) + kas * porsi); });
+                });
+                const baris = (b) => [...bagian[b].entries()].map(([n, v]) => ({ n, v })).filter(x => Math.abs(x.v) > 0.5).sort((x, y) => y.v - x.v);
+                const op = baris('operasi'), inv = baris('investasi'), pd = baris('pendanaan');
+                const jml = (arr) => arr.reduce((t, x) => t + x.v, 0);
+                const netOp = jml(op), netInv = jml(inv), netPd = jml(pd);
+                return { p0, p1, awal, op, inv, pd, netOp, netInv, netPd, naik: netOp + netInv + netPd, akhir: awal + netOp + netInv + netPd, akhirCek };
+            };
+            // NERACA SALDO per tanggal X: akun neraca kumulatif; akun laba rugi sejak awal tahun X; laba tahun-tahun sebelumnya = Laba Ditahan
+            const hitungNeracaSaldo = (X) => {
+                const awalTahun = `${X.slice(0, 4)}-01-01`;
+                const m = new Map(); let ditahan = 0;
+                if (dataJurnal) dataJurnal.jurnal.forEach(e => { if (e.t > X) return; e.l.forEach(([a, v]) => { if (akunLabaRugi(a) && e.t < awalTahun) { ditahan += v; return; } m.set(a, (m.get(a) || 0) + v); }); });
+                if (Math.abs(ditahan) > 0.5) m.set('3-8000', ditahan);
+                const rows = [...m.entries()].filter(([, v]) => Math.abs(v) > 0.5).map(([a, v]) => ({ a, n: namaAkunKeu(a, templates), d: v > 0 ? v : 0, k: v < 0 ? -v : 0 })).sort((x, y) => x.a.localeCompare(y.a));
+                const totD = rows.reduce((t, r) => t + r.d, 0), totK = rows.reduce((t, r) => t + r.k, 0);
+                return { X, rows, totD, totK, seimbang: Math.abs(totD - totK) < 1 };
+            };
+            // BUKU BESAR satu akun untuk rentang [p0, p1]; saldo ditampilkan menurut sisi normal akun
+            const hitungBukuBesar = (akun, p0, p1) => {
+                if (!dataJurnal || !akun) return null;
+                const tanda = akunNormalDebit(akun) ? 1 : -1;
+                const awalTahun = `${p0.slice(0, 4)}-01-01`;
+                let awal = 0; const rows = [];
+                dataJurnal.jurnal.forEach(e => {
+                    if (e.t > p1) return;
+                    const v = e.l.reduce((t, [a, x]) => a === akun ? t + x : t, 0);
+                    if (Math.abs(v) < 0.0001) return;
+                    if (e.t < p0) { if (!akunLabaRugi(akun) || e.t >= awalTahun) awal += v; return; }
+                    rows.push({ t: e.t, ref: e.ref, src: e.src, ket: e.ket, d: v > 0 ? v : 0, k: v < 0 ? -v : 0 });
+                });
+                let s = awal * tanda;
+                rows.forEach(r => { s += (r.d - r.k) * tanda; r.saldo = s; });
+                return { akun, nama: namaAkunKeu(akun, templates), awal: awal * tanda, rows, akhir: s, totD: rows.reduce((t, r) => t + r.d, 0), totK: rows.reduce((t, r) => t + r.k, 0) };
+            };
             const simpanSaldoAwal = () => {
                 const tanggal = String(saldoForm?.tanggal || '');
                 const angka = (v) => String(v ?? '').replace(/\D/g, '');
@@ -21716,6 +21944,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const financeTabList = [
                 { id: 'dashboard', label: 'Dashboard' },
                 { id: 'laba-rugi', label: 'Laporan L/R' },
+                { id: 'laporan', label: 'Neraca & Laporan' },
                 { id: 'buku-kas', label: 'Buku Kas' },
                 { id: 'detail', label: 'Detail' },
                 ...(canViewSens ? [{ id: 'komisi-marketing', label: 'Komisi Marketing' }] : []),
@@ -21813,6 +22042,24 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             </div>
                                 <span className="text-xs text-gray-500">{basisLR === 'kas' ? 'Basis kas: hanya uang yang benar-benar diterima / dibayar pada periode ini.' : 'Akrual: pendapatan di tanggal invoice; bahan, biaya & gaji di tanggal nota / biaya / rekap walau belum dibayar.'}</span>
                             </div>
+                            {dataJurnal && (() => {
+                                const N = hitungNeraca(hariIniKeu);
+                                const kasBank = N.aset.filter(x => AKUN_KAS_SET.has(x.a)).reduce((t, x) => t + x.v, 0);
+                                const piutang = N.aset.filter(x => /^1-1[45]/.test(x.a)).reduce((t, x) => t + x.v, 0);
+                                const kotak = [['Kas & bank', kasBank, 'kas'], ['Piutang', piutang, 'piutang'], ['Total aset', N.totalAset, 'aset'], ['Kewajiban', N.totalKewajiban, 'kewajiban'], ['Modal', N.totalModal, 'modal']];
+                                return (
+                                    <div className="bg-white border border-indigo-200 rounded-xl p-4" data-keu-posisi>
+                                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                            <span className="text-sm font-black text-indigo-900">Posisi keuangan hari ini <span className="font-normal text-gray-500">(Neraca)</span></span>
+                                            <button type="button" onClick={() => { setLapSub('neraca'); setActiveFinanceTab('laporan'); }} className="text-xs font-bold text-indigo-700 underline" data-keu-posisi-buka>Lihat Neraca &amp; laporan ›</button>
+                                        </div>
+                                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                            {kotak.map(([l, v, k]) => <div key={k} className="rounded-lg bg-indigo-50 px-3 py-2" data-keu-posisi-item={k} data-nilai={Math.round(v)}><div className="text-[11px] text-gray-600">{l}</div><div className={`text-sm font-black tabular-nums ${v < 0 ? 'text-red-700' : 'text-gray-900'}`}>{formatRupiah(Math.round(v))}</div></div>)}
+                                        </div>
+                                        {!dataJurnal.mulai && <p className="text-[11px] text-amber-700 mt-2">Mulai pembukuan belum diisi — saldo kas &amp; modal belum tepat.</p>}
+                                    </div>
+                                );
+                            })()}
                             {lr.belumKategori !== 0 && (
                                 <div data-keu-belum-kategori={lr.belumKategori} className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">⚠ {formatRupiah(Math.abs(lr.belumKategori))} dari transaksi menu Biaya <b>belum dikategorikan</b> — sementara dihitung sebagai beban / pemasukan lain. Admin bisa merapikannya di menu Biaya › “Sesuaikan sekarang”.</div>
                             )}
@@ -22083,6 +22330,177 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             </div>
                         </Card>
                     )}
+
+                    {/* Tab: Neraca & Laporan (Tahap 3) */}
+                    {activeFinanceTab === 'laporan' && dataJurnal && (() => {
+                        const rp = (v) => Math.abs(v) < 0.5 ? formatRupiah(0) : v < 0 ? `(${formatRupiah(Math.round(-v))})` : formatRupiah(Math.round(v));
+                        const [p0, p1] = rentangKeu;
+                        const tglTeks = (t) => t && t !== '0000-00-00' ? fmtTglKas(t) : 'awal data';
+                        const sebelumMulai = dataJurnal.mulai && p1 < dataJurnal.mulai;
+                        const subList = [['neraca', 'Neraca'], ['aruskas', 'Arus Kas'], ['neracasaldo', 'Neraca Saldo'], ['bukubesar', 'Buku Besar'], ['mulai', 'Mulai Pembukuan']];
+                        const BarisUang = ({ label, nilai, kode, tebal = false, attr = {} }) => (
+                            <div className={`flex justify-between gap-3 py-1.5 ${tebal ? 'font-black text-gray-900 border-t border-gray-300 mt-1 pt-2' : 'text-gray-700'}`} {...attr}>
+                                <span className="min-w-0">{kode ? <span className="text-[11px] text-gray-400 font-mono mr-1.5">{kode}</span> : null}{label}</span>
+                                <span className="whitespace-nowrap tabular-nums">{rp(nilai)}</span>
+                            </div>
+                        );
+                        return (
+                            <div className="space-y-4" data-keu-laporan>
+                                <div className="flex flex-wrap gap-1.5" data-lap-sub-tabs>
+                                    {subList.map(([k, l]) => <button key={k} type="button" onClick={() => setLapSub(k)} data-lap-sub={k} className={`px-3 py-1.5 rounded-full text-xs font-bold border ${lapSub === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-300'}`}>{l}</button>)}
+                                </div>
+                                {!dataJurnal.mulai && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-lap-belum-mulai>⚠ <b>Mulai pembukuan belum diisi.</b> Isi tanggal mulai dan saldo Kas Tunai &amp; Bank BCA di tab <b>Mulai Pembukuan</b>, supaya saldo kas dan modal di Neraca benar.</div>}
+                                {sebelumMulai && lapSub !== 'mulai' && <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700" data-lap-sebelum-mulai>Periode ini sebelum tanggal mulai pembukuan ({fmtTglKas(dataJurnal.mulai)}). Pilih periode sesudahnya.</div>}
+
+                                {lapSub === 'neraca' && !sebelumMulai && (() => {
+                                    const N = hitungNeraca(p1);
+                                    return (
+                                        <Card>
+                                            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                                                <h3 className="text-lg font-bold text-gray-800">Neraca <span className="text-sm font-normal text-gray-500">per {fmtTglKas(p1)}</span></h3>
+                                                <span data-neraca-seimbang={N.seimbang ? 'ya' : 'tidak'} className={`text-xs font-bold px-2.5 py-1 rounded-full ${N.seimbang ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}>{N.seimbang ? '✓ Seimbang' : '⚠ Tidak seimbang'}</span>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+                                                <div>
+                                                    <div className="text-xs font-black tracking-widest text-gray-500 uppercase mb-1">Aset</div>
+                                                    {N.aset.map(x => <BarisUang key={x.a} kode={x.a} label={x.a === '1-1300' && x.v < 0 ? `${x.n} (minus = talangan karyawan)` : x.n} nilai={x.v} attr={{ 'data-neraca-akun': x.a, 'data-nilai': Math.round(x.v) }} />)}
+                                                    <BarisUang label="TOTAL ASET" nilai={N.totalAset} tebal attr={{ 'data-neraca-total-aset': Math.round(N.totalAset) }} />
+                                                </div>
+                                                <div>
+                                                    <div className="text-xs font-black tracking-widest text-gray-500 uppercase mb-1">Kewajiban</div>
+                                                    {N.kewajiban.length === 0 && <div className="text-gray-400 italic py-1.5">Tidak ada</div>}
+                                                    {N.kewajiban.map(x => <BarisUang key={x.a} kode={x.a} label={x.n} nilai={x.v} attr={{ 'data-neraca-akun': x.a, 'data-nilai': Math.round(x.v) }} />)}
+                                                    <BarisUang label="Total kewajiban" nilai={N.totalKewajiban} tebal attr={{ 'data-neraca-total-kewajiban': Math.round(N.totalKewajiban) }} />
+                                                    <div className="text-xs font-black tracking-widest text-gray-500 uppercase mb-1 mt-4">Modal</div>
+                                                    {N.modal.map(x => <BarisUang key={x.a} kode={x.a} label={x.n} nilai={x.v} attr={{ 'data-neraca-akun': x.a, 'data-nilai': Math.round(x.v) }} />)}
+                                                    <BarisUang label="Total modal" nilai={N.totalModal} tebal attr={{ 'data-neraca-total-modal': Math.round(N.totalModal) }} />
+                                                    <BarisUang label="TOTAL KEWAJIBAN + MODAL" nilai={N.totalKewajiban + N.totalModal} tebal attr={{ 'data-neraca-total-pasiva': Math.round(N.totalKewajiban + N.totalModal) }} />
+                                                </div>
+                                            </div>
+                                            <p className="text-[11px] text-gray-500 mt-3">Angka dalam kurung = minus. Modal Pemilik termasuk modal awal (penyeimbang saat mulai pembukuan) dan modal masuk. Aset tetap dicatat sebesar harga beli; penyusutan menyusul di bagian Aset Tetap. Investor &amp; kartu kredit belum dihubungkan.</p>
+                                        </Card>
+                                    );
+                                })()}
+
+                                {lapSub === 'aruskas' && !sebelumMulai && (() => {
+                                    const A = hitungArusKas(p0, p1);
+                                    const Bagian = ({ judul, rows, net, kunci }) => (
+                                        <div className="mt-3" data-arus-bagian={kunci}>
+                                            <div className="text-xs font-black tracking-widest text-gray-500 uppercase mb-1">{judul}</div>
+                                            {rows.length === 0 && <div className="text-gray-400 italic py-1">Tidak ada</div>}
+                                            {rows.map(x => <BarisUang key={x.n} label={x.n} nilai={x.v} attr={{ 'data-arus-baris': x.n, 'data-nilai': Math.round(x.v) }} />)}
+                                            <BarisUang label={`Arus kas bersih ${judul.toLowerCase()}`} nilai={net} tebal attr={{ [`data-arus-net-${kunci}`]: Math.round(net) }} />
+                                        </div>
+                                    );
+                                    const cocok = !saldoKas.belumAda && !filterKasAktif ? Math.abs(A.akhir - saldoKas.akhir) < 1 : null;
+                                    return (
+                                        <Card>
+                                            <h3 className="text-lg font-bold text-gray-800">Arus Kas <span className="text-sm font-normal text-gray-500">{p0 === '0000-00-00' ? `s/d ${fmtTglKas(p1)}` : `${fmtTglKas(p0)} – ${fmtTglKas(p1)}`}</span></h3>
+                                            <p className="text-xs text-gray-500">Kas = Kas Tunai + Bank BCA + Dana Op. di karyawan. Pindah dana antar akun tidak dihitung.</p>
+                                            <div className="text-sm">
+                                                <BarisUang label="Saldo kas awal" nilai={A.awal} attr={{ 'data-arus-awal': Math.round(A.awal) }} />
+                                                <Bagian judul="Aktivitas Operasi" rows={A.op} net={A.netOp} kunci="operasi" />
+                                                <Bagian judul="Aktivitas Investasi" rows={A.inv} net={A.netInv} kunci="investasi" />
+                                                <Bagian judul="Aktivitas Pendanaan" rows={A.pd} net={A.netPd} kunci="pendanaan" />
+                                                <BarisUang label="Kenaikan / (penurunan) kas" nilai={A.naik} tebal attr={{ 'data-arus-naik': Math.round(A.naik) }} />
+                                                <BarisUang label="SALDO KAS AKHIR" nilai={A.akhir} tebal attr={{ 'data-arus-akhir': Math.round(A.akhir) }} />
+                                            </div>
+                                            {cocok !== null && <p data-arus-cocok={cocok ? 'ya' : 'tidak'} className={`text-xs font-bold mt-2 ${cocok ? 'text-emerald-700' : 'text-red-600'}`}>{cocok ? '✓ Sama dengan saldo akhir Buku Kas' : `⚠ Berbeda dengan Buku Kas (${formatRupiah(Math.round(saldoKas.akhir))})`}</p>}
+                                        </Card>
+                                    );
+                                })()}
+
+                                {lapSub === 'neracasaldo' && !sebelumMulai && (() => {
+                                    const NS = hitungNeracaSaldo(p1);
+                                    return (
+                                        <Card>
+                                            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                                                <h3 className="text-lg font-bold text-gray-800">Neraca Saldo <span className="text-sm font-normal text-gray-500">per {fmtTglKas(p1)}</span></h3>
+                                                <span data-ns-seimbang={NS.seimbang ? 'ya' : 'tidak'} className={`text-xs font-bold px-2.5 py-1 rounded-full ${NS.seimbang ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}`}>{NS.seimbang ? '✓ Debit = Kredit' : '⚠ Tidak seimbang'}</span>
+                                            </div>
+                                            <div className="overflow-x-auto">
+                                                <table className="w-full text-sm border-collapse" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                                    <thead><tr className="text-gray-500 border-b border-gray-200"><th className="text-left py-2 pr-2 font-semibold">Kode</th><th className="text-left py-2 px-2 font-semibold">Akun</th><th className="text-right py-2 px-2 font-semibold">Debit</th><th className="text-right py-2 pl-2 font-semibold">Kredit</th></tr></thead>
+                                                    <tbody>
+                                                        {NS.rows.map(r => (
+                                                            <tr key={r.a} className="border-b border-gray-100" data-ns-akun={r.a}>
+                                                                <td className="py-1.5 pr-2 font-mono text-xs text-gray-500">{r.a}</td>
+                                                                <td className="py-1.5 px-2"><button type="button" className="text-left hover:underline" onClick={() => { setBbAkun(r.a); setLapSub('bukubesar'); }}>{r.n}</button></td>
+                                                                <td className="py-1.5 px-2 text-right">{r.d ? formatRupiah(Math.round(r.d)) : ''}</td>
+                                                                <td className="py-1.5 pl-2 text-right">{r.k ? formatRupiah(Math.round(r.k)) : ''}</td>
+                                                            </tr>
+                                                        ))}
+                                                        <tr className="font-black border-t-2 border-gray-400"><td colSpan="2" className="py-2 pr-2">TOTAL</td><td className="py-2 px-2 text-right" data-ns-total-d={Math.round(NS.totD)}>{formatRupiah(Math.round(NS.totD))}</td><td className="py-2 pl-2 text-right" data-ns-total-k={Math.round(NS.totK)}>{formatRupiah(Math.round(NS.totK))}</td></tr>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                            <p className="text-[11px] text-gray-500 mt-2">Akun pendapatan &amp; biaya dihitung sejak awal tahun {p1.slice(0, 4)}; laba tahun-tahun sebelumnya ada di Laba Ditahan. Klik nama akun untuk melihat Buku Besar.</p>
+                                        </Card>
+                                    );
+                                })()}
+
+                                {lapSub === 'bukubesar' && !sebelumMulai && (() => {
+                                    const akunAda = [...new Set(dataJurnal.jurnal.flatMap(e => e.l.map(x => x[0])))].sort();
+                                    const akun = akunAda.includes(bbAkun) ? bbAkun : (akunAda[0] || '');
+                                    const B = hitungBukuBesar(akun, p0, p1);
+                                    return (
+                                        <Card>
+                                            <div className="flex flex-wrap items-end justify-between gap-2 mb-3">
+                                                <h3 className="text-lg font-bold text-gray-800">Buku Besar <span className="text-sm font-normal text-gray-500">{p0 === '0000-00-00' ? `s/d ${fmtTglKas(p1)}` : `${fmtTglKas(p0)} – ${fmtTglKas(p1)}`}</span></h3>
+                                                <select value={akun} onChange={e => { setBbAkun(e.target.value); setBbBatas(200); }} className="p-2 border border-gray-300 rounded-lg text-sm bg-white max-w-full" data-bb-akun>
+                                                    {akunAda.map(a => <option key={a} value={a}>{a} · {namaAkunKeu(a, templates)}</option>)}
+                                                </select>
+                                            </div>
+                                            {B && (<>
+                                                <div className="overflow-x-auto">
+                                                    <table className="w-full text-xs sm:text-sm border-collapse" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                                                        <thead><tr className="text-gray-500 border-b border-gray-200"><th className="text-left py-2 pr-2 font-semibold">Tanggal</th><th className="text-left py-2 px-2 font-semibold">Transaksi</th><th className="text-right py-2 px-2 font-semibold">Debit</th><th className="text-right py-2 px-2 font-semibold">Kredit</th><th className="text-right py-2 pl-2 font-semibold">Saldo</th></tr></thead>
+                                                        <tbody>
+                                                            <tr className="border-b border-gray-100 bg-gray-50"><td className="py-1.5 pr-2" colSpan="4">Saldo awal</td><td className="py-1.5 pl-2 text-right font-bold" data-bb-awal={Math.round(B.awal)}>{rp(B.awal)}</td></tr>
+                                                            {B.rows.slice(0, bbBatas).map((r, i) => (
+                                                                <tr key={i} className="border-b border-gray-100" data-bb-baris={r.ref}>
+                                                                    <td className="py-1.5 pr-2 whitespace-nowrap">{r.t === '0000-00-00' ? '-' : fmtTglKas(r.t)}</td>
+                                                                    <td className="py-1.5 px-2 min-w-[160px]"><span className="font-bold text-gray-800">{r.src}</span> <span className="text-gray-500">· {r.ket}{r.ref && r.ref !== '-' ? ` · ${r.ref}` : ''}</span></td>
+                                                                    <td className="py-1.5 px-2 text-right">{r.d ? formatRupiah(Math.round(r.d)) : ''}</td>
+                                                                    <td className="py-1.5 px-2 text-right">{r.k ? formatRupiah(Math.round(r.k)) : ''}</td>
+                                                                    <td className="py-1.5 pl-2 text-right font-semibold">{rp(r.saldo)}</td>
+                                                                </tr>
+                                                            ))}
+                                                            {B.rows.length > bbBatas && <tr><td colSpan="5" className="py-2 text-center"><button type="button" onClick={() => setBbBatas(b => b + 200)} className="text-xs font-bold text-blue-700">Tampilkan lebih banyak ({B.rows.length - bbBatas} lagi)</button></td></tr>}
+                                                            <tr className="font-black border-t-2 border-gray-400"><td className="py-2 pr-2" colSpan="2">Saldo akhir</td><td className="py-2 px-2 text-right">{formatRupiah(Math.round(B.totD))}</td><td className="py-2 px-2 text-right">{formatRupiah(Math.round(B.totK))}</td><td className="py-2 pl-2 text-right" data-bb-akhir={Math.round(B.akhir)}>{rp(B.akhir)}</td></tr>
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                                <p className="text-[11px] text-gray-500 mt-2">Saldo mengikuti sisi normal akun ({akunNormalDebit(akun) ? 'debit' : 'kredit'}). Angka dalam kurung = berlawanan dengan sisi normal.</p>
+                                            </>)}
+                                        </Card>
+                                    );
+                                })()}
+
+                                {lapSub === 'mulai' && (
+                                    <Card>
+                                        <h3 className="text-lg font-bold text-gray-800 mb-1">Mulai Pembukuan</h3>
+                                        {dataJurnal.awal ? (<>
+                                            <p className="text-sm text-gray-600 mb-3" data-mulai-tgl={dataJurnal.mulai}>Pembukuan dimulai <b>{fmtTglKas(dataJurnal.mulai)}</b>. Saldo awal di bawah ini dipakai Neraca &amp; Buku Besar.</p>
+                                            <div className="text-sm">
+                                                {dataJurnal.awal.l.filter(([a]) => a !== '3-1000').sort((x, y) => x[0].localeCompare(y[0])).map(([a, v]) => (
+                                                    <div key={a} className="flex justify-between gap-3 py-1.5 border-b border-gray-100" data-mulai-akun={a} data-nilai={Math.round(akunNormalDebit(a) ? v : -v)}>
+                                                        <span className="min-w-0"><span className="text-[11px] text-gray-400 font-mono mr-1.5">{a}</span>{namaAkunKeu(a, templates)} <span className={`ml-1 text-[10px] font-bold rounded-full px-1.5 py-px ${a === '1-1100' || a === '1-1200' ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'}`}>{a === '1-1100' || a === '1-1200' ? 'diisi' : 'otomatis'}</span></span>
+                                                        <span className="whitespace-nowrap tabular-nums">{rp(akunNormalDebit(a) ? v : -v)}</span>
+                                                    </div>
+                                                ))}
+                                                <div className="flex justify-between gap-3 py-2 font-black" data-mulai-modal={Math.round(dataJurnal.awal.modalAwal)}><span>Modal awal pemilik (penyeimbang = aset − kewajiban)</span><span className="tabular-nums">{rp(dataJurnal.awal.modalAwal)}</span></div>
+                                            </div>
+                                            <p className="text-[11px] text-gray-500 mt-2">Yang diisi sendiri hanya Kas Tunai &amp; Bank BCA. Piutang, hutang, kasbon, saldo DP klien, dan dana di karyawan dihitung otomatis dari data sebelum tanggal mulai. Laba sebelum tanggal mulai sudah termasuk di modal awal.</p>
+                                        </>) : (
+                                            <p className="text-sm text-gray-600 mb-3">Belum diisi. Tanggal mulai pembukuan = tanggal saldo kas awal.</p>
+                                        )}
+                                        <button type="button" data-mulai-ubah onClick={() => { setActiveFinanceTab('buku-kas'); setSaldoForm(saldoAwalSet ? { tanggal: saldoAwalSet.tanggal, tunai: String(saldoAwalSet.tunai), bca: String(saldoAwalSet.bca) } : { tanggal: '', tunai: '', bca: '' }); }} className="mt-3 px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-bold">{dataJurnal.awal ? 'Ubah tanggal mulai / saldo Kas & BCA' : 'Isi mulai pembukuan'}</button>
+                                    </Card>
+                                )}
+                            </div>
+                        );
+                    })()}
 
                     {/* Tab: Buku Kas */}
                     {activeFinanceTab === 'buku-kas' && (
