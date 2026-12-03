@@ -14734,7 +14734,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         const kategoriRiwayat = (() => {
                             const peta = new Map();
                             allExpenses.forEach(e => {
-                                if ((e.type === 'Uang Masuk') !== !isKeluar) return;
+                                if (e.sumberPosisi || (e.type === 'Uang Masuk') !== !isKeluar) return;
                                 bagianKategoriBiaya(e, templates).forEach(b => { if (b.info) peta.set(b.info.n, (peta.get(b.info.n) || 0) + 1); });
                             });
                             return [...peta.entries()].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 5);
