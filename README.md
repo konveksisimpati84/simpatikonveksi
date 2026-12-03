@@ -580,6 +580,23 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - `specLabaRugi`, `specNeraca`, `specArusKas`, `specPerubahanModal`, `specNeracaSaldo`, `specBukuBesar`, `specJurnal`, `specAset`, `specPaketAkuntan` (di `LaporanKeuanganView`);
   - satu spec dipakai untuk Excel dan cetak.
 
+## Laporan Keuangan: tampilan baru (Laba Rugi, Pusat Laporan, Umur Piutang/Hutang)
+
+- **Basis Kas dihapus.** Laba Rugi, grafik Dashboard, Cetak, dan Excel selalu **akrual**, sama dengan Neraca dan Paket Akuntan. Uang yang benar-benar masuk dan keluar dilihat di **Arus Kas / Buku Kas**; di bawah Laba Rugi ada tombol "Lihat Arus Kas ›".
+- **Laporan L/R:**
+  - **Kartu ringkasan:** Pendapatan, Laba kotor (+ margin), Beban usaha, Laba bersih (+ margin), lengkap dengan ▲▼ dibanding periode pembanding.
+  - **Tabel dengan pembanding** (`data-lr-banding`: bulan lalu / bulan sama tahun lalu / tanpa) dan kolom **% dari pendapatan**.
+  - **Klik baris** untuk membuka rincian transaksi pembentuknya (`rincianLR`), lengkap dengan tanggal, keterangan, dan no. referensi.
+  - **Tren 6 bulan:** pendapatan & laba bersih; sentuh bulan untuk melihat angkanya.
+  - Bila periode mencakup tanggal sebelum **mulai pembukuan**, muncul keterangan berapa laba sebelum tanggal itu. Bagian itu di Neraca sudah masuk Modal awal (`labaSebelumMulai`).
+- **Neraca & Laporan › 📚 Pusat Laporan** (tampilan pertama): kartu semua laporan dengan angka ringkas, ditambah tombol Paket Akuntan.
+- **Umur Piutang** dan **Umur Hutang**:
+  - Isinya sisa tagihan invoice per pelanggan, dan sisa nota bahan + biaya per vendor/penerima.
+  - Dikelompokkan 0–30, 31–60, 61–90, dan > 90 hari sejak tanggal dokumen, per akhir periode (bulan berjalan: per hari ini).
+  - Ada tanda ✓ bila totalnya sama dengan Piutang Usaha atau Hutang Vendor + Hutang Biaya di Neraca.
+  - Bisa ⬇ Excel / 🖨 Cetak.
+- **Audit data besar** (±7 bulan, 500 invoice, 1.500 biaya, 700 nota) untuk setiap bulan dan setahun: Neraca seimbang, Neraca Saldo D = K, Perubahan Modal & Arus Kas cocok, Umur Piutang/Hutang cocok dengan Neraca, dan semua menu terbuka tanpa error.
+
 ## 🔒 Kunci Biaya (transaksi khusus Admin Super)
 
 - **Hak akses:** Master Akun › centang **🔒 Lihat Biaya Terkunci** (`account.biayaKunciLihat`).
@@ -628,6 +645,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Laporan Keuangan: Basis Kas dihapus; Laba Rugi dengan kartu ringkasan, pembanding, % pendapatan, rincian per baris, tren 6 bulan; Pusat Laporan; Umur Piutang & Umur Hutang
 - ✅ 🔒 Kunci Biaya: transaksi Biaya terkunci hanya terlihat oleh akun ber-akses "Lihat Biaya Terkunci" (bawaan Admin); staf melihat "🔒 Biaya terkunci" tanpa rincian di Laporan Keuangan
 - ✅ Pembukuan Tahap 4: Excel & Cetak/PDF untuk setiap laporan, laporan Perubahan Modal, Paket Akuntan (7 sheet, termasuk Jurnal)
 - ✅ Pembukuan Tahap 3C: Investor masuk laporan + Catat Pelunasan, Jurnal Manual, Tutup Buku (kunci di semua menu)

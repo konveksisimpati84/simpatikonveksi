@@ -22398,6 +22398,17 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 });
                 return [...peta.values()].filter(x => Math.abs(x.v) >= 0.5).sort((a, b) => String(b.t || '').localeCompare(String(a.t || '')) || Math.abs(b.v) - Math.abs(a.v));
             };
+            // Laba (rugi) periode p yang terjadi SEBELUM tanggal mulai pembukuan (di Neraca sudah masuk Modal awal)
+            const labaSebelumMulai = (p, mulai) => {
+                if (!mulai) return 0;
+                let v = 0;
+                kejadianLR('akrual').forEach(e => {
+                    if (!e.t || e.t >= mulai) return;
+                    if (p && !(e.m && (p.length === 4 ? e.m.slice(0, 4) === p : e.m === p))) return;
+                    v += e.g === 'pend' ? e.v : -e.v;
+                });
+                return v;
+            };
             // ===== Umur Piutang & Umur Hutang per tanggal X (umur dihitung dari tanggal invoice / nota / biaya) =====
             const KELOMPOK_UMUR = ['0–30 hari', '31–60 hari', '61–90 hari', '> 90 hari'];
             const selisihHari = (a, b) => Math.max(0, Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}T00:00:00`)) / 86400000));
@@ -23400,13 +23411,19 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 </table>
                             </div>
                             {lr.belumKategori !== 0 && <div className="px-2 py-1 text-xs text-amber-700">⚠ Ada transaksi Biaya belum dikategorikan ({formatRupiah(Math.abs(lr.belumKategori))}).</div>}
+                            {(() => {
+                                const mulaiBuku = String(templates?.saldoKasAwal?.tanggal || '');
+                                const sblm = Math.round(labaSebelumMulai(period, mulaiBuku));
+                                if (!mulaiBuku || Math.abs(sblm) < 1) return null;
+                                return <div className="mt-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600" data-lr-sebelum-mulai={sblm}>ℹ Periode ini mencakup tanggal sebelum mulai pembukuan ({fmtTglKas(mulaiBuku)}). Laba (rugi) sebelum tanggal itu <b>{formatRupiah(sblm)}</b> sudah masuk <b>Modal awal</b> di Neraca, jadi Laba Tahun Berjalan di Neraca = <b>{formatRupiah(Math.round(labaBersih - sblm))}</b>.</div>;
+                            })()}
                             <div className="mt-5" data-lr-tren>
                                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                                     <h4 className="font-bold text-gray-700 text-sm">Tren 6 bulan</h4>
-                                    <div className="flex gap-3 text-xs text-gray-500"><span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#2a78d6' }}></span>Pendapatan</span><span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#1baf7a' }}></span>Laba bersih</span></div>
+                                    <div className="flex gap-3 text-xs text-gray-500"><span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#2a78d6' }}></span>Pendapatan</span><span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#1baf7a' }}></span>Laba bersih</span>{tren.some(t => t.laba < 0) && <span><span className="inline-block w-2.5 h-2.5 rounded-sm mr-1 align-[-1px]" style={{ background: '#dc2626' }}></span>Rugi</span>}</div>
                                 </div>
                                 <div className="text-xs text-gray-600 mt-1" data-lr-tren-pilih={tren[iPilih].m}><b>{namaPeriodePendek(tren[iPilih].m)}</b>: pendapatan <b>{formatRupiah(tren[iPilih].pend)}</b> · laba bersih <b className={tren[iPilih].laba < 0 ? 'text-red-600' : 'text-emerald-700'}>{formatRupiah(tren[iPilih].laba)}</b></div>
-                                <svg viewBox={`0 0 600 ${H + 26}`} className="w-full mt-1" role="img" aria-label="Grafik pendapatan dan laba bersih 6 bulan">
+                                <svg viewBox={`0 0 600 ${H + 26}`} className="w-full max-w-3xl mt-1" role="img" aria-label="Grafik pendapatan dan laba bersih 6 bulan">
                                     <line x1="0" x2="600" y1={y0} y2={y0} stroke="#d1d5db" />
                                     {tren.map((t, i) => {
                                         const x = i * 100 + 14, pilih = i === iPilih;
@@ -23486,7 +23503,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     {subList.map(([k, l]) => <button key={k} type="button" onClick={() => setLapSub(k)} data-lap-sub={k} className={`px-3 py-1.5 rounded-full text-xs font-bold border ${lapSub === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-gray-600 border-gray-300'}`}>{l}</button>)}
                                 </div>
                                 {!dataJurnal.mulai && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-lap-belum-mulai>⚠ <b>Mulai pembukuan belum diisi.</b> Isi tanggal mulai dan saldo Kas Tunai &amp; Bank BCA di tab <b>Mulai Pembukuan</b>, supaya saldo kas dan modal di Neraca benar.</div>}
-                                {sebelumMulai && !['mulai', 'jurnal', 'tutup', 'pusat', 'piutang', 'hutang'].includes(lapSub) && <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700" data-lap-sebelum-mulai>Periode ini sebelum tanggal mulai pembukuan ({fmtTglKas(dataJurnal.mulai)}). Pilih periode sesudahnya.</div>}
+                                {sebelumMulai && !['mulai', 'jurnal', 'tutup', 'piutang', 'hutang'].includes(lapSub) && <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700" data-lap-sebelum-mulai>Periode ini sebelum tanggal mulai pembukuan ({fmtTglKas(dataJurnal.mulai)}). Pilih periode sesudahnya.</div>}
                                 {(!sebelumMulai || ['piutang', 'hutang'].includes(lapSub)) && !['mulai', 'jurnal', 'tutup', 'pusat'].includes(lapSub) && (() => {
                                     const akunBB = (() => { const ada = [...new Set(dataJurnal.jurnal.flatMap(e => e.l.map(x => x[0])))].sort(); return ada.includes(bbAkun) ? bbAkun : (ada[0] || ''); })();
                                     const buatSpec = () => lapSub === 'neraca' ? specNeraca(p1) : lapSub === 'aruskas' ? specArusKas(p0, p1) : lapSub === 'modal' ? specPerubahanModal(p0, p1) : lapSub === 'piutang' ? specUmur(hitungUmurPiutang(tglUmurKeu(p1)), 'piutang') : lapSub === 'hutang' ? specUmur(hitungUmurHutang(tglUmurKeu(p1)), 'hutang') : lapSub === 'neracasaldo' ? specNeracaSaldo(p1) : specBukuBesar(akunBB, p0, p1);
