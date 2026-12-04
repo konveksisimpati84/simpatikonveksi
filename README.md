@@ -580,6 +580,21 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - `specLabaRugi`, `specNeraca`, `specArusKas`, `specPerubahanModal`, `specNeracaSaldo`, `specBukuBesar`, `specJurnal`, `specAset`, `specPaketAkuntan` (di `LaporanKeuanganView`);
   - satu spec dipakai untuk Excel dan cetak.
 
+## Share Link Laporan Marketing & Edit Biaya pop-up
+
+- **Share Link Laporan Marketing** (menu Invoice → Laporan Marketing): tombol **+ Share / 🔗 Aktif** tampil untuk **semua akun yang punya menu Invoice**.
+  - Salin Link dan Kirim WA bisa dipakai semua akun tersebut. Teks WA: "daftar invoice & status pembayaran" (tanpa kata komisi).
+  - Link publik `#marketing-share=` hanya berisi daftar invoice & status bayar, **tanpa komisi**.
+  - Kolom Komisi & Nilai Barang tetap hanya untuk akun ber-akses gaji sensitif.
+  - **Ganti link** dan **Cabut akses** hanya untuk Admin (`isAdmin` di `EnhancedInvoiceView`).
+  - Membuat link hanya menambah `marketingShareToken` pada karyawan tersebut; data lain (gaji, dll.) tidak tersentuh.
+- **Edit Biaya** membuka **pop-up** (HP: muncul dari bawah, bisa digulir). Form **Catat Transaksi Baru** tetap di atas halaman.
+  - Daftar tidak bergeser: selama mengedit, tempat form diganti kotak setinggi form (`data-biaya-form-ganti`).
+  - Setelah disimpan, baris yang diedit diberi tanda **✓ diperbarui** selama ±8 detik (`data-biaya-diperbarui`).
+  - Tombol ✕ / Batal menutup tanpa menyimpan. Isian yang salah tidak menutup pop-up.
+  - Isian transaksi baru yang belum disimpan dikembalikan setelah pop-up ditutup.
+  - Tombol Edit di pop-up Rincian juga membuka pop-up edit.
+
 ## Kalkulator HPP: pengaman hapus & Tempat Sampah
 
 - Semua tombol hapus di Kalkulator HPP **bertanya dulu**: riwayat, penawaran, riwayat Price List, Master Bahan, Master Ongkos, preset, dan panduan bahan. **Hapus Semua** riwayat harus mengetik kata `HAPUS`.
@@ -671,6 +686,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Share Link Laporan Marketing untuk semua akun menu Invoice (ganti/cabut tetap Admin, tanpa komisi); Edit Biaya lewat pop-up, posisi daftar tetap + tanda "✓ diperbarui"
 - ✅ Kalkulator HPP: konfirmasi hapus, Tempat Sampah 30 hari, tombol Batalkan
 - ✅ Laporan Keuangan: Ringkasan baru yang ringkas, header satu baris (Filter & Cetak dalam menu), tab satu baris, komposisi biaya lengkap
 - ✅ Laporan Keuangan: Basis Kas dihapus; Laba Rugi dengan kartu ringkasan, pembanding, % pendapatan, rincian per baris, tren 6 bulan; Pusat Laporan; Umur Piutang & Umur Hutang
