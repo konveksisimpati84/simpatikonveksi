@@ -580,6 +580,24 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - `specLabaRugi`, `specNeraca`, `specArusKas`, `specPerubahanModal`, `specNeracaSaldo`, `specBukuBesar`, `specJurnal`, `specAset`, `specPaketAkuntan` (di `LaporanKeuanganView`);
   - satu spec dipakai untuk Excel dan cetak.
 
+## SIJEK: catatan di titik Dari & pekerjaan di luar SIJEK
+
+- **Catatan di titik Dari** (form Ketik lokasi): baris **Dari** punya "+ catatan" seperti baris Ke.
+  - Contoh isi: tugas saat ambil barang, misalnya "ambil 3 karung kaos di rak belakang, bawa nota".
+  - Disimpan di `rute.dari.catatan`.
+  - Ikut di pesan WA, cetak struk, pencarian, ↻ Ulangi, dan Edit pengiriman (`data-eks-x-cat-in="dari"`).
+  - Di HP driver tampil kotak hijau **"📋 Tugas di … · titik berangkat"** sampai driver menekan **Ambil** (`data-dc-tugas-dari`). Kotak tugas tujuan tetap seperti sebelumnya.
+- **🧰 Pekerjaan di luar SIJEK** di jendela Rekap Gaji: baris **tanggal + uraian + nominal**, maksimal 20.
+  - Disimpan di rekap sebagai `pekerjaanLain` dan `totalPekerjaanLain`.
+  - Gaji diterima = ongkir + pekerjaan lain + tip + apresiasi − potong kasbon.
+  - Kasbon boleh dipotong dari ongkir + pekerjaan lain; tip & apresiasi tetap utuh.
+  - Ikut di slip cetak & WA, link slip driver, Riwayat Rekap, Excel (kolom "Pekerjaan Lain"), Ubah apresiasi, dan Laba Rugi.
+  - Di Laba Rugi masuk "Gaji driver (SIJEK)" lewat `drvRekapBruto`.
+  - Periode rekap ikut tanggal pekerjaan lain.
+- **Rekap tanpa trip**: tombol 📋 Rekap tetap aktif untuk driver yang belum punya trip (ada di lipatan "driver tanpa trip").
+  - Rekap boleh disimpan bila ada minimal 1 trip **atau** 1 pekerjaan lain. Rekap kosong ditolak.
+  - Baris pekerjaan yang setengah diisi juga ditolak.
+
 ## Share Link Laporan Marketing & Edit Biaya pop-up
 
 - **Share Link Laporan Marketing** (menu Invoice → Laporan Marketing): tombol **+ Share / 🔗 Aktif** tampil untuk **semua akun yang punya menu Invoice**.
@@ -686,6 +704,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ SIJEK: catatan di titik Dari (tampil di HP driver sampai barang diambil) + 🧰 pekerjaan di luar SIJEK di Rekap Gaji, termasuk rekap gaji manual untuk driver tanpa trip
 - ✅ Share Link Laporan Marketing untuk semua akun menu Invoice (ganti/cabut tetap Admin, tanpa komisi); Edit Biaya lewat pop-up, posisi daftar tetap + tanda "✓ diperbarui"
 - ✅ Kalkulator HPP: konfirmasi hapus, Tempat Sampah 30 hari, tombol Batalkan
 - ✅ Laporan Keuangan: Ringkasan baru yang ringkas, header satu baris (Filter & Cetak dalam menu), tab satu baris, komposisi biaya lengkap

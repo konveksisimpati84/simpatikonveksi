@@ -31991,7 +31991,10 @@ ${getRekapShareLink(rekap)}
         // ===== Status bayar rekap gaji driver =====
         // Rekap lama (sebelum ada status bayar, tanpa daftar pembayaran) dianggap SUDAH DIBAYAR pada tanggal rekap.
         const drvRekapNet = (r) => Math.max(0, safeMoney(r?.gajiDiterima != null ? r.gajiDiterima : r?.totalOngkir));
-        const drvRekapBruto = (r) => safeMoney(r?.totalOngkir) + safeMoney(r?.totalTips) + safeMoney(r?.apresiasi);
+        // 🧰 Pekerjaan di luar SIJEK (diisi manual saat rekap) — ikut gaji seperti ongkir
+        const drvKerjaLain = (r) => safeArray(r?.pekerjaanLain).filter(x => x && safeMoney(x.nominal) > 0);
+        const drvKerjaLainTotal = (r) => safeMoney(r?.totalPekerjaanLain);
+        const drvRekapBruto = (r) => safeMoney(r?.totalOngkir) + drvKerjaLainTotal(r) + safeMoney(r?.totalTips) + safeMoney(r?.apresiasi);
         const drvRekapLama = (r) => !Array.isArray(r?.payments);
         const drvRekapBayar = (r) => drvRekapLama(r) ? [] : r.payments.filter(p => p && safeMoney(p.amount) > 0);
         const drvRekapDibayar = (r) => drvRekapLama(r) ? drvRekapNet(r) : drvRekapBayar(r).reduce((s, p) => s + safeMoney(p.amount), 0);
@@ -32562,14 +32565,17 @@ ${getRekapShareLink(rekap)}
                     <div class="row"><span class="lbl">No Rekap</span><span style="font-size:9px;font-weight:bold">${escapeHtmlText(rekap.id)}</span></div>
                     ${rekap.note ? `<div class="row"><span class="lbl">Catatan</span><span class="val">${escapeHtmlText(rekap.note)}</span></div>` : ''}
                 </div>
-                <div class="section-title">Detail Trip (${rekap.jumlahTrip || safeArray(trips).length} trip)</div>
-                <div>${rows}</div>
+                ${safeArray(rekap.tripIds).length || safeArray(trips).length ? `<div class="section-title">Detail Trip (${rekap.jumlahTrip || safeArray(trips).length} trip)</div>
+                <div>${rows}</div>` : ''}
+                ${drvKerjaLain(rekap).length ? `<div class="section-title">Pekerjaan di luar SIJEK (${drvKerjaLain(rekap).length})</div>
+                <div>${drvKerjaLain(rekap).map(x => `<div class="item-row"><span><b>${escapeHtmlText(x.uraian || '-')}</b><small>${escapeHtmlText(x.tanggal || '')}</small></span><span>${formatRupiah(safeMoney(x.nominal))}</span></div>`).join('')}</div>` : ''}
                 <div class="total-box">
                     <div class="row"><span>Total Ongkir</span><span>${formatRupiah(safeMoney(rekap.totalOngkir))}</span></div>
+                    ${drvKerjaLainTotal(rekap) > 0 ? `<div class="row"><span>Pekerjaan Lain</span><span>+ ${formatRupiah(drvKerjaLainTotal(rekap))}</span></div>` : ''}
                     ${tipsTot > 0 ? `<div class="row"><span>Total Tip</span><span>+ ${formatRupiah(tipsTot)}</span></div>` : ''}
                     ${apr > 0 ? `<div class="row"><span>Apresiasi</span><span>+ ${formatRupiah(apr)}</span></div>` : ''}
                     ${pot > 0 ? `<div class="row red"><span>Potongan Kasbon</span><span>- ${formatRupiah(pot)}</span></div>` : ''}
-                    <div class="row grand" style="${pot > 0 || apr > 0 || tipsTot > 0 ? 'border-top:1px dashed #000;padding-top:5px;margin-top:4px' : ''}"><span>Gaji Diterima</span><span>${formatRupiah(safeMoney(rekap.gajiDiterima != null ? rekap.gajiDiterima : rekap.totalOngkir))}</span></div>
+                    <div class="row grand" style="${pot > 0 || apr > 0 || tipsTot > 0 || drvKerjaLainTotal(rekap) > 0 ? 'border-top:1px dashed #000;padding-top:5px;margin-top:4px' : ''}"><span>Gaji Diterima</span><span>${formatRupiah(safeMoney(rekap.gajiDiterima != null ? rekap.gajiDiterima : rekap.totalOngkir))}</span></div>
                 </div>
                 ${apr > 0 ? `<div style="margin:8px 0 4px;border:2px solid #000;border-radius:6px;overflow:hidden;text-align:center;page-break-inside:avoid"><div style="background:#000;color:#fff;font-size:10.5px;font-weight:900;letter-spacing:2px;padding:4px 0">★ APRESIASI ★</div><div style="font-size:19px;font-weight:900;padding:5px 0 1px">${formatRupiah(apr)}</div>${rekap.apresiasiNote ? `<div style="font-size:10px;padding:0 4px 3px;overflow-wrap:anywhere">${escapeHtmlText(rekap.apresiasiNote)}</div>` : ''}<div style="font-size:9.5px;border-top:1px dashed #000;padding:4px;font-style:italic">Terima kasih atas kerja kerasnya</div></div>` : ''}
                 ${(() => {
@@ -33469,7 +33475,7 @@ ${getRekapShareLink(rekap)}
                 const tpNote = String(trx.tipsNote || '').trim();
                 const r = ruteTrip(trx);
                 const baris = r
-                    ? `📍 Rute${r.tujuan.length > 1 ? ` (${r.tujuan.length} tujuan)` : ''}:\n   ${r.dari && titikAwal && namaSama(r.dari.nama, titikAwal.nama) ? '🏭' : '📍'} ${r.dari && r.dari.nama ? r.dari.nama : 'Gudang'}\n${r.tujuan.map((x, i) => `   ${r.tujuan.length > 1 ? (i + 1) + '.' : '➡'} ${x && x.nama ? x.nama : '-'}${x && String(x.catatan || '').trim() ? `\n      📝 ${String(x.catatan).trim()}` : ''}`).join('\n')}\n${r.balik ? '   ↩ Kembali ke ' + ((titikKembali(r) || {}).nama || 'gudang') + '\n' : ''}📏 Jarak: ${fmtKmId(trx.distance || 0)} km\n`
+                    ? `📍 Rute${r.tujuan.length > 1 ? ` (${r.tujuan.length} tujuan)` : ''}:\n   ${r.dari && titikAwal && namaSama(r.dari.nama, titikAwal.nama) ? '🏭' : '📍'} ${r.dari && r.dari.nama ? r.dari.nama : 'Gudang'}\n${r.dari && String(r.dari.catatan || '').trim() ? `      📝 ${String(r.dari.catatan).trim()}\n` : ''}${r.tujuan.map((x, i) => `   ${r.tujuan.length > 1 ? (i + 1) + '.' : '➡'} ${x && x.nama ? x.nama : '-'}${x && String(x.catatan || '').trim() ? `\n      📝 ${String(x.catatan).trim()}` : ''}`).join('\n')}\n${r.balik ? '   ↩ Kembali ke ' + ((titikKembali(r) || {}).nama || 'gudang') + '\n' : ''}📏 Jarak: ${fmtKmId(trx.distance || 0)} km\n`
                     : `📍 Rute: ${tarif ? tarif.from + ' → ' + tarif.to : '-'}\n🔁 Jenis: ${trx.tripType==='pp'?'Pulang Pergi (PP)':'Sekali Jalan'}\n`;
                 const msg = `Halo *${drv ? drv.name : 'Driver'}*,\n\n🛵 *ORDER PENGIRIMAN BARU*\n${ket ? '📝 *' + ket + '*\n' : ''}${baris}💰 Ongkir: *${rpWa(safeMoney(trx.ongkir))}*\n${tp > 0 ? '🎁 Tip: *' + rpWa(tp) + '*' + (tpNote ? ' — ' + tpNote : '') + '\n' : ''}\n👇 Ketuk untuk konfirmasi order:\n${link}`;
                 const phone = drv && drv.phone ? drv.phone.replace(/[^0-9]/g,'').replace(/^0/,'62') : '';
@@ -33574,6 +33580,7 @@ ${getRekapShareLink(rekap)}
                         // Catatan tugas per tujuan (trip ketik lokasi) — tujuan, titik & km tidak diubah dari sini
                         if (ruteTrip(t) && _ruteForm && Array.isArray(_ruteForm.tujuan)) {
                             next.rute = { ...t.rute, tujuan: t.rute.tujuan.map((x, i) => { const c = String((_ruteForm.tujuan[i] && _ruteForm.tujuan[i].catatan) || '').trim().slice(0, 200); const y = { ...x }; if (c) y.catatan = c; else delete y.catatan; return y; }) };
+                            if (t.rute.dari) { const cd = String((_ruteForm.dari && _ruteForm.dari.catatan) || '').trim().slice(0, 200); const d = { ...t.rute.dari }; if (cd) d.catatan = cd; else delete d.catatan; next.rute.dari = d; }
                         }
                         if (statusDiubah) {
                             next.statusManualAt = isoSetelah(t.drvAt, t.statusManualAt);
@@ -33648,6 +33655,7 @@ ${getRekapShareLink(rekap)}
                 <div style="padding-bottom:6px">
                     <div class="meta-row"><span class="meta-label">Driver</span><span class="meta-value">${drv?drv.name:(trx.driverName||'-')}</span></div>
                     ${(ruteTrip(trx) || tarif)?`<div class="meta-row"><span class="meta-label">Rute</span><span class="meta-value">${escapeHtmlText(teksRuteTrip(trx, driverTarifs))}</span></div>`:''}
+                    ${ruteTrip(trx) && trx.rute.dari && String(trx.rute.dari.catatan || '').trim() ? `<div class="meta-row"><span class="meta-label">Dari · ${escapeHtmlText(trx.rute.dari.nama || '')}</span><span class="meta-value" style="font-weight:normal">${escapeHtmlText(String(trx.rute.dari.catatan).trim())}</span></div>` : ''}
                     ${ruteTrip(trx) && trx.rute.tujuan.some(x => x && String(x.catatan || '').trim()) ? trx.rute.tujuan.map((x, i) => String(x && x.catatan || '').trim() ? `<div class="meta-row"><span class="meta-label">${trx.rute.tujuan.length > 1 ? (i + 1) + '. ' : ''}${escapeHtmlText(x.nama)}</span><span class="meta-value" style="font-weight:normal">${escapeHtmlText(String(x.catatan).trim())}</span></div>` : '').join('') : ''}
                     ${trx.weight?`<div class="meta-row"><span class="meta-label">Berat</span><span class="meta-value">${trx.weight} kg</span></div>`:''}
                     ${trx.distance?`<div class="meta-row"><span class="meta-label">Jarak</span><span class="meta-value">${trx.distance} km</span></div>`:''}
@@ -33685,6 +33693,9 @@ ${getRekapShareLink(rekap)}
             const [ubahApresiasi, setUbahApresiasi] = React.useState(null); // { id, nominal, note }
             const [selectedTripIds, setSelectedTripIds] = React.useState([]);
             const [rekapPotonganKasbon, setRekapPotonganKasbon] = React.useState(0);
+            const [rekapKerja, setRekapKerja] = React.useState([]); // 🧰 pekerjaan di luar SIJEK: [{ id, tanggal, uraian, nominal }]
+            const kerjaTerisi = (rows) => safeArray(rows).filter(x => x && (String(x.uraian || '').trim() || safeMoney(x.nominal) > 0));
+            const totalKerjaForm = kerjaTerisi(rekapKerja).reduce((s, x) => s + Math.max(0, safeMoney(x.nominal)), 0);
 
             // ----- KASBON -----
             const visibleKasbon = (driverKasbon || []).filter(isVisibleRecord);
@@ -33755,7 +33766,10 @@ ${getRekapShareLink(rekap)}
 
             const buatRekap = (kirimSlip) => {
                 if (!rekapDriverId) { showToast('Pilih driver terlebih dahulu', 'error'); return; }
-                if (selectedTripIds.length===0) { showToast('Pilih minimal 1 trip', 'error'); return; }
+                const kerjaIsi = kerjaTerisi(rekapKerja);
+                if (kerjaIsi.some(x => !x.tanggal || !String(x.uraian || '').trim() || !(safeMoney(x.nominal) > 0))) { showToast('Lengkapi pekerjaan di luar SIJEK: tanggal, uraian & nominal', 'error'); return; }
+                if (kerjaIsi.length > 20) { showToast('Maksimal 20 pekerjaan di luar SIJEK per rekap', 'error'); return; }
+                if (selectedTripIds.length===0 && kerjaIsi.length===0) { showToast('Pilih minimal 1 trip atau isi pekerjaan di luar SIJEK', 'error'); return; }
                 const sisaKasbonDriver = getTotalSisaKasbon(rekapDriverId);
                 if (rekapPotonganKasbon > 0 && rekapPotonganKasbon > sisaKasbonDriver) {
                     showToast(`Potongan kasbon melebihi sisa kasbon (${formatRupiah(sisaKasbonDriver)})`, 'error');
@@ -33764,20 +33778,25 @@ ${getRekapShareLink(rekap)}
                 const drv = visibleDrivers.find(d=>d.id===rekapDriverId);
                 const trips = visibleTrx.filter(t=>selectedTripIds.includes(t.id));
                 const totalOngkir = trips.reduce((s,t)=>s+safeMoney(t.ongkir),0);
+                const pekerjaanLain = kerjaIsi.map(x => ({ id: x.id || genId('KL-'), tanggal: x.tanggal, uraian: String(x.uraian).trim().slice(0, 100), nominal: safeMoney(x.nominal) }));
+                const totalPekerjaanLain = pekerjaanLain.reduce((s, x) => s + x.nominal, 0);
                 // 🎁 Tips per trip dicatat di rekap (dikunci) — slip tetap sama walau data trip berubah
                 const tipsPerTrip = {};
                 trips.forEach(t => { const tp = tipsTrip(t); if (tp > 0) tipsPerTrip[t.id] = tp; });
                 const totalTips = Object.values(tipsPerTrip).reduce((s, v) => s + v, 0);
                 // Potongan kasbon hanya dari ongkir: tips & apresiasi diterima utuh
-                const potongan = Math.min(safeMoney(rekapPotonganKasbon)||0, totalOngkir);
+                // Potongan kasbon dari ongkir + pekerjaan lain; tips & apresiasi diterima utuh
+                const potongan = Math.min(safeMoney(rekapPotonganKasbon)||0, totalOngkir + totalPekerjaanLain);
                 const apresiasi = safeMoney(rekapApresiasi);
-                const gajiDiterima = totalOngkir + totalTips + apresiasi - potongan;
+                const gajiDiterima = totalOngkir + totalPekerjaanLain + totalTips + apresiasi - potongan;
+                const tglPeriode = [...trips.map(t => t.date || ''), ...pekerjaanLain.map(x => x.tanggal || '')].filter(Boolean).sort();
                 const newRekap = {
                     id: genIdKuat('RGAJI-'),
                     driverId: rekapDriverId,
                     driverName: drv?drv.name:'',
                     tripIds: selectedTripIds,
                     totalOngkir,
+                    ...(pekerjaanLain.length ? { pekerjaanLain, totalPekerjaanLain } : {}),
                     totalTips,
                     tipsPerTrip,
                     // Status bayar: dibayar lewat tombol 💰 Bayar (bisa sebagian) atau langsung lunas saat rekap dibuat
@@ -33793,8 +33812,8 @@ ${getRekapShareLink(rekap)}
                     note: rekapNote,
                     tanggalRekap: toLocalDateStr(),
                     // Rentang tanggal trip yang direkap (untuk riwayat & slip)
-                    periodeDari: trips.map(t => t.date || '').filter(Boolean).sort()[0] || '',
-                    periodeSampai: trips.map(t => t.date || '').filter(Boolean).sort().slice(-1)[0] || '',
+                    periodeDari: tglPeriode[0] || '',
+                    periodeSampai: tglPeriode.slice(-1)[0] || '',
                     _syncUpdatedAt: new Date().toISOString()
                 };
                 // Hitung kasbonDeductions (FIFO) sebelum simpan rekap
@@ -34130,7 +34149,7 @@ ${getRekapShareLink(rekap)}
                         kmManual[kunci] = String(kmLama);
                     });
                     setModeKirimState('lokasi');
-                    setLok({ dari: dariPakai, tujuan, balik: !!rUl.balik, kmManual });
+                    setLok({ dari: dariPakai, tujuan, balik: !!rUl.balik, kmManual, dariCatatan: String(rUl.dari && rUl.dari.catatan || '') });
                     if (tarifUmum.some(x => x.id === t.tarifId)) setUmumId(t.tarifId);
                     setQForm({ ...QFORM_KOSONG, date: hariIniStr, driverId: drvOk ? t.driverId : '', dari: `${fmtTglPendek(t.date)}${t.createdAt ? ' ' + drvJam(t.createdAt) : ''}` });
                     setCariLok(null); setCatEdit(null); setFormHpBuka(true);
@@ -34152,13 +34171,13 @@ ${getRekapShareLink(rekap)}
             // ===== Mode input: 📍 Ketik lokasi (gaya Gojek, bisa beberapa tujuan) / 📋 Rute tersimpan (tarif rute lama) =====
             const [modeKirim, setModeKirimState] = React.useState(() => { try { return localStorage.getItem('simpati_sijek_mode') === 'rute' ? 'rute' : 'lokasi'; } catch (e) { return 'lokasi'; } });
             const setModeKirim = (m) => { setModeKirimState(m); try { localStorage.setItem('simpati_sijek_mode', m); } catch (e) {} };
-            const LOK_KOSONG = { dari: null, tujuan: [null], balik: false, kmManual: {} };
+            const LOK_KOSONG = { dari: null, tujuan: [null], balik: false, kmManual: {}, dariCatatan: '' };
             const [lok, setLok] = React.useState(LOK_KOSONG);
             const [umumId, setUmumId] = React.useState('');
             const [cariLok, setCariLok] = React.useState(null); // { idx: 'dari' | nomor tujuan }
             const [kmAuto, setKmAuto] = React.useState({}); // kunci ruas → { status: 'hitung' | 'ok' | 'gagal', km }
             const [catEdit, setCatEdit] = React.useState(null); // { idx, teks } catatan tugas per tujuan yang sedang diubah
-            const simpanCatatanLok = () => { const c = catEdit; if (!c) return; setLok(l => { const tujuan = [...l.tujuan]; if (tujuan[c.idx]) tujuan[c.idx] = { ...tujuan[c.idx], catatan: String(c.teks || '').trim().slice(0, 200) }; return { ...l, tujuan }; }); setCatEdit(null); };
+            const simpanCatatanLok = () => { const c = catEdit; if (!c) return; if (c.idx === 'dari') { setLok(l => ({ ...l, dariCatatan: String(c.teks || '').trim().slice(0, 200) })); setCatEdit(null); return; } setLok(l => { const tujuan = [...l.tujuan]; if (tujuan[c.idx]) tujuan[c.idx] = { ...tujuan[c.idx], catatan: String(c.teks || '').trim().slice(0, 200) }; return { ...l, tujuan }; }); setCatEdit(null); };
             const gudang = titikAwal ? { nama: titikAwal.nama, lat: Number(titikAwal.lat), lng: Number(titikAwal.lng) } : null;
             const lokDari = lok.dari || gudang;
             // Daftar Lokasi = catatan lokasi + nama tempat dari tarif rute lama; jumlah dituju dihitung dari riwayat pengiriman
@@ -34319,8 +34338,10 @@ ${getRekapShareLink(rekap)}
                 const drv = visibleDrivers.find(d => d.id === qForm.driverId);
                 const now = new Date().toISOString();
                 const tk = (p) => ({ nama: rapikanTeks(p.nama), lat: titikValid(p) ? Number(p.lat) : null, lng: titikValid(p) ? Number(p.lng) : null });
+                // Catatan tugas di titik berangkat (ikut yang sedang diketik bila belum ditekan Simpan)
+                const catDari = String((catEdit && catEdit.idx === 'dari') ? catEdit.teks : (lok.dariCatatan || '')).trim().slice(0, 200);
                 const trx = { id: genIdKuat('XPDC-'), date: qForm.date || hariIniStr, driverId: qForm.driverId, driverName: drv ? drv.name : '', tarifId: umumPilih.id, tripType: 'sekali', distance: String(totalKmLok), weight: '', ongkir: ongkirTampil, status: 'Menunggu', note: qForm.note || '', createdAt: now, _syncUpdatedAt: now,
-                    rute: { dari: tk(lokDari), tujuan: lok.tujuan.map(p => p && catEdit && lok.tujuan[catEdit.idx] === p ? { ...p, catatan: catEdit.teks } : p).map((p, i) => ({ ...tk(p), km: ruasLok[i].km, ...(String(p.catatan || '').trim() ? { catatan: String(p.catatan).trim().slice(0, 200) } : {}) })), balik: !!lok.balik, kmBalik: lok.balik ? ruasLok[ruasLok.length - 1].km : 0, ...(lok.balik && titikKembaliLok ? { kembaliKe: tk(titikKembaliLok) } : {}) } };
+                    rute: { dari: { ...tk(lokDari), ...(catDari ? { catatan: catDari } : {}) }, tujuan: lok.tujuan.map(p => p && catEdit && lok.tujuan[catEdit.idx] === p ? { ...p, catatan: catEdit.teks } : p).map((p, i) => ({ ...tk(p), km: ruasLok[i].km, ...(String(p.catatan || '').trim() ? { catatan: String(p.catatan).trim().slice(0, 200) } : {}) })), balik: !!lok.balik, kmBalik: lok.balik ? ruasLok[ruasLok.length - 1].km : 0, ...(lok.balik && titikKembaliLok ? { kembaliKe: tk(titikKembaliLok) } : {}) } };
                 const tipsQ = Math.max(0, safeMoney(qForm.tips));
                 if (tipsQ > 0) { trx.tips = tipsQ; const pesanTips = String(qForm.tipsNote || '').trim().slice(0, 100); if (pesanTips) trx.tipsNote = pesanTips; }
                 setDriverTransactions(prev => [...(prev || []), trx]);
@@ -34441,14 +34462,14 @@ ${getRekapShareLink(rekap)}
                 const tot = trips.reduce((s, t) => s + safeMoney(t.ongkir), 0);
                 setRekapDriverId(driverId); setSelectedTripIds(trips.map(t => t.id));
                 setRekapPotonganKasbon(Math.min(getTotalSisaKasbon(driverId), tot)); setRekapPotonganManual(false);
-                setRekapNote(''); setRekapApresiasi(''); setRekapApresiasiNote(''); setRekapLangsungBayar(false); setRekapLuar(false); setRekapPeriode(rGaji); setShowRekapModal(true);
+                setRekapNote(''); setRekapApresiasi(''); setRekapApresiasiNote(''); setRekapLangsungBayar(false); setRekapLuar(false); setRekapPeriode(rGaji); setRekapKerja([]); setShowRekapModal(true);
             };
             // Potongan kasbon yang disarankan mengikuti trip yang dicentang (selama belum diubah manual)
             React.useEffect(() => {
                 if (!showRekapModal || rekapPotonganManual || !rekapDriverId) return;
-                const tot = visibleTrx.filter(t => selectedTripIds.includes(t.id)).reduce((s, t) => s + safeMoney(t.ongkir), 0);
+                const tot = visibleTrx.filter(t => selectedTripIds.includes(t.id)).reduce((s, t) => s + safeMoney(t.ongkir), 0) + totalKerjaForm;
                 setRekapPotonganKasbon(Math.min(getTotalSisaKasbon(rekapDriverId), tot));
-            }, [selectedTripIds, showRekapModal]);
+            }, [selectedTripIds, showRekapModal, totalKerjaForm]);
             // Kotak ⭐ Apresiasi: nominal + keterangan + pilihan cepat (fungsi biasa agar kolom tidak kehilangan fokus)
             const PILIHAN_APRESIASI = ['⏱ Tepat waktu', '💪 Rajin', '🚚 Banyak trip', '📦 Barang selalu aman', '🙏 Terima kasih'];
             const kotakApresiasi = (nominal, setNominal, note, setNote, nama) => {
@@ -34481,7 +34502,7 @@ ${getRekapShareLink(rekap)}
                 const note = nominal > 0 ? String(ubahApresiasi.note || '').trim() : '';
                 const r0 = (driverRekapGaji || []).find(r => r && r.id === ubahApresiasi.id);
                 if (!r0) return;
-                const netBaru = Math.max(0, safeMoney(r0.totalOngkir) + safeMoney(r0.totalTips) + nominal - safeMoney(r0.potonganKasbon));
+                const netBaru = Math.max(0, safeMoney(r0.totalOngkir) + drvKerjaLainTotal(r0) + safeMoney(r0.totalTips) + nominal - safeMoney(r0.potonganKasbon));
                 const sudah = drvRekapDibayar(r0);
                 // Gaji tidak boleh lebih kecil dari yang sudah dibayar (Buku Kas tetap benar)
                 if (netBaru < sudah - 0.01) { showToast(`Gaji diterima akan menjadi ${formatRupiah(netBaru)}, lebih kecil dari yang sudah dibayar (${formatRupiah(sudah)}). Hapus dulu pembayaran yang berlebih.`, 'error'); return; }
@@ -34530,7 +34551,7 @@ ${getRekapShareLink(rekap)}
                 const drv = visibleDrivers.find(d => d.id === rekap.driverId);
                 const pot = safeMoney(rekap.potonganKasbon);
                 const apr = safeMoney(rekap.apresiasi);
-                const msg = `Halo *${drv ? drv.name : (rekap.driverName || 'Driver')}*,\n\n🧾 *SLIP GAJI PENGIRIMAN*\n${rekap.periodeDari ? '📅 ' + labelPeriodeRekap(rekap) + '\n' : ''}\n• Jumlah trip: ${rekap.jumlahTrip || 0}\n• Total ongkir: ${rpWa(safeMoney(rekap.totalOngkir))}\n${safeMoney(rekap.totalTips) > 0 ? `• Tip: ${rpWa(safeMoney(rekap.totalTips))}\n` : ''}${apr > 0 ? `• Apresiasi: ${rpWa(apr)}${rekap.apresiasiNote ? ` (${rekap.apresiasiNote})` : ''}\n` : ''}${pot > 0 ? `• Potong kasbon: −${rpWa(pot)}\n` : ''}\n💰 *Gaji diterima: ${rpWa(safeMoney(rekap.gajiDiterima != null ? rekap.gajiDiterima : rekap.totalOngkir))}*\n${drvRekapStatus(rekap) === 'lunas' ? '✅ Sudah dibayar\n' : `⏳ ${DRV_STATUS_BAYAR_LABEL[drvRekapStatus(rekap)]}${drvRekapDibayar(rekap) > 0 ? ` · sudah dibayar ${rpWa(drvRekapDibayar(rekap))}` : ''} · sisa *${rpWa(drvRekapSisa(rekap))}*\n`}${apr > 0 ? '\nTerima kasih atas kerja kerasnya 🙏\n' : ''}\n👇 Ketuk untuk melihat slip gaji & Simpan PDF:\n${linkSlip(rekap)}`;
+                const msg = `Halo *${drv ? drv.name : (rekap.driverName || 'Driver')}*,\n\n🧾 *SLIP GAJI PENGIRIMAN*\n${rekap.periodeDari ? '📅 ' + labelPeriodeRekap(rekap) + '\n' : ''}\n• Jumlah trip: ${rekap.jumlahTrip || 0}\n• Total ongkir: ${rpWa(safeMoney(rekap.totalOngkir))}\n${drvKerjaLainTotal(rekap) > 0 ? `• Pekerjaan lain: ${rpWa(drvKerjaLainTotal(rekap))}\n${drvKerjaLain(rekap).map(x => `   - ${fmtTglPendek(x.tanggal)} ${x.uraian}: ${rpWa(safeMoney(x.nominal))}`).join('\n')}\n` : ''}${safeMoney(rekap.totalTips) > 0 ? `• Tip: ${rpWa(safeMoney(rekap.totalTips))}\n` : ''}${apr > 0 ? `• Apresiasi: ${rpWa(apr)}${rekap.apresiasiNote ? ` (${rekap.apresiasiNote})` : ''}\n` : ''}${pot > 0 ? `• Potong kasbon: −${rpWa(pot)}\n` : ''}\n💰 *Gaji diterima: ${rpWa(safeMoney(rekap.gajiDiterima != null ? rekap.gajiDiterima : rekap.totalOngkir))}*\n${drvRekapStatus(rekap) === 'lunas' ? '✅ Sudah dibayar\n' : `⏳ ${DRV_STATUS_BAYAR_LABEL[drvRekapStatus(rekap)]}${drvRekapDibayar(rekap) > 0 ? ` · sudah dibayar ${rpWa(drvRekapDibayar(rekap))}` : ''} · sisa *${rpWa(drvRekapSisa(rekap))}*\n`}${apr > 0 ? '\nTerima kasih atas kerja kerasnya 🙏\n' : ''}\n👇 Ketuk untuk melihat slip gaji & Simpan PDF:\n${linkSlip(rekap)}`;
                 const phone = drv && drv.phone ? drv.phone.replace(/[^0-9]/g, '').replace(/^0/, '62') : '';
                 window.open(phone ? `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(msg)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
             };
@@ -34581,7 +34602,7 @@ ${getRekapShareLink(rekap)}
             // "Hari ini" juga menampilkan pengiriman hari sebelumnya yang belum selesai, agar tidak terlewat
             const trxPeriode = visibleTrx.filter(t => {
                 if (filterDriver && t.driverId !== filterDriver) return false;
-                if (search && !matchesSearch([t.driverName || '', t.note || '', t.id || '', namaRute(t), ...(ruteTrip(t) ? t.rute.tujuan.map(x => (x && x.catatan) || '') : [])], search)) return false;
+                if (search && !matchesSearch([t.driverName || '', t.note || '', t.id || '', namaRute(t), ...(ruteTrip(t) ? [...t.rute.tujuan.map(x => (x && x.catatan) || ''), (t.rute.dari && t.rute.dari.catatan) || ''] : [])], search)) return false;
                 return dalamRentang(t.date, rKirim) || (periodeKirim.mode === 'hari' && aktifStatus(t.status) && String(t.date || '') < hariIniStr);
             });
             const cocokStatus = (t, f) => !f || (f === 'jalan' ? (t.status === 'Menuju Lokasi' || t.status === 'Dalam Perjalanan') : f === 'Menunggu' ? (t.status || 'Menunggu') === 'Menunggu' : t.status === f);
@@ -34605,10 +34626,10 @@ ${getRekapShareLink(rekap)}
                     { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No', w: 18 }, { h: 'Driver', w: 16 }, { h: 'Rute', w: 34, wrap: true }, { h: 'Jarak (km)', t: 'angka', w: 10, sum: true }, { h: 'Berat (kg)', t: 'angka', w: 10, sum: true },
                     { h: 'Jenis', w: 9 }, { h: 'Status', w: 16 }, { h: 'Ongkir', t: 'uang', w: 13, sum: true }, { h: 'Tip', t: 'uang', w: 11, sum: true }, { h: 'Catatan', w: 28 }],
                     baris: safeArray(d.kirim).map(t => [t.date || '', t.id || '', t.driverName || '-', namaRute(t), xlAngkaDes(t.distance), xlAngkaDes(t.weight), t.tripType === 'pp' ? 'PP' : 'Sekali', t.status || 'Menunggu', safeMoney(t.ongkir), tipsTrip(t), [t.note, t.tipsNote ? `Tip: ${t.tipsNote}` : ''].filter(Boolean).join(' · ')]) }) },
-                { k: 'rekap', label: 'Rekap gaji driver', ket: 'ikut periode & driver: ongkir, tip, potongan kasbon, dibayar, sisa', buat: (d) => ({ nama: 'Rekap Gaji Driver', judul: 'SIJEK — REKAP GAJI DRIVER', kolom: [
-                    { h: 'Tgl Rekap', t: 'tgl', w: 12 }, { h: 'No', w: 18 }, { h: 'Driver', w: 16 }, { h: 'Periode trip', w: 22 }, { h: 'Trip', t: 'angka', w: 7, sum: true }, { h: 'Ongkir', t: 'uang', w: 13, sum: true }, { h: 'Tip', t: 'uang', w: 11, sum: true },
+                { k: 'rekap', label: 'Rekap gaji driver', ket: 'ikut periode & driver: ongkir, pekerjaan lain, tip, potongan kasbon, dibayar, sisa', buat: (d) => ({ nama: 'Rekap Gaji Driver', judul: 'SIJEK — REKAP GAJI DRIVER', kolom: [
+                    { h: 'Tgl Rekap', t: 'tgl', w: 12 }, { h: 'No', w: 18 }, { h: 'Driver', w: 16 }, { h: 'Periode trip', w: 22 }, { h: 'Trip', t: 'angka', w: 7, sum: true }, { h: 'Ongkir', t: 'uang', w: 13, sum: true }, { h: 'Pekerjaan Lain', t: 'uang', w: 13, sum: true }, { h: 'Tip', t: 'uang', w: 11, sum: true },
                     { h: 'Apresiasi', t: 'uang', w: 12, sum: true }, { h: 'Potongan Kasbon', t: 'uang', w: 14, sum: true }, { h: 'Gaji Diterima', t: 'uang', w: 14, sum: true }, { h: 'Dibayar', t: 'uang', w: 13, sum: true }, { h: 'Sisa', t: 'uang', w: 13, sum: true }, { h: 'Status', w: 16 }, { h: 'Catatan', w: 24 }],
-                    baris: safeArray(d.rekap).map(r => [r.tanggalRekap || '', r.id || '', r.driverName || '-', r.periodeDari ? `${fmtTglPendek(r.periodeDari)} – ${fmtTglPendek(r.periodeSampai || r.periodeDari)}` : '', safeMoney(r.jumlahTrip) || safeArray(r.tripIds).length, safeMoney(r.totalOngkir), safeMoney(r.totalTips), safeMoney(r.apresiasi), safeMoney(r.potonganKasbon), drvRekapNet(r), Math.min(drvRekapNet(r), drvRekapDibayar(r)), drvRekapSisa(r), DRV_STATUS_BAYAR_LABEL[drvRekapStatus(r)] || '', [r.note, r.apresiasiNote ? `Apresiasi: ${r.apresiasiNote}` : ''].filter(Boolean).join(' · ')]) }) },
+                    baris: safeArray(d.rekap).map(r => [r.tanggalRekap || '', r.id || '', r.driverName || '-', r.periodeDari ? `${fmtTglPendek(r.periodeDari)} – ${fmtTglPendek(r.periodeSampai || r.periodeDari)}` : '', safeMoney(r.jumlahTrip) || safeArray(r.tripIds).length, safeMoney(r.totalOngkir), drvKerjaLainTotal(r), safeMoney(r.totalTips), safeMoney(r.apresiasi), safeMoney(r.potonganKasbon), drvRekapNet(r), Math.min(drvRekapNet(r), drvRekapDibayar(r)), drvRekapSisa(r), DRV_STATUS_BAYAR_LABEL[drvRekapStatus(r)] || '', [r.note, drvKerjaLain(r).length ? `Pekerjaan lain: ${drvKerjaLain(r).map(x => `${x.uraian} (${formatRupiah(safeMoney(x.nominal))})`).join(', ')}` : '', r.apresiasiNote ? `Apresiasi: ${r.apresiasiNote}` : ''].filter(Boolean).join(' · ')]) }) },
                 { k: 'kasbon', label: 'Kasbon driver', ket: 'ikut periode & driver: jumlah, sudah dipotong, sisa', def: false, buat: (d) => ({ nama: 'Kasbon Driver', judul: 'SIJEK — KASBON DRIVER', kolom: [
                     { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No', w: 18 }, { h: 'Driver', w: 16 }, { h: 'Jumlah', t: 'uang', w: 13, sum: true }, { h: 'Sudah Dipotong', t: 'uang', w: 14, sum: true }, { h: 'Sisa', t: 'uang', w: 13, sum: true }, { h: 'Status', w: 10 }, { h: 'Sumber dana', w: 24 }, { h: 'Keterangan', w: 26 }],
                     baris: safeArray(d.kasbon).map(k => { const j = safeMoney(k.jumlah), sd = Math.min(j, safeMoney(k.sudahDipotong)); return [k.tanggal || '', k.id || '', k.driverName || '-', j, sd, j - sd, j - sd > 0 ? 'Belum lunas' : 'Lunas', k.operasionalKaryawanId ? `Dana operasional · ${xlNamaPemegang(k.operasionalKaryawanId)}` : (XL_DARI_KASBON[k.dari] || ''), k.keterangan || '']; }) }) }
@@ -34646,10 +34667,22 @@ ${getRekapShareLink(rekap)}
                             <div className="absolute left-[21px] top-7 bottom-7 border-l-2 border-dashed border-gray-300" aria-hidden="true"></div>
                             <div className="relative flex items-center gap-2 py-2 min-h-[54px]" data-eks-lok-dari>
                                 {titikBul('bg-emerald-600', '')}
-                                <button type="button" onClick={() => setCariLok({ idx: 'dari' })} className="flex-1 min-w-0 text-left">
+                                <div className="flex-1 min-w-0">
+                                <button type="button" onClick={() => setCariLok({ idx: 'dari' })} className="block w-full text-left">
                                     <span className="block text-[11px] text-gray-500">Dari</span>
                                     <span className="block text-sm font-bold text-gray-900 truncate" data-eks-lok-dari-nama>{lokDari ? <>{lok.dari ? '📍' : '🏭'} {lokDari.nama}</> : <span className="text-amber-700 font-semibold">Belum ada titik berangkat</span>}</span>
                                 </button>
+                                {lokDari && (catEdit && catEdit.idx === 'dari' ? (
+                                    <div className="mt-1" data-eks-lok-cat-form="dari">
+                                        <textarea rows={2} maxLength={200} autoFocus value={catEdit.teks} onChange={e => setCatEdit({ idx: 'dari', teks: e.target.value })} placeholder={`Tugas di ${lokDari.nama} sebelum berangkat (mis. ambil 3 karung kaos, bawa nota)…`} className="w-full border border-amber-300 bg-amber-50 rounded-lg px-2 py-1.5 text-xs resize-none" data-eks-lok-cat-in="dari" />
+                                        <div className="flex justify-end gap-1.5 mt-1"><button type="button" onClick={() => setCatEdit(null)} className="px-2.5 py-1 rounded-lg border border-gray-300 bg-white text-[11px] font-bold text-gray-600" data-eks-lok-cat-batal="dari">Batal</button><button type="button" onClick={simpanCatatanLok} className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-bold" data-eks-lok-cat-simpan="dari">Simpan</button></div>
+                                    </div>
+                                ) : String(lok.dariCatatan || '').trim() ? (
+                                    <button type="button" onClick={() => setCatEdit({ idx: 'dari', teks: lok.dariCatatan })} className="flex w-full gap-1.5 text-left text-xs text-amber-800 mt-0.5" title="Ubah catatan" data-eks-lok-cat="dari"><span className="flex-1 min-w-0 break-words">📝 {lok.dariCatatan}</span><span className="text-gray-400">✏️</span></button>
+                                ) : (
+                                    <button type="button" onClick={() => setCatEdit({ idx: 'dari', teks: '' })} className="text-[11.5px] text-blue-600 mt-0.5" data-eks-lok-cat-tambah="dari">＋ catatan</button>
+                                ))}
+                                </div>
                                 {!gudang && !lok.dari
                                     ? <button type="button" onClick={aturTitikAwal} className="shrink-0 text-xs font-bold text-white bg-blue-600 rounded-lg px-2.5 py-1.5" data-eks-lok-atur-gudang>📍 Atur gudang</button>
                                     : <button type="button" onClick={() => setCariLok({ idx: 'dari' })} className="shrink-0 text-xs font-bold text-gray-500 px-1" data-eks-lok-dari-ubah>ubah</button>}
@@ -35036,7 +35069,7 @@ ${getRekapShareLink(rekap)}
                                             <div className="order-2 md:order-3 text-right text-sm"><b className={`whitespace-nowrap tabular-nums ${k.ongkir ? 'text-gray-900' : 'font-normal text-gray-400'}`} data-eks-gaji-ongkir>{k.ongkir ? formatRupiah(k.ongkir) : '—'}</b>{k.tips > 0 && <span className="block text-[11px] font-bold text-green-700 whitespace-nowrap" data-eks-gaji-tips>🎁 +{formatRupiah(k.tips)}</span>}</div>
                                             <div className="hidden md:block md:order-4 text-right text-sm"><b className={`whitespace-nowrap tabular-nums ${k.kasbon > 0 ? 'text-red-700' : 'font-normal text-gray-400'}`} data-eks-gaji-kasbon>{k.kasbon > 0 ? formatRupiah(k.kasbon) : '—'}</b></div>
                                             <div className="order-4 md:order-5 flex justify-end gap-1.5">
-                                                <button type="button" disabled={!k.dalam.length} onClick={()=>bukaRekapUntuk(k.d.id)} className={`rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap ${k.dalam.length ? 'bg-blue-600 text-white hover:bg-blue-700' : 'bg-gray-100 text-gray-400'}`} data-eks-rekap-buka>📋 <span className="hidden sm:inline">Buat </span>Rekap</button>
+                                                <button type="button" onClick={()=>bukaRekapUntuk(k.d.id)} title={k.dalam.length ? 'Buat rekap gaji' : 'Belum ada trip — rekap gaji manual (pekerjaan di luar SIJEK)'} className={`rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap border ${k.dalam.length ? 'bg-blue-600 border-blue-600 text-white hover:bg-blue-700' : 'bg-white border-blue-200 text-blue-700 hover:bg-blue-50'}`} data-eks-rekap-buka>📋 <span className="hidden sm:inline">Buat </span>Rekap</button>
                                                 <button type="button" onClick={()=>bukaKasbon(k.d.id)} className="rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap bg-white border border-gray-300 text-gray-700 hover:bg-gray-50" title="Kasbon" data-eks-kasbon-buka>💳<span className="hidden sm:inline"> Kasbon</span></button>
                                             </div>
                                         </div>
@@ -35090,7 +35123,7 @@ ${getRekapShareLink(rekap)}
                                             <tbody>{list.map(r => (
                                                 <tr key={r.id} className="border-t" data-eks-rekap-row={r.id}>
                                                     <td className="px-3 py-2 text-xs text-gray-500">{r.tanggalRekap}</td><td className="px-3 py-2 font-medium">{r.driverName}</td><td className="px-3 py-2 text-xs">{labelPeriodeRekap(r)}</td><td className="px-3 py-2 text-center">{r.jumlahTrip}</td>
-                                                    <td className="px-3 py-2 text-right whitespace-nowrap">{formatRupiah(safeMoney(r.totalOngkir))}{safeMoney(r.totalTips) > 0 && <span className="block text-[11px] font-bold text-green-700" data-eks-rekap-tips>🎁 +{formatRupiah(safeMoney(r.totalTips))}</span>}</td>
+                                                    <td className="px-3 py-2 text-right whitespace-nowrap">{formatRupiah(safeMoney(r.totalOngkir))}{drvKerjaLainTotal(r) > 0 && <span className="block text-[11px] font-bold text-indigo-700" title={drvKerjaLain(r).map(x => x.uraian).join(', ')} data-eks-rekap-kerja-riwayat>🧰 +{formatRupiah(drvKerjaLainTotal(r))}</span>}{safeMoney(r.totalTips) > 0 && <span className="block text-[11px] font-bold text-green-700" data-eks-rekap-tips>🎁 +{formatRupiah(safeMoney(r.totalTips))}</span>}</td>
                                                     <td className="px-3 py-2 text-right whitespace-nowrap" title={r.apresiasiNote || ''} data-eks-rekap-apresiasi>{safeMoney(r.apresiasi) > 0 ? <b className="text-amber-700">⭐ {formatRupiah(safeMoney(r.apresiasi))}</b> : <span className="text-gray-400">—</span>}</td>
                                                     <td className="px-3 py-2 text-right text-red-600 whitespace-nowrap">{safeMoney(r.potonganKasbon) > 0 ? `- ${formatRupiah(safeMoney(r.potonganKasbon))}` : '—'}</td>
                                                     <td className="px-3 py-2 text-right font-black text-green-700 whitespace-nowrap">{formatRupiah(safeMoney(r.gajiDiterima!=null?r.gajiDiterima:r.totalOngkir))}</td>
@@ -35102,7 +35135,7 @@ ${getRekapShareLink(rekap)}
                                         <div className="md:hidden space-y-2">{list.map(r => (
                                             <div key={r.id} className="border border-gray-200 rounded-xl px-3 py-2.5" data-eks-rekap-row={r.id}>
                                                 <div className="flex justify-between"><b className="text-sm">{r.driverName}</b><span className="text-xs text-gray-500">{r.tanggalRekap}</span></div>
-                                                <div className="text-xs text-gray-500">{labelPeriodeRekap(r)} · {r.jumlahTrip} trip · ongkir {formatRupiah(safeMoney(r.totalOngkir))}{safeMoney(r.totalTips) > 0 ? <b className="text-green-700"> · 🎁 +{formatRupiah(safeMoney(r.totalTips))}</b> : null}{safeMoney(r.apresiasi) > 0 ? <b className="text-amber-700"> · ⭐ +{formatRupiah(safeMoney(r.apresiasi))}</b> : null}{safeMoney(r.potonganKasbon) > 0 ? ` · kasbon -${formatRupiah(safeMoney(r.potonganKasbon))}` : ''}</div>
+                                                <div className="text-xs text-gray-500">{labelPeriodeRekap(r)} · {r.jumlahTrip} trip · ongkir {formatRupiah(safeMoney(r.totalOngkir))}{drvKerjaLainTotal(r) > 0 ? <b className="text-indigo-700" data-eks-rekap-kerja-riwayat> · 🧰 +{formatRupiah(drvKerjaLainTotal(r))}</b> : null}{safeMoney(r.totalTips) > 0 ? <b className="text-green-700"> · 🎁 +{formatRupiah(safeMoney(r.totalTips))}</b> : null}{safeMoney(r.apresiasi) > 0 ? <b className="text-amber-700"> · ⭐ +{formatRupiah(safeMoney(r.apresiasi))}</b> : null}{safeMoney(r.potonganKasbon) > 0 ? ` · kasbon -${formatRupiah(safeMoney(r.potonganKasbon))}` : ''}</div>
                                                 <div className="flex flex-wrap items-center gap-1.5 mt-1">{badgeBayar(r)}{drvRekapStatus(r) === 'sebagian' && <span className="text-[11px] font-bold text-red-600">Sisa {formatRupiah(drvRekapSisa(r))}</span>}</div>
                                                 <div className="flex justify-between items-center mt-1.5"><b className="text-green-700 text-sm">{formatRupiah(safeMoney(r.gajiDiterima!=null?r.gajiDiterima:r.totalOngkir))}</b><div className="flex gap-1">{tombolBayar(r)}<button type="button" onClick={()=>kirimSlipWA(r)} className="text-xs font-black bg-green-500 text-white px-2 py-1.5 rounded-lg" data-eks-slip>💬 Kirim slip</button><button type="button" onClick={(e)=>bukaMenu(e, 'rekap', r, 4)} className="w-8 h-8 rounded-lg border border-gray-300 bg-white font-black" data-eks-menu-btn>⋯</button></div></div>
                                             </div>
@@ -35284,7 +35317,7 @@ ${getRekapShareLink(rekap)}
                         const r = visibleRekap.find(x => x.id === ubahApresiasi.id);
                         if (!r) return null;
                         const nom = safeMoney(ubahApresiasi.nominal);
-                        const baru = safeMoney(r.totalOngkir) + safeMoney(r.totalTips) + nom - safeMoney(r.potonganKasbon);
+                        const baru = safeMoney(r.totalOngkir) + drvKerjaLainTotal(r) + safeMoney(r.totalTips) + nom - safeMoney(r.potonganKasbon);
                         return (
                             <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4" data-eks-ubah-apresiasi>
                                 <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md">
@@ -35294,6 +35327,7 @@ ${getRekapShareLink(rekap)}
                                         {kotakApresiasi(ubahApresiasi.nominal, v => setUbahApresiasi(u => ({ ...u, nominal: v })), ubahApresiasi.note, v => setUbahApresiasi(u => ({ ...u, note: typeof v === 'function' ? v(u.note) : v })), 'ubah')}
                                         <div className="text-sm space-y-1">
                                             <div className="flex justify-between"><span>Ongkir {r.jumlahTrip} trip</span><b>{formatRupiah(safeMoney(r.totalOngkir))}</b></div>
+                                            {drvKerjaLainTotal(r) > 0 && <div className="flex justify-between text-indigo-700"><span>🧰 Pekerjaan lain ({drvKerjaLain(r).length})</span><b>+ {formatRupiah(drvKerjaLainTotal(r))}</b></div>}
                                             {safeMoney(r.totalTips) > 0 && <div className="flex justify-between text-green-700"><span>🎁 Tip</span><b>+ {formatRupiah(safeMoney(r.totalTips))}</b></div>}
                                             {nom > 0 && <div className="flex justify-between text-amber-700"><span>⭐ Apresiasi</span><b>+ {formatRupiah(nom)}</b></div>}
                                             {safeMoney(r.potonganKasbon) > 0 && <div className="flex justify-between text-red-600"><span>Potong kasbon (tetap)</span><b>- {formatRupiah(safeMoney(r.potonganKasbon))}</b></div>}
@@ -35548,8 +35582,11 @@ ${getRekapShareLink(rekap)}
                         const totTips = terpilih.reduce((s, t) => s + tipsTrip(t), 0);
                         const nTips = terpilih.filter(t => tipsTrip(t) > 0).length;
                         const sisaKb = getTotalSisaKasbon(rekapDriverId);
-                        const pot = Math.min(safeMoney(rekapPotonganKasbon) || 0, tot);
+                        const kerjaTot = totalKerjaForm;
+                        const nKerja = kerjaTerisi(rekapKerja).length;
+                        const pot = Math.min(safeMoney(rekapPotonganKasbon) || 0, tot + kerjaTot);
                         const apr = safeMoney(rekapApresiasi);
+                        const ubahKerja = (id, kunci, v) => setRekapKerja(rows => rows.map(x => x.id === id ? { ...x, [kunci]: v } : x));
                         const semuaTercentang = tampil.length > 0 && tampil.every(t => selectedTripIds.includes(t.id));
                         return (
                         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" data-eks-rekap-modal>
@@ -35575,6 +35612,18 @@ ${getRekapShareLink(rekap)}
                                         ))}
                                     </div>
                                     {luar.length > 0 && <button type="button" onClick={()=>setRekapLuar(v=>!v)} className="text-xs font-bold text-amber-700 underline" data-eks-rekap-luar>{rekapLuar ? 'Sembunyikan trip di luar periode' : `Tampilkan ${luar.length} trip di luar periode`}</button>}
+                                    <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3" data-eks-rekap-kerja>
+                                        <div className="text-xs font-bold text-indigo-800">🧰 Pekerjaan di luar SIJEK <span className="font-normal text-indigo-600">(opsional · mis. bantu bongkar kain, jaga toko)</span></div>
+                                        {rekapKerja.length > 0 && <div className="space-y-1.5 mt-2">{rekapKerja.map((x, i) => (
+                                            <div key={x.id} className="grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_minmax(0,6rem)_1.5rem] gap-1.5 items-center" data-eks-rekap-kerja-baris={i}>
+                                                <input type="date" value={x.tanggal} onChange={e => ubahKerja(x.id, 'tanggal', e.target.value)} className="min-w-0 w-full border border-indigo-200 rounded-lg px-1.5 py-1.5 text-xs bg-white" data-eks-rekap-kerja-tgl={i} />
+                                                <input type="text" maxLength={100} value={x.uraian} onChange={e => ubahKerja(x.id, 'uraian', e.target.value)} placeholder="Uraian pekerjaan" className="min-w-0 w-full border border-indigo-200 rounded-lg px-2 py-1.5 text-xs bg-white" data-eks-rekap-kerja-uraian={i} />
+                                                <input type="text" inputMode="numeric" value={x.nominal ? Number(x.nominal).toLocaleString('id-ID') : ''} onChange={e => ubahKerja(x.id, 'nominal', e.target.value.replace(/[^0-9]/g, '').slice(0, 10))} placeholder="Rp" className="min-w-0 w-full border border-indigo-200 rounded-lg px-2 py-1.5 text-xs text-right font-bold bg-white" data-eks-rekap-kerja-nominal={i} />
+                                                <button type="button" onClick={() => setRekapKerja(rows => rows.filter(y => y.id !== x.id))} className="text-gray-400 hover:text-red-600 font-black" title="Hapus baris" data-eks-rekap-kerja-hapus={i}>✕</button>
+                                            </div>
+                                        ))}</div>}
+                                        {rekapKerja.length < 20 && <button type="button" onClick={() => setRekapKerja(rows => [...rows, { id: genId('KL-'), tanggal: hariIniStr, uraian: '', nominal: '' }])} className="mt-2 text-xs font-bold text-indigo-700" data-eks-rekap-kerja-tambah>＋ Tambah pekerjaan</button>}
+                                    </div>
                                     {sisaKb > 0 && (
                                         <div className="bg-red-50 border border-red-200 rounded-xl p-3">
                                             <p className="text-xs font-bold text-red-700 mb-1.5">Sisa kasbon {formatRupiah(sisaKb)}</p>
@@ -35585,10 +35634,11 @@ ${getRekapShareLink(rekap)}
                                     {kotakApresiasi(rekapApresiasi, setRekapApresiasi, rekapApresiasiNote, setRekapApresiasiNote, 'rekap')}
                                     <div className="text-sm space-y-1" data-eks-rekap-ringkas>
                                         <div className="flex justify-between"><span>Ongkir {terpilih.length} trip</span><b>{formatRupiah(tot)}</b></div>
+                                        {kerjaTot > 0 && <div className="flex justify-between text-indigo-700" data-eks-rekap-kerja-total><span>🧰 Pekerjaan lain ({nKerja})</span><b>+ {formatRupiah(kerjaTot)}</b></div>}
                                         {totTips > 0 && <div className="flex justify-between text-green-700" data-eks-rekap-tips-total><span>🎁 Tip ({nTips} trip)</span><b>+ {formatRupiah(totTips)}</b></div>}
                                         {apr > 0 && <div className="flex justify-between text-amber-700"><span>⭐ Apresiasi</span><b>+ {formatRupiah(apr)}</b></div>}
                                         {pot > 0 && <div className="flex justify-between text-red-600"><span>Potong kasbon</span><b>- {formatRupiah(pot)}</b></div>}
-                                        <div className="flex justify-between text-green-700 font-black border-t pt-1"><span>Gaji diterima</span><span data-eks-rekap-diterima>{formatRupiah(Math.max(0, tot + totTips + apr - pot))}</span></div>
+                                        <div className="flex justify-between text-green-700 font-black border-t pt-1"><span>Gaji diterima</span><span data-eks-rekap-diterima>{formatRupiah(Math.max(0, tot + kerjaTot + totTips + apr - pot))}</span></div>
                                     </div>
                                     <label className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-sm font-bold text-blue-900 cursor-pointer" data-eks-rekap-langsung-wrap>
                                         <input type="checkbox" checked={rekapLangsungBayar} onChange={e=>setRekapLangsungBayar(e.target.checked)} className="w-4 h-4" data-eks-rekap-langsung />
@@ -35634,6 +35684,9 @@ ${getRekapShareLink(rekap)}
                                         <div className="bg-orange-50 border border-orange-200 rounded-lg px-3 py-2 text-sm" data-eks-x-rute><div className="text-xs font-semibold text-gray-600 mb-0.5">Rute (ketik lokasi)</div><b className="text-gray-800">{teksRuteTrip({ rute: xForm.rute })}</b><div className="text-[11px] text-gray-500 mt-0.5">Untuk mengganti tujuan, buat pengiriman baru (↻ Ulangi) lalu hapus yang ini.</div></div>
                                         <div className="space-y-2" data-eks-x-catatan>
                                             <div className="text-xs font-semibold text-gray-600">📝 Catatan tugas per tujuan (opsional)</div>
+                                            {xForm.rute.dari && <label className="block text-[11px] font-semibold text-gray-500">Dari · {xForm.rute.dari.nama}
+                                                <input type="text" maxLength={200} value={xForm.rute.dari.catatan || ''} onChange={e => { const v = e.target.value; setXForm(f => f.rute && f.rute.dari ? { ...f, rute: { ...f.rute, dari: { ...f.rute.dari, catatan: v } } } : f); }} placeholder={`Tugas di ${xForm.rute.dari.nama} sebelum berangkat…`} className="mt-0.5 w-full border border-amber-200 rounded px-2.5 py-1.5 text-sm font-normal" data-eks-x-cat-in="dari" />
+                                            </label>}
                                             {xForm.rute.tujuan.map((tj, i) => (
                                                 <label key={i} className="block text-[11px] font-semibold text-gray-500">{xForm.rute.tujuan.length > 1 ? `${i + 1}. ` : ''}{tj.nama}
                                                     <input type="text" maxLength={200} value={tj.catatan || ''} onChange={e => { const v = e.target.value; setXForm(f => f.rute ? { ...f, rute: { ...f.rute, tujuan: f.rute.tujuan.map((x, j) => j === i ? { ...x, catatan: v } : x) } } : f); }} placeholder={`Tugas di ${tj.nama}…`} className="mt-0.5 w-full border border-amber-200 rounded px-2.5 py-1.5 text-sm font-normal text-gray-800" data-eks-x-cat={i} />
@@ -36014,6 +36067,13 @@ ${getRekapShareLink(rekap)}
                                     })}
                                 </div>
                             )}
+                            {rute && !selesai && !gagal && k.tahap <= 1 && rute.dari && String(rute.dari.catatan || '').trim() && (
+                                // Tugas di titik berangkat: tampil sampai driver menekan "Ambil" (barang sudah diambil)
+                                <div className="border-l-4 border-emerald-500 bg-emerald-50 rounded-lg px-3 py-2.5" data-dc-tugas-dari>
+                                    <div className="text-[11px] font-bold text-emerald-700">📋 Tugas di {rute.dari.nama || 'titik berangkat'} · titik berangkat</div>
+                                    <div className="text-[15px] font-bold text-emerald-900 leading-snug whitespace-pre-line break-words" data-dc-tugas-dari-isi>{String(rute.dari.catatan).trim()}</div>
+                                </div>
+                            )}
                             {rute && !selesai && !gagal && (() => {
                                 // Tugas di tujuan yang sedang dituju (catatan per tujuan dari admin)
                                 const inf = drvInfo(trx, urut[k.tahap]);
@@ -36316,6 +36376,7 @@ ${getRekapShareLink(rekap)}
                                 )}
                                 <div className="border border-gray-200 rounded-xl p-4 space-y-1.5 text-sm" data-rg-uang>
                                     <div className="flex justify-between"><span className="text-gray-600">Total ongkir ({rekap.jumlahTrip} trip)</span><b>{formatRupiah(safeMoney(rekap.totalOngkir))}</b></div>
+                                    {drvKerjaLainTotal(rekap) > 0 && <div className="flex justify-between text-indigo-700" data-rg-kerja><span>🧰 Pekerjaan lain ({drvKerjaLain(rekap).length})</span><b>+ {formatRupiah(drvKerjaLainTotal(rekap))}</b></div>}
                                     {safeMoney(rekap.totalTips) > 0 && <div className="flex justify-between text-green-700" data-rg-tips><span>🎁 Total tip</span><b>+ {formatRupiah(safeMoney(rekap.totalTips))}</b></div>}
                                     {apr > 0 && <div className="flex justify-between text-amber-700"><span>⭐ Apresiasi</span><b>+ {formatRupiah(apr)}</b></div>}
                                     {pot > 0 && <div className="flex justify-between text-red-600"><span>Potongan kasbon</span><b>- {formatRupiah(pot)}</b></div>}
@@ -36342,7 +36403,15 @@ ${getRekapShareLink(rekap)}
                                         <div className="flex justify-between font-black"><span>{info.perHariIni ? 'Sisa kasbon per hari ini' : 'Sisa kasbon setelah rekap ini'}</span><span className={info.sesudah > 0 ? 'text-red-600' : 'text-green-700'}>{info.sesudah > 0 ? formatRupiah(info.sesudah) : 'Lunas'}</span></div>
                                     </div>
                                 )}
-                                <div>
+                                {drvKerjaLain(rekap).length > 0 && (
+                                    <div data-rg-kerja-daftar>
+                                        <div className="font-semibold text-sm text-gray-700 mb-2">Pekerjaan di luar SIJEK:</div>
+                                        <div className="border border-indigo-100 rounded-xl divide-y divide-indigo-50 text-xs">{drvKerjaLain(rekap).map((x, i) => (
+                                            <div key={x.id || i} className="flex justify-between gap-3 px-3 py-2"><span className="min-w-0"><span className="text-gray-500">{x.tanggal}</span> · <span className="font-medium text-gray-800 break-words">{x.uraian}</span></span><b className="text-indigo-700 whitespace-nowrap">{formatRupiah(safeMoney(x.nominal))}</b></div>
+                                        ))}</div>
+                                    </div>
+                                )}
+                                {trips.length > 0 && <div>
                                     <div className="font-semibold text-sm text-gray-700 mb-2">Detail Trip:</div>
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-xs">
@@ -36360,7 +36429,7 @@ ${getRekapShareLink(rekap)}
                                             </tbody>
                                         </table>
                                     </div>
-                                </div>
+                                </div>}
                                 <div data-rg-pdf-wadah><TombolPdfSlip buatHtml={buatHtmlNotaDrv} namaFile={namaFileCetak('Rekap Gaji Driver', rekap.driverName || driver?.name || 'Driver', per ? labelRentangStruk(per.dari, per.sampai) : fmtTglStruk(rekap.tanggalRekap))} kunci={`${rekap.id}|${rekap._syncUpdatedAt || ''}|${trips.length}|${kasbon.length}`} /></div>
                             </div>
                         </div>
