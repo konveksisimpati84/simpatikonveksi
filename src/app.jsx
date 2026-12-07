@@ -5851,6 +5851,7 @@ ${totalHtml}
                 </div>
             );
         };
+        const indeksHargaBelanjaCache = new WeakMap(); // purchaseNotes → { mb, val } (indeks harga terakhir Daftar Belanja)
         const DaftarBelanjaPanel = ({ orders, purchaseNotes, masterBahan = [], setMasterBahan = null, templates, showToast }) => {
             const { marks, setField, setMany, manual } = useBelanjaMarks();
             // Pin bersama semua perangkat (seperti Dashboard): 'b-<hash bahan>' (Per bahan) / 'o-<order>' (judul Per order)
@@ -5978,6 +5979,9 @@ ${totalHtml}
             // ===== Harga perkiraan (dari item Nota Pembelian, sama seperti tab "Harga Bahan") =====
             // Per bahan baku (nama + kode, ikut "Samakan nama bahan") + satuan; terbaru di depan. Nota tidak diubah.
             const indeksHarga = useMemo(() => {
+                // Disimpan per isi nota + Database Bahan: buka-tutup tab tidak menghitung ulang
+                const simpan = indeksHargaBelanjaCache.get(safeArray(purchaseNotes));
+                if (simpan && simpan.mb === masterBahan) return simpan.val;
                 const peta = petaAliasDari(masterBahan);
                 const per = new Map(), perNama = new Map();
                 safeArray(purchaseNotes).filter(isVisibleRecord).forEach(n => {
@@ -5999,7 +6003,9 @@ ${totalHtml}
                 });
                 const urutkan = (a, b) => b.tanggal.localeCompare(a.tanggal) || String(b.urut).localeCompare(String(a.urut));
                 per.forEach(a => a.sort(urutkan)); perNama.forEach(a => a.sort(urutkan));
-                return { per, perNama };
+                const val = { per, perNama };
+                if (Array.isArray(purchaseNotes)) indeksHargaBelanjaCache.set(purchaseNotes, { mb: masterBahan, val });
+                return val;
             }, [purchaseNotes, masterBahan]);
             // diVendor: harga terakhir di vendor yang dipilih · terbaru: harga terakhir vendor mana pun · lainSatuan: hanya ada dengan satuan lain
             const saranHarga = (name, code, unit, vendor) => {
