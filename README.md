@@ -580,6 +580,26 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - `specLabaRugi`, `specNeraca`, `specArusKas`, `specPerubahanModal`, `specNeracaSaldo`, `specBukuBesar`, `specJurnal`, `specAset`, `specPaketAkuntan` (di `LaporanKeuanganView`);
   - satu spec dipakai untuk Excel dan cetak.
 
+## Daftar Belanja: harga perkiraan & estimasi biaya
+
+- **Saran harga terakhir** di kolom *Harga / satuan* dibaca dari item **Nota Pembelian** (sama seperti tab Harga Bahan; ikut "Samakan nama bahan").
+  - Kuncinya: nama + kode baku + satuan.
+  - Vendor dipilih → harga terakhir **di vendor itu** (💡 + **Pakai**).
+  - Belum pernah beli di vendor itu → keterangan kuning berisi harga & vendor lain.
+  - Vendor kosong → harga terakhir vendor mana pun.
+  - Satuan beda (mis. yard vs meter) → hanya info, tidak disarankan.
+- Harga dipakai setelah klik **Pakai**, **⚡ Pakai semua harga terakhir** (baris yang vendornya punya riwayat), atau diketik sendiri. Bisa diubah / dihapus (✕).
+  - Baris gabungan dengan satu harga + baris belum berharga → tombol "samakan". "Harga beragam" hanya bila ada 2 harga berbeda.
+- **Subtotal** = sisa yang perlu dibeli × harga.
+  - Kotak **Estimasi biaya yang tampil** (ikut filter) dan "estimasi" di bar centang.
+  - Bahan yang sudah dibeli tidak dihitung.
+- Disimpan sebagai baris `belanja:h:<order>:<kunci>` berisi `{ harga }` dengan `o = 'harga:<order>'`, supaya link customer (yang mencari `o` = nomor order) tidak pernah mengunduh harga.
+- **Cetak:**
+  - **Checklist** selalu memuat harga, subtotal, total per vendor & **ESTIMASI TOTAL**.
+  - **Surat Pesanan** & **Pesan WA** memuat harga + TOTAL PERKIRAAN hanya bila dicentang "Cantumkan harga perkiraan" (bawaan mati).
+- **Bahan manual:** kolom harga opsional + centang **"Simpan juga ke Database Bahan"** (muncul & aktif bila nama belum ada di Database Bahan) → `masterBahan` dengan catatan "Ditambah dari Daftar Belanja".
+- Hanya perkiraan: nota, order, dan laporan keuangan tidak berubah.
+
 ## SIJEK: catatan di titik Dari & pekerjaan di luar SIJEK
 
 - **Catatan di titik Dari** (form Ketik lokasi): baris **Dari** punya "+ catatan" seperti baris Ke.
@@ -712,6 +732,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Daftar Belanja: saran harga terakhir per vendor (klik Pakai), subtotal & estimasi biaya, harga di Checklist (selalu) / Surat Pesanan & WA (bila dicentang), bahan manual bisa disimpan ke Database Bahan
 - ✅ Rekap Gaji SIJEK: potong kasbon dari seluruh gaji (termasuk tip & apresiasi), mulai dari 0, tombol Semua/Separuh/Tidak dipotong, batas & sisa kasbon terlihat jelas
 - ✅ SIJEK: catatan di titik Dari (tampil di HP driver sampai barang diambil) + 🧰 pekerjaan di luar SIJEK di Rekap Gaji, termasuk rekap gaji manual untuk driver tanpa trip
 - ✅ Share Link Laporan Marketing untuk semua akun menu Invoice (ganti/cabut tetap Admin, tanpa komisi); Edit Biaya lewat pop-up, posisi daftar tetap + tanda "✓ diperbarui"

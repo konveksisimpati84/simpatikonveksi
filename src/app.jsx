@@ -4866,6 +4866,10 @@
         // Jumlah sudah dibeli: angka > 0, selain itu dianggap kosong (belum dibeli). Catatan: teks pendek.
         const belanjaQtyValid = (v) => (typeof v === 'number' && isFinite(v) && v > 0) ? Math.round(v * 100) / 100 : null;
         const belanjaCatatanValid = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 200);
+        // 'h' = harga perkiraan per satuan yang dipakai di Daftar Belanja (rupiah bulat > 0, selain itu kosong).
+        // Disimpan dengan o = 'harga:<order>' agar TIDAK ikut terunduh link customer (yang mencari baris per nomor order).
+        const belanjaHargaValid = (v) => { const n = Number(v); return isFinite(n) && n > 0 ? Math.min(Math.round(n), 1e12) : null; };
+        const BELANJA_HARGA_O = 'harga:';
         // 'p' = tanda sudah dicetak: { jenis: 'A' Surat Pesanan | 'B' Checklist, by, qty: kebutuhan saat dicetak, vendor }
         // 'm' = bahan MANUAL (tambahan di luar isian order): { m: { name, code, color, qty, unit, untuk, by }, hapus }
         const belanjaManualBersih = (v) => ({ name: normBahanText(v && v.name).slice(0, 120), code: normBahanText(v && v.code).slice(0, 60), color: normBahanText(v && v.color).slice(0, 60), qty: belanjaQtyValid(v && v.qty), unit: normBahanUnit(v && v.unit), untuk: normBahanText(v && v.untuk).slice(0, 60), by: normBahanText(v && v.by).slice(0, 60) });
@@ -4874,6 +4878,7 @@
             : field === 'p' ? { cetak: true, jenis: value && value.jenis === 'B' ? 'B' : 'A', by: normBahanText(value && value.by), qty: value && typeof value.qty === 'number' && isFinite(value.qty) ? Math.round(value.qty * 100) / 100 : null, vendor: normBahanText(value && value.vendor) }
             : field === 'd' ? { dibeli: value === true }
             : field === 'q' ? { qty: belanjaQtyValid(value) }
+            : field === 'h' ? { harga: belanjaHargaValid(value) }
             : { catatan: belanjaCatatanValid(value) };
         const applyBelanjaOps = (rows, ops) => {
             const out = { ...rows };
@@ -4984,12 +4989,14 @@
                 const d = rows[id];
                 if (!d || typeof d !== 'object' || !d.o || typeof d.k !== 'string') return;
                 const field = id.slice(BELANJA_PREFIX.length, BELANJA_PREFIX.length + 2);
-                const mk = `${d.o}\u0001${d.k}`;
-                const cur = m.get(mk) || { vendor: '', dibeli: false, qtySet: false, qty: null, catatan: '', cetak: null };
+                const o = field === 'h:' && String(d.o).startsWith(BELANJA_HARGA_O) ? String(d.o).slice(BELANJA_HARGA_O.length) : d.o;
+                const mk = `${o}\u0001${d.k}`;
+                const cur = m.get(mk) || { vendor: '', dibeli: false, qtySet: false, qty: null, catatan: '', cetak: null, harga: null };
                 if (field === 'v:') cur.vendor = normBahanText(d.vendor);
                 else if (field === 'd:') cur.dibeli = d.dibeli === true;
                 else if (field === 'q:') { cur.qtySet = true; cur.qty = belanjaQtyValid(d.qty); }
                 else if (field === 'c:') cur.catatan = belanjaCatatanValid(d.catatan);
+                else if (field === 'h:') cur.harga = belanjaHargaValid(d.harga);
                 else if (field === 'p:') cur.cetak = d.cetak === true ? { at: String(d.at || ''), jenis: d.jenis === 'B' ? 'B' : 'A', by: normBahanText(d.by), qty: typeof d.qty === 'number' && isFinite(d.qty) ? d.qty : null, vendor: normBahanText(d.vendor) } : null;
                 m.set(mk, cur);
             });
@@ -5031,7 +5038,7 @@
                 const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
                 const newOps = safeArray(entries).filter(e => e && e.line && e.line.orderId).map((e, i) => ({
                     id: belanjaRowId(e.field, e.line.orderId, e.line.key),
-                    data: { ...belanjaRowData(e.field, e.value), at, o: String(e.line.orderId), k: e.line.key },
+                    data: { ...belanjaRowData(e.field, e.value), at, o: (e.field === 'h' ? BELANJA_HARGA_O : '') + String(e.line.orderId), k: e.line.key },
                     k: `${stamp}-${i}`,
                 }));
                 if (!newOps.length) return;
@@ -5078,6 +5085,7 @@
                     const m = marks.get(`${l.orderId}\u0001${l.key}`) || {};
                     l.vendor = m.vendor || '';
                     l.catatan = m.catatan || '';
+                    l.harga = m.harga || null;
                     // Jumlah dicatat (total) dipakai bila ada; tanda "dibeli" lama = sudah dibeli penuh
                     l.bought = m.qtySet ? (m.qty || 0) : (m.dibeli && l.need != null ? l.need : 0);
                     let st;
@@ -5266,13 +5274,27 @@
                             colors: [...it.colors.values()].sort((a, b) => a.color.localeCompare(b.color)).map(c => {
                                 const qty = jumlah(c.lines.map(belanjaSisa));
                                 const need = jumlah(c.lines.map(l => l.need));
-                                return { ...c, qty, need, sebagian: qty != null && need != null && qty < need - 1e-9 };
+                                // Harga perkiraan (Daftar Belanja): harga per satuan bila semua baris sama; subtotal = Σ sisa × harga
+                                const hs = [...new Set(c.lines.map(l => l.harga || 0).filter(h => h > 0))];
+                                const harga = hs.length === 1 ? hs[0] : null;
+                                const berharga = c.lines.filter(l => l.harga > 0 && belanjaSisa(l) != null);
+                                const subtotal = berharga.length ? Math.round(berharga.reduce((t, l) => t + belanjaSisa(l) * l.harga, 0)) : null;
+                                const hargaLengkap = berharga.length === c.lines.length;
+                                return { ...c, qty, need, sebagian: qty != null && need != null && qty < need - 1e-9, harga, hargaBeragam: hs.length > 1, subtotal, hargaLengkap };
                             }),
                         }));
                     return { vendor, items: list, rows: list.reduce((s, it) => s + it.colors.length, 0) };
                 });
         };
         const belanjaQtyText = (q, unit) => q == null ? '' : `${fmtBelanjaQty(q)}${unit ? ' ' + unit : ''}`;
+        // Total perkiraan sekelompok bahan (hasil susunBelanjaVendor): jumlah subtotal + berapa baris tanpa harga
+        const belanjaTotalHarga = (items) => {
+            let total = 0, ada = 0, tanpa = 0;
+            safeArray(items).forEach(it => safeArray(it.colors).forEach(c => { if (c.subtotal != null) { total += c.subtotal; ada++; } if (!c.hargaLengkap) tanpa++; }));
+            return { total, ada, tanpa };
+        };
+        const rpBelanja = (n) => `Rp ${Math.round(n || 0).toLocaleString('id-ID')}`;
+        const angkaBelanja = (n) => Math.round(n || 0).toLocaleString('id-ID');
         // Tanggal "dibutuhkan paling lambat" bawaan: deadline order terdekat yang belum lewat dari bahan yang dipilih.
         // Bila semua deadline sudah lewat (order terlambat) → hari ini; bila tidak ada deadline → kosong.
         const belanjaTglBawaan = (pilihan) => {
@@ -5341,7 +5363,7 @@ thead{display:table-header-group}
         const BELANJA_FIT_SCRIPT = `function muatA4(){var H=277*96/25.4*0.975,W=210*96/25.4;var ps=document.querySelectorAll('.page');for(var i=0;i<ps.length;i++){var p=ps[i];p.style.minHeight='0';var s=1,h=p.scrollHeight;for(var k=0;k<4&&h*s>H&&s>0.7;k++){s=Math.max(0.7,H/h);p.style.width=(W/s)+'px';h=p.scrollHeight;}if(s<1){p.style.zoom=s;p.setAttribute('data-skala',Math.round(s*100));}p.style.minHeight='';if(s<1)p.style.minHeight='0';}}`;
 
         // A. Surat Pesanan: satu halaman per vendor, tanpa nama klien / nomor order
-        const printSuratPesanan = (pilihan, { templates, showToast, butuh, w = null }) => {
+        const printSuratPesanan = (pilihan, { templates, showToast, butuh, w = null, harga: pakaiHarga = false }) => {
             const groups = susunBelanjaVendor(pilihan);
             if (!groups.length) { showToast('Tidak ada bahan untuk dicetak.', 'error'); return; }
             const safe = escapeHtmlText;
@@ -5359,25 +5381,32 @@ thead{display:table-header-group}
             const dasarNo = `SP-${String(now.getFullYear()).slice(2)}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
             const tglCetak = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
             const tglButuh = belanjaTglTeks(butuh, 'long');
+            // Harga hanya dicantumkan bila dipilih & ada bahan berharga (harga = perkiraan dari pembelian terakhir)
+            const hargaOn = !!pakaiHarga && groups.some(g => belanjaTotalHarga(g.items).ada > 0);
             const pages = groups.map((g, gi) => {
                 // Setiap warna satu baris bernomor sendiri
                 let no = 0;
                 const baris = g.items.flatMap(it => it.colors.map(c => {
                     no++;
                     const q = belanjaQtyText(c.qty, it.unit);
-                    return `<tr class="first"><td class="c">${no}</td><td><b>${safe(it.name || '-')}</b></td><td>${safe(it.code || '-')}</td><td>${safe(c.color || '-')}</td><td class="q">${q ? safe(q) : '<span class="blank">__________</span>'}</td><td class="ket">${q ? (c.lines.some(l => l.tambahan) ? 'tambahan' : '') : 'jumlah menyusul'}</td></tr>`;
+                    const hargaTd = !hargaOn ? '' : `<td class="h">${c.harga ? angkaBelanja(c.harga) : c.hargaBeragam ? 'beragam' : '-'}</td><td class="h">${c.subtotal != null ? angkaBelanja(c.subtotal) : '-'}</td>`;
+                    return `<tr class="first"><td class="c">${no}</td><td><b>${safe(it.name || '-')}</b></td><td>${safe(it.code || '-')}</td><td>${safe(c.color || '-')}</td><td class="q">${q ? safe(q) : '<span class="blank">__________</span>'}</td>${hargaTd}<td class="ket">${q ? (c.lines.some(l => l.tambahan) ? 'tambahan' : '') : 'jumlah menyusul'}</td></tr>`;
                 }));
+                const tot = belanjaTotalHarga(g.items);
                 // 2 baris terakhir ikut bersama catatan & tanda tangan, agar tanda tangan tidak terlempar sendirian ke halaman berikutnya
                 const ekor = baris.length > 3 ? baris.slice(-2) : [];
                 const trs = (ekor.length ? baris.slice(0, -2) : baris).join('');
-                const kolom = '<colgroup><col style="width:9mm"/><col/><col style="width:26mm"/><col style="width:30mm"/><col style="width:30mm"/><col style="width:30mm"/></colgroup>';
+                const kolom = hargaOn
+                    ? '<colgroup><col style="width:8mm"/><col/><col style="width:20mm"/><col style="width:22mm"/><col style="width:22mm"/><col style="width:22mm"/><col style="width:25mm"/><col style="width:18mm"/></colgroup>'
+                    : '<colgroup><col style="width:9mm"/><col/><col style="width:26mm"/><col style="width:30mm"/><col style="width:30mm"/><col style="width:30mm"/></colgroup>';
                 return `<div class="page">
 <div class="hd"><div>${kop.html}</div><div class="meta">No: <b>${dasarNo}-${pad(gi + 1)}</b><br/>Tanggal: ${tglCetak}</div></div>
 <div class="ttl">SURAT PESANAN BAHAN</div>
 <div class="to"><div class="box"><div class="lbl">KEPADA YTH.</div><div class="v">${g.vendor ? safe(g.vendor) : '<span class="kosong">......................................</span>'}</div></div>${tglButuh ? `<div class="butuh">Dibutuhkan paling lambat:<br/><b>${tglButuh}</b></div>` : ''}</div>
-<table${ekor.length ? ' class="atas"' : ''}>${kolom}<thead><tr><th>No</th><th>Nama Bahan</th><th>Kode</th><th>Warna</th><th style="text-align:right">Jumlah</th><th>Keterangan</th></tr></thead><tbody>${trs}</tbody></table>
+<table${ekor.length ? ' class="atas"' : ''}>${kolom}<thead><tr><th>No</th><th>Nama Bahan</th><th>Kode</th><th>Warna</th><th style="text-align:right">Jumlah</th>${hargaOn ? '<th style="text-align:right">Harga</th><th style="text-align:right">Subtotal</th>' : ''}<th>Keterangan</th></tr></thead><tbody>${trs}</tbody></table>
 <div class="akhir">${ekor.length ? `<table class="ekor">${kolom}<tbody>${ekor.join('')}</tbody></table>` : ''}
-<div class="note">Mohon konfirmasi <b>ketersediaan &amp; harga</b> sebelum barang dikirim. Jika warna/kode tidak tersedia, mohon hubungi kami terlebih dahulu.</div>
+${hargaOn && tot.ada ? `<div class="tot" data-sp-total><span>TOTAL PERKIRAAN${tot.tanpa ? ` <small>(${tot.tanpa} bahan belum ada harga)</small>` : ''}</span><b>${rpBelanja(tot.total)}</b></div>` : ''}
+<div class="note">Mohon konfirmasi <b>ketersediaan &amp; harga</b> sebelum barang dikirim.${hargaOn ? ' Harga di atas adalah <b>perkiraan</b> dari pembelian terakhir.' : ''} Jika warna/kode tidak tersedia, mohon hubungi kami terlebih dahulu.</div>
 ${sigHtml(g.vendor)}</div>
 </div>`;
             }).join('');
@@ -5398,6 +5427,8 @@ tr.first td{border-top:1px solid #c7cbd1}tr.first:first-child td{border-top:none
 tr.cont td{padding-top:.8mm}
 td.c{text-align:center}td.q{text-align:right;font-weight:900;font-size:15px;white-space:nowrap}
 td.ket{font-size:11px;color:#444}.blank{color:#999;font-weight:400}
+td.h{text-align:right;white-space:nowrap;font-size:12.5px}
+.tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:3mm;border:1.5px solid #111;border-radius:6px;padding:2mm 3mm;font-size:13px;font-weight:900}.tot b{font-size:16px}.tot small{font-weight:400;color:#555;font-size:10.5px}
 tr{page-break-inside:avoid}
 .note{margin-top:5mm;font-size:12px;border-left:4px solid #111;padding:2mm 3mm;background:#f3f4f6;line-height:1.6}
 .sig{display:flex;justify-content:space-between;margin-top:10mm;font-size:12.5px;text-align:center}
@@ -5429,11 +5460,20 @@ tr{page-break-inside:avoid}
                         const jml = l.need == null ? '' : (s != null && s < l.need - 1e-9 ? ` (sisa ${fmtBelanjaQty(s)} dari ${fmtBelanjaQty(l.need)})` : ` (${fmtBelanjaQty(l.need)})`);
                         return `${safe(belanjaUntukLabel(l))} ${safe(l.order.client || '')}${jml}${l.tambahan ? ' (tambahan)' : ''}`;
                     }).join(' · ');
-                    const isian = g.vendor ? 'Dibeli: __________ &nbsp; Harga: ______________' : 'Toko: ____________ &nbsp; Dibeli: ________ &nbsp; Harga: __________';
+                    // Harga perkiraan dari Daftar Belanja (bila diisi); tanpa harga → kolom isian tulis tangan seperti biasa
+                    const hargaTeks = c.subtotal != null
+                        ? `Harga: <b data-ck-harga>${c.harga ? rpBelanja(c.harga) + (it.unit ? '/' + safe(it.unit) : '') : 'beragam'}</b> &nbsp; Subtotal: <b data-ck-subtotal>${rpBelanja(c.subtotal)}</b>${c.hargaLengkap ? '' : ' <i>(sebagian)</i>'}`
+                        : null;
+                    const isian = hargaTeks
+                        ? `${g.vendor ? '' : 'Toko: ____________ &nbsp; '}Dibeli: __________ &nbsp; ${hargaTeks}`
+                        : (g.vendor ? 'Dibeli: __________ &nbsp; Harga: ______________' : 'Toko: ____________ &nbsp; Dibeli: ________ &nbsp; Harga: __________');
                     return `<div class="it"><div class="ck"></div><div class="mid"><div class="nm">${safe(it.name || '-')}${ket ? ` <small>${ket}</small>` : ''}</div><div class="for">${untuk}</div><div class="fill">${isian}</div></div><div class="qty">${q ? safe(q) : '______'}${c.sebagian ? '<small>sisa</small>' : ''}${q ? '' : '<small>jumlah belum diisi</small>'}</div></div>`;
                 }).join('')).join('');
-                return `<div class="vend"><div class="vh"><span>${g.vendor ? safe(g.vendor.toUpperCase()) : 'VENDOR BELUM DITENTUKAN'}</span><span>${g.rows} bahan</span></div>${rows}</div>`;
+                const tot = belanjaTotalHarga(g.items);
+                return `<div class="vend"><div class="vh"><span>${g.vendor ? safe(g.vendor.toUpperCase()) : 'VENDOR BELUM DITENTUKAN'}</span><span>${g.rows} bahan${tot.ada ? ` · ${rpBelanja(tot.total)}` : ''}</span></div>${rows}</div>`;
             }).join('');
+            const totSemua = groups.reduce((a, g) => { const t = belanjaTotalHarga(g.items); return { total: a.total + t.total, ada: a.ada + t.ada, tanpa: a.tanpa + t.tanpa }; }, { total: 0, ada: 0, tanpa: 0 });
+            const totalHtml = totSemua.ada ? `<div class="gt" data-ck-total><span>ESTIMASI TOTAL${totSemua.tanpa ? ` <small>· ${totSemua.tanpa} bahan belum ada harga (tidak ikut)</small>` : ''}</span><b>${rpBelanja(totSemua.total)}</b></div><div class="gk">Harga = perkiraan dari pembelian terakhir (Daftar Belanja). Biaya sebenarnya mengikuti nota pembelian.</div>` : '';
             const html = `<!DOCTYPE html><html><head><title>Checklist Belanja Bahan - ${safe(kop.nama)}</title><style>${BELANJA_PRINT_CSS}
 .ttl{font-size:16px;font-weight:900;letter-spacing:2px;margin-bottom:4mm}
 .vend{border:2px solid #111;border-radius:8px;margin-bottom:5mm;overflow:hidden}
@@ -5444,16 +5484,19 @@ tr{page-break-inside:avoid}
 .mid{flex:1;min-width:0}.nm{font-size:16px;font-weight:900}.nm small{font-size:12px;font-weight:700;color:#444;margin-left:1.5mm}
 .for{font-size:11px;color:#555;margin-top:1mm}.fill{font-size:11.5px;color:#333;margin-top:2mm}
 .qty{font-size:21px;font-weight:900;white-space:nowrap;text-align:right}.qty small{display:block;font-size:10px;font-weight:700;color:#555}
+.gt{display:flex;justify-content:space-between;align-items:baseline;border:2px solid #111;border-radius:8px;padding:2.5mm 3.5mm;font-weight:900;font-size:14px;page-break-inside:avoid}.gt b{font-size:18px}.gt small{font-weight:400;color:#555;font-size:10.5px}
+.gk{font-size:10px;color:#555;margin-top:1.5mm}
 </style></head><body><div class="page">
 <div class="hd"><div>${kop.html}</div><div class="meta">${tglCetak}, ${jamCetak}<br/>Purchasing: ________________</div></div>
 <div class="ttl">CHECKLIST BELANJA BAHAN</div>
 ${blocks}
+${totalHtml}
 </div><script>${BELANJA_FIT_SCRIPT}window.addEventListener('load',function(){try{muatA4();}catch(e){}setTimeout(function(){window.print();},300);});<\/script></body></html>`;
             bukaJendelaCetak(html, showToast, w);
         };
 
         // C. Teks pesanan untuk ditempel ke chat WhatsApp vendor (*tebal* sesuai format WhatsApp)
-        const buatPesanWA = (g, { namaPerusahaan, butuh, showKode, showOrder, salam }) => {
+        const buatPesanWA = (g, { namaPerusahaan, butuh, showKode, showOrder, salam, harga: pakaiHarga = false }) => {
             const out = [];
             out.push(g.vendor ? `${salam ? "Assalamu'alaikum" : 'Halo'} ${g.vendor},` : `${salam ? "Assalamu'alaikum" : 'Halo'},`);
             out.push(`kami dari *${namaPerusahaan}* mau pesan:`, '');
@@ -5465,14 +5508,17 @@ ${blocks}
                 const kode = showKode && it.code ? ` (${it.code})` : '';
                 it.colors.forEach(c => {
                     no++;
-                    out.push(`${no}. *${it.name}*${kode}${c.color ? ' ' + c.color : ''}: ${q(c, it.unit)}`);
+                    const hargaWa = pakaiHarga && c.subtotal != null ? ` × ${c.harga ? rpBelanja(c.harga) : 'harga beragam'} = ${rpBelanja(c.subtotal)}` : '';
+                    out.push(`${no}. *${it.name}*${kode}${c.color ? ' ' + c.color : ''}: ${q(c, it.unit)}${hargaWa}`);
                     if (showOrder) out.push(`   _untuk ${untuk(c)}_`);
                 });
             });
             out.push('');
+            const tot = belanjaTotalHarga(g.items);
+            if (pakaiHarga && tot.ada) out.push(`Total perkiraan: *${rpBelanja(tot.total)}*${tot.tanpa ? ` (${tot.tanpa} bahan belum ada harga)` : ''}`, '');
             const tgl = belanjaTglTeks(butuh, 'short');
             if (tgl) out.push(`Dibutuhkan paling lambat *${tgl}*.`);
-            out.push('Mohon info ketersediaan & harganya.', 'Terima kasih 🙏');
+            out.push(pakaiHarga && tot.ada ? 'Harga di atas perkiraan dari pembelian terakhir, mohon info ketersediaan & harga terbarunya.' : 'Mohon info ketersediaan & harganya.', 'Terima kasih 🙏');
             return out.join('\n');
         };
 
@@ -5509,6 +5555,9 @@ ${blocks}
             const [showKode, setShowKode] = useState(true);
             const [showOrder, setShowOrder] = useState(false);
             const [salam, setSalam] = useState(true);
+            // Harga perkiraan di Surat Pesanan / pesan WA ke vendor: hanya bila dicentang (Checklist internal selalu memuat harga)
+            const [hargaVendor, setHargaVendor] = useState(false);
+            const adaHarga = safeArray(pilihan).some(l => l.harga > 0 && !l.done);
             // Nama vendor untuk bahan yang vendornya belum diisi (hanya dipakai untuk bahan-bahan itu)
             const [vendorBaru, setVendorBaru] = useState('');
             const [simpanVendor, setSimpanVendor] = useState(true);
@@ -5528,7 +5577,7 @@ ${blocks}
             const gWA = pesanMemuatTanpa ? (groupsGabung.find(x => x.vendor === namaBaru) || { ...g, vendor: namaBaru }) : g;
             const digabungDengan = g && !g.vendor && namaBaru ? groups.find(x => x.vendor === namaBaru) : null;
             const namaPerusahaan = templates?.companyName || 'Simpati Konveksi';
-            const teks = gWA ? buatPesanWA(gWA, { namaPerusahaan, butuh, showKode, showOrder, salam }) : '';
+            const teks = gWA ? buatPesanWA(gWA, { namaPerusahaan, butuh, showKode, showOrder, salam, harga: hargaVendor && adaHarga }) : '';
             const totalRows = groups.reduce((s, x) => s + x.rows, 0);
             const adaTanpaVendor = !!grupTanpa;
             const satuanBeda = useMemo(() => cariSatuanBeda(pilihan.some(l => !l.done) ? pilihan.filter(l => !l.done) : pilihan), [pilihan]);
@@ -5553,7 +5602,7 @@ ${blocks}
                     showToast(ok ? 'Pesan disalin. Tempel di chat WhatsApp vendor.' + ekor : 'Tidak bisa menyalin otomatis. Tekan lama teks lalu pilih Salin.' + ekor, ok ? 'success' : 'error');
                 }
             };
-            isiCetakRef.current = { pilihan, pilihanA, butuh };
+            isiCetakRef.current = { pilihan, pilihanA, butuh, harga: hargaVendor && adaHarga };
             // Bahan yang ikut tercetak diberi tanda "Dicetak" (jumlah & vendor saat dicetak dicatat untuk mendeteksi perubahan)
             const tandaiTercetak = (list, jenis) => {
                 if (!onTandaiCetak) return;
@@ -5572,7 +5621,7 @@ ${blocks}
                 if (w.closed) return;
                 const p = isiCetakRef.current;
                 if (!safeArray(p.pilihan).length) { try { w.close(); } catch (e) {} showToast('Tidak ada bahan baru untuk dicetak.', 'error'); return; }
-                if (mode === 'A') { printSuratPesanan(p.pilihanA, { templates, showToast, butuh: p.butuh, w }); tandaiTercetak(p.pilihanA, 'A'); }
+                if (mode === 'A') { printSuratPesanan(p.pilihanA, { templates, showToast, butuh: p.butuh, w, harga: p.harga }); tandaiTercetak(p.pilihanA, 'A'); }
                 else { printChecklistBelanja(p.pilihan, { templates, showToast, w }); tandaiTercetak(p.pilihan, 'B'); }
             };
             const kotakVendorBaru = (judul, catatan) => (
@@ -5646,6 +5695,12 @@ ${blocks}
                                     {butuh && <button type="button" onClick={() => setButuh('')} className="text-xs text-gray-500 underline">kosongkan</button>}
                                 </div>
                             )}
+                            {mode !== 'B' && adaHarga && (
+                                <label className="flex items-start gap-2 text-sm text-gray-700 bg-teal-50 border border-teal-200 rounded-lg px-3 py-2" data-cetak-harga-wrap>
+                                    <input type="checkbox" data-cetak-harga checked={hargaVendor} onChange={e => setHargaVendor(e.target.checked)} className="mt-0.5 accent-teal-600" />
+                                    <span><b>Cantumkan harga perkiraan</b> <span className="text-xs text-gray-500">(dari harga yang dipakai di Daftar Belanja + total; harga vendor bisa sudah berubah)</span></span>
+                                </label>
+                            )}
                             {mode === 'A' && adaTanpaVendor && kotakVendorBaru(`${grupTanpa.rows} bahan belum punya vendor. "Kepada Yth." untuk halaman itu:`, 'Dikosongkan → "Kepada Yth." dicetak kosong untuk ditulis tangan.')}
                             {mode === 'A' && (
                                 <div className="text-xs text-gray-600 bg-gray-50 rounded-lg p-3 leading-relaxed">
@@ -5654,7 +5709,7 @@ ${blocks}
                             )}
                             {mode === 'B' && (
                                 <div className="text-xs text-gray-600 bg-gray-50 rounded-lg p-3 leading-relaxed">
-                                    Semua vendor dalam satu lembar, dengan kotak centang, jumlah besar, nomor order (kecil) dan isian Dibeli / Harga. <b>Untuk internal</b>: memuat nama klien.
+                                    Semua vendor dalam satu lembar, dengan kotak centang, jumlah besar, nomor order (kecil) dan isian Dibeli / Harga. <b>Untuk internal</b>: memuat nama klien.{adaHarga ? ' Harga yang dipakai di Daftar Belanja ikut tercetak beserta estimasi total.' : ''}
                                 </div>
                             )}
                             {mode === 'C' && g && (
@@ -5796,7 +5851,7 @@ ${blocks}
                 </div>
             );
         };
-        const DaftarBelanjaPanel = ({ orders, purchaseNotes, masterBahan = [], templates, showToast }) => {
+        const DaftarBelanjaPanel = ({ orders, purchaseNotes, masterBahan = [], setMasterBahan = null, templates, showToast }) => {
             const { marks, setField, setMany, manual } = useBelanjaMarks();
             // Pin bersama semua perangkat (seperti Dashboard): 'b-<hash bahan>' (Per bahan) / 'o-<order>' (judul Per order)
             const belanjaPins = useSharedPins('belanja');
@@ -5920,6 +5975,114 @@ ${blocks}
                 showToast(`Vendor "${v}" diisi untuk ${checkedLines.length} bahan.`, 'success');
                 setBulkVendor('');
             };
+            // ===== Harga perkiraan (dari item Nota Pembelian, sama seperti tab "Harga Bahan") =====
+            // Per bahan baku (nama + kode, ikut "Samakan nama bahan") + satuan; terbaru di depan. Nota tidak diubah.
+            const indeksHarga = useMemo(() => {
+                const peta = petaAliasDari(masterBahan);
+                const per = new Map(), perNama = new Map();
+                safeArray(purchaseNotes).filter(isVisibleRecord).forEach(n => {
+                    const tanggal = String(n.date || '').slice(0, 10);
+                    const vendor = normBahanText(n.vendor);
+                    const urut = waktuDariIdGen(n.id) || '';
+                    safeArray(n.items).forEach(it => {
+                        if (!it || !normBahanText(it.name)) return;
+                        const harga = safeMoney(it.price);
+                        if (!(harga > 0)) return;
+                        const b = bahanBaku(peta, it);
+                        const kb = normBahanKey(b.name, b.code);
+                        const unit = normBahanUnit(it.unit);
+                        const e = { harga: Math.round(harga), vendor, vk: vendor.toLowerCase(), tanggal, urut, unit };
+                        const k = kb + '|' + unit;
+                        if (!per.has(k)) per.set(k, []); per.get(k).push(e);
+                        if (!perNama.has(kb)) perNama.set(kb, []); perNama.get(kb).push(e);
+                    });
+                });
+                const urutkan = (a, b) => b.tanggal.localeCompare(a.tanggal) || String(b.urut).localeCompare(String(a.urut));
+                per.forEach(a => a.sort(urutkan)); perNama.forEach(a => a.sort(urutkan));
+                return { per, perNama };
+            }, [purchaseNotes, masterBahan]);
+            // diVendor: harga terakhir di vendor yang dipilih · terbaru: harga terakhir vendor mana pun · lainSatuan: hanya ada dengan satuan lain
+            const saranHarga = (name, code, unit, vendor) => {
+                const kb = normBahanKey(name, code);
+                const list = indeksHarga.per.get(kb + '|' + normBahanUnit(unit)) || [];
+                const vk = normBahanText(vendor).toLowerCase();
+                return { diVendor: vk ? (list.find(e => e.vk === vk) || null) : null, terbaru: list[0] || null, lainSatuan: list.length ? null : ((indeksHarga.perNama.get(kb) || [])[0] || null), vk };
+            };
+            const saranLine = (l) => saranHarga(l.name, l.code, l.unit, l.vendor);
+            const subtotalLs = (ls) => {
+                const ada = ls.filter(l => l.harga > 0 && belanjaSisa(l) != null);
+                return ada.length ? Math.round(ada.reduce((t, l) => t + belanjaSisa(l) * l.harga, 0)) : null;
+            };
+            // Ringkasan estimasi: bahan belum lengkap yang berharga vs yang belum ada harga / belum ada jumlah
+            const estimasi = (ls) => {
+                const belum = ls.filter(l => !l.done);
+                const ada = belum.filter(l => l.harga > 0 && belanjaSisa(l) != null);
+                // Dihitung per bahan (nama + kode + warna + satuan), sama seperti baris "Per bahan"
+                const kb = (l) => `${l.kunciBaku || l.key}\u0001${l.unit}`;
+                return { total: subtotalLs(ada) || 0, n: new Set(ada.map(kb)).size, tanpa: new Set(belum.filter(l => !ada.includes(l)).map(kb)).size };
+            };
+            const [hargaEdit, setHargaEdit] = useState(null); // { key, ids, teks } kolom harga yang sedang diketik
+            const pasangHarga = (ls, v) => setField(toRef(ls), 'h', v);
+            const tglHarga = (t) => { if (!t) return ''; const d = new Date(t + 'T00:00:00'); return isNaN(d.getTime()) ? t : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: '2-digit' }); };
+            const hargaCell = (ls, info) => {
+                const key = ls.map(l => l.id).join('|');
+                const sar = saranHarga(info.name, info.code, info.unit, info.vendor || '');
+                // Harga yang dipakai: satu harga → tampil walau ada baris lain yang belum berharga; 2 harga berbeda → "beragam"
+                const hs = [...new Set(ls.map(l => l.harga || 0).filter(h => h > 0))];
+                const cur = hs.length === 0 ? null : hs.length === 1 ? hs[0] : 'beragam';
+                const belumBerharga = ls.filter(l => !(l.harga > 0) && !l.done);
+                const per = info.unit ? `/${info.unit}` : '';
+                const acuan = sar.diVendor || (!sar.vk ? sar.terbaru : null);
+                const tombolPakai = (e) => <button type="button" data-belanja-harga-pakai={e.harga} onClick={() => { pasangHarga(ls, e.harga); showToast(`Harga ${formatRupiah(e.harga)}${per} dipakai untuk ${info.name}.`, 'success'); }} className="ml-1 px-2 py-0.5 rounded-md bg-teal-700 text-white text-[11px] font-black">Pakai</button>;
+                if (hargaEdit && hargaEdit.key === key) {
+                    const nilai = Number(String(hargaEdit.teks).replace(/[^0-9]/g, '')) || 0;
+                    const simpan = () => { pasangHarga(ls, nilai || null); setHargaEdit(null); };
+                    return (
+                        <div className="flex items-center gap-1" data-belanja-harga-form>
+                            <input type="text" inputMode="numeric" autoFocus value={nilai ? nilai.toLocaleString('id-ID') : ''} onChange={e => setHargaEdit(h => ({ ...h, teks: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') simpan(); if (e.key === 'Escape') setHargaEdit(null); }} placeholder={`Rp${per}`} className="w-24 px-2 py-1 border border-teal-400 rounded-md text-sm font-bold text-right" data-belanja-harga-in />
+                            <button type="button" onClick={simpan} className="px-2 py-1 rounded-md bg-teal-700 text-white text-[11px] font-bold" data-belanja-harga-simpan>OK</button>
+                            <button type="button" onClick={() => setHargaEdit(null)} className="px-1.5 py-1 text-[11px] font-bold text-gray-500">Batal</button>
+                        </div>
+                    );
+                }
+                const ubahBtn = (label) => <button type="button" data-belanja-harga-edit onClick={() => setHargaEdit({ key, teks: cur && cur !== 'beragam' ? String(cur) : '' })} className="text-[11px] font-bold text-teal-700">{label}</button>;
+                if (cur) {
+                    return (
+                        <div className="space-y-0.5" data-belanja-harga={cur === 'beragam' ? 'beragam' : cur}>
+                            <div className="flex items-center gap-1 flex-wrap">
+                                <button type="button" onClick={() => setHargaEdit({ key, teks: cur !== 'beragam' ? String(cur) : '' })} title="Ubah harga" className="inline-flex items-center rounded-md border border-teal-400 bg-teal-50 px-2 py-0.5 font-black text-teal-900 whitespace-nowrap" data-belanja-harga-nilai>{cur === 'beragam' ? 'harga beragam' : `${formatRupiah(cur)}${per}`}</button>
+                                <button type="button" onClick={() => pasangHarga(ls, null)} title="Hapus harga" className="px-1 text-gray-400 hover:text-red-600 font-black" data-belanja-harga-hapus>✕</button>
+                            </div>
+                            {cur !== 'beragam' && belumBerharga.length > 0 && <div className="text-[11px] text-amber-700">{belumBerharga.length} baris belum berharga · <button type="button" data-belanja-harga-samakan onClick={() => pasangHarga(belumBerharga, cur)} className="font-bold underline">samakan</button></div>}
+                            {acuan && cur !== 'beragam' && acuan.harga === cur
+                                ? <div className="text-[11px] text-gray-500">terakhir {tglHarga(acuan.tanggal)}{acuan.vendor ? ` · ${acuan.vendor}` : ''}</div>
+                                : acuan ? <div className="text-[11px] text-gray-500" data-belanja-harga-beda>terakhir {formatRupiah(acuan.harga)}{per}{acuan.vendor ? ` di ${acuan.vendor}` : ''}{tombolPakai(acuan)}</div>
+                                : <div className="text-[11px] text-gray-500">diisi manual</div>}
+                        </div>
+                    );
+                }
+                if (sar.diVendor) return (
+                    <div data-belanja-harga-saran="vendor">
+                        <div className="inline-flex items-center rounded-md border border-dashed border-teal-500 px-2 py-0.5 text-xs whitespace-nowrap">💡 <b className="ml-1">{formatRupiah(sar.diVendor.harga)}</b>{per}{tombolPakai(sar.diVendor)}</div>
+                        <div className="text-[11px] text-gray-500 mt-0.5">terakhir {tglHarga(sar.diVendor.tanggal)} · {sar.diVendor.vendor} · {ubahBtn('✎ isi lain')}</div>
+                    </div>
+                );
+                if (sar.terbaru) return (
+                    <div data-belanja-harga-saran={sar.vk ? 'lain' : 'umum'}>
+                        {sar.vk
+                            ? <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">Belum pernah beli di {info.vendor}. Terakhir <b>{formatRupiah(sar.terbaru.harga)}</b>{per}{sar.terbaru.vendor ? ` di ${sar.terbaru.vendor}` : ''} ({tglHarga(sar.terbaru.tanggal)}){tombolPakai(sar.terbaru)}</div>
+                            : <div className="inline-flex items-center rounded-md border border-dashed border-teal-500 px-2 py-0.5 text-xs whitespace-nowrap">💡 <b className="ml-1">{formatRupiah(sar.terbaru.harga)}</b>{per}{tombolPakai(sar.terbaru)}</div>}
+                        <div className="text-[11px] text-gray-500 mt-0.5">{!sar.vk && <>terakhir {tglHarga(sar.terbaru.tanggal)}{sar.terbaru.vendor ? ` · ${sar.terbaru.vendor}` : ''} · </>}{ubahBtn('✎ isi lain')}</div>
+                    </div>
+                );
+                return (
+                    <div data-belanja-harga-saran="tidak" className="text-[11px] text-gray-500">
+                        {sar.lainSatuan ? <div data-belanja-harga-satuan-lain>Harga terakhir per {sar.lainSatuan.unit || 'satuan lain'}: {formatRupiah(sar.lainSatuan.harga)}{sar.lainSatuan.vendor ? ` (${sar.lainSatuan.vendor})` : ''}</div> : <div>Belum ada riwayat harga</div>}
+                        {ubahBtn('✎ isi harga')}
+                    </div>
+                );
+            };
+            const subtotalCell = (ls) => { if (ls.every(l => l.done)) return <span className="text-gray-300">—</span>; const t = subtotalLs(ls); const semua = ls.filter(l => belanjaSisa(l) != null).every(l => l.harga > 0); return t == null ? <span className="text-gray-300">—</span> : <span data-belanja-subtotal={t} className="font-bold text-gray-900 whitespace-nowrap">{formatRupiah(t)}{!semua && <span className="block text-[10px] font-normal text-gray-500">sebagian</span>}</span>; };
             // ===== Bahan manual (tambahan di luar isian order) =====
             const opsiOrderManual = useMemo(() => safeArray(orders).filter(belanjaOrderAktif).slice().sort((a, b) => (orderInputSeq(b) - orderInputSeq(a)) || String(b.id).localeCompare(String(a.id))), [orders]);
             const saranNamaBahan = useMemo(() => {
@@ -5929,11 +6092,24 @@ ${blocks}
                 safeArray(purchaseNotes).filter(isVisibleRecord).forEach(n => safeArray(n.items).forEach(it => add(it && it.name)));
                 return [...s2.values()].sort((a, b) => a.localeCompare(b)).slice(0, 400);
             }, [lines, purchaseNotes]);
+            // Nama bahan yang sudah ada di Database Bahan (nota, isian order, Database Bahan manual; ikut "Samakan nama bahan").
+            // Dihitung hanya saat form bahan manual terbuka.
+            const namaKunciDb = (x) => normBahanText(bahanBaku(petaAliasDari(masterBahan), x).name).toLowerCase();
+            const formManualBuka = !!manualForm;
+            const namaDiDb = useMemo(() => {
+                if (!formManualBuka) return null;
+                const set = new Set();
+                const add = (x) => { if (x && normBahanText(x.name)) set.add(namaKunciDb(x)); };
+                safeArray(purchaseNotes).filter(isVisibleRecord).forEach(n => safeArray(n.items).forEach(add));
+                safeArray(orders).filter(o => o && !o.isDeleted).forEach(o => safeArray(o.rencanaBahan).forEach(add));
+                safeArray(masterBahan).filter(m => m && !m.isDeleted && !m.jenis && normBahanText(m.name)).forEach(add);
+                return set;
+            }, [formManualBuka, purchaseNotes, orders, masterBahan]);
             const SATUAN_MANUAL = ['meter', 'yard', 'kg', 'pcs', 'roll', 'lusin', 'gross', 'lembar', 'set', 'pack'];
             const bukaManual = (l = null) => {
                 const mi = l && l.manual ? l.manual.asli : null;
                 setManualForm(mi ? { id: mi.id, ubah: true, name: mi.name, code: mi.code || '', color: mi.color || '', qty: mi.qty != null ? fmtBelanjaQty(mi.qty) : '', unit: mi.unit || '', untuk: mi.untuk || '', vendor: '', catatan: '' }
-                    : { name: '', code: '', color: '', qty: '', unit: 'meter', untuk: '', vendor: '', catatan: '' });
+                    : { name: '', code: '', color: '', qty: '', unit: 'meter', untuk: '', vendor: '', catatan: '', harga: '', simpanDb: true });
             };
             const simpanManual = () => {
                 const f = manualForm || {};
@@ -5946,9 +6122,18 @@ ${blocks}
                 const entries = [{ line: ref, field: 'm', value: { name, code: f.code, color: f.color, qty, unit: f.unit, untuk: f.untuk } }];
                 if (!f.ubah && normBahanText(f.vendor)) entries.push({ line: ref, field: 'v', value: f.vendor });
                 if (!f.ubah && belanjaCatatanValid(f.catatan)) entries.push({ line: ref, field: 'c', value: f.catatan });
+                const hargaM = belanjaHargaValid(String(f.harga || '').replace(/[^0-9]/g, ''));
+                if (!f.ubah && hargaM) entries.push({ line: ref, field: 'h', value: hargaM });
                 setMany(entries);
+                // Nama baru (belum ada di Database Bahan) → ikut disimpan ke Database Bahan bila dicentang
+                let keDb = false;
+                if (!f.ubah && f.simpanDb && setMasterBahan && namaDiDb && !namaDiDb.has(namaKunciDb({ name, code: f.code, color: f.color }))) {
+                    const now = new Date().toISOString();
+                    setMasterBahan(prev => [...safeArray(prev), { id: genId('MB-'), name, code: normBahanText(f.code), color: normBahanText(f.color), vendor: normBahanText(f.vendor), unit: normBahanUnit(f.unit), note: 'Ditambah dari Daftar Belanja', isDeleted: false, _syncUpdatedAt: now }]);
+                    keDb = true;
+                }
                 setManualForm(null);
-                showToast(f.ubah ? `Bahan manual "${name}" diubah.` : `Bahan manual "${name}" ditambahkan.`, 'success');
+                showToast((f.ubah ? `Bahan manual "${name}" diubah.` : `Bahan manual "${name}" ditambahkan.`) + (keDb ? ' Juga disimpan ke Database Bahan.' : ''), 'success');
             };
             const hapusManual = (l) => {
                 if (!l || !l.manual) return;
@@ -6051,11 +6236,25 @@ ${blocks}
                             </div>
                         )}
                         <SatuanBedaInfo list={satuanBeda} dataAttr="data-belanja-satuan-beda" judul={`${satuanBeda.length} bahan memakai satuan berbeda di beberapa order (kemungkinan salah input), sehingga tidak dijumlahkan:`} />
+                        {(() => {
+                            // Estimasi biaya bahan yang tampil (sesuai filter) + tombol pakai semua harga terakhir dari vendor yang sama
+                            const tampil = filteredIds.map(id => lineById.get(id)).filter(Boolean);
+                            const est = estimasi(tampil);
+                            const calon = tampil.filter(l => !l.done && !(l.harga > 0) && l.vendor && saranLine(l).diVendor);
+                            if (!tampil.some(l => !l.done)) return null;
+                            return (
+                                <div data-belanja-estimasi className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2">
+                                    <div className="text-sm text-teal-900">💰 Estimasi biaya yang tampil: <b data-belanja-estimasi-total={est.total}>{formatRupiah(est.total)}</b>
+                                        <span className="text-xs text-teal-800"> · {est.n} bahan berharga{est.tanpa > 0 ? ` · ${est.tanpa} belum ada harga` : ''}</span></div>
+                                    {calon.length > 0 && <button type="button" data-belanja-pakai-semua={calon.length} onClick={() => { setMany(calon.map(l => ({ line: l, field: 'h', value: saranLine(l).diVendor.harga }))); showToast(`Harga terakhir dipakai untuk ${calon.length} bahan.`, 'success'); }} className="rounded-full border border-teal-300 bg-white px-3 py-1 text-xs font-black text-teal-800">⚡ Pakai semua harga terakhir ({calon.length})</button>}
+                                </div>
+                            );
+                        })()}
                     </div>
 
                     <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
                         <div className="overflow-x-auto">
-                            <table className="w-full text-sm block md:table md:min-w-[860px]">
+                            <table className="w-full text-sm block md:table md:min-w-[1080px]">
                                 <thead className="hidden md:table-header-group">
                                     <tr className="bg-gray-50 text-left text-gray-600 text-xs uppercase tracking-wide">
                                         <th className="p-3 w-10"><input type="checkbox" data-belanja-check-all checked={allChecked} onChange={e => toggleIds(pageIds, e.target.checked)} className="w-4 h-4 accent-teal-600" /></th>
@@ -6064,6 +6263,8 @@ ${blocks}
                                         <th className="p-3 text-right">{view === 'bahan' ? 'Total kebutuhan' : 'Kebutuhan'}</th>
                                         {view === 'bahan' && <th className="p-3">Untuk order</th>}
                                         <th className="p-3">Vendor</th>
+                                        <th className="p-3">Harga / satuan</th>
+                                        <th className="p-3 text-right">Subtotal</th>
                                         <th className="p-3">Status</th>
                                     </tr>
                                 </thead>
@@ -6097,6 +6298,8 @@ ${blocks}
                                                     {tagSatuanBeda(g.key)}
                                                 </td>
                                                 <td data-label="Vendor" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none"><BelanjaVendorInput value={g.vendor || ''} mixed={g.vendor == null} listId="belanja-vendor-list" onCommit={(v) => setVendor(g.lines, v)} />{catatanTxt(g.catatan)}</td>
+                                                <td data-label="Harga / satuan" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{hargaCell(g.lines, { name: g.name, code: g.code, unit: g.unit, vendor: g.vendor == null ? '' : g.vendor })}</td>
+                                                <td data-label="Subtotal" className="col-span-2 md:p-3 md:text-right before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{subtotalCell(g.lines)}</td>
                                                 <td data-label="Status" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{statusBadge(g.status, extra, g.dariStok)}{g.status === 'sebagian' && kurangLebih(g.kurang, 0, g.unit)}{g.status === 'lengkap' && g.need != null && kurangLebih(0, g.bought - g.need, g.unit)}{catatBtn(g.lines, g.done)}</td>
                                             </tr>
                                         );
@@ -6105,7 +6308,7 @@ ${blocks}
                                         <React.Fragment key={og.key}>
                                             <tr data-belanja-order-head data-belanja-pinned={belanjaPins.pinSet.has(pinIdOrder(og.key)) ? '1' : '0'} className={`flex items-start gap-3 px-3 py-2.5 md:table-row border-t border-gray-200 ${belanjaPins.pinSet.has(pinIdOrder(og.key)) ? 'bg-amber-100' : og.umum ? 'bg-violet-50' : 'bg-gray-50'}`}>
                                                 <td className="md:p-3"><input type="checkbox" checked={og.lines.every(l => checked.has(l.id))} onChange={e => toggleIds(og.lines.map(l => l.id), e.target.checked)} className="w-4 h-4 accent-teal-600" /></td>
-                                                <td colSpan={5} className={`md:p-3 font-black min-w-0 ${og.umum ? 'text-violet-800' : 'text-gray-800'}`} data-belanja-order-key={og.key}>
+                                                <td colSpan={7} className={`md:p-3 font-black min-w-0 ${og.umum ? 'text-violet-800' : 'text-gray-800'}`} data-belanja-order-key={og.key}>
                                                     {pinBtn(pinIdOrder(og.key), og.umum ? 'Tambahan umum' : og.order.id)}
                                                     {og.umum ? <>✋ Tambahan umum (tanpa order)</> : <>📋 {og.order.id} · {og.order.client || '-'}{og.order.type ? ` · ${og.order.type}` : ''}{og.order.deadline ? ` · DL ${og.order.deadline}` : ''}</>}
                                                     {og.total && <span className={`ml-2 px-2 py-0.5 rounded-full text-xs font-bold ${og.total.done === og.total.n ? 'bg-green-100 text-green-800' : og.total.done > 0 ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>{og.total.done} dari {og.total.n} bahan lengkap</span>}
@@ -6118,6 +6321,8 @@ ${blocks}
                                                     <td data-label="Warna" className="md:p-3 text-gray-700 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{l.color || '-'}</td>
                                                     <td data-label="Kebutuhan" className="md:p-3 md:text-right whitespace-nowrap before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{l.need != null ? `${fmtBelanjaQty(l.need)}${unitTxt(l.unit)}` : <span className="text-xs text-gray-400">jumlah belum diisi</span>}{stokKet(l)}</td>
                                                     <td data-label="Vendor" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none"><BelanjaVendorInput value={l.vendor} listId="belanja-vendor-list" onCommit={(v) => setVendor([l], v)} />{catatanTxt(l.catatan ? [l.catatan] : [])}</td>
+                                                    <td data-label="Harga / satuan" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{hargaCell([l], { name: l.name, code: l.code, unit: l.unit, vendor: l.vendor })}</td>
+                                                    <td data-label="Subtotal" className="col-span-2 md:p-3 md:text-right before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{subtotalCell([l])}</td>
                                                     <td data-label="Status" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{statusBadge(l.status, lineExtra(l), l.dariStok)}{kurangLebih(l.status === 'sebagian' ? l.kurang : 0, l.lebih, l.unit)}{catatBtn([l], l.done)}</td>
                                                 </tr>
                                             ))}
@@ -6141,7 +6346,7 @@ ${blocks}
                     {checkedLines.length > 0 && (
                         <div data-belanja-bar className="sticky bottom-3 z-20 bg-gray-900 text-white rounded-2xl px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center gap-2 shadow-xl">
                             <div className="flex items-center justify-between gap-2 w-full sm:w-auto">
-                                <div className="font-black text-sm sm:text-base">{checkedLines.length} bahan dicentang</div>
+                                <div className="font-black text-sm sm:text-base">{checkedLines.length} bahan dicentang{(() => { const e = estimasi(checkedLines); return e.n > 0 ? <span data-belanja-bar-estimasi={e.total} className="ml-2 text-teal-300">· estimasi {formatRupiah(e.total)}</span> : null; })()}</div>
                                 <button type="button" onClick={() => setChecked(new Set())} className="sm:hidden text-xs font-bold text-white/80 underline">Batal pilih</button>
                             </div>
                             <div className="flex items-center gap-1 w-full sm:w-auto">
@@ -6194,8 +6399,15 @@ ${blocks}
                                         {!f.ubah && (
                                             <div className="grid grid-cols-2 gap-2">
                                                 <label className="block text-xs font-bold text-gray-600">Vendor (opsional)<input data-bm-in="vendor" list="belanja-vendor-list" value={f.vendor} onChange={ubah('vendor')} maxLength={80} className={`mt-1 ${inCls}`} /></label>
-                                                <label className="block text-xs font-bold text-gray-600">Catatan (opsional)<input data-bm-in="catatan" value={f.catatan} onChange={ubah('catatan')} maxLength={200} placeholder="mis. kurang saat potong" className={`mt-1 ${inCls}`} /></label>
+                                                <label className="block text-xs font-bold text-gray-600">Harga / satuan (opsional)<input data-bm-in="harga" inputMode="numeric" value={Number(String(f.harga || '').replace(/[^0-9]/g, '')) ? Number(String(f.harga).replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''} onChange={e => { const v = e.target.value.replace(/[^0-9]/g, '').slice(0, 12); setManualForm(x => ({ ...x, harga: v })); }} placeholder="Rp" className={`mt-1 ${inCls}`} /></label>
+                                                <label className="col-span-2 block text-xs font-bold text-gray-600">Catatan (opsional)<input data-bm-in="catatan" value={f.catatan} onChange={ubah('catatan')} maxLength={200} placeholder="mis. kurang saat potong" className={`mt-1 ${inCls}`} /></label>
                                             </div>
+                                        )}
+                                        {!f.ubah && setMasterBahan && namaDiDb && normBahanText(f.name) && !namaDiDb.has(namaKunciDb({ name: f.name, code: f.code, color: f.color })) && (
+                                            <label className="flex items-start gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900" data-bm-db-wrap>
+                                                <input type="checkbox" data-bm-db checked={!!f.simpanDb} onChange={e => setManualForm(x => ({ ...x, simpanDb: e.target.checked }))} className="mt-0.5 accent-violet-600" />
+                                                <span><b>Simpan juga ke Database Bahan</b> — nama ini belum ada di Database Bahan. Matikan untuk barang sekali beli.</span>
+                                            </label>
                                         )}
                                         <div className="text-[11px] text-gray-500">Status bahan order di Dashboard / Tracking tetap dihitung dari isian order saja.</div>
                                     </div>
@@ -13142,7 +13354,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         : bahanTab === 'database'
                         ? <DatabaseBahanPanel purchaseNotes={purchaseNotes} orders={orders} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} setStokBahan={setStokBahan} showToast={showToast} />
                         : bahanTab === 'belanja'
-                        ? <DaftarBelanjaPanel orders={orders} purchaseNotes={purchaseNotes} masterBahan={masterBahan} templates={templates} showToast={showToast} />
+                        ? <DaftarBelanjaPanel orders={orders} purchaseNotes={purchaseNotes} masterBahan={masterBahan} setMasterBahan={setMasterBahan} templates={templates} showToast={showToast} />
                         : renderInputPembelian()}
 
                 </div>
