@@ -589,8 +589,16 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - Di HP driver tampil kotak hijau **"📋 Tugas di … · titik berangkat"** sampai driver menekan **Ambil** (`data-dc-tugas-dari`). Kotak tugas tujuan tetap seperti sebelumnya.
 - **🧰 Pekerjaan di luar SIJEK** di jendela Rekap Gaji: baris **tanggal + uraian + nominal**, maksimal 20.
   - Disimpan di rekap sebagai `pekerjaanLain` dan `totalPekerjaanLain`.
-  - Gaji diterima = ongkir + pekerjaan lain + tip + apresiasi − potong kasbon.
-  - Kasbon boleh dipotong dari ongkir + pekerjaan lain; tip & apresiasi tetap utuh.
+  - Gaji diterima = total gaji (ongkir + pekerjaan lain + tip + apresiasi) − potong kasbon.
+- **Potong kasbon di Rekap Gaji** (sejak v2026.12.07):
+  - Kasbon dipotong dari **seluruh gaji**, termasuk tip & apresiasi.
+  - Batasnya = yang lebih kecil antara sisa kasbon dan total gaji.
+  - Potongan **mulai dari 0** setiap jendela rekap dibuka.
+  - Tombol cepat: Semua / Separuh / Tidak dipotong. Kolom memakai titik ribuan.
+  - Bila diisi melebihi batas: muncul keterangan kuning (`data-eks-rekap-potong-batas`), lalu angka disesuaikan saat keluar dari kolom.
+  - Tampil sisa kasbon setelah rekap dan rumus "total gaji − potong kasbon".
+  - Ubah apresiasi ditolak bila membuat total gaji lebih kecil dari potongan kasbon yang sudah tercatat.
+  - Rekap lama tidak berubah.
   - Ikut di slip cetak & WA, link slip driver, Riwayat Rekap, Excel (kolom "Pekerjaan Lain"), Ubah apresiasi, dan Laba Rugi.
   - Di Laba Rugi masuk "Gaji driver (SIJEK)" lewat `drvRekapBruto`.
   - Periode rekap ikut tanggal pekerjaan lain.
@@ -704,6 +712,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Rekap Gaji SIJEK: potong kasbon dari seluruh gaji (termasuk tip & apresiasi), mulai dari 0, tombol Semua/Separuh/Tidak dipotong, batas & sisa kasbon terlihat jelas
 - ✅ SIJEK: catatan di titik Dari (tampil di HP driver sampai barang diambil) + 🧰 pekerjaan di luar SIJEK di Rekap Gaji, termasuk rekap gaji manual untuk driver tanpa trip
 - ✅ Share Link Laporan Marketing untuk semua akun menu Invoice (ganti/cabut tetap Admin, tanpa komisi); Edit Biaya lewat pop-up, posisi daftar tetap + tanda "✓ diperbarui"
 - ✅ Kalkulator HPP: konfirmasi hapus, Tempat Sampah 30 hari, tombol Batalkan

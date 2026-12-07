@@ -33771,10 +33771,6 @@ ${getRekapShareLink(rekap)}
                 if (kerjaIsi.length > 20) { showToast('Maksimal 20 pekerjaan di luar SIJEK per rekap', 'error'); return; }
                 if (selectedTripIds.length===0 && kerjaIsi.length===0) { showToast('Pilih minimal 1 trip atau isi pekerjaan di luar SIJEK', 'error'); return; }
                 const sisaKasbonDriver = getTotalSisaKasbon(rekapDriverId);
-                if (rekapPotonganKasbon > 0 && rekapPotonganKasbon > sisaKasbonDriver) {
-                    showToast(`Potongan kasbon melebihi sisa kasbon (${formatRupiah(sisaKasbonDriver)})`, 'error');
-                    return;
-                }
                 const drv = visibleDrivers.find(d=>d.id===rekapDriverId);
                 const trips = visibleTrx.filter(t=>selectedTripIds.includes(t.id));
                 const totalOngkir = trips.reduce((s,t)=>s+safeMoney(t.ongkir),0);
@@ -33784,11 +33780,12 @@ ${getRekapShareLink(rekap)}
                 const tipsPerTrip = {};
                 trips.forEach(t => { const tp = tipsTrip(t); if (tp > 0) tipsPerTrip[t.id] = tp; });
                 const totalTips = Object.values(tipsPerTrip).reduce((s, v) => s + v, 0);
-                // Potongan kasbon hanya dari ongkir: tips & apresiasi diterima utuh
-                // Potongan kasbon dari ongkir + pekerjaan lain; tips & apresiasi diterima utuh
-                const potongan = Math.min(safeMoney(rekapPotonganKasbon)||0, totalOngkir + totalPekerjaanLain);
+                // Potongan kasbon dari seluruh gaji (ongkir + pekerjaan lain + tip + apresiasi),
+                // paling banyak sebesar sisa kasbon & total gaji (batas ini tampil jelas di jendela rekap)
                 const apresiasi = safeMoney(rekapApresiasi);
-                const gajiDiterima = totalOngkir + totalPekerjaanLain + totalTips + apresiasi - potongan;
+                const totalGaji = totalOngkir + totalPekerjaanLain + totalTips + apresiasi;
+                const potongan = Math.max(0, Math.min(safeMoney(rekapPotonganKasbon) || 0, sisaKasbonDriver, totalGaji));
+                const gajiDiterima = totalGaji - potongan;
                 const tglPeriode = [...trips.map(t => t.date || ''), ...pekerjaanLain.map(x => x.tanggal || '')].filter(Boolean).sort();
                 const newRekap = {
                     id: genIdKuat('RGAJI-'),
@@ -34437,7 +34434,6 @@ ${getRekapShareLink(rekap)}
             const [periodeGaji, setPeriodeGaji] = React.useState({ mode: 'minggu', dari: '', sampai: '' });
             const [rekapPeriode, setRekapPeriode] = React.useState(null);
             const [rekapLuar, setRekapLuar] = React.useState(false);
-            const [rekapPotonganManual, setRekapPotonganManual] = React.useState(false);
             const [riwayatDriver, setRiwayatDriver] = React.useState('');
             const rGaji = rentangPeriode(periodeGaji);
             const kartuGaji = visibleDrivers.map(d => {
@@ -34461,15 +34457,9 @@ ${getRekapShareLink(rekap)}
                 const trips = getAvailableTrips(driverId).filter(t => dalamRentang(t.date, rGaji));
                 const tot = trips.reduce((s, t) => s + safeMoney(t.ongkir), 0);
                 setRekapDriverId(driverId); setSelectedTripIds(trips.map(t => t.id));
-                setRekapPotonganKasbon(Math.min(getTotalSisaKasbon(driverId), tot)); setRekapPotonganManual(false);
+                setRekapPotonganKasbon(0); // potongan kasbon mulai dari 0 — admin memilih sendiri
                 setRekapNote(''); setRekapApresiasi(''); setRekapApresiasiNote(''); setRekapLangsungBayar(false); setRekapLuar(false); setRekapPeriode(rGaji); setRekapKerja([]); setShowRekapModal(true);
             };
-            // Potongan kasbon yang disarankan mengikuti trip yang dicentang (selama belum diubah manual)
-            React.useEffect(() => {
-                if (!showRekapModal || rekapPotonganManual || !rekapDriverId) return;
-                const tot = visibleTrx.filter(t => selectedTripIds.includes(t.id)).reduce((s, t) => s + safeMoney(t.ongkir), 0) + totalKerjaForm;
-                setRekapPotonganKasbon(Math.min(getTotalSisaKasbon(rekapDriverId), tot));
-            }, [selectedTripIds, showRekapModal, totalKerjaForm]);
             // Kotak ⭐ Apresiasi: nominal + keterangan + pilihan cepat (fungsi biasa agar kolom tidak kehilangan fokus)
             const PILIHAN_APRESIASI = ['⏱ Tepat waktu', '💪 Rajin', '🚚 Banyak trip', '📦 Barang selalu aman', '🙏 Terima kasih'];
             const kotakApresiasi = (nominal, setNominal, note, setNote, nama) => {
@@ -34502,7 +34492,10 @@ ${getRekapShareLink(rekap)}
                 const note = nominal > 0 ? String(ubahApresiasi.note || '').trim() : '';
                 const r0 = (driverRekapGaji || []).find(r => r && r.id === ubahApresiasi.id);
                 if (!r0) return;
-                const netBaru = Math.max(0, safeMoney(r0.totalOngkir) + drvKerjaLainTotal(r0) + safeMoney(r0.totalTips) + nominal - safeMoney(r0.potonganKasbon));
+                const brutoBaru = safeMoney(r0.totalOngkir) + drvKerjaLainTotal(r0) + safeMoney(r0.totalTips) + nominal;
+                // Kasbon bisa ikut terpotong dari apresiasi → total gaji tidak boleh di bawah potongan kasbon yang sudah tercatat
+                if (brutoBaru < safeMoney(r0.potonganKasbon) - 0.01) { showToast(`Total gaji akan menjadi ${formatRupiah(brutoBaru)}, lebih kecil dari potongan kasbon (${formatRupiah(safeMoney(r0.potonganKasbon))}). Hapus & buat ulang rekap bila potongan perlu diubah.`, 'error'); return; }
+                const netBaru = Math.max(0, brutoBaru - safeMoney(r0.potonganKasbon));
                 const sudah = drvRekapDibayar(r0);
                 // Gaji tidak boleh lebih kecil dari yang sudah dibayar (Buku Kas tetap benar)
                 if (netBaru < sudah - 0.01) { showToast(`Gaji diterima akan menjadi ${formatRupiah(netBaru)}, lebih kecil dari yang sudah dibayar (${formatRupiah(sudah)}). Hapus dulu pembayaran yang berlebih.`, 'error'); return; }
@@ -35584,8 +35577,11 @@ ${getRekapShareLink(rekap)}
                         const sisaKb = getTotalSisaKasbon(rekapDriverId);
                         const kerjaTot = totalKerjaForm;
                         const nKerja = kerjaTerisi(rekapKerja).length;
-                        const pot = Math.min(safeMoney(rekapPotonganKasbon) || 0, tot + kerjaTot);
                         const apr = safeMoney(rekapApresiasi);
+                        const totalGaji = tot + kerjaTot + totTips + apr;
+                        const maxPot = Math.max(0, Math.min(sisaKb, totalGaji));
+                        const potIsi = safeMoney(rekapPotonganKasbon) || 0;
+                        const pot = Math.min(potIsi, maxPot);
                         const ubahKerja = (id, kunci, v) => setRekapKerja(rows => rows.map(x => x.id === id ? { ...x, [kunci]: v } : x));
                         const semuaTercentang = tampil.length > 0 && tampil.every(t => selectedTripIds.includes(t.id));
                         return (
@@ -35624,21 +35620,33 @@ ${getRekapShareLink(rekap)}
                                         ))}</div>}
                                         {rekapKerja.length < 20 && <button type="button" onClick={() => setRekapKerja(rows => [...rows, { id: genId('KL-'), tanggal: hariIniStr, uraian: '', nominal: '' }])} className="mt-2 text-xs font-bold text-indigo-700" data-eks-rekap-kerja-tambah>＋ Tambah pekerjaan</button>}
                                     </div>
-                                    {sisaKb > 0 && (
-                                        <div className="bg-red-50 border border-red-200 rounded-xl p-3">
-                                            <p className="text-xs font-bold text-red-700 mb-1.5">Sisa kasbon {formatRupiah(sisaKb)}</p>
-                                            <label className="block text-xs font-bold text-gray-600 mb-1">Potong kasbon (Rp)</label>
-                                            <input type="number" min="0" max={sisaKb} value={rekapPotonganKasbon} onChange={e=>{setRekapPotonganKasbon(Number(e.target.value)); setRekapPotonganManual(true);}} className="w-full border rounded-lg px-3 py-2 text-sm" placeholder="0 = tidak potong" data-eks-rekap-potong />
-                                        </div>
-                                    )}
                                     {kotakApresiasi(rekapApresiasi, setRekapApresiasi, rekapApresiasiNote, setRekapApresiasiNote, 'rekap')}
                                     <div className="text-sm space-y-1" data-eks-rekap-ringkas>
                                         <div className="flex justify-between"><span>Ongkir {terpilih.length} trip</span><b>{formatRupiah(tot)}</b></div>
                                         {kerjaTot > 0 && <div className="flex justify-between text-indigo-700" data-eks-rekap-kerja-total><span>🧰 Pekerjaan lain ({nKerja})</span><b>+ {formatRupiah(kerjaTot)}</b></div>}
                                         {totTips > 0 && <div className="flex justify-between text-green-700" data-eks-rekap-tips-total><span>🎁 Tip ({nTips} trip)</span><b>+ {formatRupiah(totTips)}</b></div>}
                                         {apr > 0 && <div className="flex justify-between text-amber-700"><span>⭐ Apresiasi</span><b>+ {formatRupiah(apr)}</b></div>}
-                                        {pot > 0 && <div className="flex justify-between text-red-600"><span>Potong kasbon</span><b>- {formatRupiah(pot)}</b></div>}
-                                        <div className="flex justify-between text-green-700 font-black border-t pt-1"><span>Gaji diterima</span><span data-eks-rekap-diterima>{formatRupiah(Math.max(0, tot + kerjaTot + totTips + apr - pot))}</span></div>
+                                        <div className="flex justify-between font-black border-t pt-1" data-eks-rekap-total-gaji><span>Total gaji</span><span>{formatRupiah(totalGaji)}</span></div>
+                                    </div>
+                                    {sisaKb > 0 && (
+                                        <div className="bg-red-50 border border-red-200 rounded-xl p-3" data-eks-rekap-kasbon>
+                                            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                                                <label htmlFor="rekap-potong" className="text-xs font-bold text-red-800">Potong kasbon (Rp)</label>
+                                                <span className="text-xs font-bold text-red-700">Sisa kasbon {formatRupiah(sisaKb)}</span>
+                                            </div>
+                                            <input id="rekap-potong" type="text" inputMode="numeric" value={potIsi ? potIsi.toLocaleString('id-ID') : ''} onChange={e => setRekapPotonganKasbon(Number(e.target.value.replace(/[^0-9]/g, '').slice(0, 12)) || 0)} onBlur={() => { if (potIsi > maxPot) setRekapPotonganKasbon(maxPot); }} placeholder="0 = tidak dipotong" className="mt-1 w-full border border-red-200 rounded-lg px-3 py-2 text-sm font-bold bg-white" data-eks-rekap-potong />
+                                            <div className="flex flex-wrap gap-1.5 mt-2">
+                                                {[['semua', `Semua · ${formatRupiah(maxPot)}`, maxPot], ['separuh', `Separuh · ${formatRupiah(Math.round(maxPot / 2))}`, Math.round(maxPot / 2)], ['nol', 'Tidak dipotong', 0]].map(([k, l, v]) => (
+                                                    <button key={k} type="button" onClick={() => setRekapPotonganKasbon(v)} className={`rounded-full px-2.5 py-1 text-xs font-bold border ${pot === v && potIsi === v ? 'bg-red-700 border-red-700 text-white' : 'bg-white border-red-300 text-red-700'}`} data-eks-rekap-potong-cepat={k}>{l}</button>
+                                                ))}
+                                            </div>
+                                            {potIsi > maxPot && <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900" data-eks-rekap-potong-batas>Diisi {formatRupiah(potIsi)} → maksimal <b>{formatRupiah(maxPot)}</b> ({sisaKb <= totalGaji ? 'sisa kasbon' : 'total gaji'}). Yang dipotong {formatRupiah(maxPot)}.</div>}
+                                            <div className="mt-2 text-xs text-red-800" data-eks-rekap-sisa-kasbon>Sisa kasbon setelah rekap: <b>{formatRupiah(sisaKb - pot)}</b></div>
+                                        </div>
+                                    )}
+                                    <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 px-3 py-2">
+                                        <div className="flex justify-between text-green-700 font-black text-base"><span>Gaji diterima</span><span data-eks-rekap-diterima>{formatRupiah(Math.max(0, totalGaji - pot))}</span></div>
+                                        {pot > 0 && <div className="text-[11px] text-emerald-800" data-eks-rekap-rumus>{formatRupiah(totalGaji)} − potong kasbon {formatRupiah(pot)}</div>}
                                     </div>
                                     <label className="flex items-center gap-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-sm font-bold text-blue-900 cursor-pointer" data-eks-rekap-langsung-wrap>
                                         <input type="checkbox" checked={rekapLangsungBayar} onChange={e=>setRekapLangsungBayar(e.target.checked)} className="w-4 h-4" data-eks-rekap-langsung />
