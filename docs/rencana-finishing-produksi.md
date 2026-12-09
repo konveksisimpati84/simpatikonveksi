@@ -48,3 +48,12 @@ Tambahan: (a) karyawan membantu gudang/lain di tengah hari; (b) ambil sebagian (
 6. "Tugas lain": karyawan + mandor setujui (saran) · hanya mandor · bebas.
 7. Ambilan belum disetor: tetap · otomatis dilepas besok pagi (saran) · dilepas mandor.
 8. Setor lembur ikut target? (saran tidak). 9. Siapa boleh nonaktifkan target (saran Admin + mandor). 10. Tanggal mulai.
+
+## Lanjutan (9 Des 2026): target pakai pcs, anggaran Rp 3.000/pcs, gaji harian Rp 50.000
+Preview: `docs/rencana-finishing-produksi-target-pcs.html`.
+- Pemilik merasa "poin" membingungkan. Saran: **pcs + nilai Rupiah** — anggaran Rp 3.000/pcs dibagi ke tahap (saran: Kancing 1.000 · Bersih Benang 500 · Setrika 1.000 · Packing 500), nilai kerja = pcs disetor × tarif tahap, **target harian = gaji harian (Rp 50.000)**. HP menampilkan pcs & Rupiah ("Rp 42.000 dari Rp 50.000 · kurang 8 pcs setrika"). Rupiah hanya ukuran kerja, bukan upah borongan.
+- Titik impas: 50.000 ÷ 3.000 ≈ 17 pcs lengkap/orang/hari (order 100 pcs ≈ 6 hari-orang).
+- Target per tahap (pembagian saran): Kancing 50 · Bersih Benang 100 · Setrika 50 · Packing 100 pcs/hari (rata 750 × 4 → 67 pcs semua tahap, kurang adil). Target ini longgar → saran uji coba 1–2 minggu tanpa bonus/potongan, lalu target dari rata-rata nyata (mis. 90%), tidak di bawah titik impas.
+- Jenis tanpa tahap tertentu otomatis anggaran lebih kecil (kaos tanpa kancing 2.000; celana dipacking bersama 2.500); tarif khusus jenis (mis. Setrika Jaket 1.500 → 33 pcs).
+- Bonus/potongan saran: 50% dari selisih nilai kerja, potongan maks Rp 10.000/hari. Laporan Per Order: biaya finishing vs anggaran.
+- Keputusan baru: cara hitung (pcs + Rupiah / pcs murni / poin), pembagian Rp 3.000 per tahap, % bonus/potongan & maks, uji coba ya/tidak.
