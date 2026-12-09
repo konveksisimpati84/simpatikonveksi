@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Helper Bantu Borongan</title>
+<style>
+:root{--bg:#eef1f5;--fg:#111827;--mut:#6b7280;--line:#e5e7eb;--teal:#0f766e;--blue:#1d4ed8;--amb:#92400e;--red:#b91c1c;--ok:#047857}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.w{max-width:1080px;margin:0 auto;padding:18px 16px 48px}
+h1{font-size:21px;margin:0 0 2px}.sub{color:var(--mut);font-size:12.5px}
+h2{font-size:16px;margin:28px 0 8px;padding-top:14px;border-top:2px solid #d1d5db}
+h3{font-size:14.5px;margin:0 0 6px}
+.sum{background:#0f172a;color:#e2e8f0;border-radius:16px;padding:14px 16px;margin-top:14px}
+.sum b{color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0}
+.tw{overflow-x:auto;border-radius:12px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
+th,td{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f9fafb;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+tr.t td{font-weight:900;background:#f8fafc}
+.y{color:var(--ok);font-weight:800}.m{color:var(--amb);font-weight:800}.n{color:var(--red);font-weight:800}
+.chip{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.c-b{background:#dbeafe;color:#1e40af}.c-a{background:#fef3c7;color:#92400e}.c-g{background:#dcfce7;color:#166534}.c-x{background:#f3f4f6;color:#374151}
+.lbl{font-size:11px;font-weight:700;color:#4b5563}
+.in{border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;margin-top:2px;background:#fff;font-weight:600;font-size:12.5px;min-height:30px}
+.in.auto{background:#f0fdfa;border-color:#5eead4}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.f3{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;margin-top:6px}
+@media (max-width:480px){.f3{grid-template-columns:1fr 1fr}.f3>:first-child{grid-column:span 2}}
+.box{border:2px solid #fcd34d;background:#fffbeb;border-radius:12px;padding:10px;margin-top:8px}
+.btn{display:inline-block;border-radius:8px;padding:4px 10px;font-weight:800;font-size:12px;white-space:nowrap;border:1px solid #d1d5db;background:#fff}
+.btn.ok{background:var(--teal);color:#fff;border-color:var(--teal)}
+.slip{font-family:ui-monospace,monospace;font-size:12px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:10px 12px;line-height:1.7;overflow-x:auto}
+.note{background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px}
+.safe{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px}
+.k{font-size:11.5px;color:var(--mut);margin-top:6px}
+.pil{background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px}
+.pil.rec{border:2px solid var(--teal)}
+.pill{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;background:#ccfbf1;color:#115e59;margin-left:6px}
+ul,ol{margin:5px 0 0;padding-left:20px}li{margin:3px 0}
+</style></head><body><div class="w">
+
+<h1>Helper membantu pekerjaan borongan</h1>
+<div class="sub">Audit &amp; usulan · preview · belum diterapkan ke aplikasi · data contoh</div>
+
+<div class="sum">
+<b>Intinya:</b> saat karyawan borongan (mis. bordir) dibantu helper harian, fee borongannya <b>dipotong senilai gaji harian helper selama membantu</b>. Helper tetap dibayar harian dari absensi seperti biasa (tidak dibayar dua kali). Biaya hari helper itu dicatat sebagai bagian dari pekerjaan borongan tersebut.<br>
+Hasilnya: perusahaan tidak membayar dua kali untuk pekerjaan yang sama, dan tercatat jelas siapa membantu siapa, berapa hari, untuk order mana.
+</div>
+
+<h2>1 · Kondisi sekarang (hasil audit)</h2>
+<div class="tw"><table>
+<tr><th>Bagian</th><th>Sekarang</th></tr>
+<tr><td>Gaji borongan</td><td>Dari <b>setoran</b> di Proses Produksi: pcs disetor × harga produksi per tahap di order (mis. Bordir Rp 2.000/pcs)</td></tr>
+<tr><td>Gaji harian</td><td>Dari <b>absensi finger</b>: hari hadir × gaji harian (+ lembur)</td></tr>
+<tr><td>Rekap gaji (Laporan Kinerja)</td><td>Borongan + harian + lembur + komisi + apresiasi − <b>potongan kasbon</b> (satu-satunya potongan yang ada)</td></tr>
+<tr><td>Helper membantu borongan</td><td class="n">Belum bisa dicatat. Borongan tetap dibayar penuh <b>dan</b> helper dibayar harian, jadi perusahaan membayar 2× untuk hari itu. Satu-satunya cara: potong manual lewat kasbon atau mengubah pcs, dan keduanya tidak tercatat jelas.</td></tr>
+</table></div>
+
+<h2>2 · Contoh hitungan</h2>
+<div class="card">
+<div class="k" style="margin-top:0">Order ORD-0413 · Bordir 500 pcs × Rp 2.000 = <b>Rp 1.000.000</b> untuk <b>Andi</b> (borongan). Helper <b>Budi</b> (harian Rp 80.000) membantu <b>2 hari</b>.</div>
+<div class="tw" style="margin-top:8px"><table>
+<tr><th></th><th class="r">Andi (borongan)</th><th class="r">Budi (harian, 2 hari itu)</th><th class="r">Biaya perusahaan</th></tr>
+<tr><td>Sekarang (belum ada fitur)</td><td class="r">1.000.000</td><td class="r">160.000</td><td class="r n">1.160.000</td></tr>
+<tr><td><b>Usulan</b>: potong senilai harian helper</td><td class="r">1.000.000 − 160.000 = <b>840.000</b></td><td class="r">160.000 (tetap dari absensi)</td><td class="r y">1.000.000</td></tr>
+</table></div>
+<div class="k">Biaya bordir order ini kembali <b>Rp 1.000.000</b>, sama dengan nilai borongan yang disepakati. Andi "membayar" bantuan Budi dari fee borongannya.</div>
+</div>
+
+<h2>3 · Cara mencatat</h2>
+<div class="grid">
+<div class="card">
+<h3>A. Di Proses Produksi, saat setoran borongan</h3>
+<div class="f2"><div><div class="lbl">Order · Tahap</div><div class="in">ORD-0413 · Bordir</div></div><div><div class="lbl">Karyawan borongan</div><div class="in">Andi · setor 500 pcs</div></div></div>
+<div class="box">
+<div class="lbl">🤝 Dibantu helper? (opsional)</div>
+<div class="f3"><div><div class="lbl">Helper (karyawan harian)</div><div class="in">Budi</div></div><div><div class="lbl">Tanggal</div><div class="in">10–11 Des</div></div><div><div class="lbl">Lama</div><div class="in">2 hari</div></div></div>
+<div class="f2"><div><div class="lbl">Gaji harian Budi</div><div class="in auto">Rp 80.000</div></div><div><div class="lbl">Potongan ke Andi</div><div class="in auto">Rp 160.000</div></div></div>
+<div class="k" style="margin-top:4px">✓ Budi hadir di absensi 10 &amp; 11 Des. Lama bantuan bisa: 1 hari · ½ hari · jam (gaji harian ÷ jam kerja shift helper).</div>
+<div style="margin-top:6px"><span class="btn">＋ Helper lain</span></div>
+</div>
+<div style="margin-top:8px"><span class="btn ok">Konfirmasi setor</span></div>
+</div>
+
+<div class="card">
+<h3>B. Otomatis di rekap gaji (Laporan Kinerja)</h3>
+<div class="lbl">Slip Andi</div>
+<div class="slip">
+Upah borongan Bordir ORD-0413   500 × 2.000 = 1.000.000<br>
+<b>− Potongan bantuan helper</b><br>
+&nbsp;&nbsp;Budi · 10–11 Des · 2 hari × 80.000 = − 160.000<br>
+<b>Upah borongan bersih                         840.000</b><br>
+− Potongan kasbon                                     0<br>
+<b>Gaji diterima                                840.000</b>
+</div>
+<div class="lbl" style="margin-top:8px">Slip Budi</div>
+<div class="slip">
+Gaji harian (absensi) 6 hari × 80.000 = 480.000<br>
+<span style="color:#6b7280">ℹ Termasuk 2 hari membantu Bordir ORD-0413 (Andi)</span>
+</div>
+<div class="k">Budi tetap dibayar harian seperti biasa; hari membantu hanya diberi keterangan. Potongan juga tampil di pesan WA rekap Andi.</div>
+</div>
+</div>
+
+<h2>4 · Pengaman</h2>
+<div class="tw"><table>
+<tr><th>Risiko</th><th>Pengaman</th></tr>
+<tr><td>Potongan lebih besar dari fee borongan</td><td>Dibatasi maksimal sebesar fee borongan setoran itu</td></tr>
+<tr><td>Helper tidak masuk kerja hari itu</td><td>Peringatan kuning bila tidak ada absensi helper di tanggal tersebut (tetap bisa disimpan oleh Admin)</td></tr>
+<tr><td>1 hari helper dibebankan ke 2 borongan sekaligus</td><td>Total bantuan per helper per tanggal maksimal 1 hari (mis. ½ ke Andi + ½ ke Citra)</td></tr>
+<tr><td>Setoran sudah direkap / gajinya sudah dibayar</td><td>Bantuan helper tidak bisa ditambah atau diubah (sama seperti setoran yang sudah direkap). Hapus rekap dulu bila perlu dikoreksi.</td></tr>
+<tr><td>Gaji harian helper berubah</td><td>Potongan memakai nilai harian helper <b>yang dihitung dari absensi tanggal itu</b>, sama dengan yang dibayarkan ke helper. Nilainya dikunci saat setoran dikonfirmasi.</td></tr>
+<tr><td>Tutup Buku</td><td>Ikut aturan kunci periode yang sama</td></tr>
+</table></div>
+
+<h2>5 · Dampak ke laporan &amp; data lama</h2>
+<div class="tw"><table>
+<tr><th>Bagian</th><th>Dampak</th></tr>
+<tr><td>Laporan Keuangan (Laba Rugi, Neraca, Buku Kas, Jurnal)</td><td class="y">Upah Produksi = borongan bersih + harian. Tidak ada akun baru, hanya angka borongan yang turun sesuai potongan (biaya yang dulu terhitung dobel jadi benar).</td></tr>
+<tr><td>Laporan Per Order</td><td class="y">Bonus: biaya tahap Bordir ORD-0413 tetap tampil Rp 1.000.000 (840.000 Andi + 160.000 Budi), sehingga HPP per order akurat</td></tr>
+<tr><td>Absensi, lembur, kasbon, komisi, apresiasi</td><td class="y">Tidak berubah</td></tr>
+<tr><td>Rekap &amp; slip gaji lama</td><td class="y">Tidak berubah. Fitur hanya untuk setoran baru yang belum direkap.</td></tr>
+<tr><td>Link slip gaji karyawan</td><td>Menampilkan baris potongan bantuan helper (tanpa rincian gaji helper selain nilai potongannya)</td></tr>
+</table></div>
+<div class="safe">Data lama aman. Rumus laporan keuangan tidak berubah; hanya ada baris potongan baru di rekap borongan.</div>
+
+<h2>6 · Pilihan cara potong</h2>
+<div class="grid">
+<div class="pil rec"><h3>A — Senilai gaji harian helper <span class="pill">disarankan</span></h3>
+<ul><li>Potongan = hari/jam bantu × gaji harian helper</li><li>Helper tetap dibayar harian dari absensi</li><li>Biaya perusahaan = nilai borongan semula (tidak dobel)</li></ul>
+<div class="k">Contoh: Andi 840.000 · Budi 160.000 · total 1.000.000</div></div>
+<div class="pil"><h3>B — Per pcs yang dikerjakan helper</h3>
+<ul><li>Potongan = pcs helper × tarif borongan (100 pcs × 2.000 = 200.000)</li><li>Helper tetap dibayar harian</li><li>Perlu menghitung pcs helper terpisah</li></ul>
+<div class="k">Contoh: Andi 800.000 · Budi 160.000 · total 960.000</div></div>
+<div class="pil"><h3>C — Potongan diberikan ke helper</h3>
+<ul><li>Potongan dari Andi dibayarkan ke Budi sebagai <b>tambahan</b> di luar harian</li><li>Helper dapat harian + bagian borongan</li></ul>
+<div class="k">Contoh: Andi 840.000 · Budi 160.000 + 160.000 · total 1.160.000 (biaya perusahaan tetap dobel)</div></div>
+</div>
+
+<div class="note"><b>Yang perlu Anda putuskan:</b>
+<ol>
+<li>Cara potong: A, B, atau C?</li>
+<li>Lama bantuan dihitung per: hari saja · hari &amp; ½ hari · atau sampai jam?</li>
+<li>Siapa yang mencatat bantuan helper: mandor/admin produksi di Proses Produksi saat setoran (disarankan), atau Admin saat membuat rekap gaji?</li>
+</ol></div>
+<div class="k">Tingkat risiko: rendah–sedang (menyentuh perhitungan rekap gaji borongan). Dikerjakan dengan tes rekap gaji, slip, WA, dan angka laporan keuangan sebelum/sesudah.</div>
+
+</div></body></html>

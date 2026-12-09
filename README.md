@@ -753,6 +753,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
+- **Helper membantu pekerjaan borongan** (potong fee borongan senilai harian helper) — `docs/rencana-helper-borongan.md` (preview: `docs/rencana-helper-borongan.html`). Kata kunci: **"lanjutkan rencana helper borongan"**.
 
 ## Nomor Versi
 
