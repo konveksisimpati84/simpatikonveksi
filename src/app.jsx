@@ -4595,7 +4595,16 @@
         // Hanya menyarankan. Yang disetujui disimpan sebagai aturan "Samakan nama bahan" (data asli tidak diubah, bisa dibatalkan).
         // "Biarkan" disimpan sebagai tanda "bukan bahan sama" (kunci 'rapikan:…') agar tidak disarankan lagi.
         const RAPIKAN_KUNCI = 'rapikan:';
+        // Disimpan per isi data: buka-tutup tab Database Bahan tidak menghitung ulang
+        const rapikanCache = new WeakMap();
         const cariRapikanBahan = (purchaseNotes, orders, stokBahan, masterBahan) => {
+            const c = Array.isArray(masterBahan) ? rapikanCache.get(masterBahan) : null;
+            if (c && c.pn === purchaseNotes && c.o === orders && c.sb === stokBahan) return c.val;
+            const val = hitungRapikanBahan(purchaseNotes, orders, stokBahan, masterBahan);
+            if (Array.isArray(masterBahan)) rapikanCache.set(masterBahan, { pn: purchaseNotes, o: orders, sb: stokBahan, val });
+            return val;
+        };
+        const hitungRapikanBahan = (purchaseNotes, orders, stokBahan, masterBahan) => {
             const peta = petaAliasDari(masterBahan);
             const abaikan = abaikanDari(masterBahan);
             const varian = new Map();
