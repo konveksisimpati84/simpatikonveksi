@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Finishing Produksi</title>
+<style>
+:root{--bg:#eef1f5;--fg:#111827;--mut:#6b7280;--line:#e5e7eb;--teal:#0f766e;--blue:#1d4ed8;--vio:#6d28d9;--amb:#92400e;--red:#b91c1c;--ok:#047857}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.w{max-width:1080px;margin:0 auto;padding:18px 16px 48px}
+h1{font-size:22px;margin:0 0 2px}.sub{color:var(--mut);font-size:12.5px}
+h2{font-size:16.5px;margin:30px 0 8px;padding-top:14px;border-top:2px solid #d1d5db;display:flex;gap:8px;align-items:baseline}
+.no{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;border-radius:50%;background:var(--teal);color:#fff;font-size:13px;font-weight:900;flex:none}
+h3{font-size:14.5px;margin:0 0 6px}
+.sum{background:#0f172a;color:#e2e8f0;border-radius:16px;padding:14px 16px;margin-top:14px}
+.sum b{color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin-top:8px}
+.st{flex:1 1 100px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:12.5px;min-width:0}
+.st b{display:block;font-size:13px}
+.st.f{border:2px solid var(--vio);background:#f5f3ff}
+.st.p{border:2px solid #93c5fd;background:#eff6ff}
+.ar{align-self:center;font-weight:900;color:var(--mut)}
+.grp{font-size:11px;font-weight:900;letter-spacing:.05em;text-transform:uppercase;margin:10px 0 0}
+.tw{overflow-x:auto;border-radius:12px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
+th,td{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f9fafb;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+.y{color:var(--ok);font-weight:800}.m{color:var(--amb);font-weight:800}.n{color:var(--red);font-weight:800}
+.chip{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.c-g{background:#dcfce7;color:#166534}.c-a{background:#fef3c7;color:#92400e}.c-b{background:#dbeafe;color:#1e40af}.c-x{background:#f3f4f6;color:#374151}.c-v{background:#ede9fe;color:#5b21b6}.c-r{background:#fee2e2;color:#991b1b}
+.phone{max-width:340px;margin:0 auto;border:8px solid #1f2937;border-radius:28px;background:#f8fafc;overflow:hidden}
+.ph-top{background:var(--vio);color:#fff;padding:10px 12px}
+.ph-top .s{font-size:11.5px;opacity:.85}
+.ph-b{padding:10px}
+.job{background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px 10px;margin-top:8px}
+.job .h{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+.job .s{font-size:11.5px;color:var(--mut)}
+.btn{display:inline-block;border-radius:8px;padding:5px 11px;font-weight:800;font-size:12px;white-space:nowrap;border:1px solid #d1d5db;background:#fff}
+.btn.v{background:var(--vio);color:#fff;border-color:var(--vio)}.btn.g{background:var(--ok);color:#fff;border-color:var(--ok)}
+.bar{height:9px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--vio)}
+.lbl{font-size:11px;font-weight:700;color:#4b5563}
+.ck{display:flex;align-items:center;gap:6px;font-size:13px;padding:4px 0}
+.ck .b{width:16px;height:16px;border-radius:4px;border:2px solid #9ca3af;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:900}
+.ck .b.on{background:var(--vio);border-color:var(--vio);color:#fff}
+.in{border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;background:#fff;font-weight:600;font-size:12.5px}
+.note{background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px}
+.safe{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px}
+.warn{background:#fffbeb;border:1px solid #fcd34d;color:#78350f;border-radius:10px;padding:7px 9px;font-size:12px;margin-top:8px}
+.k{font-size:11.5px;color:var(--mut);margin-top:6px}
+.step{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+ul,ol{margin:5px 0 0;padding-left:20px}li{margin:3px 0}
+.dec td:last-child{font-weight:800;color:var(--teal)}
+</style></head><body><div class="w">
+
+<h1>Menu baru: Finishing Produksi (karyawan harian + target harian)</h1>
+<div class="sub">Audit &amp; usulan untuk 12 poin Anda · preview · belum diterapkan ke aplikasi · data contoh</div>
+
+<div class="sum">
+<b>Kesimpulan: semua 12 poin bisa dibuat</b> dan konsepnya sudah tepat. Ringkasnya:
+<ul style="margin-top:4px">
+<li><b>Proses Produksi</b> hanya sampai <b>Jahit</b>. Setelah setor jahit, pcs pindah ke menu baru <b>Finishing Produksi</b>.</li>
+<li>Tahap Finishing: <b>Lobang/Pasang Kancing → Bersih Benang → Setrika → Packing</b>. Setor <b>Packing</b> = barang siap kirim di Pengiriman.</li>
+<li>Kerja <b>perorangan</b>: siapa pun bisa ambil tahap apa pun dari HP masing-masing. Pcs yang sudah diambil terkunci, jadi <b>tidak bisa dikerjakan dobel</b>.</li>
+<li><b>Target harian per orang</b>: lebih = bonus, kurang = potongan, pas = gaji harian. Target bisa dinonaktifkan per orang per hari. Kalau pekerjaan sepi, otomatis tidak ada potongan.</li>
+</ul>
+Saran utama: karena tiap tahap kecepatannya beda (setrika lebih lambat dari packing), target dihitung memakai <b>poin %</b> supaya adil walau satu orang mengerjakan beberapa tahap dalam sehari (lihat bagian 5).
+</div>
+
+<h2><span class="no">0</span>Hasil audit (kondisi sekarang)</h2>
+<div class="tw"><table>
+<tr><th>Bagian</th><th>Sekarang</th><th>Dampak untuk rencana</th></tr>
+<tr><td>Tahap di Proses Produksi</td><td>Cutting · Sablon/Bordir · Jahit · <b>Pasang Kancing</b> · <b>Finishing</b> (centang di Input Order)</td><td>Pasang Kancing &amp; Finishing dipindah ke menu baru</td></tr>
+<tr><td>Ambil &amp; setor</td><td>Per tahap per karyawan (ambil pcs → setor pcs), upah borongan per pcs dari harga produksi</td><td>Pola ambil/setor dipakai lagi, tetapi tanpa upah per pcs (gaji harian + target)</td></tr>
+<tr><td>Pengiriman</td><td>Pcs siap kirim = setor <b>tahap terakhir</b> order</td><td class="y">Packing jadi tahap terakhir, jadi otomatis tersambung</td></tr>
+<tr><td>Gaji harian</td><td>Dari absensi finger (hadir, ½ hari, jam, lembur)</td><td class="y">Dipakai untuk target: siapa masuk &amp; berapa jam</td></tr>
+<tr><td>Target Tim Finishing (dulu)</td><td>Pernah dibuat lalu dibatalkan: target <b>tim</b>, bonus/potongan dibagi rata</td><td>Sekarang dibuat <b>perorangan</b> sesuai poin 11. Aturan "sepi kerja", rekomendasi orang, dan kunci setelah rekap dipakai lagi.</td></tr>
+<tr><td>Satu order = satu jenis</td><td>Setelan (kemeja + celana) / toga (baju, kalung, samir) = beberapa order</td><td>Perlu pengaturan "dipacking bersama" (poin 9)</td></tr>
+</table></div>
+
+<h2><span class="no">1</span>Alur baru (poin 1 &amp; 2)</h2>
+<div class="grp" style="color:#1e40af">Menu Proses Produksi (borongan, tetap)</div>
+<div class="flow"><div class="st p"><b>Cutting</b></div><span class="ar">→</span><div class="st p"><b>Sablon / Bordir</b></div><span class="ar">→</span><div class="st p"><b>Jahit</b>setor jahit</div></div>
+<div class="grp" style="color:#5b21b6">⬇ masuk otomatis ke menu Finishing Produksi (karyawan harian)</div>
+<div class="flow"><div class="st f"><b>Lobang / Pasang Kancing</b></div><span class="ar">→</span><div class="st f"><b>Bersih Benang</b></div><span class="ar">→</span><div class="st f"><b>Setrika</b></div><span class="ar">→</span><div class="st f"><b>Packing</b>setor = siap kirim</div><span class="ar">→</span><div class="st"><b>Pengiriman</b>Surat Jalan (tetap)</div></div>
+<div class="k">Tahap yang tidak dicentang di order (mis. kaos tanpa kancing) dilewati. Pcs mengalir otomatis: yang bisa diambil di satu tahap = setor tahap sebelumnya − yang sudah diambil orang lain.</div>
+
+<h2><span class="no">2</span>Pengaturan di Input Order (poin 9)</h2>
+<div class="grid">
+<div class="card">
+<h3>Contoh: Kemeja PDH (ORD-0420)</h3>
+<div class="lbl">Proses Produksi (borongan)</div>
+<div class="ck"><span class="b on">✓</span>Cutting <span class="b on">✓</span>Sablon/Bordir <span class="b on">✓</span>Jahit</div>
+<div class="lbl" style="margin-top:6px">Finishing Produksi (harian)</div>
+<div class="ck"><span class="b on">✓</span>Lobang/Pasang Kancing <span class="b on">✓</span>Bersih Benang</div>
+<div class="ck"><span class="b on">✓</span>Setrika <span class="b on">✓</span>Packing</div>
+</div>
+<div class="card">
+<h3>Celana PDH (ORD-0421), satu setelan</h3>
+<div class="ck"><span class="b on">✓</span>Kancing <span class="b on">✓</span>Bersih Benang <span class="b on">✓</span>Setrika <span class="b"></span><s>Packing</s></div>
+<div style="margin-top:4px"><div class="lbl">Dipacking bersama</div><div class="in">ORD-0420 · Kemeja PDH (SMAN 1)</div></div>
+<div class="warn">📦 Celana tidak punya tahap Packing sendiri. Saat packing Kemeja, aplikasi menampilkan: <b>"Packing bersama Celana PDH"</b> dan hanya membolehkan packing sebanyak celana yang <b>sudah siap</b> (sudah setrika).</div>
+<div class="k">Toga: Baju = Packing ✓; Kalung &amp; Samir = "dipacking bersama Baju". Pilihan "dipacking bersama" hanya menampilkan order dari instansi yang sama.</div>
+</div>
+</div>
+<div class="tw" style="margin-top:10px"><table>
+<tr><th>Saat Packing Kemeja 100 pcs disetor</th><th>Hasil</th></tr>
+<tr><td>Pengiriman</td><td>Kemeja 100 &amp; Celana 100 siap kirim (ikut packing Kemeja)</td></tr>
+<tr><td>Celana baru siap 80 pcs</td><td>Packing Kemeja dibatasi 80 set, sisanya menunggu celana. Bisa "Packing tanpa pasangan" bila memang dikirim terpisah (dengan alasan).</td></tr>
+</table></div>
+
+<h2><span class="no">3</span>Dari HP karyawan: ambil &amp; setor (poin 5, 8, 11, 12)</h2>
+<div class="grid">
+<div>
+<div class="phone"><div class="ph-top"><b>🧵 Finishing Saya · Siti</b><div class="s">Kamis 11 Des · target aktif · masuk 07.58</div>
+<div class="bar" style="background:#4c1d95"><i style="width:72%;background:#c4b5fd"></i></div><div class="s">Target hari ini: <b>72 / 100 poin</b> · perkiraan bonus Rp 0</div></div>
+<div class="ph-b">
+<div class="lbl">Sedang saya kerjakan</div>
+<div class="job"><div class="h"><b>Setrika · Kemeja PDH</b><span class="chip c-v">ambil 60</span></div><div class="s">ORD-0420 · SMAN 1 · M 30 · L 30</div><div style="margin-top:6px"><span class="btn g">Setor</span> <span class="btn">Kembalikan sisa</span></div></div>
+<div class="lbl" style="margin-top:10px">Pekerjaan tersedia</div>
+<div class="job"><div class="h"><b>Packing · Kaos Olahraga</b><span class="chip c-g">240 pcs</span></div><div class="s">ORD-0418 · SMP 3 · 1 pcs = 0,25 poin</div><div style="margin-top:6px"><span class="btn v">Ambil</span></div></div>
+<div class="job"><div class="h"><b>Bersih Benang · Kemeja PDH</b><span class="chip c-g">35 pcs</span></div><div class="s">ORD-0420 · 1 pcs = 0,33 poin</div><div style="margin-top:6px"><span class="btn v">Ambil</span></div></div>
+<div class="job" style="opacity:.6"><div class="h"><b>Setrika · Jaket</b><span class="chip c-x">0 tersedia</span></div><div class="s">ORD-0415 · 120 pcs diambil Rina &amp; Dewi · 80 masih di Jahit</div></div>
+</div></div>
+</div>
+<div class="card">
+<h3>Aturan supaya tidak dobel (poin 12)</h3>
+<ul>
+<li><b>Ambil = kunci pcs.</b> Pcs yang diambil Siti langsung hilang dari "tersedia" di HP orang lain.</li>
+<li>Hanya yang mengambil yang bisa <b>Setor</b> pcs itu. Setor ≤ yang diambil.</li>
+<li>Ambil &amp; setor hanya bisa saat <b>online</b>, dan dicek ulang ke server. Kalau dua orang menekan Ambil bersamaan untuk pcs terakhir, yang kedua mendapat pesan "sudah diambil", bukan dobel.</li>
+<li>Belum selesai sampai pulang: pcs tetap atas nama dia besok, atau <b>Kembalikan sisa</b> ke tersedia. Mandor/Admin bisa memindahkan ambilan.</li>
+<li>Siapa pun boleh ambil tahap apa pun (poin 11). Tidak ada tim.</li>
+</ul>
+<h3 style="margin-top:12px">Akses (poin 5)</h3>
+<ul>
+<li>Akun per karyawan (di Master Akun, disambungkan ke data karyawan). Isinya hanya menu <b>Finishing Saya</b>.</li>
+<li>Tidak melihat gaji orang lain, harga, atau menu lain.</li>
+</ul>
+</div>
+</div>
+
+<h2><span class="no">4</span>Papan Finishing &amp; rekomendasi orang (poin 8)</h2>
+<div class="grid">
+<div class="card">
+<h3>Pekerjaan di Finishing hari ini</h3>
+<div class="tw"><table>
+<tr><th>Tahap</th><th class="r">Tersedia</th><th class="r">Sedang dikerjakan</th><th class="r">Poin kerja</th></tr>
+<tr><td>Kancing</td><td class="r">120</td><td class="r">40</td><td class="r">133</td></tr>
+<tr><td>Bersih Benang</td><td class="r">35</td><td class="r">100</td><td class="r">45</td></tr>
+<tr><td>Setrika</td><td class="r">0</td><td class="r">180</td><td class="r">120</td></tr>
+<tr><td>Packing</td><td class="r">240</td><td class="r">0</td><td class="r">60</td></tr>
+<tr><td><b>Total</b></td><td></td><td></td><td class="r"><b>358 poin</b></td></tr>
+</table></div>
+<div class="k">Poin di tabel = pekerjaan di tahap itu saja. Masih di Jahit (masuk finishing berikutnya): 300 pcs × 2,08 poin (melewati 4 tahap) ≈ 625 poin.</div>
+</div>
+<div class="card">
+<h3>Rekomendasi jumlah orang</h3>
+<div style="font-size:30px;font-weight:900;color:var(--vio)">4 orang <span style="font-size:14px;color:var(--mut);font-weight:700">hari ini</span></div>
+<div class="k" style="margin-top:0">358 poin ÷ 100 poin per orang = 3,6 → dibulatkan 4 orang (dihitung ulang setiap ada setoran)</div>
+<div style="font-size:20px;font-weight:900;margin-top:8px">±6–7 orang <span style="font-size:13px;color:var(--mut);font-weight:700">bila 300 pcs dari jahit masuk besok</span></div>
+<div class="k">Tampil di HP karyawan (pekerjaan &amp; jumlah orang dibutuhkan, tanpa uang) dan di menu Finishing Produksi untuk Admin/mandor. Ada tombol salin WA.</div>
+</div>
+</div>
+
+<h2><span class="no">5</span>Target harian, bonus &amp; potongan (poin 3, 4, 10)</h2>
+<div class="grid">
+<div class="card">
+<h3>Kenapa pakai poin?</h3>
+<p style="margin:0">Setrika 150 pcs/hari tidak sama beratnya dengan packing 400 pcs/hari. Karena siapa pun bisa mengerjakan tahap apa pun, setiap tahap diberi target sendiri. Hasilnya dijadikan <b>persen (poin)</b>: <b>100 poin = target 1 hari</b>.</p>
+<div class="tw" style="margin-top:8px"><table>
+<tr><th>Tahap</th><th class="r">Target / hari</th><th class="r">1 pcs =</th></tr>
+<tr><td>Lobang/Pasang Kancing</td><td class="r">120 pcs</td><td class="r">0,83 poin</td></tr>
+<tr><td>Bersih Benang</td><td class="r">300 pcs</td><td class="r">0,33 poin</td></tr>
+<tr><td>Setrika</td><td class="r">150 pcs</td><td class="r">0,67 poin</td></tr>
+<tr><td>Packing</td><td class="r">400 pcs</td><td class="r">0,25 poin</td></tr>
+</table></div>
+<div class="k">Angka contoh. Diatur sendiri di Pengaturan Finishing (poin 10): target per tahap, bonus per poin lebih, potongan per poin kurang, maksimal potongan per hari, berlaku mulai tanggal. Jenis tertentu bisa diberi target khusus (mis. Jaket setrika 80/hari).</div>
+</div>
+<div class="card">
+<h3>Contoh 1 hari (gaji harian Rp 80.000)</h3>
+<div class="k" style="margin-top:0">Pengaturan contoh: bonus Rp 1.000/poin lebih · potongan Rp 800/poin kurang · maks potongan Rp 20.000/hari</div>
+<div class="tw" style="margin-top:6px"><table>
+<tr><th>Karyawan</th><th>Hasil</th><th class="r">Poin</th><th class="r">Diterima</th></tr>
+<tr><td>Siti</td><td>Setrika 120 + Packing 100</td><td class="r">80+25=<b>105</b></td><td class="r">80.000 <span class="y">+5.000</span></td></tr>
+<tr><td>Ani</td><td>Kancing 120</td><td class="r"><b>100</b></td><td class="r">80.000 (pas)</td></tr>
+<tr><td>Rina</td><td>Bersih Benang 240</td><td class="r"><b>80</b></td><td class="r">80.000 <span class="n">−16.000</span></td></tr>
+<tr><td>Dewi</td><td><span class="chip c-x">target nonaktif</span> bantu gudang</td><td class="r">–</td><td class="r">80.000</td></tr>
+<tr><td>Ika</td><td>½ hari (absensi)</td><td class="r">45 / target 50</td><td class="r">40.000 <span class="n">−4.000</span></td></tr>
+</table></div>
+<div class="k">Target ikut jam masuk di absensi: ½ hari → target 50 poin. Setor sesudah jam pulang (lembur) bisa diatur ikut atau tidak.</div>
+</div>
+</div>
+
+<h2><span class="no">6</span>Nonaktif target &amp; pekerjaan sepi (poin 6 &amp; 7)</h2>
+<div class="grid">
+<div class="card">
+<h3>Nonaktifkan target (poin 6)</h3>
+<ul>
+<li>Admin/mandor menekan <b>"Nonaktifkan target hari ini"</b> pada karyawan + alasan (mis. bantu gudang, bantu potong)</li>
+<li>Hari itu dia hanya dapat <b>gaji harian</b>, tanpa bonus atau potongan</li>
+<li>Bisa juga sebagian hari: "nonaktif mulai 13.00" → target dikurangi sesuai jam</li>
+<li>Tercatat di riwayat (siapa, kapan, alasan)</li>
+</ul>
+</div>
+<div class="card">
+<h3>Pekerjaan sepi: diatur sistem (poin 7)</h3>
+<ul>
+<li>Sistem menghitung pekerjaan yang <b>benar-benar tersedia</b> hari itu (sisa di finishing pagi + setoran jahit yang masuk sampai jam batas)</li>
+<li>Kalau tersedia &lt; target semua orang yang aktif, batas potongan diturunkan sesuai bagiannya. Contoh: tersedia 240 poin untuk 4 orang → batas aman 60 poin/orang; yang mencapai 60 <b>tidak dipotong</b>.</li>
+<li>Kalau antrean finishing <b>habis</b> sebelum jam pulang → <b>tidak ada potongan</b> untuk siapa pun</li>
+<li>Bonus tetap dihitung dari target normal (100 poin)</li>
+</ul>
+</div>
+</div>
+
+<h2><span class="no">7</span>Masuk ke gaji &amp; laporan</h2>
+<div class="tw"><table>
+<tr><th>Bagian</th><th>Penanganan</th></tr>
+<tr><td>Rekap gaji (Laporan Kinerja)</td><td>Gaji harian dari absensi seperti biasa + baris <b>Bonus target finishing</b> dan <b>Potongan target finishing</b> per hari (rincian poin), tampil di slip, link slip &amp; WA. Hari yang sudah direkap dikunci 🔒.</td></tr>
+<tr><td>Laporan Keuangan</td><td>Bonus/potongan masuk beban <b>Gaji/Upah Produksi</b> (seperti gaji harian). Tidak ada akun baru. Rumus lain tidak berubah.</td></tr>
+<tr><td>Pengiriman</td><td class="y">Setor Packing = siap kirim (termasuk order "dipacking bersama")</td></tr>
+<tr><td>Dashboard, Tracking, link customer, Monitor Antrean (TV)</td><td>Status order memakai tahap baru: "Finishing: Setrika 60%" dst.</td></tr>
+<tr><td>Upah borongan Cutting, Sablon/Bordir, Jahit</td><td class="y">Tidak berubah</td></tr>
+<tr><td>Harga produksi per pcs untuk Kancing/Finishing di order</td><td>Tidak dipakai lagi untuk order baru (sudah dibayar harian). Bila ada pengancing borongan, tahap Kancing bisa tetap di Proses Produksi untuk order tertentu.</td></tr>
+</table></div>
+
+<h2><span class="no">8</span>Data lama</h2>
+<div class="tw"><table>
+<tr><th>Data</th><th>Penanganan</th></tr>
+<tr><td>Order lama yang sedang di Pasang Kancing / Finishing (Proses Produksi)</td><td class="y">Diselesaikan dengan cara lama sampai kirim. Fitur baru berlaku untuk order dengan <b>tanggal masuk ≥ tanggal mulai</b> yang Anda tentukan.</td></tr>
+<tr><td>Setoran &amp; upah lama, rekap gaji lama</td><td class="y">Tidak berubah</td></tr>
+<tr><td>Pengiriman order lama</td><td class="y">Tetap membaca tahap terakhir order itu (Finishing lama)</td></tr>
+</table></div>
+<div class="safe">Tidak ada data lama yang dipindah. Order lama dan baru bisa berjalan bersamaan selama masa peralihan.</div>
+
+<h2><span class="no">9</span>Tahap pengerjaan (disarankan)</h2>
+<div class="grid">
+<div class="step"><h3>Tahap 1 · Alur &amp; HP</h3><ul><li>Menu Finishing Produksi + 4 tahap + centang di Input Order + "dipacking bersama"</li><li>Proses Produksi sampai Jahit; Packing → Pengiriman</li><li>Akun karyawan + halaman HP "Finishing Saya": ambil/setor, anti dobel</li></ul></div>
+<div class="step"><h3>Tahap 2 · Target &amp; gaji</h3><ul><li>Pengaturan target per tahap, bonus, potongan, maks potongan</li><li>Nonaktif target, aturan sepi kerja, ikut jam absensi</li><li>Masuk rekap gaji, slip, link &amp; WA</li></ul></div>
+<div class="step"><h3>Tahap 3 · Pantauan</h3><ul><li>Papan Finishing hari ini + rekomendasi jumlah orang (hari ini &amp; besok)</li><li>Monitor Antrean/TV &amp; Tracking memakai tahap baru</li></ul></div>
+</div>
+<div class="k">Setiap tahap dites (harus gagal di versi lama), semua tes lama, angka gaji &amp; laporan keuangan dicek, uji 2 HP mengambil pcs bersamaan, cek kecepatan, lalu menunggu "aman, lanjut". Tingkat risiko: <b>sedang</b>, karena mengubah alur produksi &amp; gaji. Karena itu bertahap dengan tanggal mulai.</div>
+
+<h2><span class="no">10</span>Yang perlu Anda putuskan</h2>
+<div class="tw dec"><table>
+<tr><th>Pertanyaan</th><th>Pilihan</th><th>Saran</th></tr>
+<tr><td>Lobang kancing &amp; pasang kancing</td><td>1 tahap · 2 tahap terpisah</td><td>sesuai kebiasaan di konveksi</td></tr>
+<tr><td>Urutan tahap finishing</td><td>harus berurutan · boleh bebas</td><td>berurutan (Kancing → Bersih Benang → Setrika → Packing)</td></tr>
+<tr><td>Cara hitung target</td><td>A poin % per tahap · B pcs per tahap (cocok bila 1 orang 1 tahap/hari)</td><td>A poin</td></tr>
+<tr><td>Bonus &amp; potongan</td><td>per poin lebih/kurang + maks potongan/hari</td><td>isi angka Anda (contoh 1.000 / 800 / 20.000)</td></tr>
+<tr><td>Input dari HP</td><td>akun per karyawan · 1 HP/tablet bersama dengan pilih nama + PIN</td><td>akun per karyawan</td></tr>
+<tr><td>Yang boleh nonaktifkan target &amp; pindahkan ambilan</td><td>Admin · mandor</td><td>Admin + mandor finishing</td></tr>
+<tr><td>Setor lembur ikut target?</td><td>ikut · tidak ikut</td><td>tidak ikut (lembur dibayar terpisah)</td></tr>
+<tr><td>Tanggal mulai</td><td>tanggal masuk order</td><td>tanggal yang Anda pilih</td></tr>
+</table></div>
+
+</div></body></html>

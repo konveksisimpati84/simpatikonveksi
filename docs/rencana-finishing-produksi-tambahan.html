@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Finishing Tambahan</title>
+<style>
+:root{--bg:#eef1f5;--fg:#111827;--mut:#6b7280;--line:#e5e7eb;--teal:#0f766e;--vio:#6d28d9;--amb:#92400e;--red:#b91c1c;--ok:#047857}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.w{max-width:1080px;margin:0 auto;padding:18px 16px 48px}
+h1{font-size:21px;margin:0 0 2px}.sub{color:var(--mut);font-size:12.5px}
+h2{font-size:16.5px;margin:30px 0 8px;padding-top:14px;border-top:2px solid #d1d5db;display:flex;gap:8px;align-items:baseline}
+.no{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;border-radius:50%;background:var(--vio);color:#fff;font-size:13px;font-weight:900;flex:none}
+h3{font-size:14.5px;margin:0 0 6px}
+.ans{background:#0f172a;color:#e2e8f0;border-radius:14px;padding:12px 14px;margin:6px 0 12px}
+.ans b{color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0}
+.tw{overflow-x:auto;border-radius:12px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
+th,td{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f9fafb;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+.y{color:var(--ok);font-weight:800}.n{color:var(--red);font-weight:800}
+.chip{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.c-g{background:#dcfce7;color:#166534}.c-a{background:#fef3c7;color:#92400e}.c-x{background:#f3f4f6;color:#374151}.c-v{background:#ede9fe;color:#5b21b6}.c-b{background:#dbeafe;color:#1e40af}
+.phone{max-width:330px;margin:0 auto;border:8px solid #1f2937;border-radius:28px;background:#f8fafc;overflow:hidden}
+.ph-top{background:var(--vio);color:#fff;padding:10px 12px}
+.ph-top.o{background:#b45309}
+.ph-top .s{font-size:11.5px;opacity:.9}
+.ph-b{padding:10px}
+.job{background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px 10px;margin-top:8px}
+.job .h{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+.job .s{font-size:11.5px;color:var(--mut)}
+.btn{display:inline-block;border-radius:8px;padding:5px 11px;font-weight:800;font-size:12px;white-space:nowrap;border:1px solid #d1d5db;background:#fff}
+.btn.v{background:var(--vio);color:#fff;border-color:var(--vio)}.btn.g{background:var(--ok);color:#fff;border-color:var(--ok)}.btn.o{background:#b45309;color:#fff;border-color:#b45309}
+.opt{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:7px 9px;margin-top:6px;font-size:13px;background:#fff}
+.opt.on{border:2px solid #b45309;background:#fffbeb}
+.lbl{font-size:11px;font-weight:700;color:#4b5563}
+.in{border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;background:#fff;font-weight:700;font-size:13px}
+.sz{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.sz div{border:1px solid var(--line);border-radius:8px;padding:6px;text-align:center;font-size:12px;background:#fff}
+.sz b{display:block;font-size:15px}
+.tl{display:flex;height:26px;border-radius:8px;overflow:hidden;font-size:11px;font-weight:800;color:#fff;margin-top:6px}
+.tl div{display:flex;align-items:center;justify-content:center}
+.note{background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px}
+.safe{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px}
+.k{font-size:11.5px;color:var(--mut);margin-top:6px}
+.pil{background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px}
+.pil.rec{border:2px solid var(--teal)}
+.pill{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:2px 8px;background:#ccfbf1;color:#115e59;margin-left:6px}
+ul,ol{margin:5px 0 0;padding-left:20px}li{margin:3px 0}
+</style></head><body><div class="w">
+
+<h1>Finishing Produksi: tambahan 2 hal</h1>
+<div class="sub">Lanjutan preview Finishing Produksi · belum diterapkan ke aplikasi · data contoh</div>
+
+<h2><span class="no">1</span>Karyawan pindah membantu gudang / pekerjaan lain di tengah hari</h2>
+<div class="ans"><b>Bisa, dengan tombol "Tugas lain".</b> Waktu yang dipakai untuk tugas lain <b>tidak dihitung target</b>. Target hari itu otomatis dikurangi sesuai jam kerja yang tersisa di finishing. Gaji harian tetap penuh, dan tidak ada potongan untuk jam membantu.</div>
+<div class="grid">
+<div>
+<div class="phone"><div class="ph-top o"><b>🧵 Finishing Saya · Siti</b><div class="s">Sedang: 📦 Bantu Gudang sejak 13.05</div></div>
+<div class="ph-b">
+<div class="lbl">Mulai tugas lain</div>
+<div class="opt on">◉ 📦 Bantu gudang</div>
+<div class="opt">○ ✂️ Bantu cutting / jahit</div>
+<div class="opt">○ 🚚 Bantu kirim / muat barang</div>
+<div class="opt">○ Lainnya: <span class="in" style="font-weight:400;color:#9ca3af">tulis…</span></div>
+<div class="k">Diminta oleh: <b>Pak Joko (mandor)</b></div>
+<div style="margin-top:8px"><span class="btn o">Kembali ke finishing</span></div>
+<div class="k">Selama tugas lain, tombol Ambil dinonaktifkan. Setor pekerjaan yang sudah diambil tetap bisa.</div>
+</div></div>
+</div>
+<div class="card">
+<h3>Contoh hitungan Siti (jam kerja 08.00–16.00 = 8 jam)</h3>
+<div class="tl"><div style="width:62.5%;background:#6d28d9">Finishing 08.00–13.00 (5 jam)</div><div style="width:37.5%;background:#b45309">Gudang 13.00–16.00</div></div>
+<div class="tw" style="margin-top:8px"><table>
+<tr><td>Target normal</td><td class="r">100 poin</td></tr>
+<tr><td>Jam di finishing</td><td class="r">5 dari 8 jam</td></tr>
+<tr><td><b>Target hari ini</b></td><td class="r"><b>100 × 5/8 = 62,5 poin</b></td></tr>
+<tr><td>Hasil Siti (setrika 105 pcs)</td><td class="r">70 poin</td></tr>
+<tr><td>Hasil</td><td class="r y">lebih 7,5 poin → bonus</td></tr>
+</table></div>
+<div class="k">Tanpa fitur ini Siti dianggap kurang 30 poin dan kena potongan, padahal ia sedang membantu gudang.</div>
+</div>
+</div>
+<div class="tw" style="margin-top:10px"><table>
+<tr><th>Situasi</th><th>Hasil</th></tr>
+<tr><td>Dari pagi sudah diminta bantu gudang seharian</td><td>Target nonaktif seharian (gaji harian saja), seperti poin 6 sebelumnya</td></tr>
+<tr><td>Pindah di tengah hari, lalu kembali ke finishing</td><td>Target dihitung hanya jam di finishing. Bisa beberapa kali sehari.</td></tr>
+<tr><td>Lupa menekan "Kembali ke finishing"</td><td>Saat ia menekan Ambil lagi, aplikasi bertanya "Kembali ke finishing?". Mandor juga bisa membetulkan jamnya.</td></tr>
+<tr><td>Antrean finishing habis lalu disuruh bantu lain</td><td>Sudah aman tanpa tombol: aturan "pekerjaan sepi" otomatis membebaskan potongan</td></tr>
+</table></div>
+<h3 style="margin-top:14px">Supaya tidak dipakai untuk menghindari target</h3>
+<div class="grid">
+<div class="pil rec"><h3>A — Karyawan tekan, mandor setujui <span class="pill">disarankan</span></h3><ul><li>Karyawan pilih tugas &amp; "diminta oleh" siapa</li><li>Mandor/Admin mendapat pemberitahuan &amp; menyetujui (bisa belakangan, sebelum rekap)</li><li>Belum disetujui saat rekap → dihitung sebagai jam finishing</li></ul></div>
+<div class="pil"><h3>B — Hanya mandor / Admin</h3><ul><li>Karyawan tidak bisa menekan sendiri</li><li>Paling ketat, tapi mandor harus selalu ada</li></ul></div>
+<div class="pil"><h3>C — Karyawan bebas tanpa persetujuan</h3><ul><li>Paling mudah, tapi rawan disalahgunakan</li></ul></div>
+</div>
+
+<h2><span class="no">2</span>Ambil sebagian, sisanya dikerjakan orang lain</h2>
+<div class="ans"><b>Bisa.</b> Ambil boleh <b>sebagian</b> dan <b>per ukuran</b>. Contoh: setrika Kemeja M ada 10 pcs, Siti ambil 5 → di HP orang lain langsung terlihat <b>"M: 5 tersedia"</b> dan bisa diambil Rina. Pcs yang sama tidak bisa diambil dua orang.</div>
+<div class="grid">
+<div>
+<div class="phone"><div class="ph-top"><b>Ambil · Setrika Kemeja PDH</b><div class="s">ORD-0420 · SMAN 1</div></div>
+<div class="ph-b">
+<div class="lbl">Tersedia per ukuran</div>
+<div class="sz"><div>S<b>0</b><span class="k" style="margin:0">8 diambil</span></div><div style="border:2px solid #6d28d9">M<b>10</b></div><div>L<b>6</b></div></div>
+<div class="lbl" style="margin-top:10px">Ambil berapa?</div>
+<div class="sz"><div>S <span class="in" style="color:#9ca3af">0</span></div><div style="border:2px solid #6d28d9">M <span class="in">5</span></div><div>L <span class="in" style="color:#9ca3af">0</span></div></div>
+<div style="margin-top:10px"><span class="btn v">Ambil 5 pcs</span></div>
+<div class="k">Maksimal = yang tersedia. Diperiksa ulang ke server saat menekan Ambil.</div>
+</div></div>
+</div>
+<div class="card">
+<h3>Yang terlihat sesudahnya</h3>
+<div class="tw"><table>
+<tr><th>Ukuran M</th><th class="r">Pcs</th><th>Keterangan</th></tr>
+<tr><td>Siap disetrika (setor bersih benang)</td><td class="r">10</td><td></td></tr>
+<tr><td>Diambil Siti</td><td class="r">5</td><td><span class="chip c-v">sedang dikerjakan</span></td></tr>
+<tr><td><b>Tersedia untuk orang lain</b></td><td class="r"><b>5</b></td><td>Rina bisa ambil 5</td></tr>
+</table></div>
+<h3 style="margin-top:12px">Setor &amp; sisa</h3>
+<ul>
+<li><b>Setor bertahap:</b> Siti boleh setor 3 dulu, lalu 2 lagi. Pcs yang disetor langsung pindah ke tahap berikutnya (Packing).</li>
+<li><b>Tidak sanggup menyelesaikan:</b> tombol <b>"Kembalikan sisa"</b> → pcs kembali ke "tersedia" untuk orang lain.</li>
+<li><b>Ambilan menggantung</b> (belum disetor sampai jam pulang): mandor melihat daftarnya dan bisa <b>"Lepaskan"</b> atau <b>"Pindahkan ke Rina"</b>. Bisa diatur: otomatis dilepas besok pagi bila belum disetor.</li>
+<li>Poin dihitung dari <b>pcs yang disetor</b>, bukan yang diambil. Jadi ambil banyak lalu tidak dikerjakan tidak menambah poin.</li>
+</ul>
+</div>
+</div>
+<div class="tw" style="margin-top:10px"><table>
+<tr><th>Contoh</th><th class="r">Siti</th><th class="r">Rina</th><th class="r">Tersedia</th></tr>
+<tr><td>Awal (M = 10)</td><td class="r">–</td><td class="r">–</td><td class="r">10</td></tr>
+<tr><td>Siti ambil 5</td><td class="r">5</td><td class="r">–</td><td class="r">5</td></tr>
+<tr><td>Rina ambil 5</td><td class="r">5</td><td class="r">5</td><td class="r">0</td></tr>
+<tr><td>Siti setor 3, kembalikan 2</td><td class="r">setor 3</td><td class="r">5</td><td class="r">2</td></tr>
+<tr><td>Ani ambil 2 &amp; setor 2; Rina setor 5</td><td class="r">3</td><td class="r">5</td><td class="r">0 → semua 10 ke Packing ✓</td></tr>
+</table></div>
+<div class="safe">Total yang disetor tidak bisa melebihi pcs yang ada (10). Tidak ada pcs yang dihitung dua kali.</div>
+
+<div class="note"><b>Yang perlu Anda putuskan (tambahan):</b>
+<ol>
+<li>"Tugas lain": A karyawan tekan + mandor setujui (saran) · B hanya mandor/Admin · C bebas.</li>
+<li>Ambilan yang belum disetor sampai jam pulang: tetap atas nama karyawan · otomatis dilepas besok pagi (saran) · dilepas mandor saja.</li>
+</ol></div>
+
+</div></body></html>

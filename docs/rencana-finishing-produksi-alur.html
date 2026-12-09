@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alur Finishing Produksi</title>
+<style>
+:root{--bg:#e5e7eb;--pg:#f3f4f6;--fg:#111827;--mut:#6b7280;--line:#e5e7eb;--side:#0f172a;--blue:#2563eb;--vio:#6d28d9;--ok:#16a34a;--amb:#b45309;--red:#dc2626}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.w{max-width:1180px;margin:0 auto;padding:18px 16px 60px}
+h1{font-size:22px;margin:0 0 2px}.sub{color:var(--mut);font-size:12.5px}
+.stepH{display:flex;gap:10px;align-items:flex-start;margin:34px 0 10px}
+.stepH .n{flex:none;width:34px;height:34px;border-radius:50%;background:var(--vio);color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center}
+.stepH h2{margin:0;font-size:17px}
+.stepH p{margin:2px 0 0;color:#374151;font-size:13px}
+.who{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:1px 8px;margin-left:6px;vertical-align:2px}
+.w-a{background:#dbeafe;color:#1e40af}.w-k{background:#ede9fe;color:#5b21b6}.w-m{background:#fef3c7;color:#92400e}
+.intro{background:#0f172a;color:#e2e8f0;border-radius:16px;padding:14px 16px;margin-top:12px}
+.intro b{color:#fff}
+.rt{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:12px}
+.rt span{background:#1e293b;border-radius:8px;padding:4px 8px}
+/* desktop frame */
+.desk{border-radius:14px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.15);display:flex;background:var(--pg);min-width:0}
+.sb{width:190px;flex:none;background:var(--side);color:#cbd5e1;font-size:12.5px;padding:12px 8px}
+.sb .brand{color:#ef4444;font-weight:900;font-size:14px;padding:0 8px 10px;border-bottom:1px solid #1e293b;margin-bottom:8px;letter-spacing:.02em}
+.sb div.it{padding:7px 10px;border-radius:8px;margin:1px 0;white-space:nowrap}
+.sb div.on{background:var(--blue);color:#fff;font-weight:800}
+.sb div.nw{color:#c4b5fd;font-weight:800}
+.mn{flex:1;min-width:0}
+.top{background:#fff;border-bottom:1px solid var(--line);padding:10px 16px;display:flex;justify-content:space-between;align-items:center;font-weight:800}
+.top small{font-weight:600;color:var(--mut)}
+.ct{padding:14px 16px}
+.ct h3{margin:0 0 2px;font-size:18px}
+.ct .d{color:var(--mut);font-size:12.5px;margin-bottom:10px}
+@media (max-width:760px){.sb{display:none}}
+.cardA{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+.tabs{display:flex;gap:16px;border-bottom:1px solid var(--line);margin-bottom:12px;font-size:13px;font-weight:700;color:var(--mut);flex-wrap:wrap}
+.tabs span{padding:6px 0}.tabs .on{color:var(--vio);border-bottom:2px solid var(--vio)}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.g4{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px}
+.tile .t{font-size:11px;font-weight:800;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.tile .v{font-size:22px;font-weight:900}
+.tile .s{font-size:11.5px;color:var(--mut)}
+.tw{overflow-x:auto;border-radius:10px;border:1px solid var(--line)}
+.wr td{white-space:normal}
+table{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff}
+th,td{border-bottom:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:middle;white-space:nowrap}
+th{background:#f9fafb;font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+.chip{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:800;white-space:nowrap}
+.c-g{background:#dcfce7;color:#166534}.c-a{background:#fef3c7;color:#92400e}.c-b{background:#dbeafe;color:#1e40af}.c-x{background:#f3f4f6;color:#374151}.c-v{background:#ede9fe;color:#5b21b6}.c-r{background:#fee2e2;color:#991b1b}
+.btn{display:inline-block;border-radius:8px;padding:4px 10px;font-weight:800;font-size:11.5px;white-space:nowrap;border:1px solid #d1d5db;background:#fff;color:#374151}
+.btn.v{background:var(--vio);color:#fff;border-color:var(--vio)}.btn.g{background:var(--ok);color:#fff;border-color:var(--ok)}.btn.b{background:var(--blue);color:#fff;border-color:var(--blue)}.btn.o{background:var(--amb);color:#fff;border-color:var(--amb)}
+.bar{height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;min-width:70px}.bar i{display:block;height:100%;background:var(--vio)}
+.lbl{font-size:11px;font-weight:700;color:#4b5563;margin-top:6px}
+.in{border:1px solid #d1d5db;border-radius:8px;padding:6px 9px;background:#fff;font-size:12.5px;margin-top:2px}
+.ck{display:inline-flex;align-items:center;gap:6px;border:1px solid #c4b5fd;background:#fff;border-radius:8px;padding:6px 9px;font-size:12.5px;font-weight:700;margin:3px 4px 0 0}
+.ck.off{border-color:#e5e7eb;color:#9ca3af;font-weight:500}
+.ck .b{width:15px;height:15px;border-radius:4px;border:2px solid #9ca3af;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:900}
+.ck .b.on{background:var(--vio);border-color:var(--vio);color:#fff}
+.ck.bl{border-color:#93c5fd}.ck.bl .b.on{background:var(--blue);border-color:var(--blue)}
+.grpT{font-size:12px;font-weight:900;margin-top:8px}
+.ordc{background:#fff;border:1px solid var(--line);border-left:5px solid #eab308;border-radius:12px;padding:10px 12px}
+.stg{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.stg span{font-size:11px;font-weight:800;border-radius:8px;padding:3px 7px;background:#f3f4f6}
+.stg .dn{background:#dcfce7;color:#166534}.stg .go{background:#dbeafe;color:#1e40af}.stg .fi{background:#ede9fe;color:#5b21b6}
+.callout{border:2px dashed #a78bfa;background:#faf5ff;border-radius:10px;padding:7px 9px;font-size:12px;margin-top:8px;color:#4c1d95}
+.warnb{background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:7px 9px;font-size:12px;color:#78350f;margin-top:8px}
+/* phone */
+.phones{display:flex;flex-wrap:wrap;gap:16px;justify-content:center}
+.phone{width:300px;max-width:100%;border:9px solid #111827;border-radius:30px;background:var(--pg);overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.18);display:flex;flex-direction:column}
+.phone .cap{font-size:11px;font-weight:800;color:var(--mut);text-align:center;padding:6px 0 0;background:#fff}
+.ph-h{background:#0f172a;color:#ef4444;font-weight:900;font-size:13px;padding:9px 12px;display:flex;justify-content:space-between}
+.ph-h span{color:#34d399;font-size:10px}
+.ph-t{background:var(--vio);color:#fff;padding:9px 12px}
+.ph-t.o{background:var(--amb)}
+.ph-t .s{font-size:11px;opacity:.9}
+.ph-b{padding:9px;flex:1;min-height:360px}
+.job{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 9px;margin-top:7px}
+.job .h{display:flex;justify-content:space-between;gap:6px;align-items:baseline;font-size:13px}
+.job .s{font-size:11px;color:var(--mut)}
+.ph-nav{display:flex;justify-content:space-around;background:#0f172a;color:#94a3b8;font-size:10px;padding:7px 0}
+.ph-nav .on{color:#a78bfa;font-weight:800}
+.sheet{background:#fff;border-radius:16px 16px 0 0;margin:-4px -9px -9px;padding:12px;box-shadow:0 -4px 14px rgba(0,0,0,.12)}
+.dim{background:rgba(0,0,0,.35);border-radius:10px;padding:9px 9px 0;margin-top:6px}
+.sz{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.sz div{border:1px solid var(--line);border-radius:8px;padding:5px;text-align:center;font-size:11.5px;background:#fff}
+.sz b{display:block;font-size:15px}
+.sz .on{border:2px solid var(--vio)}
+.opt{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;padding:6px 8px;margin-top:5px;font-size:12.5px;background:#fff}
+.opt.on{border:2px solid var(--amb);background:#fffbeb}
+.k{font-size:11.5px;color:var(--mut);margin-top:6px}
+.slip{font-family:ui-monospace,monospace;font-size:11.5px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:8px 10px;line-height:1.7;white-space:pre;overflow-x:auto}
+.wa{background:#dcf8c6;border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.55;white-space:pre-line}
+.note{background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:12px}
+.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:10px}
+.map div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px}
+.map b{display:block;font-size:12.5px}
+</style></head><body><div class="w">
+
+<h1>Gambaran alur Finishing Produksi di aplikasi</h1>
+<div class="sub">Simulasi layar langkah demi langkah · preview · belum diterapkan ke aplikasi · data contoh (Kemeja PDH + Celana PDH SMAN 1 Bantul, 1 hari kerja)</div>
+
+<div class="intro">
+<b>Cerita 1 hari:</b> Admin membuat order Kemeja &amp; Celana → penjahit setor di Proses Produksi → pcs otomatis masuk <b>Finishing Produksi</b> → karyawan harian ambil &amp; setor dari HP masing-masing → Siti sempat membantu gudang → setor Packing → barang siap di <b>Pengiriman</b> → akhir hari target dihitung → masuk <b>rekap gaji</b>.
+<div class="rt"><span>👤 Admin</span><span>🧑‍🔧 Mandor finishing</span><span>📱 Karyawan finishing (HP)</span></div>
+</div>
+<div class="map">
+<div><b>① Input Order</b>centang tahap + dipacking bersama</div>
+<div><b>② Proses Produksi</b>hanya sampai Jahit</div>
+<div><b>③ Finishing Produksi</b>papan mandor</div>
+<div><b>④ HP karyawan</b>ambil · setor · tugas lain</div>
+<div><b>⑤ Mandor</b>setujui, lepaskan, nonaktif</div>
+<div><b>⑥ Packing bersama</b>kemeja + celana</div>
+<div><b>⑦ Pengiriman</b>siap kirim dari Packing</div>
+<div><b>⑧ Akhir hari</b>target, bonus, potongan</div>
+<div><b>⑨ Rekap gaji</b>slip &amp; WA</div>
+<div><b>⑩ Pengaturan</b>target &amp; akun HP</div>
+</div>
+
+<!-- 1 -->
+<div class="stepH"><div class="n">1</div><div><h2>Input Order: pilih tahap &amp; "dipacking bersama" <span class="who w-a">Admin</span></h2><p>Bagian "Alur Proses Order" dibagi dua. Celana tidak punya tahap Packing sendiri karena dipacking bersama kemeja.</p></div></div>
+<div class="desk"><div class="sb"><div class="brand">SIMPATI KONVEKSI</div><div class="it">Dashboard</div><div class="it on">Input Order</div><div class="it">Proses Produksi</div><div class="it nw">✨ Finishing Produksi</div><div class="it">Monitor Antrean</div><div class="it">Pembelian Bahan</div><div class="it">Pengiriman</div><div class="it">Laporan Kinerja</div></div>
+<div class="mn"><div class="top">Input Order <small>Super Admin</small></div><div class="ct">
+<div class="g2">
+<div class="cardA"><div style="font-weight:900">ORD-0420 · Kemeja PDH · SMAN 1 Bantul · 100 pcs</div>
+<div class="grpT" style="color:#1d4ed8">🧵 Proses Produksi (borongan)</div>
+<span class="ck bl"><span class="b on">✓</span>Pembelian Bahan</span><span class="ck bl"><span class="b on">✓</span>Cutting</span><span class="ck bl"><span class="b on">✓</span>Sablon/Bordir</span><span class="ck bl"><span class="b on">✓</span>Jahit</span>
+<div class="grpT" style="color:#5b21b6">✨ Finishing Produksi (harian · target)</div>
+<span class="ck"><span class="b on">✓</span>Lobang/Pasang Kancing</span><span class="ck"><span class="b on">✓</span>Bersih Benang</span><span class="ck"><span class="b on">✓</span>Setrika</span><span class="ck"><span class="b on">✓</span>Packing</span>
+<div class="k">Harga produksi per pcs hanya diisi untuk tahap borongan (Cutting, Sablon, Jahit).</div></div>
+<div class="cardA"><div style="font-weight:900">ORD-0421 · Celana PDH · SMAN 1 Bantul · 100 pcs</div>
+<div class="grpT" style="color:#5b21b6">✨ Finishing Produksi</div>
+<span class="ck"><span class="b on">✓</span>Kancing</span><span class="ck"><span class="b on">✓</span>Bersih Benang</span><span class="ck"><span class="b on">✓</span>Setrika</span><span class="ck off"><span class="b"></span><s>Packing</s></span>
+<div class="lbl">📦 Dipacking bersama</div><div class="in">ORD-0420 · Kemeja PDH (SMAN 1 Bantul)</div>
+<div class="callout">Packing Kemeja nanti otomatis menyertakan Celana. Hanya order instansi yang sama yang bisa dipilih.</div></div>
+</div></div></div></div>
+
+<!-- 2 -->
+<div class="stepH"><div class="n">2</div><div><h2>Proses Produksi: berhenti di Jahit <span class="who w-a">Admin / penjahit</span></h2><p>Setelah Andi setor jahit 60 pcs, kartu order menunjukkan pcs itu sudah pindah ke Finishing Produksi.</p></div></div>
+<div class="desk"><div class="sb"><div class="brand">SIMPATI KONVEKSI</div><div class="it">Dashboard</div><div class="it">Input Order</div><div class="it on">Proses Produksi</div><div class="it nw">✨ Finishing Produksi</div><div class="it">Pengiriman</div></div>
+<div class="mn"><div class="top">Proses Produksi <small>Super Admin</small></div><div class="ct">
+<div class="g2">
+<div class="ordc"><div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap"><b style="font-size:16px;color:#78350f">ORD-0420</b><span class="chip c-a">Sedang Proses</span></div>
+<div style="font-weight:800">SMAN 1 Bantul</div><div class="k" style="margin:0">Kemeja PDH · 100 pcs · DL 20 Des</div>
+<div class="stg"><span class="dn">✓ Cutting 100</span><span class="dn">✓ Sablon 100</span><span class="go">Jahit 60/100</span></div>
+<div class="callout">✨ <b>60 pcs</b> sudah masuk Finishing Produksi · <u>lihat</u></div>
+<div style="margin-top:8px"><span class="btn b">Update Pengerjaan</span></div></div>
+<div class="ordc" style="border-left-color:#3b82f6"><div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap"><b style="font-size:16px;color:#1e3a8a">ORD-0421</b><span class="chip c-b">Sedang Proses</span></div>
+<div style="font-weight:800">SMAN 1 Bantul</div><div class="k" style="margin:0">Celana PDH · 100 pcs</div>
+<div class="stg"><span class="dn">✓ Cutting 100</span><span class="dn">✓ Jahit 100</span></div>
+<div class="callout">✨ <b>100 pcs</b> di Finishing Produksi</div></div>
+</div>
+<div class="k">Tab tahap di "Update Pengerjaan" hanya Cutting · Sablon/Bordir · Jahit. Pasang Kancing &amp; Finishing lama tidak ada lagi untuk order baru.</div>
+</div></div></div>
+
+<!-- 3 -->
+<div class="stepH"><div class="n">3</div><div><h2>Menu baru Finishing Produksi: papan hari ini <span class="who w-m">Mandor / Admin</span></h2><p>Ringkasan pekerjaan per tahap, rekomendasi jumlah orang, dan siapa sedang mengerjakan apa.</p></div></div>
+<div class="desk"><div class="sb"><div class="brand">SIMPATI KONVEKSI</div><div class="it">Dashboard</div><div class="it">Input Order</div><div class="it">Proses Produksi</div><div class="it on">✨ Finishing Produksi</div><div class="it">Pengiriman</div><div class="it">Laporan Kinerja</div></div>
+<div class="mn"><div class="top">Finishing Produksi <small>Kamis, 11 Des 2026 · 10.15</small></div><div class="ct">
+<div class="tabs"><span class="on">📋 Papan Hari Ini</span><span>📦 Antrean per Order</span><span>👥 Karyawan Hari Ini</span><span>🎯 Rekap Target</span><span>⚙️ Pengaturan</span></div>
+<div class="g4">
+<div class="tile"><div class="t">Kancing</div><div class="v">120</div><div class="s">tersedia · 40 dikerjakan</div></div>
+<div class="tile"><div class="t">Bersih Benang</div><div class="v">35</div><div class="s">tersedia · 100 dikerjakan</div></div>
+<div class="tile"><div class="t">Setrika</div><div class="v">5</div><div class="s">tersedia · 180 dikerjakan</div></div>
+<div class="tile"><div class="t">Packing</div><div class="v">240</div><div class="s">tersedia · 0 dikerjakan</div></div>
+<div class="tile" style="border:2px solid #a78bfa;background:#faf5ff"><div class="t" style="color:#5b21b6">Butuh orang</div><div class="v" style="color:#5b21b6">4 orang</div><div class="s">masuk hari ini: 5 · besok ±6–7 <span class="btn" style="padding:1px 6px">Salin WA</span></div></div>
+</div>
+<div class="lbl" style="margin-top:12px;font-size:12.5px">👥 Karyawan hari ini</div>
+<div class="tw" style="margin-top:4px"><table>
+<tr><th>Nama</th><th>Absensi</th><th>Status</th><th>Sedang dikerjakan</th><th>Poin</th><th></th></tr>
+<tr><td><b>Siti</b></td><td>07.58</td><td><span class="chip c-v">target aktif</span></td><td>Setrika Kemeja M 5 · L 30</td><td><div class="bar"><i style="width:48%"></i></div> 48/100</td><td></td></tr>
+<tr><td><b>Rina</b></td><td>08.02</td><td><span class="chip c-v">target aktif</span></td><td>Bersih Benang Celana 100</td><td><div class="bar"><i style="width:30%"></i></div> 30/100</td><td></td></tr>
+<tr><td><b>Ani</b></td><td>07.55</td><td><span class="chip c-v">target aktif</span></td><td>Kancing Kemeja 40</td><td><div class="bar"><i style="width:55%"></i></div> 55/100</td><td></td></tr>
+<tr><td><b>Dewi</b></td><td>08.10</td><td><span class="chip c-x">nonaktif · bantu cutting</span></td><td>–</td><td>–</td><td><span class="btn">Aktifkan</span></td></tr>
+<tr><td><b>Ika</b></td><td>08.00 · ½ hari</td><td><span class="chip c-v">target 50</span></td><td>Setrika Jaket 50</td><td><div class="bar"><i style="width:40%"></i></div> 20/50</td><td><span class="btn">Nonaktifkan target</span></td></tr>
+</table></div>
+</div></div></div>
+
+<!-- 4 -->
+<div class="stepH"><div class="n">4</div><div><h2>HP karyawan: ambil, setor, tugas lain <span class="who w-k">Karyawan (Siti)</span></h2><p>Siti login dengan akunnya sendiri. Ia hanya melihat menu "Finishing Saya".</p></div></div>
+<div class="phones">
+<div class="phone"><div class="cap">4a · Beranda Siti</div><div class="ph-h">SIMPATI KONVEKSI<span>✓ Tersimpan</span></div>
+<div class="ph-t"><b>🧵 Finishing Saya · Siti</b><div class="s">Kamis 11 Des · masuk 07.58 · target aktif</div><div class="bar" style="background:#4c1d95;margin-top:5px"><i style="width:48%;background:#c4b5fd"></i></div><div class="s">48 / 100 poin</div></div>
+<div class="ph-b">
+<div class="job" style="border:2px solid #a78bfa"><div class="h"><b>Setrika · Kemeja PDH</b><span class="chip c-v">diambil 35</span></div><div class="s">ORD-0420 · M 5 · L 30 · disetor 0</div><div style="margin-top:6px"><span class="btn g">Setor</span> <span class="btn">Kembalikan sisa</span></div></div>
+<div class="lbl">Pekerjaan tersedia</div>
+<div class="job"><div class="h"><b>Packing · Kaos Olahraga</b><span class="chip c-g">240</span></div><div class="s">ORD-0418 · SMP 3 · 1 pcs = 0,25 poin</div><div style="margin-top:5px"><span class="btn v">Ambil</span></div></div>
+<div class="job"><div class="h"><b>Setrika · Kemeja PDH</b><span class="chip c-g">5</span></div><div class="s">ORD-0420 · M 5 (5 lainnya diambil Siti)</div><div style="margin-top:5px"><span class="btn v">Ambil</span></div></div>
+<div class="job" style="opacity:.55"><div class="h"><b>Kancing · Celana PDH</b><span class="chip c-x">0</span></div><div class="s">100 masih di tahap sebelumnya</div></div>
+<div style="margin-top:9px"><span class="btn o">📦 Tugas lain</span></div>
+</div><div class="ph-nav"><span class="on">🧵 Finishing</span><span>📊 Hasil saya</span><span>👤 Akun</span></div></div>
+
+<div class="phone"><div class="cap">4b · Ambil sebagian per ukuran</div><div class="ph-h">SIMPATI KONVEKSI<span>✓ Tersimpan</span></div>
+<div class="ph-t"><b>🧵 Finishing Saya · Siti</b><div class="s">48 / 100 poin</div></div>
+<div class="ph-b"><div class="dim"><div class="sheet">
+<b>Ambil · Setrika Kemeja PDH</b><div class="k" style="margin:0">ORD-0420 · SMAN 1 Bantul</div>
+<div class="lbl">Tersedia</div>
+<div class="sz"><div>S<b>0</b></div><div class="on">M<b>10</b></div><div>L<b>30</b></div></div>
+<div class="lbl">Ambil berapa?</div>
+<div class="sz"><div>S <b style="color:#9ca3af">0</b></div><div class="on">M <b>5</b></div><div>L <b>30</b></div></div>
+<div class="k">Sisa M 5 tetap bisa diambil orang lain.</div>
+<div style="margin-top:9px;display:flex;gap:6px"><span class="btn">Batal</span><span class="btn v">Ambil 35 pcs</span></div>
+</div></div></div><div class="ph-nav"><span class="on">🧵 Finishing</span><span>📊 Hasil saya</span><span>👤 Akun</span></div></div>
+
+<div class="phone"><div class="cap">4c · Setor (boleh bertahap)</div><div class="ph-h">SIMPATI KONVEKSI<span>✓ Tersimpan</span></div>
+<div class="ph-t"><b>🧵 Finishing Saya · Siti</b><div class="s">48 / 100 poin</div></div>
+<div class="ph-b"><div class="dim"><div class="sheet">
+<b>Setor · Setrika Kemeja PDH</b><div class="k" style="margin:0">Diambil: M 5 · L 30</div>
+<div class="lbl">Selesai disetrika</div>
+<div class="sz"><div>S <b style="color:#9ca3af">–</b></div><div class="on">M <b>5</b></div><div class="on">L <b>25</b></div></div>
+<div class="k">+30 pcs × 0,67 = <b>+20 poin</b> → 68 / 100<br>Sisa L 5 tetap atas nama Siti (setor nanti / kembalikan).</div>
+<div style="margin-top:9px;display:flex;gap:6px"><span class="btn">Batal</span><span class="btn g">Setor 30 pcs</span></div>
+</div></div></div><div class="ph-nav"><span class="on">🧵 Finishing</span><span>📊 Hasil saya</span><span>👤 Akun</span></div></div>
+
+<div class="phone"><div class="cap">4d · Tugas lain (bantu gudang)</div><div class="ph-h">SIMPATI KONVEKSI<span>✓ Tersimpan</span></div>
+<div class="ph-t o"><b>📦 Siti sedang: Bantu gudang</b><div class="s">sejak 13.05 · menunggu persetujuan mandor</div></div>
+<div class="ph-b">
+<div class="lbl">Pilih tugas</div>
+<div class="opt on">◉ 📦 Bantu gudang</div>
+<div class="opt">○ ✂️ Bantu cutting / jahit</div>
+<div class="opt">○ 🚚 Bantu kirim / muat</div>
+<div class="opt">○ Lainnya…</div>
+<div class="lbl">Diminta oleh</div><div class="in">Pak Joko (mandor)</div>
+<div class="warnb">Jam tugas lain tidak dihitung target. Target hari ini disesuaikan otomatis.</div>
+<div style="margin-top:9px"><span class="btn v">Kembali ke finishing</span></div>
+</div><div class="ph-nav"><span class="on">🧵 Finishing</span><span>📊 Hasil saya</span><span>👤 Akun</span></div></div>
+</div>
+
+<!-- 5 -->
+<div class="stepH"><div class="n">5</div><div><h2>Mandor: persetujuan &amp; pengaturan harian <span class="who w-m">Mandor / Admin</span></h2><p>Ada di tab "Karyawan Hari Ini". Pemberitahuan juga muncul di HP mandor.</p></div></div>
+<div class="desk"><div class="sb"><div class="brand">SIMPATI KONVEKSI</div><div class="it on">✨ Finishing Produksi</div><div class="it">Pengiriman</div></div>
+<div class="mn"><div class="top">Finishing Produksi <small>Karyawan Hari Ini</small></div><div class="ct">
+<div class="g2">
+<div class="cardA"><b>🔔 Perlu persetujuan</b>
+<div class="tw wr" style="margin-top:6px"><table>
+<tr><td><b>Siti</b> · 📦 Bantu gudang<br><span class="k" style="margin:0">13.05 – 16.00 · diminta Pak Joko</span></td><td class="r"><span class="btn g">Setujui</span> <span class="btn">Tolak</span></td></tr>
+</table></div>
+<div class="k">Disetujui → target Siti jadi 100 × 5/8 jam = <b>62,5 poin</b>.</div></div>
+<div class="cardA"><b>⏳ Ambilan belum disetor</b>
+<div class="tw wr" style="margin-top:6px"><table>
+<tr><td><b>Siti</b> · Setrika Kemeja L 5<br><span class="k" style="margin:0">diambil 10.20</span></td><td class="r"><span class="btn">Lepaskan</span> <span class="btn">Pindahkan…</span></td></tr>
+<tr><td><b>Rina</b> · Bersih Benang Celana 20</td><td class="r"><span class="btn">Lepaskan</span> <span class="btn">Pindahkan…</span></td></tr>
+</table></div>
+<div class="k">Yang belum disetor otomatis dilepas besok pagi (bisa diatur).</div></div>
+<div class="cardA"><b>🎯 Target per orang hari ini</b>
+<div class="tw wr" style="margin-top:6px"><table>
+<tr><td>Dewi</td><td><span class="chip c-x">nonaktif · bantu cutting</span></td><td class="r"><span class="btn">Aktifkan</span></td></tr>
+<tr><td>Ika</td><td><span class="chip c-v">½ hari · target 50</span></td><td class="r"><span class="btn">Nonaktifkan</span></td></tr>
+</table></div>
+<div class="k">Setiap perubahan tercatat (siapa, kapan, alasan).</div></div>
+</div></div></div></div>
+
+<!-- 6 -->
+<div class="stepH"><div class="n">6</div><div><h2>Packing bersama (setelan / toga) <span class="who w-k">Karyawan (Ani)</span></h2><p>Packing Kemeja menyertakan Celana. Jumlah set dibatasi celana yang sudah siap (selesai disetrika).</p></div></div>
+<div class="phones">
+<div class="phone"><div class="cap">6 · Ambil Packing Kemeja + Celana</div><div class="ph-h">SIMPATI KONVEKSI<span>✓ Tersimpan</span></div>
+<div class="ph-t"><b>🧵 Finishing Saya · Ani</b><div class="s">62 / 100 poin</div></div>
+<div class="ph-b"><div class="dim"><div class="sheet">
+<b>Ambil · Packing Kemeja PDH</b><div class="k" style="margin:0">ORD-0420 · SMAN 1 Bantul</div>
+<div class="callout" style="margin-top:6px">📦 Dipacking bersama <b>Celana PDH</b> (ORD-0421)</div>
+<div class="tw" style="margin-top:6px"><table>
+<tr><th></th><th class="r">M</th><th class="r">L</th></tr>
+<tr><td>Kemeja siap</td><td class="r">10</td><td class="r">25</td></tr>
+<tr><td>Celana siap</td><td class="r">10</td><td class="r">20</td></tr>
+<tr><td><b>Bisa dipacking (set)</b></td><td class="r"><b>10</b></td><td class="r"><b>20</b></td></tr>
+</table></div>
+<div class="warnb">L: kemeja 5 menunggu celana. Bila memang dikirim terpisah, mandor bisa memilih "Packing tanpa pasangan" + alasan.</div>
+<div style="margin-top:9px;display:flex;gap:6px"><span class="btn">Batal</span><span class="btn v">Ambil 30 set</span></div>
+</div></div></div><div class="ph-nav"><span class="on">🧵 Finishing</span><span>📊 Hasil saya</span><span>👤 Akun</span></div></div>
+</div>
+
+<!-- 7 -->
+<div class="stepH"><div class="n">7</div><div><h2>Pengiriman: barang siap kirim dari setor Packing <span class="who w-a">Admin</span></h2><p>Menu Pengiriman tetap seperti sekarang. Bedanya, "siap kirim" sekarang dibaca dari setor Packing, dan celana ikut kemeja.</p></div></div>
+<div class="desk"><div class="sb"><div class="brand">SIMPATI KONVEKSI</div><div class="it">✨ Finishing Produksi</div><div class="it on">Pengiriman</div></div>
+<div class="mn"><div class="top">Pengiriman <small>Buat Surat Jalan</small></div><div class="ct">
+<div class="g2">
+<div class="ordc" style="border-left-color:#16a34a"><div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap"><b style="font-size:16px">ORD-0420</b><span class="chip c-g">Sebagian siap kirim</span></div>
+<div style="font-weight:800">SMAN 1 Bantul · Kemeja PDH</div><div class="k" style="margin:0">Packing setor: 30/100 · M 10 · L 20</div>
+<div style="margin-top:6px"><span class="btn b">Pilih untuk Surat Jalan</span></div></div>
+<div class="ordc" style="border-left-color:#16a34a"><div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap"><b style="font-size:16px">ORD-0421</b><span class="chip c-g">Ikut Packing Kemeja</span></div>
+<div style="font-weight:800">SMAN 1 Bantul · Celana PDH</div><div class="k" style="margin:0">Siap kirim mengikuti ORD-0420: 30/100</div>
+<div class="callout">Saat ORD-0420 dipilih, celana otomatis ikut masuk Surat Jalan yang sama.</div></div>
+</div></div></div></div>
+
+<!-- 8 -->
+<div class="stepH"><div class="n">8</div><div><h2>Akhir hari: rekap target <span class="who w-m">Mandor / Admin</span></h2><p>Dihitung otomatis dari setor + absensi + tugas lain + aturan pekerjaan sepi. Bisa dicek &amp; dikoreksi sebelum masuk rekap gaji.</p></div></div>
+<div class="desk"><div class="sb"><div class="brand">SIMPATI KONVEKSI</div><div class="it on">✨ Finishing Produksi</div><div class="it">Laporan Kinerja</div></div>
+<div class="mn"><div class="top">Finishing Produksi <small>🎯 Rekap Target · 11 Des</small></div><div class="ct">
+<div class="tw"><table>
+<tr><th>Karyawan</th><th>Rincian setor</th><th class="r">Target</th><th class="r">Poin</th><th class="r">Selisih</th><th class="r">Bonus / potongan</th><th>Ket.</th></tr>
+<tr><td><b>Siti</b></td><td>Setrika 105</td><td class="r">62,5</td><td class="r">70</td><td class="r" style="color:#16a34a">+7,5</td><td class="r" style="color:#16a34a">+7.500</td><td><span class="chip c-a">gudang 13–16</span></td></tr>
+<tr><td><b>Ani</b></td><td>Kancing 75 · Packing 30 set</td><td class="r">100</td><td class="r">70</td><td class="r" style="color:#dc2626">−30</td><td class="r" style="color:#16a34a">0</td><td><span class="chip c-g">pekerjaan sepi</span></td></tr>
+<tr><td><b>Rina</b></td><td>Bersih Benang 240</td><td class="r">100</td><td class="r">80</td><td class="r" style="color:#dc2626">−20</td><td class="r" style="color:#dc2626">−16.000</td><td></td></tr>
+<tr><td><b>Dewi</b></td><td>–</td><td class="r">–</td><td class="r">–</td><td class="r">–</td><td class="r">0</td><td><span class="chip c-x">target nonaktif</span></td></tr>
+<tr><td><b>Ika</b></td><td>Setrika Jaket 36 (target khusus 80/hari)</td><td class="r">50</td><td class="r">45</td><td class="r" style="color:#dc2626">−5</td><td class="r" style="color:#dc2626">−4.000</td><td><span class="chip c-x">½ hari</span></td></tr>
+</table></div>
+<div class="k">Ani tidak dipotong karena antrean Packing &amp; Kancing habis jam 14.20 (pekerjaan sepi). Bonus Rp 1.000/poin · potongan Rp 800/poin · maks Rp 20.000/hari (angka contoh). <span class="btn">✓ Kunci hari ini</span></div>
+</div></div></div>
+
+<!-- 9 -->
+<div class="stepH"><div class="n">9</div><div><h2>Rekap gaji di Laporan Kinerja + slip &amp; WA <span class="who w-a">Admin</span></h2><p>Gaji harian tetap dari absensi. Bonus &amp; potongan target muncul sebagai baris tersendiri.</p></div></div>
+<div class="g2">
+<div class="cardA"><b>Slip Rina · 8–13 Des</b>
+<div class="slip">Gaji harian (absensi)  6 × 80.000 = 480.000
+Bonus target finishing            +   9.000
+  (12 Des +6 poin, 13 Des +3 poin)
+Potongan target finishing         −  16.000
+  (11 Des: 80 / 100 poin)
+Potongan kasbon                   −       0
+<b>Gaji diterima                       473.000</b></div></div>
+<div class="cardA"><b>Pesan WA ke Rina</b>
+<div class="wa">*Rekap Gaji 8–13 Des*
+• Gaji harian: *Rp 480.000*
+• Bonus target finishing: *Rp 9.000*
+• Potongan target finishing: *−Rp 16.000*
+*Gaji diterima: Rp 473.000*
+Rincian poin per hari ada di link slip.</div></div>
+</div>
+
+<!-- 10 -->
+<div class="stepH"><div class="n">10</div><div><h2>Pengaturan target &amp; akun HP karyawan <span class="who w-a">Admin</span></h2><p>Sekali diatur. Berlaku mulai tanggal tertentu, jadi perubahan angka tidak mengubah hari yang sudah lewat.</p></div></div>
+<div class="g2">
+<div class="cardA"><b>⚙️ Pengaturan Finishing</b>
+<div class="tw" style="margin-top:6px"><table>
+<tr><th>Tahap</th><th class="r">Target / hari</th><th class="r">1 pcs</th></tr>
+<tr><td>Lobang/Pasang Kancing</td><td class="r">120</td><td class="r">0,83 poin</td></tr>
+<tr><td>Bersih Benang</td><td class="r">300</td><td class="r">0,33 poin</td></tr>
+<tr><td>Setrika</td><td class="r">150</td><td class="r">0,67 poin</td></tr>
+<tr><td>Packing</td><td class="r">400</td><td class="r">0,25 poin</td></tr>
+</table></div>
+<div class="lbl">Target khusus jenis</div><div class="in">Jaket · Setrika 80/hari · Kancing 60/hari</div>
+<div class="g2" style="margin-top:6px">
+<div><div class="lbl">Bonus / poin lebih</div><div class="in">Rp 1.000</div></div>
+<div><div class="lbl">Potongan / poin kurang</div><div class="in">Rp 800</div></div>
+<div><div class="lbl">Maks potongan / hari</div><div class="in">Rp 20.000</div></div>
+<div><div class="lbl">Berlaku mulai</div><div class="in">15 Des 2026</div></div>
+</div>
+<div class="k">Juga diatur: jam batas setoran jahit untuk aturan sepi, setor lembur ikut target atau tidak, dan pelepasan otomatis ambilan menggantung.</div></div>
+<div class="cardA"><b>👤 Master Akun · akun karyawan finishing</b>
+<div class="tw" style="margin-top:6px"><table>
+<tr><th>Username</th><th>Karyawan</th><th>Akses</th></tr>
+<tr><td>siti</td><td>Siti</td><td><span class="chip c-v">Finishing Saya</span></td></tr>
+<tr><td>rina</td><td>Rina</td><td><span class="chip c-v">Finishing Saya</span></td></tr>
+<tr><td>joko</td><td>Pak Joko</td><td><span class="chip c-a">Finishing Produksi (mandor)</span></td></tr>
+</table></div>
+<div class="k">Akun karyawan hanya melihat pekerjaan &amp; poinnya sendiri (tanpa gaji orang lain, harga, atau menu lain). Mandor melihat papan, persetujuan, &amp; rekap target.</div></div>
+</div>
+
+<div class="note"><b>Ini masih gambaran (belum dibuat).</b> Angka target, bonus &amp; potongan hanya contoh. Keputusan yang masih perlu dijawab ada di preview sebelumnya: lobang &amp; pasang kancing 1 atau 2 tahap, urutan tahap, cara hitung (poin), angka bonus/potongan, akun per karyawan vs HP bersama, siapa menyetujui "Tugas lain", pelepasan ambilan, dan tanggal mulai.</div>
+
+</div></body></html>
