@@ -3583,15 +3583,25 @@
             const peta = petaAliasDari(masterBahan);
             const entryDasar = (name, code) => {
                 const key = normBahanKey(name, code);
-                if (!map.has(key)) map.set(key, { key, name: normBahanText(name), code: normBahanText(code), colors: new Set(), vendors: new Set(), lastPrice: null, lastUnit: '', lastBuyDate: '', lastVendor: '', buyCount: 0, usedBy: new Map(), lastUsedDate: '', manual: null, varianLama: new Map() });
+                if (!map.has(key)) map.set(key, { key, name: normBahanText(name), code: normBahanText(code), colors: new Set(), vendors: new Set(), lastPrice: null, lastUnit: '', lastBuyDate: '', lastVendor: '', buyCount: 0, usedBy: new Map(), lastUsedDate: '', manual: null, varianLama: new Map(), perWarna: new Map() });
                 return map.get(key);
+            };
+            // Rincian per warna (1 bahan = nama + kode + warna) untuk tampilan "Per bahan" & kotak "Pilih bahan"
+            const varianWarna = (e, color) => {
+                const k = normBahanText(color).toLowerCase();
+                if (!e.perWarna.has(k)) e.perWarna.set(k, { color: normBahanText(color), vendors: new Set(), lastPrice: null, lastUnit: '', lastBuyDate: '', lastVendor: '', buyCount: 0, usedBy: new Map(), lastUsedDate: '', manual: null, varianLama: new Map() });
+                return e.perWarna.get(k);
             };
             // Penulisan lama yang sudah disamakan Admin dibaca sebagai nama baku (warna ikut nama baku)
             const baca = (x) => {
                 const b = bahanBaku(peta, x);
                 const e = entryDasar(b.name, b.code);
-                if (b !== x) e.varianLama.set(kunciVarianBahan(x.name, x.code, x.color), [x.name, x.code, x.color].map(normBahanText).filter(Boolean).join(' · '));
-                return { e, color: normBahanText(b.color) };
+                const v = varianWarna(e, b.color);
+                if (b !== x) {
+                    const k = kunciVarianBahan(x.name, x.code, x.color), t = [x.name, x.code, x.color].map(normBahanText).filter(Boolean).join(' · ');
+                    e.varianLama.set(k, t); v.varianLama.set(k, t);
+                }
+                return { e, v, color: normBahanText(b.color) };
             };
             const addUse = (e, order, date) => {
                 if (!order) return;
@@ -3606,31 +3616,40 @@
             safeArray(purchaseNotes).filter(n => n && !n.isDeleted).forEach(n => {
                 safeArray(n.items).forEach(it => {
                     if (!it || !normBahanText(it.name)) return;
-                    const { e, color } = baca(it);
+                    const { e, v, color } = baca(it);
                     if (color) e.colors.add(color);
-                    if (n.vendor) e.vendors.add(normBahanText(n.vendor));
-                    e.buyCount++;
+                    if (n.vendor) { e.vendors.add(normBahanText(n.vendor)); v.vendors.add(normBahanText(n.vendor)); }
+                    e.buyCount++; v.buyCount++;
                     const d = String(n.date || '');
                     if (d >= e.lastBuyDate) { e.lastBuyDate = d; e.lastPrice = safeMoney(it.price); e.lastUnit = normBahanUnit(it.unit); e.lastVendor = normBahanText(n.vendor); }
-                    if (it.orderId) addUse(e, ordersById.get(String(it.orderId)), d);
-                    else if (normBahanText(it.instansi)) addUse(e, { client: it.instansi }, d);
+                    if (d >= v.lastBuyDate) { v.lastBuyDate = d; v.lastPrice = safeMoney(it.price); v.lastUnit = normBahanUnit(it.unit); v.lastVendor = normBahanText(n.vendor); }
+                    if (it.orderId) { const o = ordersById.get(String(it.orderId)); addUse(e, o, d); addUse(v, o, d); }
+                    else if (normBahanText(it.instansi)) { addUse(e, { client: it.instansi }, d); addUse(v, { client: it.instansi }, d); }
                 });
             });
             ordersById.forEach(o => {
                 safeArray(o.rencanaBahan).forEach(r => {
                     if (!r || !normBahanText(r.name)) return;
-                    const { e, color } = baca(r);
+                    const { e, v, color } = baca(r);
                     if (color) e.colors.add(color);
                     if (!e.lastUnit && r.unit) e.lastUnit = normBahanUnit(r.unit);
-                    addUse(e, o, o.date);
+                    if (!v.lastUnit && r.unit) v.lastUnit = normBahanUnit(r.unit);
+                    addUse(e, o, o.date); addUse(v, o, o.date);
                 });
             });
-            safeArray(masterBahan).filter(m => m && !m.isDeleted && normBahanText(m.name)).forEach(m => {
+            safeArray(masterBahan).filter(m => m && !m.isDeleted && !m.jenis && normBahanText(m.name)).forEach(m => {
                 const e = entryDasar(m.name, m.code);
                 e.manual = m;
-                if (normBahanText(m.color)) normBahanText(m.color).split(',').map(normBahanText).filter(Boolean).forEach(c => e.colors.add(c));
+                const ws = normBahanText(m.color).split(',').map(normBahanText).filter(Boolean);
+                ws.forEach(c => e.colors.add(c));
                 if (normBahanText(m.vendor)) e.vendors.add(normBahanText(m.vendor));
                 if (!e.lastUnit && m.unit) e.lastUnit = normBahanUnit(m.unit);
+                (ws.length ? ws : ['']).forEach(c => {
+                    const v = varianWarna(e, c);
+                    v.manual = m;
+                    if (normBahanText(m.vendor)) v.vendors.add(normBahanText(m.vendor));
+                    if (!v.lastUnit && m.unit) v.lastUnit = normBahanUnit(m.unit);
+                });
             });
             return [...map.values()].sort((a, b) => {
                 const da = a.lastBuyDate > a.lastUsedDate ? a.lastBuyDate : a.lastUsedDate;
@@ -3679,6 +3698,182 @@
             return (
                 <div data-info-bahan className="text-[11px] leading-snug text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
                     ℹ Terakhir dibeli{beda ? ` (kode ${e.code})` : ''}{e.lastVendor ? <> di <b>{e.lastVendor}</b></> : ''}, {formatTglBahan(e.lastBuyDate)}{e.lastPrice > 0 ? <> · <b>{formatRupiah(e.lastPrice)}{e.lastUnit ? ` / ${e.lastUnit}` : ''}</b></> : ''}
+                </div>
+            );
+        };
+
+        // ===== Satu bahan = Nama · Kode · Warna =====
+        // Kartu bahan lengkap (dibaca dari Database Bahan + stok sisa). Dipakai di tampilan "Per bahan" Database Bahan,
+        // kotak "Pilih bahan" di form input, dan tombol "Pindahkan". Hanya membaca; tidak ada data yang diubah.
+        // Kunci kartu = kunci stok tanpa satuan, jadi Drill · 390 · Navy dan Drill · 430 · Navy selalu terpisah.
+        const kunciKartuBahan = (name, code, color) => stokKey(name, code, color, '');
+        const urutTeksBahan = (a, b) => String(a || '').localeCompare(String(b || ''), 'id', { sensitivity: 'base', numeric: true });
+        // Semua kata pencarian harus ada (mis. "drill navy" cocok dengan "Drill · 390 · Navy")
+        const cocokKataBahan = (teks, q) => { const t = String(teks || '').toLowerCase(); return String(q || '').toLowerCase().split(' ').filter(Boolean).every(w => t.includes(w)); };
+        const buatKartuBahan = (db, stokMap, peta = null) => {
+            const list = [], idx = new Map();
+            const stokPer = new Map();
+            if (stokMap) stokMap.forEach(st => { const k = kunciKartuBahan(st.name, st.code, st.color); if (!stokPer.has(k)) stokPer.set(k, []); stokPer.get(k).push(st); });
+            stokPer.forEach(arr => arr.sort((a, b) => a.unit.localeCompare(b.unit)));
+            const jenisMap = new Map(safeArray(db).map(e => [e.key, e]));
+            const tambah = (e, v, color) => {
+                const key = kunciKartuBahan(e.name, e.code, color);
+                if (idx.has(key)) return;
+                const stok = stokPer.get(key) || [];
+                const harga = v && v.lastPrice > 0 ? { harga: v.lastPrice, unit: v.lastUnit, vendor: v.lastVendor, tanggal: v.lastBuyDate, jenis: false }
+                    : e.lastPrice > 0 ? { harga: e.lastPrice, unit: e.lastUnit, vendor: e.lastVendor, tanggal: e.lastBuyDate, jenis: true } : null;
+                const usedBy = v ? v.usedBy : new Map();
+                const vendors = v ? v.vendors : new Set();
+                const k = {
+                    key, jenisKey: e.key, e, name: e.name, code: e.code, color: normBahanText(color),
+                    unit: (v && v.lastUnit) || e.lastUnit || (stok[0] && stok[0].unit) || '',
+                    harga, vendors, usedBy, manual: v ? v.manual : null, varianLama: v ? v.varianLama : new Map(),
+                    lastBuyDate: v ? v.lastBuyDate : '', lastVendor: v ? v.lastVendor : '', buyCount: v ? v.buyCount : 0,
+                    aktif: v ? (v.lastBuyDate > v.lastUsedDate ? v.lastBuyDate : v.lastUsedDate) : '',
+                    stok, saldo: stokBulat(stok.reduce((s, st) => s + st.saldo, 0)), adaStok: stok.some(st => Math.abs(st.saldo) > 1e-9),
+                };
+                k.teks = [k.name, k.code, k.color, ...vendors, ...[...usedBy.values()].flatMap(u => [u.client, ...(u.types ? [...u.types] : [])])].join(' ').toLowerCase();
+                list.push(k); idx.set(key, k);
+            };
+            safeArray(db).forEach(e => { (e.perWarna && e.perWarna.size ? [...e.perWarna.values()] : [null]).forEach(v => tambah(e, v, v ? v.color : '')); });
+            // Stok yang belum punya kartu (warna / bahan yang belum pernah dibeli atau dipakai order)
+            stokPer.forEach((arr, key) => {
+                if (idx.has(key)) return;
+                const st = arr[0];
+                const jk = normBahanKey(st.name, st.code);
+                const e = jenisMap.get(jk) || { key: jk, name: st.name, code: st.code, colors: new Set(), vendors: new Set(), lastPrice: null, lastUnit: st.unit, lastBuyDate: '', lastVendor: '', buyCount: 0, usedBy: new Map(), lastUsedDate: '', manual: null, varianLama: new Map(), perWarna: new Map() };
+                tambah(e, null, st.color);
+            });
+            list.sort((a, b) => urutTeksBahan(a.name, b.name) || (!a.code - !b.code) || urutTeksBahan(a.code, b.code) || (!a.color - !b.color) || urutTeksBahan(a.color, b.color));
+            // Info untuk tombol "Pindahkan": warna & kode yang sudah pernah dipakai, nama bahan yang dikenal
+            const warna = new Map(), nama = new Set(), kodePerNama = new Map();
+            list.forEach(k => {
+                const nl = k.name.toLowerCase();
+                nama.add(nl);
+                if (k.color && !warna.has(k.color.toLowerCase())) warna.set(k.color.toLowerCase(), k.color);
+                if (k.code) { if (!kodePerNama.has(nl)) kodePerNama.set(nl, new Map()); const m = kodePerNama.get(nl); if (!m.has(k.code.toLowerCase())) m.set(k.code.toLowerCase(), k.code); }
+            });
+            return { list, idx, peta, info: { warna, nama, kodePerNama } };
+        };
+        // Kartu untuk isian (nama baku dipakai bila ada aturan "Samakan nama bahan")
+        const kartuUntuk = (data, x) => {
+            if (!data || !x || !normBahanText(x.name)) return null;
+            const b = bahanBaku(data.peta, x);
+            return data.idx.get(kunciKartuBahan(b.name, b.code, b.color)) || null;
+        };
+        // "Pindahkan": warna di akhir nama (warna yang sudah pernah dipakai) dan/atau kode di nama (kode yang sudah dipakai
+        // bahan dengan nama itu). Hanya disarankan bila sisa namanya adalah nama bahan yang sudah dikenal.
+        const saranPindahBahan = (info, name, code, color) => {
+            if (!info) return null;
+            const kata = normBahanText(name).split(' ').filter(Boolean);
+            if (kata.length < 2) return null;
+            const kode0 = normBahanText(code), warna0 = normBahanText(color);
+            const opsiWarna = [];
+            if (!warna0) [2, 1].forEach(n => { if (kata.length > n) { const w = kata.slice(-n).join(' ').toLowerCase(); if (info.warna.has(w)) opsiWarna.push({ n, warna: info.warna.get(w) }); } });
+            opsiWarna.push(null);
+            for (const ow of opsiWarna) {
+                const k1 = ow ? kata.slice(0, -ow.n) : kata;
+                if (!k1.length) continue;
+                if (!kode0) {
+                    for (let i = k1.length - 1; i >= 0; i--) {
+                        const sisa = k1.filter((_, j) => j !== i);
+                        if (!sisa.length) continue;
+                        const kd = info.kodePerNama.get(sisa.join(' ').toLowerCase());
+                        const t = k1[i].toLowerCase();
+                        if (kd && kd.has(t)) return { name: sisa.join(' '), code: kd.get(t), color: ow ? ow.warna : warna0, pindahKode: kd.get(t), pindahWarna: ow ? ow.warna : '' };
+                    }
+                }
+                if (ow && info.nama.has(k1.join(' ').toLowerCase())) return { name: k1.join(' '), code: kode0, color: ow.warna, pindahKode: '', pindahWarna: ow.warna };
+            }
+            return null;
+        };
+        // Label satu bahan: Nama | Kode | Warna (kode / warna kosong ditandai kuning)
+        const LabelBahan = ({ name, code, color, kecil = false, tandaKosong = true }) => (
+            <span data-label-bahan={[name, code, color].map(normBahanText).join(' · ')} className={`inline-flex flex-wrap items-stretch rounded-md border border-teal-200 overflow-hidden align-middle font-bold max-w-full ${kecil ? 'text-[11.5px]' : 'text-[13px]'}`}>
+                <span className="px-1.5 py-0.5 bg-white text-gray-900 min-w-0 break-words">{normBahanText(name) || '-'}</span>
+                {normBahanText(code)
+                    ? <span data-label-kode className="px-1.5 py-0.5 bg-teal-700 text-white font-mono text-[11px] flex items-center">{normBahanText(code)}</span>
+                    : tandaKosong && <span data-label-tanpa="kode" className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[10.5px] flex items-center whitespace-nowrap">tanpa kode</span>}
+                {normBahanText(color)
+                    ? <span data-label-warna className="px-1.5 py-0.5 bg-teal-50 text-teal-900 flex items-center">{normBahanText(color)}</span>
+                    : tandaKosong && <span data-label-tanpa="warna" className="px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[10.5px] flex items-center whitespace-nowrap">tanpa warna</span>}
+            </span>
+        );
+        const PILIH_BAHAN_MAKS = 8;
+        // Kotak "Pilih bahan": ketik nama / kode / warna → klik satu bahan lengkap → nama, kode, warna (+ satuan) terisi sekaligus
+        const PilihBahan = ({ data, onPilih, placeholder = '🔍 Pilih bahan: ketik nama / kode / warna…', className = '' }) => {
+            const [q, setQ] = useState('');
+            const [buka, setBuka] = useState(false);
+            const [hi, setHi] = useState(0);
+            const qq = normBahanText(q).toLowerCase();
+            const hasil = useMemo(() => {
+                if (!qq || !data) return [];
+                const w0 = qq.split(' ')[0];
+                return data.list.filter(k => cocokKataBahan(k.teks, qq))
+                    .map(k => ({ k, s: k.name.toLowerCase().startsWith(w0) ? 0 : (k.code.toLowerCase().startsWith(w0) ? 1 : 2) }))
+                    .sort((a, b) => a.s - b.s || String(b.k.aktif).localeCompare(String(a.k.aktif)) || (!a.k.code - !b.k.code) || urutTeksBahan(a.k.name, b.k.name) || urutTeksBahan(a.k.code, b.k.code) || urutTeksBahan(a.k.color, b.k.color))
+                    .slice(0, PILIH_BAHAN_MAKS).map(x => x.k);
+            }, [data, qq]);
+            // Nama + warna sama tetapi kodenya berbeda → ingatkan agar kodenya dicek
+            const kembar = useMemo(() => {
+                const per = new Map();
+                hasil.forEach(k => { const g = k.name.toLowerCase() + '|' + k.color.toLowerCase(); if (!per.has(g)) per.set(g, { k, kode: new Set() }); per.get(g).kode.add(k.code.toLowerCase()); });
+                return [...per.values()].find(g => g.kode.size > 1) || null;
+            }, [hasil]);
+            const pilih = (k) => { onPilih(k); setQ(''); setBuka(false); setHi(0); };
+            const tampil = buka && !!qq;
+            return (
+                <div data-pilih-bahan className={className}>
+                    <input type="text" data-pilih-bahan-in value={q} placeholder={placeholder}
+                        onChange={e => { setQ(e.target.value); setBuka(true); setHi(0); }} onFocus={() => setBuka(true)} onBlur={() => setTimeout(() => setBuka(false), 150)}
+                        onKeyDown={e => {
+                            if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(h + 1, Math.max(0, hasil.length - 1))); }
+                            else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(h => Math.max(0, h - 1)); }
+                            else if (e.key === 'Enter') { if (tampil && hasil[hi]) { e.preventDefault(); pilih(hasil[hi]); } }
+                            else if (e.key === 'Escape') setBuka(false);
+                        }}
+                        className="w-full p-2 border-2 border-teal-300 focus:border-teal-500 rounded-lg text-sm bg-white outline-none" />
+                    {tampil && (
+                        <div data-pilih-bahan-daftar onMouseDown={e => e.preventDefault()} className="mt-1 border border-teal-200 rounded-lg bg-white overflow-hidden shadow-sm">
+                            {hasil.length === 0 && <div data-pilih-bahan-kosong className="px-3 py-2 text-xs text-gray-500">Tidak ada di Database Bahan — isi kolom nama, kode &amp; warna sebagai bahan baru.</div>}
+                            {hasil.map((k, i) => (
+                                <button key={k.key} type="button" data-pilih-bahan-hasil={[k.name, k.code, k.color].join(' · ')} data-hasil-bahan onClick={() => pilih(k)} onMouseEnter={() => setHi(i)}
+                                    className={`w-full flex items-start justify-between gap-2 px-3 py-2 text-left border-t border-gray-100 first:border-t-0 ${i === hi ? 'bg-teal-50' : 'bg-white'}`}>
+                                    <span className="min-w-0">
+                                        <LabelBahan name={k.name} code={k.code} color={k.color} kecil />
+                                        <span className="block text-[11px] text-gray-500 mt-0.5">{[k.unit, k.harga ? `terakhir ${formatRupiah(k.harga.harga)}${k.harga.unit ? '/' + k.harga.unit : ''}${k.harga.jenis ? ' (harga jenis kain)' : ''}` : '', k.harga && k.harga.vendor ? k.harga.vendor : ''].filter(Boolean).join(' · ') || 'belum pernah dibeli'}</span>
+                                    </span>
+                                    {k.stok.length > 0 && <span data-pilih-bahan-stok className={`shrink-0 text-[10.5px] font-bold rounded-full px-2 py-0.5 whitespace-nowrap ${k.saldo > 1e-9 ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-500'}`}>stok {k.stok.map(st => `${fmtBelanjaQty(st.saldo)}${st.unit ? ' ' + st.unit : ''}`).join(' + ')}</span>}
+                                </button>
+                            ))}
+                            {kembar && <div data-pilih-bahan-kembar className="px-3 py-1.5 text-[11px] text-amber-900 bg-amber-50 border-t border-amber-200">ℹ Ada <b>{[...kembar.kode].filter(Boolean).length} kode{kembar.kode.has('') ? ' + tanpa kode' : ''} {kembar.k.name}</b>{kembar.k.color ? <> warna <b>{kembar.k.color}</b></> : ' tanpa warna'}. Pastikan kodenya benar.</div>}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+        // Di bawah isian bahan: tanda "dari database / bahan baru" + tombol "Pindahkan" warna / kode yang tertulis di nama
+        const BantuBahan = ({ data, name, code, color, onPindah, className = '' }) => {
+            const [biarkan, setBiarkan] = useState('');
+            const sig = [name, code, color].map(normBahanText).join('|').toLowerCase();
+            const s = useMemo(() => data && normBahanText(name) ? saranPindahBahan(data.info, name, code, color) : null, [data, sig]);
+            if (!data || !normBahanText(name)) return null;
+            const ada = !!kartuUntuk(data, { name, code, color });
+            const tampilSaran = s && biarkan !== sig;
+            return (
+                <div className={`space-y-1 ${className}`}>
+                    <div>{ada
+                        ? <span data-tanda-bahan="database" className="inline-block text-[10.5px] font-bold rounded-full px-2 py-0.5 bg-green-100 text-green-800">✓ Bahan dari database</span>
+                        : <span data-tanda-bahan="baru" className="inline-block text-[10.5px] font-bold rounded-full px-2 py-0.5 bg-amber-100 text-amber-800">Bahan baru (belum ada di database)</span>}</div>
+                    {tampilSaran && (
+                        <div data-pindah-bahan className="flex flex-wrap items-center gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-2.5 py-1.5">
+                            <span className="min-w-0">{s.pindahWarna && <><b>“{s.pindahWarna}”</b> sepertinya warna{s.pindahKode ? '; ' : '. '}</>}{s.pindahKode && <><b>“{s.pindahKode}”</b> adalah kode {s.name}. </>}Pindahkan ke kolom {[s.pindahKode && 'Kode', s.pindahWarna && 'Warna'].filter(Boolean).join(' & ')}?</span>
+                            <span className="flex gap-1.5">
+                                <button type="button" data-pindah-ya onClick={() => onPindah({ name: s.name, code: s.code, color: s.color })} className="px-2 py-0.5 rounded-md font-bold bg-teal-600 text-white">Pindahkan</button>
+                                <button type="button" data-pindah-biarkan onClick={() => setBiarkan(sig)} className="px-2 py-0.5 rounded-md font-bold bg-white border border-gray-300 text-gray-700">Biarkan</button>
+                            </span>
+                        </div>
+                    )}
                 </div>
             );
         };
@@ -3757,7 +3952,6 @@
         // Bagian "Bahan / Kain" di Input Order & Edit Order
         const RencanaBahanEditor = ({ value, onChange, client, jenis, orders, purchaseNotes, masterBahan, stokBahan, excludeOrderId }) => {
             const rows = safeArray(value);
-            const [cari, setCari] = useState('');
             // Stok sisa (order yang sedang diedit tidak dihitung: pemakaiannya diambil dari isian di form ini)
             const petaAlias = petaAliasDari(masterBahan);
             const stokMap = useMemo(() => hitungStokBahan(stokBahan, orders, excludeOrderId, petaAlias), [stokBahan, orders, excludeOrderId, petaAlias]);
@@ -3882,8 +4076,9 @@
                     </div>
                 );
             };
-            const q = normBahanText(cari).toLowerCase();
-            const hasilCari = q ? db.filter(e => [e.name, e.code, ...e.colors, ...e.vendors, ...[...e.usedBy.values()].map(u => u.client)].join(' ').toLowerCase().includes(q)).slice(0, 8) : [];
+            // Kotak "Pilih bahan": satu kartu = nama + kode + warna (stok di sini tidak menghitung order yang sedang diedit)
+            const dataKartu = useMemo(() => buatKartuBahan(db, stokMap, petaAlias), [db, stokMap, petaAlias]);
+            const pindahBahan = (idx, nx) => setRows(rows.map((x, i) => i === idx ? lepasPakaiStok({ ...x, name: nx.name, code: nx.code, color: nx.color }) : x));
             const setRows = (next) => onChange(next);
             const tambah = (r) => setRows([...rows, { id: genId('RB-'), name: r.name || '', code: r.code || '', color: r.color || '', qty: '', unit: normBahanUnit(r.unit) || 'kg' }]);
             // Nama / kode / warna / satuan diubah → bahannya lain, jadi pemakaian stok dilepas.
@@ -4079,17 +4274,7 @@
                             {panelVariasi(saranLain)}
                         </div>
                     )}
-                    <div>
-                        <input type="text" value={cari} onChange={e => setCari(e.target.value)} placeholder="Cari di Database Bahan (nama kain / kode / warna / instansi)…" className="w-full p-2 border border-teal-200 rounded-lg text-sm bg-white" />
-                        {q && (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                {hasilCari.length === 0 && <span className="text-xs text-gray-500">Tidak ditemukan — tekan “+ Tambah kain” untuk input baru.</span>}
-                                {hasilCari.map(e => (
-                                    <button key={e.key} type="button" data-hasil-bahan onClick={() => { tambah({ name: e.name, code: e.code, color: e.colors.size === 1 ? [...e.colors][0] : '', unit: e.lastUnit }); setCari(''); }} className="text-xs bg-white border border-gray-300 rounded-full px-2.5 py-1 hover:bg-gray-100 text-left">+ {[e.name, e.code].filter(Boolean).join(' · ')}{e.colors.size > 0 ? ` (${[...e.colors].slice(0, 3).join(', ')})` : ''}</button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                    <PilihBahan data={dataKartu} onPilih={k => tambah({ name: k.name, code: k.code, color: k.color, unit: k.unit })} placeholder="🔍 Pilih dari Database Bahan: ketik nama kain / kode / warna / instansi…" />
                     {rows.length > 0 && (
                         <div className="space-y-2">
                             {rows.map((r, idx) => (
@@ -4112,6 +4297,7 @@
                                     {normBahanText(r.name) && saranDd.cari(r.name, r.code) && saranDd.cari(r.name, r.code).lastBuyDate && (
                                         <div className="col-span-2 md:col-span-12"><InfoBahanTerakhir e={saranDd.cari(r.name, r.code)} kode={r.code} /></div>
                                     )}
+                                    <BantuBahan data={dataKartu} name={r.name} code={r.code} color={r.color} onPindah={nx => pindahBahan(idx, nx)} className="col-span-2 md:col-span-12" />
                                     {kotakStok(r, idx)}
                                 </div>
                             ))}
@@ -4405,6 +4591,172 @@
                 </div>
             );
         };
+        // ===== Rapikan data lama (Admin): warna / kode tertulis di nama, tanpa kode, tanpa warna =====
+        // Hanya menyarankan. Yang disetujui disimpan sebagai aturan "Samakan nama bahan" (data asli tidak diubah, bisa dibatalkan).
+        // "Biarkan" disimpan sebagai tanda "bukan bahan sama" (kunci 'rapikan:…') agar tidak disarankan lagi.
+        const RAPIKAN_KUNCI = 'rapikan:';
+        const cariRapikanBahan = (purchaseNotes, orders, stokBahan, masterBahan) => {
+            const peta = petaAliasDari(masterBahan);
+            const abaikan = abaikanDari(masterBahan);
+            const varian = new Map();
+            const tambah = (x, jenis, ref, vendor) => {
+                if (!x || !normBahanText(x.name)) return;
+                const b = bahanBaku(peta, x);
+                const k = kunciVarianBahan(b.name, b.code, b.color);
+                if (!varian.has(k)) varian.set(k, { kunci: k, name: normBahanText(b.name), code: normBahanText(b.code), color: normBahanText(b.color), orders: new Set(), beli: 0, vendors: new Set() });
+                const v = varian.get(k);
+                if (jenis === 'order') v.orders.add(ref);
+                else if (jenis === 'nota') { v.beli++; if (normBahanText(vendor)) v.vendors.add(normBahanText(vendor)); }
+            };
+            safeArray(purchaseNotes).filter(n => n && !n.isDeleted).forEach(n => safeArray(n.items).forEach(it => tambah(it, 'nota', null, n.vendor)));
+            safeArray(orders).filter(o => o && !o.isDeleted).forEach(o => safeArray(o.rencanaBahan).forEach(r => tambah(r, 'order', String(o.id))));
+            safeArray(stokBahan).filter(st => st && !st.isDeleted).forEach(st => tambah(st, 'stok'));
+            safeArray(masterBahan).filter(m => m && !m.isDeleted && !m.jenis && normBahanText(m.name)).forEach(m => {
+                const ws = normBahanText(m.color).split(',').map(normBahanText).filter(Boolean);
+                (ws.length ? ws : ['']).forEach(w => tambah({ name: m.name, code: m.code, color: w }, 'manual'));
+            });
+            const semua = [...varian.values()];
+            const info = { warna: new Map(), nama: new Set(), kodePerNama: new Map() };
+            const perNamaKode = new Map(); // nama|kode → varian (untuk warna & vendor)
+            semua.forEach(v => {
+                const nl = v.name.toLowerCase();
+                info.nama.add(nl);
+                if (v.color && !info.warna.has(v.color.toLowerCase())) info.warna.set(v.color.toLowerCase(), v.color);
+                if (v.code) { if (!info.kodePerNama.has(nl)) info.kodePerNama.set(nl, new Map()); const m = info.kodePerNama.get(nl); if (!m.has(v.code.toLowerCase())) m.set(v.code.toLowerCase(), v.code); }
+                const nk = nl + '|' + v.code.toLowerCase();
+                if (!perNamaKode.has(nk)) perNamaKode.set(nk, []); perNamaKode.get(nk).push(v);
+            });
+            const ada = (t) => varian.has(kunciVarianBahan(t.name, t.code, t.color));
+            const vendorKode = (name, code) => { const s = new Set(); (perNamaKode.get(name.toLowerCase() + '|' + code.toLowerCase()) || []).forEach(x => x.vendors.forEach(vd => s.add(vd.toLowerCase()))); return s; };
+            const opsiKode = (v, t) => [...(info.kodePerNama.get(t.name.toLowerCase()) || new Map()).values()]
+                .map(c => { const vs = vendorKode(t.name, c); return { name: t.name, code: c, color: t.color, ada: ada({ name: t.name, code: c, color: t.color }), vendorSama: [...v.vendors].some(x => vs.has(x.toLowerCase())) }; })
+                .sort((a, b) => (b.vendorSama ? 1 : 0) - (a.vendorSama ? 1 : 0) || (b.ada ? 1 : 0) - (a.ada ? 1 : 0) || urutTeksBahan(a.code, b.code));
+            const out = [];
+            semua.forEach(v => {
+                if (kelompokDiabaikan(abaikan, RAPIKAN_KUNCI + v.kunci, [v.kunci])) return;
+                const s = saranPindahBahan(info, v.name, v.code, v.color);
+                if (s) {
+                    const t = { name: s.name, code: s.code, color: s.color };
+                    if (kunciVarianBahan(t.name, t.code, t.color) === v.kunci) return;
+                    const jenis = s.pindahKode && s.pindahWarna ? 'kode & warna di nama' : s.pindahKode ? 'kode di nama' : 'warna di nama';
+                    // Warna dipindah tetapi kodenya kosong padahal nama itu punya kode → Admin memilih kodenya
+                    const kode = !t.code ? opsiKode(v, t) : [];
+                    if (kode.length) out.push({ v, jenis, pasti: false, opsi: [...kode, { ...t, ada: ada(t), tanpaKode: true }] });
+                    else out.push({ v, jenis, pasti: true, opsi: [{ ...t, ada: ada(t) }] });
+                    return;
+                }
+                if (!v.code && info.kodePerNama.has(v.name.toLowerCase())) {
+                    out.push({ v, jenis: 'tanpa kode', pasti: false, opsi: opsiKode(v, v) });
+                    return;
+                }
+                if (!v.color) {
+                    const warna = new Map();
+                    (perNamaKode.get(v.name.toLowerCase() + '|' + v.code.toLowerCase()) || []).forEach(x => { if (x.color && !warna.has(x.color.toLowerCase())) warna.set(x.color.toLowerCase(), x.color); });
+                    if (warna.size) out.push({ v, jenis: 'tanpa warna', pasti: false, opsi: [...warna.values()].sort(urutTeksBahan).map(c => ({ name: v.name, code: v.code, color: c, ada: true })) });
+                }
+            });
+            const pakai = (x) => x.v.orders.size + x.v.beli;
+            return out.sort((a, b) => (b.pasti ? 1 : 0) - (a.pasti ? 1 : 0) || pakai(b) - pakai(a) || urutTeksBahan(a.v.name, b.v.name));
+        };
+        const RapikanBahanPanel = ({ saran, stokMap, setMasterBahan, showToast, onClose }) => {
+            const [filter, setFilter] = useState('semua');
+            const [pilihan, setPilihan] = useState({}); // kunci varian → index opsi
+            const [konfirmasi, setKonfirmasi] = useState(false);
+            const [semua, setSemua] = useState(false);
+            const labelX = (x) => <LabelBahan name={x.name} code={x.code} color={x.color} kecil />;
+            const stokVarian = (v) => {
+                const per = new Map();
+                stokMap.forEach(st => { if (kunciVarianBahan(st.name, st.code, st.color) === v.kunci && Math.abs(st.saldo) > 1e-9) per.set(st.unit, (per.get(st.unit) || 0) + st.saldo); });
+                return [...per.entries()].map(([u, n]) => `${fmtBelanjaQty(stokBulat(n))}${u ? ' ' + u : ''}`).join(' + ');
+            };
+            const bersih = (x) => ({ name: normBahanText(x.name), code: normBahanText(x.code), color: normBahanText(x.color) });
+            const simpan = (pairs) => {
+                if (!pairs.length) return;
+                const now = new Date().toISOString();
+                const by = appBahan.nama || '-';
+                setMasterBahan(prev => [...safeArray(prev), ...pairs.map(p => ({ id: genId('ALB-'), jenis: 'aliasNama', baku: bersih(p.t), dari: [bersih(p.v)], asal: 'rapikan', by, at: now, _syncUpdatedAt: now, isDeleted: false }))]);
+                showToast(pairs.length === 1 ? `Dirapikan: "${labelVarianBahan(pairs[0].v)}" → "${labelVarianBahan(pairs[0].t)}".` : `${pairs.length} bahan dirapikan.`, 'success');
+            };
+            const biarkan = (x) => {
+                const now = new Date().toISOString();
+                setMasterBahan(prev => [...safeArray(prev), { id: genId('ALB-'), jenis: 'aliasAbaikan', kunci: RAPIKAN_KUNCI + x.v.kunci, varian: [x.v.kunci], contoh: [labelVarianBahan(x.v) + ' (biarkan)'], by: appBahan.nama || '-', at: now, _syncUpdatedAt: now, isDeleted: false }]);
+                showToast('Dibiarkan. Tidak akan disarankan lagi.', 'success');
+            };
+            const JENIS = ['warna di nama', 'kode di nama', 'kode & warna di nama', 'tanpa kode', 'tanpa warna'];
+            const hitung = (j) => saran.filter(x => x.jenis === j).length;
+            const tersaring = filter === 'semua' ? saran : filter === 'pasti' ? saran.filter(x => x.pasti) : saran.filter(x => x.jenis === filter);
+            const tampil = semua ? tersaring : tersaring.slice(0, 20);
+            const pasti = saran.filter(x => x.pasti);
+            const chip = (id, label, n) => n > 0 || id === 'semua' ? <button key={id} type="button" data-rapikan-filter={id} onClick={() => setFilter(id)} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${filter === id ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-gray-300 text-gray-700'}`}>{label} {n}</button> : null;
+            return (
+                <div data-rapikan-bahan className="bg-white rounded-2xl border border-teal-200 overflow-hidden">
+                    <div className="bg-teal-700 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <div className="font-black">🧹 Rapikan data lama</div>
+                            <div className="text-xs text-teal-100">{saran.length ? `${saran.length} bahan perlu dirapikan` : 'Tidak ada data lama yang perlu dirapikan'} · data order, nota & stok asli tidak diubah · bisa dibatalkan</div>
+                        </div>
+                        <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg text-sm font-bold bg-white text-teal-800">Tutup</button>
+                    </div>
+                    <div className="p-3 sm:p-4 space-y-3">
+                        {saran.length > 0 && <div className="flex flex-wrap gap-1.5">{chip('semua', 'Semua', saran.length)}{chip('pasti', '✓ Pasti', pasti.length)}{JENIS.map(j => chip(j, j.charAt(0).toUpperCase() + j.slice(1), hitung(j)))}</div>}
+                        {pasti.length > 0 && (
+                            <div data-rapikan-pasti className="flex flex-wrap items-center justify-between gap-2 bg-teal-50 border border-teal-200 rounded-xl px-3 py-2">
+                                <div className="text-sm"><b>{pasti.length} saran sudah pasti</b> <span className="text-xs text-gray-600">(warna / kode yang memang sudah ada di database, hanya 1 kemungkinan)</span></div>
+                                <button type="button" data-rapikan-semua-pasti onClick={() => setKonfirmasi(true)} className="px-3 py-1.5 rounded-lg text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white">Lihat &amp; setujui sekaligus</button>
+                            </div>
+                        )}
+                        {tampil.map(x => {
+                            const pi = pilihan[x.v.kunci] != null ? pilihan[x.v.kunci] : 0;
+                            const stok = stokVarian(x.v);
+                            const pakai = [x.v.orders.size ? `${x.v.orders.size} order` : '', x.v.beli ? `${x.v.beli} nota` : '', x.v.vendors.size ? [...x.v.vendors].join(', ') : ''].filter(Boolean).join(' · ');
+                            return (
+                                <div key={x.v.kunci} data-rapikan-item={labelVarianBahan(x.v)} data-rapikan-jenis={x.jenis} data-rapikan-status={x.pasti ? 'pasti' : 'pilih'} className="border border-gray-200 rounded-xl p-3 space-y-2">
+                                    <div className={`inline-block text-[10.5px] font-black rounded px-1.5 py-0.5 ${x.pasti ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>{x.pasti ? 'PASTI' : 'PERLU DIPILIH'} · {x.jenis}</div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="opacity-80">{labelX(x.v)}</span>
+                                        {x.pasti && <><span className="font-black text-teal-700">→</span>{labelX(x.opsi[0])}</>}
+                                    </div>
+                                    <div className="text-[11px] text-gray-500">{pakai || 'Belum dipakai order / nota'}{stok ? ` · stok ${stok} ikut dipindah` : ''}</div>
+                                    {!x.pasti && (
+                                        <div className="space-y-1">
+                                            {x.opsi.map((o, oi) => (
+                                                <label key={oi} data-rapikan-opsi={labelVarianBahan(o)} className={`flex flex-wrap items-center gap-2 border rounded-lg px-2 py-1.5 text-xs cursor-pointer ${pi === oi ? 'border-teal-500 bg-teal-50' : 'border-gray-200'}`}>
+                                                    <input type="radio" name={'rp-' + x.v.kunci} checked={pi === oi} onChange={() => setPilihan(p => ({ ...p, [x.v.kunci]: oi }))} className="accent-teal-600" />
+                                                    {labelX(o)}
+                                                    {o.vendorSama && <span className="text-[10.5px] font-bold text-teal-800 bg-teal-100 rounded px-1.5">vendor sama</span>}
+                                                    {!o.ada && <span className="text-[10.5px] text-gray-500">(kombinasi baru)</span>}
+                                                </label>
+                                            ))}
+                                        </div>
+                                    )}
+                                    <div className="flex flex-wrap gap-2">
+                                        <button type="button" data-rapikan-ya onClick={() => simpan([{ v: x.v, t: x.opsi[x.pasti ? 0 : pi] }])} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white">{x.pasti ? 'Setujui' : 'Simpan pilihan'}</button>
+                                        <button type="button" data-rapikan-biarkan onClick={() => biarkan(x)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-gray-300 text-gray-700">{x.jenis === 'tanpa warna' ? 'Biarkan tanpa warna' : x.jenis === 'tanpa kode' ? 'Biarkan tanpa kode' : 'Bukan, biarkan'}</button>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                        {tersaring.length > 20 && <button type="button" onClick={() => setSemua(v => !v)} className="text-sm font-bold text-teal-700">{semua ? 'Tampilkan 20 saja' : `Tampilkan semua (${tersaring.length})`}</button>}
+                        <div className="text-[11px] text-gray-500">Setiap penyesuaian tersimpan sebagai aturan di "🧹 Samakan nama bahan" dan bisa dibatalkan di sana. Stok ikut pindah ke bahan yang benar.</div>
+                    </div>
+                    {konfirmasi && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[130] p-4">
+                            <div data-rapikan-konfirmasi className="bg-white rounded-xl p-5 max-w-lg w-full shadow-xl space-y-3 max-h-[90vh] flex flex-col">
+                                <h3 className="font-bold text-gray-800">Setujui {pasti.length} saran yang pasti?</h3>
+                                <div className="overflow-y-auto space-y-1.5 text-sm">
+                                    {pasti.map(x => <div key={x.v.kunci} className="flex flex-wrap items-center gap-1.5">{labelX(x.v)}<span className="font-black text-teal-700">→</span>{labelX(x.opsi[0])}</div>)}
+                                </div>
+                                <div className="text-xs text-gray-500">Data order, nota & stok asli tidak diubah. Setiap aturan bisa dibatalkan di "Samakan nama bahan".</div>
+                                <div className="flex justify-end gap-2">
+                                    <button type="button" onClick={() => setKonfirmasi(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">Batal</button>
+                                    <button type="button" data-rapikan-konfirmasi-ya onClick={() => { simpan(pasti.map(x => ({ v: x.v, t: x.opsi[0] }))); setKonfirmasi(false); }} className="px-4 py-2 bg-teal-600 text-white rounded-lg font-bold">Setujui semua</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
         const DatabaseBahanPanel = ({ purchaseNotes, orders, masterBahan, setMasterBahan, stokBahan = [], setStokBahan, showToast }) => {
             const [cari, setCari] = useState('');
             const kosong = { name: '', code: '', color: '', vendor: '', unit: 'kg', note: '' };
@@ -4425,6 +4777,11 @@
             const isAdmin = appBahan.isAdmin;
             const [samakanOpen, setSamakanOpen] = useState(false);
             const kelompokMirip = useMemo(() => isAdmin ? cariKelompokMirip(purchaseNotes, orders, stokBahan, masterBahan) : [], [isAdmin, purchaseNotes, orders, stokBahan, masterBahan]);
+            const [rapikanOpen, setRapikanOpen] = useState(false);
+            const saranRapikan = useMemo(() => isAdmin ? cariRapikanBahan(purchaseNotes, orders, stokBahan, masterBahan) : [], [isAdmin, purchaseNotes, orders, stokBahan, masterBahan]);
+            // Tampilan: "bahan" = 1 kartu per nama + kode + warna (bawaan) · "jenis" = 1 kartu per nama + kode (tampilan lama)
+            const [tampilan, setTampilanState] = useState(() => { try { return window.localStorage.getItem('dbBahanTampilan') === 'jenis' ? 'jenis' : 'bahan'; } catch (err) { return 'bahan'; } });
+            const setTampilan = (v) => { setTampilanState(v); try { window.localStorage.setItem('dbBahanTampilan', v); } catch (err) { /* abaikan */ } };
             const stokPerBahan = useMemo(() => {
                 const m = new Map();
                 stokMap.forEach(st => { const k = normBahanKey(st.name, st.code); if (!m.has(k)) m.set(k, []); m.get(k).push(st); });
@@ -4448,6 +4805,10 @@
             const list = (q ? dbStok.filter(e => [e.name, e.code, ...e.colors, ...e.vendors, ...[...e.usedBy.values()].flatMap(u => [u.client, ...u.types])].join(' ').toLowerCase().includes(q)) : dbStok)
                 .filter(e => fStok !== 'stok' || adaStok(e));
             const { page, setPage, totalPages, paged, total } = usePagination(list, 20, `${q}|${fStok}`);
+            const dataKartu = useMemo(() => buatKartuBahan(db, stokMap, petaAlias), [db, stokMap, petaAlias]);
+            const jumlahKartuStok = useMemo(() => dataKartu.list.filter(k => k.adaStok).length, [dataKartu]);
+            const listKartu = useMemo(() => (q ? dataKartu.list.filter(k => cocokKataBahan(k.teks, q)) : dataKartu.list).filter(k => fStok !== 'stok' || k.adaStok), [dataKartu, q, fStok]);
+            const pgKartu = usePagination(listKartu, 20, `${q}|${fStok}|kartu`);
             // Order yang memakai bahan ini (isian Bahan/Kain order, atau nota yang ditautkan ke order), terbaru dulu
             const kandidatOrder = (key) => {
                 const per = new Map();
@@ -4561,6 +4922,68 @@
                     </div>
                 );
             };
+            // Tampilan "Per bahan": satu kartu = satu bahan lengkap (nama + kode + warna) dengan stok, harga & pemakaiannya sendiri
+            const kartuView = (k, i, arr) => {
+                const judul = i === 0 || arr[i - 1].name.toLowerCase() !== k.name.toLowerCase();
+                const eLike = { ...k.e, colors: k.e.colors || new Set(), vendors: k.e.vendors || new Set(), lastUnit: k.unit || k.e.lastUnit, lastVendor: k.lastVendor || k.e.lastVendor };
+                const manualWarna = k.manual ? normBahanText(k.manual.color).split(',').map(normBahanText).filter(Boolean) : [];
+                const bersama = manualWarna.filter(w => w.toLowerCase() !== k.color.toLowerCase());
+                const minus = k.stok.filter(st => st.saldo < -1e-9);
+                const u = k.harga && k.harga.unit ? '/' + k.harga.unit : '';
+                return (
+                    <React.Fragment key={k.key}>
+                        {judul && <div data-kartu-judul className="text-[11px] font-black uppercase tracking-wider text-gray-500 pt-2 px-1">{k.name}</div>}
+                        <div data-kartu-bahan={[k.name, k.code, k.color].join(' · ')} className="bg-white rounded-xl border border-gray-200 p-3 sm:p-4">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <LabelBahan name={k.name} code={k.code} color={k.color} />
+                                        {k.manual && <span className="text-[10px] font-bold text-gray-500 bg-gray-100 rounded px-1.5 py-0.5">✎ manual</span>}
+                                        {k.varianLama.size > 0 && <span data-penulisan-lama={k.varianLama.size} title={'Penulisan lama: ' + [...k.varianLama.values()].join('; ')} className="text-[10px] font-bold text-teal-800 bg-teal-50 border border-teal-200 rounded px-1.5 py-0.5">+{k.varianLama.size} penulisan lama</span>}
+                                    </div>
+                                    <div className="text-xs text-gray-600 mt-1.5 flex flex-wrap gap-x-2">
+                                        {k.vendors.size > 0 && <span>{[...k.vendors].join(', ')}</span>}
+                                        {k.harga && <span data-kartu-harga={k.harga.harga}>{k.vendors.size > 0 ? '· ' : ''}<b>{formatRupiah(k.harga.harga)}{u}</b>{k.harga.jenis && <span className="text-gray-400"> (harga jenis kain)</span>}</span>}
+                                    </div>
+                                    {k.usedBy.size > 0 && <div className="text-xs text-gray-500 mt-1">Dipakai: {[...k.usedBy.values()].map(x => `${x.client}${x.types && x.types.size ? ` (${[...x.types].join(', ')})` : ''}`).join(', ')}</div>}
+                                    {k.manual && k.manual.note && <div className="text-xs text-gray-400 italic mt-0.5">“{k.manual.note}”</div>}
+                                    {bersama.length > 0 && <div data-kartu-bersama className="text-[11px] text-violet-700 mt-0.5">✎ Diisi bersama warna {bersama.join(', ')}. Edit / Hapus mengubah isian itu.</div>}
+                                </div>
+                                <div className="text-right shrink-0 w-full sm:w-64">
+                                    <div className="text-[11px] text-gray-500">{k.lastBuyDate ? `Terakhir beli ${k.lastBuyDate}` : 'Belum pernah dibeli'}{k.buyCount > 1 ? ` · ${k.buyCount}x` : ''}</div>
+                                    {k.manual && (
+                                        <div className="flex gap-1 justify-end mt-1.5">
+                                            <button type="button" onClick={() => bukaEdit(k.manual)} className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded">Edit</button>
+                                            <button type="button" onClick={() => setHapusId(k.manual.id)} className="text-xs font-bold text-red-700 bg-red-50 px-2 py-1 rounded">Hapus</button>
+                                        </div>
+                                    )}
+                                    {k.stok.length === 0 ? (
+                                        <div data-kartu-stok-kosong className="mt-2 flex items-center justify-between gap-2 border border-dashed border-gray-300 rounded-lg px-2.5 py-1.5 text-xs text-gray-400">
+                                            <span>Stok 0</span>
+                                            <button type="button" data-kartu-stok-masuk onClick={() => bukaStokMasuk(eLike, k.color)} className="px-2 py-0.5 rounded-md font-bold bg-teal-50 border border-teal-200 text-teal-800">+ Stok</button>
+                                        </div>
+                                    ) : (
+                                        <div data-kartu-stok className={`mt-2 rounded-lg border px-2.5 py-1.5 text-xs text-left ${minus.length ? 'border-red-300 bg-red-50 text-red-900' : 'border-blue-200 bg-blue-50 text-blue-900'}`}>
+                                            {k.stok.map((st, si) => (
+                                                <div key={st.key} data-kartu-stok-baris={st.unit} className={`flex items-center justify-between gap-2 py-0.5 ${si > 0 ? 'border-t border-dashed border-blue-200' : ''}`}>
+                                                    <span className="text-[10px] font-black tracking-wide">📦 STOK</span>
+                                                    <span className="flex items-center gap-1.5">
+                                                        <b data-kartu-saldo className={st.saldo < -1e-9 ? 'text-red-700' : st.saldo > 1e-9 ? '' : 'text-gray-500'}>{fmtBelanjaQty(st.saldo)} {st.unit}{st.saldo < -1e-9 ? ' ⚠' : st.saldo > 1e-9 ? '' : ' · habis dipakai'}</b>
+                                                        <button type="button" data-stok-riwayat-buka onClick={() => setRiwayatKey(x => x === st.key ? null : st.key)} className={`px-1.5 py-0.5 rounded-md font-bold border ${riwayatKey === st.key ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-700 border-gray-300'}`}>Riwayat</button>
+                                                    </span>
+                                                </div>
+                                            ))}
+                                            {minus.map(st => <div key={'m' + st.key} data-stok-minus className="mt-1 text-[11px] leading-snug">⚠ Dipakai lebih dari stok ({st.pemakaian.map(p => `${p.order.id} ${fmtBelanjaQty(p.qty)} ${st.unit}`).join(' + ')}, stok {fmtBelanjaQty(st.masuk)} {st.unit}). Kurangi "pakai stok" di salah satu order — kekurangannya otomatis pindah ke Daftar Belanja.</div>)}
+                                            <div className="text-right mt-1"><button type="button" data-kartu-stok-masuk onClick={() => bukaStokMasuk(eLike, k.color)} className="px-2 py-0.5 rounded-md font-bold bg-white border border-teal-200 text-teal-800">+ Stok</button></div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                            {k.stok.filter(st => st.key === riwayatKey).map(st => <div key={st.key}>{riwayatStok(st, eLike)}</div>)}
+                        </div>
+                    </React.Fragment>
+                );
+            };
             const bukaTambah = () => { setForm(kosong); setEditId(null); setFormOpen(true); };
             const bukaEdit = (m) => { setForm({ name: m.name || '', code: m.code || '', color: m.color || '', vendor: m.vendor || '', unit: m.unit || '', note: m.note || '' }); setEditId(m.id); setFormOpen(true); };
             const simpan = () => {
@@ -4587,10 +5010,11 @@
                     <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                                <div className="font-black text-gray-800">📚 Database Bahan <span className="text-xs font-bold text-gray-500">({dbStok.length} bahan{jumlahAdaStok > 0 ? ` · 📦 ${jumlahAdaStok} bahan ada stok sisa` : ''})</span></div>
-                                <div className="text-xs text-gray-500">Terkumpul otomatis dari nota pembelian & rencana bahan order. Bisa ditambah manual.</div>
+                                <div className="font-black text-gray-800">📚 Database Bahan <span data-db-jumlah className="text-xs font-bold text-gray-500">{tampilan === 'bahan' ? `(${dataKartu.list.length} bahan${jumlahKartuStok > 0 ? ` · 📦 ${jumlahKartuStok} ada stok sisa` : ''})` : `(${dbStok.length} jenis kain${jumlahAdaStok > 0 ? ` · 📦 ${jumlahAdaStok} ada stok sisa` : ''})`}</span></div>
+                                <div className="text-xs text-gray-500">Terkumpul otomatis dari nota pembelian & rencana bahan order. Bisa ditambah manual. {tampilan === 'bahan' ? '1 kartu = 1 bahan (nama · kode · warna).' : '1 kartu = 1 jenis kain (nama · kode), semua warna.'}</div>
                             </div>
                             <div className="flex flex-wrap gap-2">
+                                {isAdmin && <button type="button" data-rapikan-buka onClick={() => setRapikanOpen(v => !v)} className={`text-sm font-bold px-4 py-2 rounded-lg border ${rapikanOpen ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-teal-300 text-teal-800 hover:bg-teal-50'}`}>🧹 Rapikan data lama{saranRapikan.length > 0 && <span data-rapikan-jumlah className="ml-1.5 text-[11px] font-black bg-amber-400 text-amber-950 rounded-full px-1.5">{saranRapikan.length}</span>}</button>}
                                 {isAdmin && <button type="button" data-samakan-buka onClick={() => setSamakanOpen(v => !v)} className={`text-sm font-bold px-4 py-2 rounded-lg border ${samakanOpen ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-teal-300 text-teal-800 hover:bg-teal-50'}`}>🧹 Samakan nama bahan{kelompokMirip.length > 0 && <span data-samakan-jumlah className="ml-1.5 text-[11px] font-black bg-amber-400 text-amber-950 rounded-full px-1.5">{kelompokMirip.length}</span>}</button>}
                                 <button type="button" onClick={bukaTambah} className="text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg">+ Tambah Bahan</button>
                             </div>
@@ -4599,12 +5023,18 @@
                             <input type="text" value={cari} onChange={e => setCari(e.target.value)} placeholder="Cari instansi / jenis produksi / nama kain / kode / warna / vendor…" className="flex-1 min-w-[200px] p-2.5 border border-gray-300 rounded-lg text-sm" />
                             <button type="button" data-stok-filter="semua" onClick={() => setFStok('semua')} className={`px-3 py-1.5 rounded-full text-sm font-bold border ${fStok === 'semua' ? 'bg-blue-100 border-blue-300 text-blue-800' : 'bg-white border-gray-300 text-gray-700'}`}>Semua bahan</button>
                             <button type="button" data-stok-filter="stok" onClick={() => setFStok('stok')} className={`px-3 py-1.5 rounded-full text-sm font-bold border ${fStok === 'stok' ? 'bg-blue-100 border-blue-300 text-blue-800' : 'bg-white border-gray-300 text-gray-700'}`}>📦 Hanya yang ada stok</button>
+                            <span className="inline-flex rounded-full border border-gray-300 overflow-hidden text-sm font-bold ml-auto">
+                                <button type="button" data-db-tampilan="bahan" onClick={() => setTampilan('bahan')} className={`px-3 py-1.5 ${tampilan === 'bahan' ? 'bg-teal-600 text-white' : 'bg-white text-gray-700'}`}>Per bahan</button>
+                                <button type="button" data-db-tampilan="jenis" onClick={() => setTampilan('jenis')} className={`px-3 py-1.5 border-l border-gray-300 ${tampilan === 'jenis' ? 'bg-teal-600 text-white' : 'bg-white text-gray-700'}`}>Per jenis kain</button>
+                            </span>
                         </div>
                     </div>
+                    {isAdmin && rapikanOpen && <RapikanBahanPanel saran={saranRapikan} stokMap={stokMap} setMasterBahan={setMasterBahan} showToast={showToast} onClose={() => setRapikanOpen(false)} />}
                     {isAdmin && samakanOpen && <SamakanBahanPanel kelompok={kelompokMirip} stokMap={stokMap} masterBahan={masterBahan} setMasterBahan={setMasterBahan} showToast={showToast} onClose={() => setSamakanOpen(false)} />}
                     {formOpen && (
                         <div data-form-bahan className="bg-teal-50 border border-teal-200 rounded-2xl p-4 space-y-3">
                             <div className="font-bold text-teal-900">{editId ? 'Edit Bahan (manual)' : 'Tambah Bahan (manual)'}</div>
+                            <PilihBahan data={dataKartu} onPilih={k => setForm(f => ({ ...f, name: k.name, code: k.code, color: k.color, unit: BAHAN_UNITS.includes(normBahanUnit(k.unit)) ? normBahanUnit(k.unit) : f.unit }))} />
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
                                 <input type="text" list="db-bahan-nama" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="Nama kain *" className="p-2 border rounded text-sm bg-white" />
                                 <input type="text" list="db-bahan-kode" value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value }))} placeholder="Kode kain" className="p-2 border rounded text-sm bg-white" />
@@ -4619,6 +5049,7 @@
                                 </select>
                                 <input type="text" value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} placeholder="Catatan" className="p-2 border rounded text-sm bg-white" />
                             </div>
+                            {!String(form.color || '').includes(',') && <BantuBahan data={dataKartu} name={form.name} code={form.code} color={form.color} onPindah={nx => setForm(f => ({ ...f, name: nx.name, code: nx.code, color: nx.color }))} />}
                             {(() => {
                                 // Info saja (tidak memblokir simpan): bahan dengan nama + kode ini sudah ada / nama ini sudah dipakai dengan kode lain
                                 if (!normBahanText(form.name)) return null;
@@ -4638,7 +5069,14 @@
                             </div>
                         </div>
                     )}
-                    {list.length === 0 ? (
+                    {tampilan === 'bahan' ? (listKartu.length === 0 ? (
+                        <div data-kartu-kosong className="bg-white rounded-2xl border border-gray-200 p-6 text-center text-sm text-gray-500">{fStok === 'stok' ? (q ? 'Tidak ada bahan dengan stok sisa yang cocok.' : 'Belum ada bahan dengan stok sisa. Catat lewat tombol "+ Stok" di kartu bahan.') : q ? 'Tidak ada bahan yang cocok.' : 'Belum ada data bahan. Data muncul otomatis dari nota pembelian dan rencana bahan order, atau tambah manual.'}</div>
+                    ) : (
+                        <div data-kartu-daftar className="space-y-2">
+                            {pgKartu.paged.map((k, i, arr) => kartuView(k, i, arr))}
+                            <Paginator page={pgKartu.page} setPage={pgKartu.setPage} totalPages={pgKartu.totalPages} total={pgKartu.total} pageSize={20} label="bahan" />
+                        </div>
+                    )) : list.length === 0 ? (
                         <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center text-sm text-gray-500">{fStok === 'stok' ? (q ? 'Tidak ada bahan dengan stok sisa yang cocok.' : 'Belum ada bahan dengan stok sisa. Catat lewat tombol "+ Stok masuk" di baris bahan.') : q ? 'Tidak ada bahan yang cocok.' : 'Belum ada data bahan. Data muncul otomatis dari nota pembelian dan rencana bahan order, atau tambah manual.'}</div>
                     ) : (
                         <div className="space-y-2">
@@ -5852,7 +6290,7 @@ ${totalHtml}
             );
         };
         const indeksHargaBelanjaCache = new WeakMap(); // purchaseNotes → { mb, val } (indeks harga terakhir Daftar Belanja)
-        const DaftarBelanjaPanel = ({ orders, purchaseNotes, masterBahan = [], setMasterBahan = null, templates, showToast }) => {
+        const DaftarBelanjaPanel = ({ orders, purchaseNotes, masterBahan = [], setMasterBahan = null, stokBahan = [], templates, showToast }) => {
             const { marks, setField, setMany, manual } = useBelanjaMarks();
             // Pin bersama semua perangkat (seperti Dashboard): 'b-<hash bahan>' (Per bahan) / 'o-<order>' (judul Per order)
             const belanjaPins = useSharedPins('belanja');
@@ -6111,6 +6549,22 @@ ${totalHtml}
                 safeArray(masterBahan).filter(m => m && !m.isDeleted && !m.jenis && normBahanText(m.name)).forEach(add);
                 return set;
             }, [formManualBuka, purchaseNotes, orders, masterBahan]);
+            // Kotak "Pilih bahan" & tombol "Pindahkan" di form bahan manual (dihitung hanya saat form terbuka)
+            const kartuManual = useMemo(() => {
+                if (!formManualBuka) return null;
+                const peta = petaAliasDari(masterBahan);
+                return buatKartuBahan(buildDatabaseBahan(purchaseNotes, orders, masterBahan), hitungStokBahan(stokBahan, orders, null, peta), peta);
+            }, [formManualBuka, purchaseNotes, orders, masterBahan, stokBahan]);
+            // Bahan dipilih → nama, kode, warna, satuan terisi; harga perkiraan diisi dari harga terakhir (boleh diubah / dikosongkan)
+            const pilihBahanManual = (k) => setManualForm(x => {
+                if (!x) return x;
+                const unit = k.unit || x.unit;
+                const nx = { ...x, name: k.name, code: k.code, color: k.color, unit };
+                if (x.ubah) return nx;
+                const sar = saranHarga(k.name, k.code, unit, x.vendor);
+                const h = sar.diVendor || sar.terbaru;
+                return h && h.harga > 0 ? { ...nx, harga: String(h.harga), hargaInfo: `harga terakhir${h.vendor ? ' di ' + h.vendor : ''}${h.tanggal ? ', ' + tglHarga(h.tanggal) : ''}` } : { ...nx, harga: '', hargaInfo: '' };
+            });
             const SATUAN_MANUAL = ['meter', 'yard', 'kg', 'pcs', 'roll', 'lusin', 'gross', 'lembar', 'set', 'pack'];
             const bukaManual = (l = null) => {
                 const mi = l && l.manual ? l.manual.asli : null;
@@ -6178,9 +6632,8 @@ ${totalHtml}
                 : lebih > 1e-9 ? <div className="text-[11px] text-gray-500 mt-0.5">lebih {fmtBelanjaQty(lebih)}{unitTxt(unit)}</div> : null;
             const catatanTxt = (list) => safeArray(list).length ? <div data-belanja-catatan className="text-[11px] text-gray-500 italic mt-1">📝 {list.join(' · ')}</div> : null;
             const catatBtn = (ls, done) => <button type="button" data-belanja-catat-buka onClick={() => setCatatDialog(ls)} className={`block mt-1.5 text-[11px] font-bold rounded-lg px-2 py-1 border ${done ? 'bg-white border-gray-300 text-gray-600' : 'bg-teal-50 border-teal-200 text-teal-800'}`}>{done ? '✎ Ubah' : '✎ Catat pembelian'}</button>;
-            const bahanCell = (name, code) => (
-                <span><span className="font-bold text-gray-800">{name || '-'}</span>{code ? <span className="ml-1.5 px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 text-[11px] font-mono">{code}</span> : null}</span>
-            );
+            // Satu bahan = Nama · Kode · Warna dalam satu label (kode / warna kosong ditandai kuning)
+            const bahanCell = (name, code, color) => <LabelBahan name={name} code={code} color={color} />;
             const totalKurang = lines.filter(l => !l.done).length;
             // ===== Tanda BARU: bahan yang belum pernah dicetak (Surat Pesanan / Checklist) =====
             const tandaBaru = (sebaris) => <span data-belanja-tanda="baru" className={`${sebaris ? 'ml-1.5 align-middle' : 'mt-1.5'} inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-orange-500 to-pink-500 text-white text-[10.5px] font-black tracking-wider pl-1.5 pr-2 py-0.5 shadow-sm shadow-pink-200`}><span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />BARU</span>;
@@ -6265,7 +6718,6 @@ ${totalHtml}
                                     <tr className="bg-gray-50 text-left text-gray-600 text-xs uppercase tracking-wide">
                                         <th className="p-3 w-10"><input type="checkbox" data-belanja-check-all checked={allChecked} onChange={e => toggleIds(pageIds, e.target.checked)} className="w-4 h-4 accent-teal-600" /></th>
                                         <th className="p-3">Bahan</th>
-                                        <th className="p-3">Warna</th>
                                         <th className="p-3 text-right">{view === 'bahan' ? 'Total kebutuhan' : 'Kebutuhan'}</th>
                                         {view === 'bahan' && <th className="p-3">Untuk order</th>}
                                         <th className="p-3">Vendor</th>
@@ -6286,8 +6738,7 @@ ${totalHtml}
                                         return (
                                             <tr key={g.id} data-belanja-row data-belanja-baru={baru ? '1' : '0'} data-belanja-pinned={pinOn ? '1' : '0'} data-belanja-nama={g.name} className={`relative grid grid-cols-2 gap-x-3 gap-y-1.5 pl-11 pr-3 py-3 md:table-row border-t border-gray-100 align-top ${on ? 'bg-teal-50/60' : pinOn ? 'bg-amber-100/60' : baru ? 'bg-orange-50/60' : ''}`}>
                                                 <td className={`absolute left-3 top-3 md:static md:p-3 ${garisBaru(baru)}`}><input type="checkbox" checked={on} onChange={e => toggleIds(ids, e.target.checked)} className="w-4 h-4 accent-teal-600" /></td>
-                                                <td className="col-span-2 md:p-3">{pinBtn(pinIdBahan(g.id), g.name)}{bahanCell(g.name, g.code)}{semuaManual && <div>{manualTag()}</div>}{baru && <div>{tandaBaru()}</div>}</td>
-                                                <td data-label="Warna" className="md:p-3 text-gray-700 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{g.color || '-'}</td>
+                                                <td className="col-span-2 md:p-3">{pinBtn(pinIdBahan(g.id), g.name)}{bahanCell(g.name, g.code, g.color)}{semuaManual && <div>{manualTag()}</div>}{baru && <div>{tandaBaru()}</div>}</td>
                                                 <td data-label="Total kebutuhan" className="md:p-3 md:text-right font-bold whitespace-nowrap before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{g.need != null ? `${fmtBelanjaQty(g.need)}${unitTxt(g.unit)}` : <span className="text-xs font-normal text-gray-400">jumlah belum diisi</span>}{stokKet(g)}</td>
                                                 <td data-label="Untuk order" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">
                                                     {g.lines.map(l => (
@@ -6314,7 +6765,7 @@ ${totalHtml}
                                         <React.Fragment key={og.key}>
                                             <tr data-belanja-order-head data-belanja-pinned={belanjaPins.pinSet.has(pinIdOrder(og.key)) ? '1' : '0'} className={`flex items-start gap-3 px-3 py-2.5 md:table-row border-t border-gray-200 ${belanjaPins.pinSet.has(pinIdOrder(og.key)) ? 'bg-amber-100' : og.umum ? 'bg-violet-50' : 'bg-gray-50'}`}>
                                                 <td className="md:p-3"><input type="checkbox" checked={og.lines.every(l => checked.has(l.id))} onChange={e => toggleIds(og.lines.map(l => l.id), e.target.checked)} className="w-4 h-4 accent-teal-600" /></td>
-                                                <td colSpan={7} className={`md:p-3 font-black min-w-0 ${og.umum ? 'text-violet-800' : 'text-gray-800'}`} data-belanja-order-key={og.key}>
+                                                <td colSpan={6} className={`md:p-3 font-black min-w-0 ${og.umum ? 'text-violet-800' : 'text-gray-800'}`} data-belanja-order-key={og.key}>
                                                     {pinBtn(pinIdOrder(og.key), og.umum ? 'Tambahan umum' : og.order.id)}
                                                     {og.umum ? <>✋ Tambahan umum (tanpa order)</> : <>📋 {og.order.id} · {og.order.client || '-'}{og.order.type ? ` · ${og.order.type}` : ''}{og.order.deadline ? ` · DL ${og.order.deadline}` : ''}</>}
                                                     {og.total && <span className={`ml-2 px-2 py-0.5 rounded-full text-xs font-bold ${og.total.done === og.total.n ? 'bg-green-100 text-green-800' : og.total.done > 0 ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>{og.total.done} dari {og.total.n} bahan lengkap</span>}
@@ -6323,8 +6774,7 @@ ${totalHtml}
                                             {og.lines.map(l => (
                                                 <tr key={l.id} data-belanja-row data-belanja-baru={l.cetakState === 'baru' ? '1' : '0'} data-belanja-nama={l.name} {...(l.manual ? { 'data-belanja-manual-baris': l.manual.id } : {})} className={`relative grid grid-cols-2 gap-x-3 gap-y-1.5 pl-11 pr-3 py-3 md:table-row border-t border-gray-100 align-top ${checked.has(l.id) ? 'bg-teal-50/60' : belanjaPins.pinSet.has(pinIdBahan(`${l.kunciBaku || l.key}\u0001${l.unit}`)) ? 'bg-amber-100/60' : l.cetakState === 'baru' ? 'bg-orange-50/60' : ''}`}>
                                                     <td className={`absolute left-3 top-3 md:static md:p-3 ${garisBaru(l.cetakState === 'baru')}`}><input type="checkbox" checked={checked.has(l.id)} onChange={e => toggleIds([l.id], e.target.checked)} className="w-4 h-4 accent-teal-600" /></td>
-                                                    <td className="col-span-2 md:p-3">{pinBtn(pinIdBahan(`${l.kunciBaku || l.key}\u0001${l.unit}`), l.name)}{bahanCell(l.name, l.code)}{l.manual && manualTag(true)}{l.cetakState === 'baru' && tandaBaru(true)}{tagSatuanBeda(l.kunciBaku || l.key)}{l.manual && <div className="text-[11px] text-violet-700 mt-0.5">{l.manual.untuk && !l.manual.untukAktif ? `untuk ${l.manual.untuk} (order sudah tidak aktif)` : ''}{manualAksi(l)}</div>}</td>
-                                                    <td data-label="Warna" className="md:p-3 text-gray-700 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{l.color || '-'}</td>
+                                                    <td className="col-span-2 md:p-3">{pinBtn(pinIdBahan(`${l.kunciBaku || l.key}\u0001${l.unit}`), l.name)}{bahanCell(l.name, l.code, l.color)}{l.manual && manualTag(true)}{l.cetakState === 'baru' && tandaBaru(true)}{tagSatuanBeda(l.kunciBaku || l.key)}{l.manual && <div className="text-[11px] text-violet-700 mt-0.5">{l.manual.untuk && !l.manual.untukAktif ? `untuk ${l.manual.untuk} (order sudah tidak aktif)` : ''}{manualAksi(l)}</div>}</td>
                                                     <td data-label="Kebutuhan" className="md:p-3 md:text-right whitespace-nowrap before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{l.need != null ? `${fmtBelanjaQty(l.need)}${unitTxt(l.unit)}` : <span className="text-xs text-gray-400">jumlah belum diisi</span>}{stokKet(l)}</td>
                                                     <td data-label="Vendor" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none"><BelanjaVendorInput value={l.vendor} listId="belanja-vendor-list" onCommit={(v) => setVendor([l], v)} />{catatanTxt(l.catatan ? [l.catatan] : [])}</td>
                                                     <td data-label="Harga / satuan" className="col-span-2 md:p-3 before:content-[attr(data-label)] before:block before:text-[10px] before:font-bold before:uppercase before:tracking-wide before:text-gray-400 md:before:content-none">{hargaCell([l], { name: l.name, code: l.code, unit: l.unit, vendor: l.vendor })}</td>
@@ -6368,7 +6818,8 @@ ${totalHtml}
                     )}
                     {manualForm && (() => {
                         const f = manualForm;
-                        const ubah = (k) => (e) => { const v = e.target.value; setManualForm(x => ({ ...x, [k]: v })); };
+                        // Harga yang diisi otomatis ikut dikosongkan bila nama / kode / warna / satuan diubah (agar tidak tertinggal harga bahan lain)
+                        const ubah = (k) => (e) => { const v = e.target.value; setManualForm(x => ({ ...x, [k]: v, ...(x.hargaInfo && ['name', 'code', 'color', 'unit'].includes(k) ? { harga: '', hargaInfo: '' } : {}) })); };
                         const qtyOk = !String(f.qty || '').trim() || parseBelanjaQty(f.qty) != null;
                         const inCls = 'w-full p-2 border border-gray-300 rounded-lg text-sm';
                         return (
@@ -6385,6 +6836,7 @@ ${totalHtml}
                                     <div className="p-5 space-y-3 overflow-y-auto">
                                         <datalist id="belanja-manual-nama">{saranNamaBahan.map(n => <option key={n} value={n} />)}</datalist>
                                         <datalist id="belanja-manual-satuan">{SATUAN_MANUAL.map(n => <option key={n} value={n} />)}</datalist>
+                                        <PilihBahan data={kartuManual} onPilih={pilihBahanManual} />
                                         <label className="block text-xs font-bold text-gray-600">Nama bahan <span className="text-red-500">*</span>
                                             <input data-bm-in="name" list="belanja-manual-nama" autoFocus value={f.name} onChange={ubah('name')} maxLength={120} placeholder="mis. American Drill, Benang Jahit" className={`mt-1 ${inCls}`} /></label>
                                         <div className="grid grid-cols-2 gap-2">
@@ -6395,6 +6847,7 @@ ${totalHtml}
                                             <label className="block text-xs font-bold text-gray-600">Jumlah <span className="text-red-500">*</span><input data-bm-in="qty" inputMode="decimal" value={f.qty} onChange={ubah('qty')} placeholder="mis. 10 atau 2,5" className={`mt-1 ${inCls} ${qtyOk ? '' : 'border-red-400'}`} /></label>
                                             <label className="block text-xs font-bold text-gray-600">Satuan<input data-bm-in="unit" list="belanja-manual-satuan" value={f.unit} onChange={ubah('unit')} maxLength={20} className={`mt-1 ${inCls}`} /></label>
                                         </div>
+                                        <BantuBahan data={kartuManual} name={f.name} code={f.code} color={f.color} onPindah={nx => { const k = kartuUntuk(kartuManual, nx); if (k && (!Number(String(f.harga || '').replace(/[^0-9]/g, '')) || f.hargaInfo)) pilihBahanManual({ ...k, unit: f.unit || k.unit }); else setManualForm(x => x ? { ...x, name: nx.name, code: nx.code, color: nx.color, ...(x.hargaInfo ? { harga: '', hargaInfo: '' } : {}) } : x); }} />
                                         {!qtyOk && <div className="text-xs font-bold text-red-700 -mt-1">Angka jumlah tidak dikenali.</div>}
                                         <label className="block text-xs font-bold text-gray-600">Untuk
                                             <select data-bm-in="untuk" value={f.untuk} onChange={ubah('untuk')} className={`mt-1 ${inCls} bg-white`}>
@@ -6405,7 +6858,8 @@ ${totalHtml}
                                         {!f.ubah && (
                                             <div className="grid grid-cols-2 gap-2">
                                                 <label className="block text-xs font-bold text-gray-600">Vendor (opsional)<input data-bm-in="vendor" list="belanja-vendor-list" value={f.vendor} onChange={ubah('vendor')} maxLength={80} className={`mt-1 ${inCls}`} /></label>
-                                                <label className="block text-xs font-bold text-gray-600">Harga / satuan (opsional)<input data-bm-in="harga" inputMode="numeric" value={Number(String(f.harga || '').replace(/[^0-9]/g, '')) ? Number(String(f.harga).replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''} onChange={e => { const v = e.target.value.replace(/[^0-9]/g, '').slice(0, 12); setManualForm(x => ({ ...x, harga: v })); }} placeholder="Rp" className={`mt-1 ${inCls}`} /></label>
+                                                <label className="block text-xs font-bold text-gray-600">Harga / satuan (opsional)<input data-bm-in="harga" inputMode="numeric" value={Number(String(f.harga || '').replace(/[^0-9]/g, '')) ? Number(String(f.harga).replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''} onChange={e => { const v = e.target.value.replace(/[^0-9]/g, '').slice(0, 12); setManualForm(x => ({ ...x, harga: v, hargaInfo: '' })); }} placeholder="Rp" className={`mt-1 ${inCls}`} />
+                                                    {f.hargaInfo && Number(String(f.harga || '').replace(/[^0-9]/g, '')) > 0 && <span data-bm-harga-info className="block mt-1 font-normal text-[11px] text-emerald-700">✓ Diisi otomatis: {f.hargaInfo}. <button type="button" data-bm-harga-kosong onClick={() => setManualForm(x => ({ ...x, harga: '', hargaInfo: '' }))} className="font-bold underline text-gray-600">Kosongkan</button></span>}</label>
                                                 <label className="col-span-2 block text-xs font-bold text-gray-600">Catatan (opsional)<input data-bm-in="catatan" value={f.catatan} onChange={ubah('catatan')} maxLength={200} placeholder="mis. kurang saat potong" className={`mt-1 ${inCls}`} /></label>
                                             </div>
                                         )}
@@ -12108,9 +12562,23 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             // Dropdown nama / kode bahan di form nota (dari Database Bahan; nota yang sedang diedit tidak ikut dihitung).
             // Satuan diisi otomatis dari pembelian terakhir hanya untuk item baru yang satuannya belum diubah admin.
             const NOTA_SATUAN = ['Meter', 'Roll', 'Kg', 'Yard', 'Lusin', 'Gross', 'Pcs', 'Pak'];
-            const notaSaranDd = useMemo(() => noteFormOpen
-                ? buatSaranBahan(buildDatabaseBahan(safeArray(purchaseNotes).filter(n => !(editNoteId && n && String(n.id) === String(editNoteId))), orders, masterBahan))
+            const notaDbBahan = useMemo(() => noteFormOpen
+                ? buildDatabaseBahan(safeArray(purchaseNotes).filter(n => !(editNoteId && n && String(n.id) === String(editNoteId))), orders, masterBahan)
                 : null, [noteFormOpen, purchaseNotes, orders, masterBahan, editNoteId]);
+            const notaSaranDd = useMemo(() => notaDbBahan ? buatSaranBahan(notaDbBahan) : null, [notaDbBahan]);
+            // Kotak "Pilih bahan" & tombol "Pindahkan" (harga TIDAK diisi otomatis: harga nota harus harga sebenarnya)
+            const notaKartu = useMemo(() => {
+                if (!notaDbBahan) return null;
+                const peta = petaAliasDari(masterBahan);
+                return buatKartuBahan(notaDbBahan, hitungStokBahan(stokBahan, orders, null, peta), peta);
+            }, [notaDbBahan, stokBahan, orders, masterBahan]);
+            const pilihBahanNota = (idx, k) => {
+                const it = noteForm.items[idx];
+                const u = NOTA_SATUAN.find(x => x.toLowerCase() === normBahanUnit(k.unit) || x.toLowerCase() === String(k.unit || '').toLowerCase()) || null;
+                setNoteForm(f => ({ ...f, items: f.items.map((x, i) => i === idx ? { ...x, name: k.name, code: k.code, color: k.color, ...(u ? { unit: u } : {}) } : x) }));
+                if (u && it && it.id && u !== it.unit) setNotaUnitOtomatis(prev => new Set(prev).add(it.id));
+            };
+            const pindahBahanNota = (idx, nx) => setNoteForm(f => ({ ...f, items: f.items.map((x, i) => i === idx ? { ...x, name: nx.name, code: nx.code, color: nx.color } : x) }));
             const notaUnitManual = React.useRef(new Set());
             const [notaUnitOtomatis, setNotaUnitOtomatis] = useState(() => new Set());
             // Item yang sudah berisi nama saat form dibuka (edit nota / data lama) tidak pernah diubah satuannya secara otomatis
@@ -12899,6 +13367,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <button onClick={() => setNoteForm(f => ({ ...f, items: f.items.filter((_, i) => i !== idx) }))} className="w-7 h-7 bg-red-100 hover:bg-red-200 text-red-500 rounded-lg flex items-center justify-center transition-colors" disabled={noteForm.items.length <= 1}><IconTrash /></button>
                                                     </div>
                                                     <div className="p-3 space-y-2">
+                                                        {notaKartu && <PilihBahan data={notaKartu} onPilih={k => pilihBahanNota(idx, k)} />}
                                                         <div className="grid grid-cols-12 gap-2">
                                                             <div className="col-span-12 sm:col-span-4">
                                                                 <label className="block text-[10px] font-bold text-gray-400 mb-1 uppercase tracking-wide">Nama Bahan</label>
@@ -12925,6 +13394,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                                 </select>
                                                             </div>
                                                         </div>
+                                                        {notaKartu && <BantuBahan data={notaKartu} name={it.name} code={it.code} color={it.color} onPindah={nx => pindahBahanNota(idx, nx)} />}
                                                         {notaSaranDd && normBahanText(it.name) && <InfoBahanTerakhir e={notaSaranDd.cari(it.name, it.code)} kode={it.code} />}
                                                         <div className="grid grid-cols-12 gap-2 items-end">
                                                             <div className="col-span-3">
@@ -13360,7 +13830,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         : bahanTab === 'database'
                         ? <DatabaseBahanPanel purchaseNotes={purchaseNotes} orders={orders} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} setStokBahan={setStokBahan} showToast={showToast} />
                         : bahanTab === 'belanja'
-                        ? <DaftarBelanjaPanel orders={orders} purchaseNotes={purchaseNotes} masterBahan={masterBahan} setMasterBahan={setMasterBahan} templates={templates} showToast={showToast} />
+                        ? <DaftarBelanjaPanel orders={orders} purchaseNotes={purchaseNotes} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} templates={templates} showToast={showToast} />
                         : renderInputPembelian()}
 
                 </div>

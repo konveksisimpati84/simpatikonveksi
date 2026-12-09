@@ -580,6 +580,32 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - `specLabaRugi`, `specNeraca`, `specArusKas`, `specPerubahanModal`, `specNeracaSaldo`, `specBukuBesar`, `specJurnal`, `specAset`, `specPaketAkuntan` (di `LaporanKeuanganView`);
   - satu spec dipakai untuk Excel dan cetak.
 
+## Bahan: 1 bahan = Nama · Kode · Warna
+
+- **Database Bahan → "Per bahan"** (bawaan): setiap kombinasi **nama + kode + warna** = 1 kartu.
+  - Contoh: Drill · 390 · Navy dan Drill · 430 · Navy = 2 kartu, stok sendiri-sendiri.
+  - Isi kartu hanya milik bahan itu: stok (per satuan), harga terakhir, vendor, pemakai, terakhir beli, **+ Stok** (warna terkunci), Riwayat/Koreksi.
+  - Warna yang belum pernah dibeli memakai harga terakhir jenis kainnya, ditandai "(harga jenis kain)".
+  - Kode / warna kosong ditandai kuning **tanpa kode / tanpa warna**.
+  - Urut nama → kode → warna, dengan judul kecil per nama bahan.
+  - Bahan manual dengan warna "Navy, Putih" = 2 kartu, ditandai "Diisi bersama warna …". Edit / Hapus mengubah isian aslinya.
+  - Tombol **"Per jenis kain"** = tampilan lama (1 kartu per nama + kode). Pilihan diingat per perangkat (`localStorage` `dbBahanTampilan`).
+- **Kotak "🔍 Pilih bahan"** di Order (Bahan/Kain), Nota Pembelian, Daftar Belanja → bahan manual, dan Database Bahan → + Tambah.
+  - Ketik nama / kode / warna / instansi (semua kata harus cocok), maks. 8 hasil per bahan lengkap, dengan stok & harga terakhir.
+  - Klik → nama, kode, warna & satuan terisi sekaligus.
+  - Nama + warna sama tetapi kode berbeda → catatan "Ada 2 kode … pastikan kodenya".
+  - Harga: **Nota tidak diisi** (harga nota harus harga sebenarnya). **Daftar Belanja manual diisi** harga terakhir (bisa diubah / "Kosongkan").
+  - Di bawah isian: tanda **✓ Bahan dari database** / **Bahan baru**.
+- **Tombol "Pindahkan"**: warna di akhir nama (warna yang sudah pernah dipakai) dan/atau kode di nama (kode yang sudah dipakai bahan dengan nama itu).
+  - Hanya bila sisa namanya nama bahan yang dikenal. Tidak menghalangi simpan; "Biarkan" menyembunyikan saran.
+- **Daftar Belanja:** kolom Bahan memakai label Nama | Kode | Warna (kolom Warna terpisah dihapus). Cetakan & WA tidak berubah.
+- **🧹 Rapikan data lama (Admin, Database Bahan):** mencari warna di nama, kode di nama, tanpa kode (nama itu punya kode), tanpa warna (nama + kode itu punya warna).
+  - **Pasti** (1 kemungkinan) → Setujui / **Setujui sekaligus** (daftar ditampilkan dulu).
+  - **Perlu dipilih** → Admin memilih kode / warna; kode dengan vendor yang sama ditandai "vendor sama".
+  - Disimpan sebagai aturan "Samakan nama bahan" (`aliasNama`, `asal: 'rapikan'`) → stok ikut pindah, bisa dibatalkan di "Samakan nama bahan".
+  - "Biarkan" = `aliasAbaikan` dengan kunci `rapikan:<kunci varian>`.
+  - Data order, nota & stok asli tidak pernah diubah.
+
 ## Daftar Belanja: harga perkiraan & estimasi biaya
 
 - **Saran harga terakhir** di kolom *Harga / satuan* dibaca dari item **Nota Pembelian** (sama seperti tab Harga Bahan; ikut "Samakan nama bahan").
@@ -732,6 +758,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Bahan: 1 kartu = Nama · Kode · Warna di Database Bahan (+ tampilan Per jenis kain), kotak Pilih bahan di Order/Nota/Daftar Belanja/Database Bahan, tombol Pindahkan warna/kode dari nama, label satu bahan di Daftar Belanja, 🧹 Rapikan data lama (Admin)
 - ✅ Daftar Belanja: saran harga terakhir per vendor (klik Pakai), subtotal & estimasi biaya, harga di Checklist (selalu) / Surat Pesanan & WA (bila dicentang), bahan manual bisa disimpan ke Database Bahan
 - ✅ Rekap Gaji SIJEK: potong kasbon dari seluruh gaji (termasuk tip & apresiasi), mulai dari 0, tombol Semua/Separuh/Tidak dipotong, batas & sisa kasbon terlihat jelas
 - ✅ SIJEK: catatan di titik Dari (tampil di HP driver sampai barang diambil) + 🧰 pekerjaan di luar SIJEK di Rekap Gaji, termasuk rekap gaji manual untuk driver tanpa trip
