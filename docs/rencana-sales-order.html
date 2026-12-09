@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ringkasan Sales Order</title>
+<style>
+:root{--bg:#eef1f5;--fg:#111827;--mut:#6b7280;--line:#e5e7eb;--teal:#0f766e;--blue:#1d4ed8;--vio:#6d28d9;--amb:#92400e;--red:#b91c1c;--ok:#047857}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.w{max-width:1080px;margin:0 auto;padding:18px 16px 48px}
+h1{font-size:22px;margin:0 0 2px}.sub{color:var(--mut);font-size:12.5px}
+h2{font-size:16.5px;margin:30px 0 8px;padding-top:14px;border-top:2px solid #d1d5db;display:flex;gap:8px;align-items:baseline}
+.no{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;border-radius:50%;background:var(--teal);color:#fff;font-size:13px;font-weight:900;flex:none}
+h3{font-size:14.5px;margin:0 0 6px}
+.sum{background:#0f172a;color:#e2e8f0;border-radius:16px;padding:14px 16px;margin-top:14px}
+.sum b{color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0}
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin-top:8px}
+.st{flex:1 1 120px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:12.5px;min-width:0}
+.st b{display:block;font-size:13px}
+.st.new{border:2px solid var(--teal);background:#f0fdfa}
+.ar{align-self:center;font-weight:900;color:var(--teal)}
+.tw{overflow-x:auto;border-radius:12px;border:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
+th,td{border-bottom:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f9fafb;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+tr:last-child td{border-bottom:0}
+.y{color:var(--ok);font-weight:800}.m{color:var(--amb);font-weight:800}
+.chip{display:inline-block;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:800;white-space:nowrap}
+.c-g{background:#dcfce7;color:#166534}.c-a{background:#fef3c7;color:#92400e}.c-b{background:#dbeafe;color:#1e40af}.c-x{background:#f3f4f6;color:#374151}.c-t{background:#ccfbf1;color:#115e59}.c-v{background:#ede9fe;color:#5b21b6}
+.lbl{font-size:11px;font-weight:700;color:#4b5563}
+.in{border:1px solid #cbd5e1;border-radius:8px;padding:5px 8px;margin-top:2px;background:#fff;font-weight:600;font-size:12.5px;min-height:30px}
+.in.auto{background:#f0fdfa;border-color:#5eead4}.in.ph{color:#9ca3af;font-weight:400}.in.new{border:2px solid var(--blue);background:#eff6ff}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.who{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:560px){.who{grid-template-columns:1fr}}
+.box{border-radius:14px;padding:12px;border:2px solid}
+.box.p{border-color:#93c5fd;background:#eff6ff}.box.i{border-color:#c4b5fd;background:#f5f3ff}
+.btn{display:inline-block;border-radius:8px;padding:4px 10px;font-weight:800;font-size:12px;white-space:nowrap;border:1px solid #d1d5db;background:#fff}
+.btn.ok{background:var(--teal);color:#fff;border-color:var(--teal)}.btn.b{background:var(--blue);color:#fff;border-color:var(--blue)}
+.tot{display:flex;justify-content:space-between;font-size:13px;padding:2px 0}
+.tot.b{font-weight:900;border-top:1px solid var(--line);margin-top:4px;padding-top:5px}
+.jr{font-family:ui-monospace,monospace;font-size:12px;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:8px 10px;line-height:1.6;overflow-x:auto}
+.seg{display:inline-flex;border:1px solid #cbd5e1;border-radius:999px;overflow:hidden;font-size:12px;font-weight:800}
+.seg span{padding:5px 11px;background:#fff}.seg .on{background:var(--teal);color:#fff}
+.tab{display:inline-flex;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;font-size:12px;font-weight:800;flex-wrap:wrap}
+.tab span{padding:5px 10px;background:#fff;border-right:1px solid #e5e7eb}.tab .on{background:var(--vio);color:#fff}
+.note{background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px}
+.safe{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:12px;padding:10px 12px;font-size:13px;margin-top:10px}
+.k{font-size:11.5px;color:var(--mut);margin-top:6px}
+.step{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.step h3 .chip{margin-left:6px}
+ul,ol{margin:5px 0 0;padding-left:20px}li{margin:3px 0}
+.dec td:last-child{font-weight:800;color:var(--teal)}
+</style></head><body><div class="w">
+
+<h1>Ringkasan: Sales Order, Instansi, Input Order &amp; Siap Ditagih</h1>
+<div class="sub">Rangkuman semua konsep yang sudah dibahas · preview · belum diterapkan ke aplikasi · data contoh</div>
+
+<div class="sum">
+<b>Intinya</b>
+<ol>
+<li><b>Sales Order (SO)</b> adalah menu baru di awal alur. Isinya pemesan, instansi, rincian per jenis + harga jual, DP, dan deadline.</li>
+<li><b>Data Master</b> dipisah menjadi <b>Klien (Pemesan)</b>, yaitu yang ditagih, dan <b>Instansi / Sekolah</b>, yaitu pemilik pesanan.</li>
+<li><b>Input Order</b> isiannya tetap. Hanya ditambah <b>"Ambil dari SO"</b> dan <b>Nama Pemesan</b>. Bisa juga <b>langsung tanpa SO</b>.</li>
+<li><b>Invoice</b> mendapat tab <b>"Siap Ditagih"</b>: barang yang sudah dikirim dan belum ditagih, sekali klik jadi invoice, DP SO terpotong otomatis.</li>
+<li><b>Data lama tidak dipindah atau diubah.</b> Rumus laporan keuangan tidak diganti.</li>
+</ol>
+</div>
+
+<h2><span class="no">1</span>Alur lengkap</h2>
+<div class="flow">
+ <div class="st new"><b>Sales Order</b>pemesan, instansi, jenis, ukuran, harga, <b>DP</b></div><span class="ar">→</span>
+ <div class="st new"><b>Input Order</b>ambil dari SO (1 jenis = 1 order) atau langsung</div><span class="ar">→</span>
+ <div class="st"><b>Produksi</b>tetap</div><span class="ar">→</span>
+ <div class="st"><b>Pengiriman</b>Surat Jalan tetap</div><span class="ar">→</span>
+ <div class="st new"><b>Siap Ditagih</b>terkirim, belum ditagih</div><span class="ar">→</span>
+ <div class="st new"><b>Invoice</b>harga SO, DP dipotong</div><span class="ar">→</span>
+ <div class="st"><b>Pelunasan</b>tetap</div>
+</div>
+<div class="k">Hijau = baru / berubah. Lainnya tetap seperti sekarang.</div>
+
+<h2><span class="no">2</span>Pemesan vs Instansi (Data Master)</h2>
+<div class="who">
+<div class="box p"><h3>👤 Klien (Pemesan) <span class="chip c-b">sudah ada</span></h3>
+<ul><li>Yang memesan &amp; <b>ditagih</b></li><li>Invoice, Saldo DP, piutang, Price List, Sales Order</li><li>Contoh: Pak Budi (reseller), Koperasi SMAN 1</li></ul></div>
+<div class="box i"><h3>🏫 Instansi / Sekolah <span class="chip c-v">baru</span></h3>
+<ul><li>Pemilik pesanan / nama di barang</li><li>Input Order, Tracking, link customer, Biaya per instansi, saran bahan</li><li>Daftar awal <b>otomatis dari order lama</b>. "Nama lain" tetap terbaca. Ada 🧹 Rapikan nama ganda.</li></ul></div>
+</div>
+<div class="card" style="margin-top:10px">
+<div class="tab"><span>Karyawan</span><span class="on">Klien &amp; Instansi</span><span>Vendor</span><span>Divisi</span></div>
+<div class="tab" style="margin-left:6px"><span>👤 Klien (Pemesan)</span><span class="on">🏫 Instansi / Sekolah</span></div>
+<div class="k">Hubungan bebas: 1 pemesan bisa untuk banyak instansi (reseller), 1 instansi bisa dipesan banyak pemesan. Sekolah yang bayar sendiri cukup centang "Pemesan = Instansi".</div>
+</div>
+
+<h2><span class="no">3</span>Tampilan per menu</h2>
+<div class="grid">
+<div class="card">
+<h3>📝 Sales Order <span class="chip c-t">menu baru</span></h3>
+<div class="f2"><div><div class="lbl">No. SO</div><div class="in auto">SO-2612-0007</div></div><div><div class="lbl">Tanggal</div><div class="in">09 Des 2026</div></div></div>
+<div class="f2"><div><div class="lbl">Pemesan (Klien)</div><div class="in">Pak Budi (reseller)</div></div><div><div class="lbl">Instansi / Sekolah</div><div class="in">SMAN 1 Bantul</div></div></div>
+<div class="f2"><div><div class="lbl">Marketing</div><div class="in">Rina</div></div><div><div class="lbl">Deadline</div><div class="in">20 Jan 2027</div></div></div>
+<div class="tw" style="margin-top:6px"><table>
+<tr><th>Jenis</th><th>Ukuran</th><th>Harga</th><th>Jumlah</th></tr>
+<tr><td>Kemeja PDH</td><td>S20 M40 L40</td><td>95.000 <span class="chip c-b">price list</span></td><td>9.500.000</td></tr>
+<tr><td>Kaos Olahraga</td><td>M50 L50</td><td>55.000</td><td>5.500.000</td></tr>
+</table></div>
+<div class="tot"><span>Total</span><b>Rp 15.000.000</b></div>
+<div class="tot"><span>DP → Saldo DP Klien</span><b class="y">− Rp 5.000.000</b></div>
+<div class="tot b"><span>Sisa</span><span>Rp 10.000.000</span></div>
+<div class="k">Cetak / WA konfirmasi pesanan · kuitansi DP · status otomatis: <span class="chip c-x">Baru</span> <span class="chip c-b">Produksi</span> <span class="chip c-a">Sebagian dikirim</span> <span class="chip c-g">Selesai</span> · tidak bisa dihapus bila sudah ada DP/order/invoice (hanya Batalkan)</div>
+</div>
+
+<div class="card">
+<h3>🧵 Input Order <span class="chip c-x">isian tetap</span></h3>
+<div class="seg"><span class="on">📝 Dari Sales Order</span><span>✍️ Langsung (tanpa SO)</span></div>
+<div class="f2"><div class="in">Pak Budi (reseller)</div><div class="in">SO-2612-0007 · Kemeja PDH 100</div></div>
+<div class="f2"><div><div class="lbl">Nama Pemesan <span class="chip c-b">baru</span></div><div class="in new">Pak Budi (reseller)</div></div><div><div class="lbl">Instansi <span class="chip c-t">dari SO</span></div><div class="in auto">SMAN 1 Bantul</div></div></div>
+<div class="f2"><div><div class="lbl">Jenis · Marketing <span class="chip c-t">dari SO</span></div><div class="in auto">Kemeja PDH · Rina</div></div><div><div class="lbl">Deadline <span class="chip c-t">dari SO</span></div><div class="in auto">20 Jan 2027</div></div></div>
+<div style="margin-top:6px"><div class="lbl">Ukuran &amp; qty <span class="chip c-t">dari SO</span></div><div class="in auto">S 20 · M 40 · L 40</div></div>
+<div style="margin-top:6px"><div class="lbl">Tanggal masuk · alur proses · harga produksi · bahan · desain · catatan · revisi <span class="chip c-x">tetap</span></div><div class="in ph">diisi seperti sekarang</div></div>
+<div class="k">Harga jual tidak tampil di Input Order, SPK, Antrean, Tracking &amp; link customer. Ukuran yang diubah beda dari SO diberi tanda kuning. Mode <b>Langsung</b> = form seperti sekarang; order itu bertanda <span class="chip c-a">tanpa SO</span> dan bisa dibuatkan SO belakangan ("＋ Buat SO dari order ini").</div>
+</div>
+
+<div class="card">
+<h3>🧾 Invoice → tab "Siap Ditagih" <span class="chip c-t">baru</span></h3>
+<div class="tw"><table>
+<tr><th>Pemesan / SO</th><th>Terkirim belum ditagih</th><th></th></tr>
+<tr><td><b>Pak Budi</b><br><span class="k">SO-2612-0007 · DP 5 jt</span></td><td>Kaos Olahraga 100<br><span class="k">SJ-0981</span></td><td><span class="btn b">Buat Invoice</span></td></tr>
+<tr><td><b>SMP 3 Sleman</b><br><span class="chip c-a">tanpa SO</span></td><td>Jaket 40<br><span class="k">SJ-0979</span></td><td><span class="btn b">Buat Invoice</span></td></tr>
+</table></div>
+<div class="k">Invoice terisi dari Surat Jalan + harga SO (tanpa SO: harga diisi saat itu, saran dari Price List). DP SO dipotong otomatis. Beberapa kiriman bisa digabung jadi 1 invoice. Setelah ditagih, baris hilang dari daftar; bila invoice dihapus, baris kembali. Invoice manual &amp; invoice lama tetap seperti sekarang.</div>
+</div>
+</div>
+
+<h2><span class="no">4</span>Pembagian isian SO vs Input Order</h2>
+<div class="tw"><table>
+<tr><th>Data</th><th>Sales Order</th><th>Input Order</th></tr>
+<tr><td>Pemesan (yang ditagih), alamat/HP dari Data Master</td><td class="y">diisi</td><td>ikut SO</td></tr>
+<tr><td>Instansi / sekolah</td><td class="y">diisi</td><td>ikut SO, bisa diubah</td></tr>
+<tr><td>Marketing, deadline</td><td class="y">diisi</td><td>ikut SO, bisa diubah</td></tr>
+<tr><td>Jenis, ukuran &amp; qty</td><td class="y">diisi per jenis</td><td>ikut SO (1 jenis = 1 order)</td></tr>
+<tr><td>Harga jual, diskon, DP, catatan untuk customer</td><td class="y">diisi</td><td class="m">tidak tampil</td></tr>
+<tr><td>Tanggal masuk, alur proses, harga produksi, bahan, desain, catatan produksi, revisi</td><td>–</td><td class="y">diisi (tetap)</td></tr>
+</table></div>
+
+<h2><span class="no">5</span>Data lama</h2>
+<div class="tw"><table>
+<tr><th>Data</th><th>Setelah fitur dipakai</th></tr>
+<tr><td>Invoice &amp; pembayaran lama</td><td class="y">Tetap di menu Invoice, angka sama, tidak dipindah ke SO</td></tr>
+<tr><td>Order lama</td><td class="y">Tetap jalan tanpa SO (bertanda "tanpa SO")</td></tr>
+<tr><td>Saldo DP Klien lama</td><td class="y">Tetap utuh &amp; bisa dipakai</td></tr>
+<tr><td>Surat Jalan lama</td><td class="y">Tidak otomatis masuk "Siap Ditagih" (mencegah tagih dobel barang yang dulu ditagih manual). Bisa ditautkan Admin bila memang belum ditagih.</td></tr>
+<tr><td>Nama instansi di order lama</td><td class="y">Membentuk daftar Instansi otomatis. Data order tidak diubah.</td></tr>
+<tr><td>Link tracking customer yang sudah dibagikan</td><td class="y">Tetap bisa dibuka</td></tr>
+</table></div>
+
+<h2><span class="no">6</span>Laporan keuangan &amp; keamanan</h2>
+<div class="grid">
+<div class="card">
+<h3>Pembukuan tidak berubah</h3>
+<div class="jr">
+SO dibuat          : tidak ada jurnal<br>
+DP 5 jt (SO)       : Bank +5 · Uang Muka Pelanggan +5<br>
+Invoice 15 jt      : Piutang +15 · Pendapatan +15<br>
+Pakai DP SO        : Uang Muka −5 · Piutang −5<br>
+Pelunasan 10 jt    : Bank +10 · Piutang −10<br>
+<b>Akhir: Pendapatan 15 · Bank +15 · Piutang 0 ✓</b>
+</div>
+<div class="k">Sama persis dengan cara manual sekarang. Komisi marketing, Umur Piutang, Saldo Klien, Price List, Export &amp; Paket Akuntan tetap dari invoice. Tutup Buku tetap berlaku.</div>
+</div>
+<div class="card">
+<h3>Pengaman yang ikut dibuat</h3>
+<ul>
+<li><b>Tagih dobel</b> dicegah: tiap kiriman mencatat invoice yang menagihnya</li>
+<li><b>DP dobel</b> dicegah: memakai hitungan Saldo DP yang sudah ada</li>
+<li>SO yang sudah ada DP / order / invoice tidak bisa dihapus, hanya Batalkan</li>
+<li>Perubahan SO setelah produksi: order tidak berubah otomatis, ada tanda "berbeda dengan SO"</li>
+<li>Harga jual tidak terlihat bagian produksi; akses menu SO diatur di Master Akun</li>
+<li>Data SO disimpan per baris (ringan), dicek kecepatannya</li>
+<li>Menu Produksi, Bahan, Pengiriman, SIJEK, Biaya, Dana Op., Investor, HPP: <b>tidak berubah</b></li>
+</ul>
+</div>
+</div>
+
+<h2><span class="no">7</span>Tahap pengerjaan (disarankan)</h2>
+<div class="grid">
+<div class="step"><h3>Tahap 1 <span class="chip c-t">dasar</span></h3><ul><li>Data Master: sub-tab Klien (Pemesan) &amp; Instansi / Sekolah + 🧹 Rapikan nama instansi</li><li>Menu Sales Order + DP (ke Saldo DP Klien) + cetak/WA konfirmasi &amp; kuitansi DP</li><li>Akses menu SO di Master Akun</li></ul></div>
+<div class="step"><h3>Tahap 2 <span class="chip c-t">produksi</span></h3><ul><li>Input Order: "Dari SO" / "Langsung", Nama Pemesan, isi otomatis</li><li>Status SO (order / kirim / tagih)</li><li>"＋ Buat SO dari order ini", tanda "tanpa SO"</li></ul></div>
+<div class="step"><h3>Tahap 3 <span class="chip c-t">penagihan</span></h3><ul><li>Invoice → "Siap Ditagih" dari Surat Jalan</li><li>Buat invoice otomatis + potong DP SO + gabung kiriman</li><li>Laporan Per Order: harga jual &amp; laba per order</li></ul></div>
+</div>
+<div class="k">Setiap tahap: tes baru (harus gagal di versi lama), semua tes lama, cek angka laporan keuangan sebelum = sesudah, cek kecepatan, README, file deploy. Lanjut tahap berikutnya setelah "aman, lanjut". Sebelum deploy tahap 1: Admin unduh Backup (Master Akun → Backup).</div>
+
+<h2><span class="no">8</span>Keputusan yang diperlukan (dengan saran)</h2>
+<div class="tw dec"><table>
+<tr><th>Pertanyaan</th><th>Pilihan</th><th>Saran</th></tr>
+<tr><td>Cara pengerjaan</td><td>A bertahap 3 tahap · B sekaligus · C ringan tanpa menu SO</td><td>A</td></tr>
+<tr><td>Data Master instansi</td><td>A sub-tab terpisah · B satu daftar diberi jenis · C tetap teks bebas</td><td>A</td></tr>
+<tr><td>Wajib SO sebelum Input Order?</td><td>A tidak wajib · B wajib kecuali Admin · C wajib semua</td><td>A (bisa diubah nanti)</td></tr>
+<tr><td>Invoice dari kiriman</td><td>per Surat Jalan · digabung per SO · keduanya</td><td>keduanya (pilih kiriman yang digabung)</td></tr>
+<tr><td>Siapa boleh buka Sales Order (lihat harga jual)</td><td>diatur per akun di Master Akun</td><td>Admin, Marketing, Keuangan</td></tr>
+<tr><td>Format nomor SO</td><td>SO-TahunBulan-urut</td><td>SO-2612-0001</td></tr>
+</table></div>
+
+<div class="note"><b>Tingkat risiko keseluruhan: sedang</b> (menyentuh alur invoice), karena itu dikerjakan bertahap dengan pengaman di atas.</div>
+<div class="safe">Data lama aman, rumus keuangan tetap, dan setiap tahap bisa dicoba dulu sebelum lanjut.</div>
+
+</div></body></html>
