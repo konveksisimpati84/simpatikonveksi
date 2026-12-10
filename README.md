@@ -153,6 +153,95 @@ grant execute on function public.share_invoice_marketing(text, text) to anon, au
 
 Hasil fungsi tetap disaring ulang oleh aplikasi dengan aturan yang sama seperti sebelumnya, jadi isi halaman share tidak berubah.
 
+### 5. Pengaman "Ambil" Finishing Produksi dari HP (anti-dobel)
+
+Dipakai menu **Finishing Saya** (HP karyawan). Saat karyawan menekan **Ambil**, server mengecek sisa barang dari data
+order di Supabase + ambilan HP lain yang belum tersimpan, dengan antrean per order/tahap/ukuran, sehingga dua HP yang
+menekan Ambil bersamaan tidak mendapat barang yang sama. Jalankan **sekali** di Supabase → **SQL Editor** → tempel → **Run**.
+Aman dijalankan ulang. Sebelum dipasang, HP tetap bisa mengambil (dicek di HP saja) dan papan admin menampilkan peringatan.
+
+```sql
+-- Pengaman "Ambil" Finishing Produksi dari HP (anti-dobel). Aman dijalankan ulang.
+create table if not exists public.finishing_klaim (
+  id text primary key,
+  order_id text not null,
+  tahap text not null,
+  ukuran text not null,
+  qty integer not null,
+  emp_id text,
+  dibuat timestamptz not null default now()
+);
+alter table public.finishing_klaim enable row level security;
+revoke all on public.finishing_klaim from anon, authenticated;
+
+create or replace function public.finishing_ambil(p_id text, p_order text, p_tahap text, p_ukuran text, p_qty integer, p_emp text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  o jsonb; flow jsonb; ff jsonb; urutan text[] := array[]::text[]; t text; idx int;
+  batas int := 0; terpakai int := 0; pending int := 0; semua_id text[];
+begin
+  if p_qty is null or p_qty <= 0 or coalesce(p_id, '') = '' then
+    return jsonb_build_object('ok', false, 'alasan', 'jumlah');
+  end if;
+  -- satu antrean per order + tahap + ukuran: dua HP yang menekan Ambil bersamaan dilayani bergiliran
+  perform pg_advisory_xact_lock(hashtext(p_order || '|' || p_tahap || '|' || p_ukuran));
+  if exists (select 1 from finishing_klaim where id = p_id) then
+    return jsonb_build_object('ok', true, 'ulang', true);
+  end if;
+  select e into o from app_data a, jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
+   where a.id = 'orders' and e ->> 'id' = p_order limit 1;
+  if o is null or coalesce(o ->> 'isDeleted', 'false') = 'true' then
+    return jsonb_build_object('ok', false, 'alasan', 'order');
+  end if;
+  flow := coalesce(o -> 'processFlow', '{}'::jsonb);
+  ff := coalesce(o -> 'finishingFlow', '{}'::jsonb);
+  if coalesce(o ->> 'finishingBaru', 'false') <> 'true' then
+    return jsonb_build_object('ok', false, 'alasan', 'tahap');
+  end if;
+  foreach t in array array['cutting', 'sablon', 'jahit'] loop
+    if coalesce(flow ->> t, 'true') <> 'false' then urutan := urutan || t; end if;
+  end loop;
+  foreach t in array array['f_lobang', 'f_pasang', 'f_bersih', 'f_setrika', 'f_packing'] loop
+    if coalesce(ff ->> t, 'true') <> 'false' then urutan := urutan || t; end if;
+  end loop;
+  idx := array_position(urutan, p_tahap);
+  if idx is null or p_tahap not like 'f\_%' then
+    return jsonb_build_object('ok', false, 'alasan', 'tahap');
+  end if;
+  -- batas = setoran tahap aktif tepat sebelumnya (atau jumlah order bila tahap pertama)
+  if idx = 1 then
+    batas := coalesce(nullif(o -> 'sizes' ->> p_ukuran, '')::numeric, 0)::int;
+  else
+    select coalesce(sum(coalesce(nullif(l ->> 'submittedQty', '')::numeric, nullif(l ->> 'qty', '')::numeric, 0)), 0)::int into batas
+      from jsonb_array_elements(coalesce(o -> 'progress' -> urutan[idx - 1] -> 'workLogs', '[]'::jsonb)) l
+     where coalesce(l ->> 'isDeleted', 'false') <> 'true' and coalesce(l ->> 'checkAfter', 'false') = 'true' and l ->> 'size' = p_ukuran;
+  end if;
+  -- yang sudah diambil/disetor di tahap ini (aturan sama dengan aplikasi)
+  select coalesce(sum(case when coalesce(l ->> 'checkAfter', 'false') = 'true'
+                           then coalesce(nullif(l ->> 'submittedQty', '')::numeric, nullif(l ->> 'qty', '')::numeric, 0)
+                           else coalesce(nullif(l ->> 'qty', '')::numeric, 0) end), 0)::int into terpakai
+    from jsonb_array_elements(coalesce(o -> 'progress' -> p_tahap -> 'workLogs', '[]'::jsonb)) l
+   where coalesce(l ->> 'isDeleted', 'false') <> 'true' and l ->> 'size' = p_ukuran
+     and (coalesce(l ->> 'checkBefore', 'false') = 'true' or coalesce(l ->> 'checkAfter', 'false') = 'true');
+  select coalesce(array_agg(l ->> 'id'), array[]::text[]) into semua_id
+    from jsonb_array_elements(coalesce(o -> 'progress' -> p_tahap -> 'workLogs', '[]'::jsonb)) l;
+  -- klaim dari HP lain yang belum sempat tersimpan ke data order (maks. 15 menit)
+  select coalesce(sum(k.qty), 0)::int into pending from finishing_klaim k
+   where k.order_id = p_order and k.tahap = p_tahap and k.ukuran = p_ukuran
+     and k.dibuat > now() - interval '15 minutes' and not (k.id = any(semua_id));
+  if terpakai + pending + p_qty > batas then
+    return jsonb_build_object('ok', false, 'alasan', 'habis', 'sisa', greatest(batas - terpakai - pending, 0));
+  end if;
+  insert into finishing_klaim(id, order_id, tahap, ukuran, qty, emp_id) values (p_id, p_order, p_tahap, p_ukuran, p_qty, p_emp);
+  delete from finishing_klaim where dibuat < now() - interval '3 days';
+  return jsonb_build_object('ok', true, 'sisa', batas - terpakai - pending - p_qty);
+end $$;
+
+grant execute on function public.finishing_ambil(text, text, text, text, integer, text) to anon, authenticated;
+```
+
+Tabel `finishing_klaim` hanya bisa dibaca/ditulis lewat fungsi ini (bukan oleh aplikasi langsung). Klaim lebih dari 3 hari dihapus otomatis.
+
 ---
 
 ## Deploy ke Netlify
@@ -626,7 +715,18 @@ Menu **Finishing Produksi** (papan admin). Menggantikan tahap lama *Pasang Kanci
 - **Gaji**: setoran tahap finishing masuk daftar rekap borongan di Laporan Kinerja seperti tahap lain (harga `productionPrices.f_*`). **Pengiriman**: pcs siap kirim = setor tahap terakhir (Packing).
 - **Nonaktifkan** kapan saja: order baru kembali memakai tahap lama; order cara baru yang berjalan tetap lanjut; tidak ada data diubah.
 - Data: `templates.finishingBorongan {aktif, aktifSejak, riwayat, hargaTemplate, penjelasan}`, order `finishingBaru`, `finishingFlow`, `progress.f_lobang … f_packing`, `finishingCatatan`.
-- Hak akses: centang "Finishing Produksi (papan admin)" di Master Akun (Admin selalu). Akun Karyawan belum memakai menu ini — HP karyawan, absen & jam kerja, Ikut Harian, paket setelan menyusul di Bagian 2–5.
+- Hak akses: centang "Finishing Produksi (papan admin)" di Master Akun (Admin selalu).
+
+### Bagian 2: HP karyawan (Finishing Saya) & hak akses
+
+- **Finishing Saya** (akun Karyawan yang terhubung ke data karyawan, centang "Finishing Saya" di Master Akun; login langsung ke menu ini). Hanya jumlah pcs, **tanpa uang**: Disetor hari ini, Dipegang, *Sedang saya pegang*, *Bisa diambil* (tahap akhir didahulukan), Riwayat hari ini, Laporan saya, panduan "Cara pakai", penjelasan tahap.
+- **Ambil**: pilih ukuran + jumlah (saran = sisa ÷ orang yang bisa mengerjakan tahap itu). Wajib online; dicek di server (SQL bagian 5 di atas). Maksimal **2 ambilan** belum disetor.
+- **Setor** boleh sebagian (sisanya tetap dipegang sebagai catatan baru), **Batal setor** dalam **10 menit** (ditolak bila tahap berikutnya sudah mengambil), **Kembalikan** sebagian/semua.
+- **Lapor ke admin**: jenis cepat (jumlah kurang/lebih, rusak/salah ukuran, kancing/bahan habis, lainnya) + pekerjaan terkait + pcs + keterangan → data `finishingLaporan`, tampil di papan sampai "Tandai selesai".
+- **Keahlian** (opsional) di Data Karyawan (divisi Finishing/Pasang Kancing): "Bisa mengerjakan" → HP hanya menampilkan tahap itu. Kosong = semua tahap.
+- **Papan admin**: daftar laporan, *Sedang dipegang karyawan* + **Lepaskan**, peringatan bila SQL belum dipasang.
+- **Akses khusus "Kelola Finishing"** (Master Akun, diatur Admin): catat tanpa upah, lewati tahap, lepaskan ambilan, tandai laporan. Aktifkan/Nonaktifkan, Pengaturan, Pindahkan/Kembalikan cara lama tetap hanya Admin.
+- **Data di HP karyawan finishing** (akun Karyawan yang menunya hanya Finishing Saya / Pekerjaan Saya / Laporan Rekap Saya): Biaya, Invoice, Klien, Pengiriman, Pembelian Bahan, Dana Operasional, Investor, SIJEK, Stock, kartu kredit, bagi hasil, Database Bahan **tidak diunduh** dan salinan lamanya dihapus dari HP; Rekap Kinerja juga tidak diunduh bila menu Laporan Rekap Saya tidak dicentang. HP juga tidak pernah mengirim data itu. **Masih terunduh** (dibutuhkan aplikasi): akun (password berbentuk hash), data karyawan (termasuk pengaturan gaji karyawan lain), order, pengaturan, absensi. Saat HP baru pertama kali membuka halaman login (belum login), semua data masih terunduh sekali lalu dihapus setelah login sebagai karyawan.
 
 ## Komisi berubah sesudah rekap: koreksi lewat Input Kinerja
 
@@ -808,6 +908,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Finishing Produksi Bagian 2: menu HP Finishing Saya (ambil/setor/kembalikan/batal setor 10 menit, maks 2 ambilan, saran jumlah, tanpa uang), pengaman dobel di server (SQL), keahlian, Lapor ke admin, papan: laporan + dipegang + Lepaskan, akses khusus Kelola Finishing, HP karyawan tidak mengunduh data keuangan
 - ✅ Finishing Produksi Bagian 1: 5 tahap borongan (Lobang Kancing, Pasang Kancing, Bersih Benang, Setrika, Packing), harga per order + template per jenis, tombol Aktifkan/Nonaktifkan, papan admin, catat tanpa upah, lewati tahap, gaji & pengiriman dari tahap finishing
 - ✅ Komisi berubah sesudah rekap: rekap lama tidak diubah; selisih masuk Input Kinerja (＋ Tambahan / − Potongan komisi, berketerangan) dan ikut rekap berikutnya; alat pindah penyesuaian komisi lama
 - ✅ Input bahan sederhana: pilih dari database (label + Ganti), kolom Nama/Kode/Warna hanya untuk ＋ Bahan baru; Rapikan data lama: ✏️ Tulis sendiri + saran "warna di kolom kode"

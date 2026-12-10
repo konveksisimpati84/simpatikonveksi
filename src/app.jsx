@@ -87,6 +87,7 @@
             { id: 'pembelian_bahan', label: 'Pembelian Bahan (+ tab Vendor)' },
             { id: 'produksi', label: 'Proses Produksi' },
             { id: 'finishing_produksi', label: 'Finishing Produksi (papan admin)' },
+            { id: 'finishing_saya', label: 'Finishing Saya (HP karyawan finishing)' },
             { id: 'pengiriman', label: 'Pengiriman' },
             { id: 'biaya', label: 'Biaya' },
             { id: 'invoice', label: 'Invoice' },
@@ -139,7 +140,8 @@
         const MENU_PINDAH_KE_DATA_MASTER = ['karyawan', 'klien_instansi'];
         // Menu yang tampil di sidebar / menu HP untuk akun ini (dipakai navigasi & pengaman pindah menu)
         const getAccountNavAccess = (account) => {
-            const access = getAccountMenuAccess(account).filter(id => !(id === 'finishing_produksi' && account?.role === 'Karyawan'));
+            // Papan admin bukan untuk akun Karyawan; Finishing Saya hanya untuk akun Karyawan (terhubung ke data karyawan)
+            const access = getAccountMenuAccess(account).filter(id => !(id === 'finishing_produksi' && account?.role === 'Karyawan') && !(id === 'finishing_saya' && account?.role !== 'Karyawan'));
             const nav = access.filter(id => !MENU_PINDAH_KE_DATA_MASTER.includes(id));
             return access.some(id => DATA_MASTER_IZIN.includes(id)) ? [...nav, 'data_master'] : nav;
         };
@@ -357,6 +359,17 @@
         const hasCekScanAccess = (account) => !!account && !account.isDeleted && (account.cekScanAsli === true || (account.cekScanAsli == null && account.role === 'Admin'));
         // Akses khusus "Lihat Biaya Terkunci": melihat & mengunci transaksi Biaya 🔒 (bawaan: akun Admin)
         const hasBiayaKunciAccess = (account) => !!account && !account.isDeleted && (account.biayaKunciLihat === true || (account.biayaKunciLihat == null && account.role === 'Admin'));
+        // Akses khusus "Kelola Finishing": lepaskan ambilan, catat tanpa upah, lewati tahap, tandai laporan (Admin selalu)
+        const hasFinishingKelola = (account) => !!account && !account.isDeleted && (account.role === 'Admin' || account.finishingKelola === true);
+        // HP karyawan finishing (akun Karyawan yang hanya memakai menu Finishing Saya / Pekerjaan Saya / Laporan Rekap Saya):
+        // data yang tidak dipakai menu itu tidak diunduh ke HP & salinan lamanya dihapus dari HP
+        const KUNCI_HEMAT_KARYAWAN = ['riwayatPengiriman', 'expenses', 'invoices', 'clients', 'manualPurchases', 'investors', 'investorBagiHasil', 'drivers', 'driverTarifs', 'driverTransactions', 'driverRekapGaji', 'driverKasbon', 'stockItems', 'kartu_kredit', 'transaksi_kartu', 'purchaseNotes', 'danaOperasional', 'bagiHasilPromosi', 'labelTemplates', 'masterBahan', 'stokBahan'];
+        const kunciHematKaryawan = (account) => {
+            if (!account || account.role !== 'Karyawan') return null;
+            const akses = getAccountMenuAccess(account);
+            if (!akses.includes('finishing_saya') || !akses.every(id => ['finishing_saya', 'produksi', 'laporan'].includes(id))) return null;
+            return new Set([...KUNCI_HEMAT_KARYAWAN, ...(akses.includes('laporan') ? [] : ['rekapKinerja'])]);
+        };
         const LABEL_BIAYA_TERKUNCI = '🔒 Biaya terkunci';
         const biayaTerkunci = (e) => !!(e && e.terkunci === true);
         // Untuk akun tanpa akses: nominal, tanggal, akun kas & kategori (agar laporan tetap benar) dipertahankan; rincian dibuang
@@ -9817,6 +9830,23 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     <div><label className="block text-sm mb-1 font-semibold">Nomor HP</label><input type="text" className="w-full p-2 border rounded focus:ring-blue-500" value={editEmp.phone} onChange={e => setEditEmp({...editEmp, phone: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Status Pekerja</label><select className="w-full p-2 border rounded focus:ring-blue-500" value={editEmp.status} onChange={e => setEditEmp({...editEmp, status: e.target.value})}><option>Aktif</option><option>Nonaktif</option></select></div>
                                     <div><label className="block text-sm mb-1 font-semibold">PIN Finger</label><input type="text" className="w-full p-2 border rounded focus:ring-blue-500" placeholder="PIN di mesin absensi" value={editEmp.fingerPin || ''} onChange={e => setEditEmp({...editEmp, fingerPin: e.target.value})} /></div>
+                                    {getEmployeeDivisions(editEmp).some(d => d === 'Finishing' || d === 'Pasang Kancing') && (
+                                        <div data-emp-keahlian className="bg-teal-50 border border-teal-200 rounded-lg p-3">
+                                            <div className="text-sm font-semibold text-teal-900">🧵 Bisa mengerjakan (Finishing Produksi)</div>
+                                            <div className="text-xs text-teal-700 mb-2">Opsional. Kosong = boleh semua tahap. Yang dicentang saja yang muncul di HP karyawan.</div>
+                                            <div className="flex flex-wrap gap-2">
+                                                {finishingStageOptions.map(st => {
+                                                    const on = safeArray(editEmp.keahlianFinishing).includes(st.id);
+                                                    return (
+                                                        <label key={st.id} data-emp-keahlian-tahap={st.id} className={`flex items-center gap-1 text-xs font-bold border rounded-lg px-2 py-1 cursor-pointer ${on ? 'bg-white border-teal-400 text-teal-900' : 'bg-teal-50 border-teal-200 text-gray-600'}`}>
+                                                            <input type="checkbox" checked={on} onChange={() => setEditEmp(prev => { const cur = safeArray(prev.keahlianFinishing); return { ...prev, keahlianFinishing: on ? cur.filter(x => x !== st.id) : FINISHING_IDS.filter(x => x === st.id || cur.includes(x)) }; })} />
+                                                            {st.ikon} {st.label}
+                                                        </label>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
                                     {(() => { const asli = safeEmployees.find(x => String(x.id) === String(editEmp.id)) || editEmp; return gajiTersembunyi(asli); })() ? (
                                         <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm text-gray-600">🔒 Pengaturan gaji karyawan Direksi &amp; Marketing disembunyikan untuk akun ini.</div>
                                     ) : (
@@ -10505,9 +10535,407 @@ window.addEventListener('load',function(){
                 printWindow.focus();
         };
 
+        // ===== Pengaman dobel di server (fungsi SQL finishing_ambil, teksnya di README) =====
+        // Menghitung sisa barang dari data order di server + klaim yang belum tersimpan, dengan kunci per order/tahap/ukuran,
+        // sehingga dua HP yang menekan Ambil bersamaan tidak bisa mengambil barang yang sama.
+        // Hasil: { ok, alasan, sisa } · { ok: true, tanpaServer: true } bila fungsinya belum dipasang.
+        const finishingAmbilServer = async (args) => {
+            if (!supabaseClient) return { ok: true, tanpaServer: true };
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, alasan: 'offline' };
+            try {
+                const { data, error } = await supabaseClient.rpc('finishing_ambil', args);
+                if (error) {
+                    if (error.code === 'PGRST202' || /could not find the function|does not exist/i.test(String(error.message || ''))) return { ok: true, tanpaServer: true };
+                    return { ok: false, alasan: /fetch|network|internet/i.test(String(error.message || '')) ? 'offline' : 'server' };
+                }
+                return data && typeof data === 'object' ? data : { ok: false, alasan: 'server' };
+            } catch (e) { return { ok: false, alasan: 'offline' }; }
+        };
+        // true = fungsi server terpasang · false = belum · null = tidak bisa dicek (offline)
+        const finishingCekServer = async () => {
+            if (!supabaseClient) return null;
+            try {
+                const { error } = await supabaseClient.rpc('finishing_ambil', { p_id: '', p_order: '', p_tahap: '', p_ukuran: '', p_qty: 0, p_emp: '' });
+                if (!error) return true;
+                if (error.code === 'PGRST202' || /could not find the function|does not exist/i.test(String(error.message || ''))) return false;
+                return null;
+            } catch (e) { return null; }
+        };
+        const FIN_MAKS_AMBILAN = 2;
+        const FIN_BATAL_SETOR_MENIT = 10;
+        const FIN_JENIS_LAPOR = [
+            { id: 'jumlah', label: 'Jumlah barang kurang / lebih' },
+            { id: 'rusak', label: 'Barang rusak / salah ukuran' },
+            { id: 'habis', label: 'Kancing / bahan habis' },
+            { id: 'lain', label: 'Lainnya' },
+        ];
+        // Ambilan finishing yang masih dipegang (belum setor) di order cara baru
+        const finishingDipegang = (orders, empId = null) => {
+            const out = [];
+            safeArray(orders).forEach(o => {
+                if (!o || o.isDeleted || !isFinishingBaru(o)) return;
+                FINISHING_IDS.forEach(id => safeArray(o.progress?.[id]?.workLogs).forEach(l => {
+                    if (!l || l.isDeleted || !l.checkBefore || l.checkAfter || isLogTanpaUpah(l)) return;
+                    if (empId != null && String(l.empId) !== String(empId)) return;
+                    out.push({ order: o, stageId: id, log: l });
+                }));
+            });
+            return out.sort((a, b) => String(a.log.takenAt || '').localeCompare(String(b.log.takenAt || '')));
+        };
+
+        // ===== Menu HP karyawan: Finishing Saya (hanya jumlah pcs, tanpa uang) =====
+        const FinishingSayaView = ({ orders, setOrders, employees, authUser, showToast, templates, laporan = [], setLaporan }) => {
+            const [sheet, setSheet] = useState(null); // { jenis: 'ambil'|'setor'|'kembali'|'lapor', ... }
+            const [sibuk, setSibuk] = useState(false);
+            const [panduan, setPanduan] = useState(false);
+            const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+            const [, setDetik] = useState(0);
+            useEffect(() => {
+                const on = () => setOnline(true), off = () => setOnline(false);
+                window.addEventListener('online', on); window.addEventListener('offline', off);
+                const t = setInterval(() => setDetik(x => x + 1), 30000); // tombol "batal setor" hilang setelah 10 menit
+                return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); clearInterval(t); };
+            }, []);
+            const setting = getFinishingSetting(templates);
+            const emp = safeArray(employees).find(e => e && !e.isDeleted && String(e.id) === String(authUser?.linkedEmpId || ''));
+            const hariIni = toLocalDateStr();
+            const keahlian = safeArray(emp?.keahlianFinishing);
+            const boleh = (id) => keahlian.length === 0 || keahlian.includes(id);
+            const orderAktif = safeArray(orders).filter(o => o && !o.isDeleted && isFinishingBaru(o) && o.status !== 'Terkirim');
+            const stInfo = (id) => finishingStageOptions.find(s => s.id === id) || { label: id, ikon: '' };
+
+            if (!emp) return (
+                <Card className="p-5"><div data-fs-kosong className="text-center text-gray-600"><div className="text-4xl mb-2">🔗</div><b>Akun ini belum terhubung ke data karyawan.</b><p className="text-sm mt-1">Minta admin membuka Master Akun lalu memilih nama Anda.</p></div></Card>
+            );
+            if (!setting.aktif && orderAktif.length === 0) return (
+                <Card className="p-5"><div data-fs-kosong className="text-center text-gray-600"><div className="text-4xl mb-2">🧵</div><b>Finishing Produksi belum dimulai.</b><p className="text-sm mt-1">Menu ini dipakai setelah admin mengaktifkan Finishing Produksi.</p></div></Card>
+            );
+
+            const dipegang = finishingDipegang(orderAktif, emp.id);
+            const logSaya = [];
+            orderAktif.forEach(o => FINISHING_IDS.forEach(id => safeArray(o.progress?.[id]?.workLogs).forEach(l => {
+                if (l && String(l.empId) === String(emp.id)) logSaya.push({ order: o, stageId: id, log: l });
+            })));
+            const riwayat = logSaya.filter(x => !x.log.isDeleted && (toLocalDateStr(x.log.submittedAt || '') === hariIni || toLocalDateStr(x.log.takenAt || '') === hariIni))
+                .sort((a, b) => String(b.log.submittedAt || b.log.takenAt || '').localeCompare(String(a.log.submittedAt || a.log.takenAt || '')));
+            const setorHariIni = riwayat.filter(x => x.log.checkAfter && toLocalDateStr(x.log.submittedAt || '') === hariIni).reduce((t, x) => t + getWorkLogSubmittedQty(x.log), 0);
+            const totalDipegang = dipegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0);
+
+            // Orang yang bisa mengerjakan tahap ini (untuk saran jumlah ambil)
+            const orangTahap = (id) => Math.max(1, safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif'
+                && getEmployeeDivisions(e).some(d => d === 'Finishing' || d === 'Pasang Kancing')
+                && (safeArray(e.keahlianFinishing).length === 0 || safeArray(e.keahlianFinishing).includes(id))).length);
+            const tersedia = [];
+            orderAktif.forEach(o => {
+                getActiveProductionStages(o).filter(st => isTahapFinishing(st.id) && boleh(st.id)).forEach(st => {
+                    const ukuran = sortSizeKeys(Object.keys(safeObject(o.sizes)));
+                    const diambil = hitungTotalTahapPerUkuran(o.progress?.[st.id], 'taken');
+                    const sisa = {};
+                    ukuran.forEach(z => { sisa[z] = Math.max(0, batasAmbilTahap(o, st.id, z) - (diambil[z] || 0)); });
+                    const total = ukuran.reduce((t, z) => t + sisa[z], 0);
+                    if (total > 0) tersedia.push({ order: o, stageId: st.id, ukuran: ukuran.filter(z => sisa[z] > 0), sisa, total });
+                });
+            });
+            tersedia.sort((a, b) => FINISHING_IDS.indexOf(b.stageId) - FINISHING_IDS.indexOf(a.stageId) || String(a.order.deadline || '9').localeCompare(String(b.order.deadline || '9')));
+
+            const ubahOrder = (orderId, fn) => setOrders(prev => prev.map(o => String(o.id) === String(orderId) ? fn(o) : o), { segera: true });
+            const penjelasan = (id) => setting.penjelasan[id] || '';
+
+            const bukaAmbil = (t) => {
+                if (dipegang.length >= FIN_MAKS_AMBILAN) { showToast(`Maksimal ${FIN_MAKS_AMBILAN} ambilan yang belum disetor. Setor dulu pekerjaan yang dipegang.`, 'error'); return; }
+                const z = t.ukuran[0];
+                const saran = Math.max(1, Math.min(t.sisa[z], Math.ceil(t.total / orangTahap(t.stageId))));
+                setSheet({ jenis: 'ambil', orderId: t.order.id, stageId: t.stageId, ukuran: z, qty: String(saran) });
+            };
+            const jalankanAmbil = async () => {
+                const o = orderAktif.find(x => String(x.id) === String(sheet.orderId));
+                if (!o || sibuk) return;
+                const { stageId, ukuran } = sheet;
+                const qty = parseInt(sheet.qty) || 0;
+                const sisaLokal = Math.max(0, batasAmbilTahap(o, stageId, ukuran) - (hitungTotalTahapPerUkuran(o.progress?.[stageId], 'taken')[ukuran] || 0));
+                if (qty <= 0) { showToast('Isi jumlah pcs.', 'error'); return; }
+                if (qty > sisaLokal) { showToast(`Ukuran ${ukuran} tersisa ${sisaLokal} pcs.`, 'error'); return; }
+                if (finishingDipegang(orderAktif, emp.id).length >= FIN_MAKS_AMBILAN) { showToast(`Maksimal ${FIN_MAKS_AMBILAN} ambilan yang belum disetor.`, 'error'); return; }
+                const id = genId('FH-');
+                setSibuk(true);
+                const r = await finishingAmbilServer({ p_id: id, p_order: String(o.id), p_tahap: stageId, p_ukuran: ukuran, p_qty: qty, p_emp: String(emp.id) });
+                setSibuk(false);
+                if (!r || !r.ok) {
+                    const a = r && r.alasan;
+                    if (a === 'habis') {
+                        showToast(`Barang sudah diambil orang lain. Ukuran ${ukuran} tinggal ${Math.max(0, parseInt(r.sisa) || 0)} pcs. Daftar diperbarui.`, 'error');
+                        if (appSinkron.cek) appSinkron.cek(null, ['orders']).catch(() => {});
+                    } else if (a === 'offline') showToast('Tidak ada internet. Ambil pekerjaan butuh internet (agar tidak dobel dengan orang lain).', 'error');
+                    else if (a === 'order') showToast('Order ini belum tersimpan di server. Coba lagi sebentar lagi.', 'error');
+                    else if (a === 'tahap') showToast('Tahap ini tidak aktif di order tersebut. Daftar diperbarui.', 'error');
+                    else showToast('Server sedang bermasalah, ambil belum tercatat. Coba lagi.', 'error');
+                    return;
+                }
+                const now = new Date().toISOString();
+                ubahOrder(o.id, ord => {
+                    const stage = ord.progress?.[stageId] || { status: 'Belum', employees: [], workLogs: [] };
+                    const ada = safeArray(stage.employees).some(x => String(x) === String(emp.id));
+                    const log = { id, empId: String(emp.id), size: ukuran, qty, submittedQty: null, checkBefore: true, checkAfter: false, takenAt: now, checkBeforeChangedAt: now, qtyUpdatedAt: now, createdAt: now, _syncUpdatedAt: now, via: 'hp', ...(r.tanpaServer ? { tanpaCekServer: true } : {}) };
+                    return recalculateOrderStatuses({ ...ord, progress: { ...ord.progress, [stageId]: {
+                        ...stage,
+                        employees: ada ? stage.employees : [...safeArray(stage.employees), String(emp.id)],
+                        employeeLinks: ada ? stage.employeeLinks : { ...safeObject(stage.employeeLinks), [String(emp.id)]: now },
+                        workLogs: [...safeArray(stage.workLogs), log],
+                    } } });
+                });
+                setSheet(null);
+                showToast(`✓ Ambil ${qty} pcs ${stInfo(stageId).label} ${ukuran} tercatat.`, 'success');
+            };
+
+            const ubahLog = (orderId, stageId, logId, fn) => ubahOrder(orderId, ord => {
+                const stage = ord.progress?.[stageId];
+                if (!stage) return ord;
+                const logs = fn(safeArray(stage.workLogs));
+                return recalculateOrderStatuses({ ...ord, progress: { ...ord.progress, [stageId]: { ...stage, workLogs: logs } } });
+            });
+            const jalankanSetor = () => {
+                const qty = parseInt(sheet.qty) || 0;
+                const x = dipegang.find(d => String(d.log.id) === String(sheet.logId));
+                if (!x) { setSheet(null); return; }
+                const pegang = getWorkLogTakenQty(x.log);
+                if (qty <= 0 || qty > pegang) { showToast(`Setor 1–${pegang} pcs.`, 'error'); return; }
+                const now = new Date().toISOString();
+                ubahLog(x.order.id, x.stageId, x.log.id, logs => {
+                    const asli = logs.find(l => String(l.id) === String(x.log.id));
+                    if (!asli || asli.isDeleted || asli.checkAfter) return logs;
+                    const sisa = getWorkLogTakenQty(asli) - qty;
+                    const out = logs.map(l => String(l.id) !== String(asli.id) ? l : { ...l, qty, qtyUpdatedAt: now, submittedQty: qty, submittedQtyUpdatedAt: now, checkAfter: true, checkAfterChangedAt: now, submittedAt: now, _syncUpdatedAt: now });
+                    // Sisa yang belum selesai tetap dipegang (catatan baru, jam ambil sama)
+                    if (sisa > 0) out.push({ id: genId('FH-'), empId: asli.empId, size: asli.size, qty: sisa, submittedQty: null, checkBefore: true, checkAfter: false, takenAt: asli.takenAt, checkBeforeChangedAt: now, qtyUpdatedAt: now, createdAt: now, _syncUpdatedAt: now, via: 'hp', sisaDari: asli.id });
+                    return out;
+                });
+                setSheet(null);
+                showToast(`✓ Setor ${qty} pcs tercatat.${pegang - qty > 0 ? ` Sisa ${pegang - qty} pcs masih Anda pegang.` : ''}`, 'success');
+            };
+            const jalankanKembali = () => {
+                const qty = parseInt(sheet.qty) || 0;
+                const x = dipegang.find(d => String(d.log.id) === String(sheet.logId));
+                if (!x) { setSheet(null); return; }
+                const pegang = getWorkLogTakenQty(x.log);
+                if (qty <= 0 || qty > pegang) { showToast(`Kembalikan 1–${pegang} pcs.`, 'error'); return; }
+                const now = new Date().toISOString();
+                ubahLog(x.order.id, x.stageId, x.log.id, logs => logs.map(l => {
+                    if (String(l.id) !== String(x.log.id) || l.isDeleted || l.checkAfter) return l;
+                    return qty >= getWorkLogTakenQty(l)
+                        ? { ...l, isDeleted: true, deletedAt: now, dikembalikan: true, _syncUpdatedAt: now }
+                        : { ...l, qty: getWorkLogTakenQty(l) - qty, qtyUpdatedAt: now, _syncUpdatedAt: now };
+                }));
+                setSheet(null);
+                showToast(`${qty} pcs dikembalikan, bisa diambil orang lain.`, 'success');
+            };
+            const bisaBatalSetor = (l) => l && !l.isDeleted && l.checkAfter && !l.isReported && l.submittedAt && (Date.now() - new Date(l.submittedAt).getTime()) < FIN_BATAL_SETOR_MENIT * 60000;
+            const batalSetor = (x) => {
+                if (!bisaBatalSetor(x.log)) { showToast(`Batal setor hanya bisa dalam ${FIN_BATAL_SETOR_MENIT} menit. Hubungi admin.`, 'error'); return; }
+                const o = orderAktif.find(z => String(z.id) === String(x.order.id));
+                if (!o) return;
+                const now = new Date().toISOString();
+                const balik = (logs) => logs.map(l => String(l.id) !== String(x.log.id) ? l : { ...l, checkAfter: false, checkAfterChangedAt: now, submittedAt: null, submittedQty: null, submittedQtyUpdatedAt: now, _syncUpdatedAt: now });
+                const stage = o.progress?.[x.stageId] || {};
+                const hasil = recalculateOrderStatuses({ ...o, progress: { ...o.progress, [x.stageId]: { ...stage, workLogs: balik(safeArray(stage.workLogs)) } } });
+                const masalah = cekPemakaianTahapBerikut(o, hasil, x.stageId);
+                if (masalah) { showToast(`Tidak bisa batal: barang ini sudah diambil di ${masalah.label}. Hubungi admin.`, 'error'); return; }
+                ubahLog(o.id, x.stageId, x.log.id, balik);
+                showToast('Setor dibatalkan, barang kembali Anda pegang.', 'success');
+            };
+
+            const kirimLapor = () => {
+                const pesan = String(sheet.pesan || '').trim();
+                const jenis = FIN_JENIS_LAPOR.find(j => j.id === sheet.lapJenis);
+                if (!jenis) { showToast('Pilih jenis laporan.', 'error'); return; }
+                if (jenis.id === 'lain' && pesan.length < 3) { showToast('Tulis isi laporan.', 'error'); return; }
+                const terkait = sheet.terkait ? [...dipegang, ...riwayat].find(x => String(x.log.id) === String(sheet.terkait)) : null;
+                const now = new Date().toISOString();
+                const rec = {
+                    id: genId('LAP-'), empId: String(emp.id), empName: emp.name || '', jenis: jenis.id, jenisLabel: jenis.label, pesan,
+                    qty: parseInt(sheet.lapQty) || 0, at: now, createdAt: now, status: 'baru',
+                    ...(terkait ? { orderId: String(terkait.order.id), client: terkait.order.client || '', type: terkait.order.type || '', tahap: terkait.stageId, ukuran: terkait.log.size } : {}),
+                };
+                if (setLaporan) setLaporan(prev => [...safeArray(prev), rec]);
+                setSheet(null);
+                showToast('Laporan terkirim ke admin.', 'success');
+            };
+            const laporanSaya = safeArray(laporan).filter(r => r && !r.isDeleted && String(r.empId) === String(emp.id)).sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 5);
+            const jam = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) || !iso ? '' : d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }); };
+            const orderSheet = sheet && sheet.orderId ? orderAktif.find(o => String(o.id) === String(sheet.orderId)) : null;
+            const sheetPegang = sheet && sheet.logId ? dipegang.find(d => String(d.log.id) === String(sheet.logId)) : null;
+            const stepper = (maks) => (
+                <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => setSheet(s => ({ ...s, qty: String(Math.max(1, (parseInt(s.qty) || 0) - 1)) }))} className="w-12 h-12 rounded-xl bg-gray-100 text-2xl font-black">−</button>
+                    <input data-fs-qty type="number" inputMode="numeric" min="1" max={maks} value={sheet.qty} onChange={e => { const v = e.target.value; setSheet(s => ({ ...s, qty: v })); }} className="flex-1 min-w-0 h-12 text-center text-2xl font-black border rounded-xl" />
+                    <button type="button" onClick={() => setSheet(s => ({ ...s, qty: String(Math.min(maks, (parseInt(s.qty) || 0) + 1)) }))} className="w-12 h-12 rounded-xl bg-gray-100 text-2xl font-black">+</button>
+                </div>
+            );
+
+            return (
+                <div data-fs-view className="max-w-xl mx-auto space-y-4">
+                    <div className="rounded-2xl bg-gradient-to-br from-teal-600 to-teal-800 text-white p-4 shadow">
+                        <div className="text-sm opacity-90">🧵 Finishing Saya</div>
+                        <div className="text-xl font-black">Halo, {emp.name} 👋</div>
+                        <div className="mt-3 grid grid-cols-2 gap-2">
+                            <div className="rounded-xl bg-white/15 p-2"><div className="text-xs opacity-90">Disetor hari ini</div><div data-fs-setor-hariini className="text-2xl font-black tabular-nums">{setorHariIni} <span className="text-sm font-bold">pcs</span></div></div>
+                            <div className="rounded-xl bg-white/15 p-2"><div className="text-xs opacity-90">Dipegang</div><div data-fs-dipegang-total className="text-2xl font-black tabular-nums">{totalDipegang} <span className="text-sm font-bold">pcs</span></div></div>
+                        </div>
+                    </div>
+                    {!online && <div data-fs-offline className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm p-3">📵 Tidak ada internet. <b>Ambil</b> butuh internet; setor tetap tersimpan di HP dan terkirim saat online.</div>}
+
+                    <div className="flex gap-2">
+                        <button data-fs-lapor onClick={() => setSheet({ jenis: 'lapor', lapJenis: '', pesan: '', terkait: dipegang[0]?.log.id || '', lapQty: '' })} className="flex-1 py-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-bold">📣 Lapor ke admin</button>
+                        <button data-fs-panduan onClick={() => setPanduan(v => !v)} className="flex-1 py-3 rounded-xl bg-white border border-gray-300 text-gray-800 font-bold">📖 Cara pakai</button>
+                        <button onClick={() => { if (appSinkron.cek) appSinkron.cek(null, ['orders']).catch(() => {}); }} title="Perbarui" className="px-4 py-3 rounded-xl bg-white border border-gray-300 font-bold">🔄</button>
+                    </div>
+                    {panduan && (
+                        <div data-fs-panduan-isi className="rounded-xl bg-white border border-gray-200 p-4 text-sm text-gray-700 space-y-1">
+                            <div className="font-black text-gray-900 mb-1">Cara pakai</div>
+                            <div>1. Pilih pekerjaan di <b>Bisa diambil</b> → tekan <b>Ambil</b>, isi jumlah (boleh pakai saran).</div>
+                            <div>2. Kerjakan sesuai penjelasan tahap.</div>
+                            <div>3. Selesai → <b>Setor</b>. Boleh sebagian; sisanya tetap Anda pegang.</div>
+                            <div>4. Tidak sanggup → <b>Kembalikan</b> agar bisa diambil orang lain.</div>
+                            <div>5. Salah setor → <b>Batal setor</b> (hanya {FIN_BATAL_SETOR_MENIT} menit).</div>
+                            <div>• Maksimal {FIN_MAKS_AMBILAN} ambilan yang belum disetor. Ambil butuh internet.</div>
+                            <div>• Barang kurang/rusak/kancing habis → <b>Lapor ke admin</b>.</div>
+                        </div>
+                    )}
+
+                    <div>
+                        <div className="font-black text-gray-900 mb-2">Sedang saya pegang {dipegang.length > 0 && <span className="text-sm font-bold text-gray-500">({dipegang.length}/{FIN_MAKS_AMBILAN})</span>}</div>
+                        {dipegang.length === 0 && <div className="text-sm text-gray-500 bg-white border border-dashed rounded-xl p-4 text-center">Belum ada. Ambil pekerjaan di bawah.</div>}
+                        <div className="space-y-2">
+                            {dipegang.map(x => (
+                                <div key={x.log.id} data-fs-pegang={x.log.id} className="rounded-xl bg-white border-2 border-amber-300 p-3">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <div className="font-black text-gray-900">{stInfo(x.stageId).ikon} {stInfo(x.stageId).label} · {x.log.size}</div>
+                                            <div className="text-sm text-gray-600">{x.order.type} · {x.order.client}</div>
+                                            <div className="text-xs text-gray-400">diambil {jam(x.log.takenAt)}{toLocalDateStr(x.log.takenAt || '') !== hariIni ? ` (${toLocalDateStr(x.log.takenAt || '')})` : ''}</div>
+                                        </div>
+                                        <div className="text-3xl font-black text-amber-700 tabular-nums">{getWorkLogTakenQty(x.log)}<span className="text-sm"> pcs</span></div>
+                                    </div>
+                                    <div className="mt-2 grid grid-cols-3 gap-2">
+                                        <button data-fs-setor onClick={() => setSheet({ jenis: 'setor', logId: x.log.id, qty: String(getWorkLogTakenQty(x.log)) })} className="col-span-2 py-3 rounded-xl bg-teal-600 text-white font-black">✅ Setor</button>
+                                        <button data-fs-kembali onClick={() => setSheet({ jenis: 'kembali', logId: x.log.id, qty: String(getWorkLogTakenQty(x.log)) })} className="py-3 rounded-xl bg-white border border-gray-300 font-bold text-gray-700">Kembalikan</button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div>
+                        <div className="font-black text-gray-900 mb-2">Bisa diambil</div>
+                        {tersedia.length === 0 && <div data-fs-tidak-ada className="text-sm text-gray-500 bg-white border border-dashed rounded-xl p-4 text-center">Belum ada pekerjaan yang bisa diambil{keahlian.length ? ' untuk tahap Anda' : ''}.</div>}
+                        <div className="space-y-2">
+                            {tersedia.map(t => (
+                                <button key={`${t.order.id}|${t.stageId}`} data-fs-tersedia={`${t.order.id}|${t.stageId}`} onClick={() => bukaAmbil(t)} className="w-full text-left rounded-xl bg-white border border-teal-200 p-3 hover:bg-teal-50">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <div className="font-black text-gray-900">{stInfo(t.stageId).ikon} {stInfo(t.stageId).label}</div>
+                                            <div className="text-sm text-gray-600">{t.order.type} · {t.order.client}</div>
+                                            <div className="text-xs text-gray-500 mt-1">{t.ukuran.map(z => `${z} ${t.sisa[z]}`).join(' · ')}</div>
+                                        </div>
+                                        <div className="text-right"><div className="text-2xl font-black text-teal-700 tabular-nums">{t.total}</div><div className="text-[11px] text-gray-500">pcs</div></div>
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {riwayat.length > 0 && (
+                        <div>
+                            <div className="font-black text-gray-900 mb-2">Riwayat hari ini</div>
+                            <div className="rounded-xl bg-white border border-gray-200 divide-y">
+                                {riwayat.slice(0, 20).map(x => (
+                                    <div key={x.log.id} data-fs-riwayat={x.log.id} className="p-3 flex items-center justify-between gap-2 text-sm">
+                                        <div className="min-w-0">
+                                            <div className="font-bold text-gray-900">{x.log.checkAfter ? `✅ Setor ${getWorkLogSubmittedQty(x.log)}` : `📥 Ambil ${getWorkLogTakenQty(x.log)}`} pcs · {stInfo(x.stageId).label} {x.log.size}</div>
+                                            <div className="text-xs text-gray-500">{x.order.type} · {x.order.client} · {jam(x.log.checkAfter ? x.log.submittedAt : x.log.takenAt)}</div>
+                                        </div>
+                                        {bisaBatalSetor(x.log) && <button data-fs-batal-setor onClick={() => batalSetor(x)} className="shrink-0 text-xs font-bold text-red-700 border border-red-200 rounded-lg px-2 py-1">Batal setor</button>}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {laporanSaya.length > 0 && (
+                        <div>
+                            <div className="font-black text-gray-900 mb-2">Laporan saya</div>
+                            <div className="rounded-xl bg-white border border-gray-200 divide-y text-sm">
+                                {laporanSaya.map(r => <div key={r.id} data-fs-laporan-saya={r.id} className="p-3"><b>{r.jenisLabel}</b>{r.pesan ? ` — ${r.pesan}` : ''}<div className="text-xs text-gray-500">{jam(r.at)} · {r.status === 'selesai' ? `✓ ditangani ${r.selesaiOleh || 'admin'}` : 'menunggu admin'}</div></div>)}
+                            </div>
+                        </div>
+                    )}
+
+                    {sheet && (
+                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center" onClick={() => !sibuk && setSheet(null)}>
+                            <div data-fs-sheet={sheet.jenis} className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[92vh] overflow-y-auto space-y-3" onClick={e => e.stopPropagation()}>
+                                {sheet.jenis === 'ambil' && orderSheet && (() => {
+                                    const diambil = hitungTotalTahapPerUkuran(orderSheet.progress?.[sheet.stageId], 'taken');
+                                    const ukuran = sortSizeKeys(Object.keys(safeObject(orderSheet.sizes)));
+                                    const sisa = (z) => Math.max(0, batasAmbilTahap(orderSheet, sheet.stageId, z) - (diambil[z] || 0));
+                                    const totalSisa = ukuran.reduce((t, z) => t + sisa(z), 0);
+                                    const orang = orangTahap(sheet.stageId);
+                                    const saran = Math.max(1, Math.min(sisa(sheet.ukuran), Math.ceil(totalSisa / orang)));
+                                    return (<>
+                                        <div className="font-black text-lg text-gray-900">{stInfo(sheet.stageId).ikon} Ambil · {stInfo(sheet.stageId).label}</div>
+                                        <div className="text-sm text-gray-600">{orderSheet.type} · {orderSheet.client}</div>
+                                        {penjelasan(sheet.stageId) && <div data-fs-penjelasan className="text-sm bg-teal-50 border border-teal-200 rounded-xl p-3 text-teal-900">📋 <b>Yang dikerjakan:</b> {penjelasan(sheet.stageId)}</div>}
+                                        <div className="flex flex-wrap gap-2">
+                                            {ukuran.map(z => (
+                                                <button key={z} data-fs-ukuran={z} disabled={sisa(z) <= 0} onClick={() => setSheet(s => ({ ...s, ukuran: z, qty: String(Math.max(1, Math.min(sisa(z), Math.ceil(totalSisa / orang)))) }))} className={`px-3 py-2 rounded-xl border-2 font-black disabled:opacity-30 ${sheet.ukuran === z ? 'border-teal-600 bg-teal-50 text-teal-900' : 'border-gray-200 text-gray-700'}`}>{z} <span className="text-xs font-bold">{sisa(z)}</span></button>
+                                            ))}
+                                        </div>
+                                        {stepper(sisa(sheet.ukuran))}
+                                        <div data-fs-saran className="text-xs text-gray-500">Saran {saran} pcs ({totalSisa} pcs ÷ {orang} orang)</div>
+                                        <button data-fs-ambil-ya disabled={sibuk} onClick={jalankanAmbil} className="w-full py-4 rounded-xl bg-teal-600 text-white text-lg font-black disabled:opacity-60">{sibuk ? 'Mengecek server…' : `Ambil ${parseInt(sheet.qty) || 0} pcs`}</button>
+                                    </>);
+                                })()}
+                                {(sheet.jenis === 'setor' || sheet.jenis === 'kembali') && sheetPegang && (<>
+                                    <div className="font-black text-lg text-gray-900">{sheet.jenis === 'setor' ? '✅ Setor' : '↩ Kembalikan'} · {stInfo(sheetPegang.stageId).label} {sheetPegang.log.size}</div>
+                                    <div className="text-sm text-gray-600">{sheetPegang.order.type} · {sheetPegang.order.client} · dipegang {getWorkLogTakenQty(sheetPegang.log)} pcs</div>
+                                    {stepper(getWorkLogTakenQty(sheetPegang.log))}
+                                    <div className="text-xs text-gray-500">{sheet.jenis === 'setor' ? `Boleh sebagian, sisanya tetap Anda pegang · batal setor dalam ${FIN_BATAL_SETOR_MENIT} menit` : 'Barang dikembalikan ke antrean dan bisa diambil orang lain.'}</div>
+                                    <button data-fs-ya onClick={sheet.jenis === 'setor' ? jalankanSetor : jalankanKembali} className={`w-full py-4 rounded-xl text-white text-lg font-black ${sheet.jenis === 'setor' ? 'bg-teal-600' : 'bg-gray-700'}`}>{sheet.jenis === 'setor' ? 'Setor' : 'Kembalikan'} {parseInt(sheet.qty) || 0} pcs</button>
+                                </>)}
+                                {sheet.jenis === 'lapor' && (<>
+                                    <div className="font-black text-lg text-gray-900">📣 Lapor ke admin</div>
+                                    <div className="grid grid-cols-1 gap-2">
+                                        {FIN_JENIS_LAPOR.map(j => <button key={j.id} data-fs-lapor-jenis={j.id} onClick={() => setSheet(s => ({ ...s, lapJenis: j.id }))} className={`text-left px-3 py-3 rounded-xl border-2 font-bold ${sheet.lapJenis === j.id ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-gray-200 text-gray-700'}`}>{j.label}</button>)}
+                                    </div>
+                                    {(dipegang.length > 0 || riwayat.length > 0) && (
+                                        <label className="block text-xs font-bold text-gray-700">Pekerjaan terkait
+                                            <select data-fs-lapor-terkait value={sheet.terkait} onChange={e => { const v = e.target.value; setSheet(s => ({ ...s, terkait: v })); }} className="mt-1 w-full p-3 border rounded-xl font-normal">
+                                                <option value="">— tidak ada —</option>
+                                                {[...dipegang, ...riwayat.filter(r => !dipegang.some(d => d.log.id === r.log.id))].slice(0, 15).map(x => <option key={x.log.id} value={x.log.id}>{stInfo(x.stageId).label} {x.log.size} · {x.order.type} · {x.order.client}</option>)}
+                                            </select>
+                                        </label>
+                                    )}
+                                    <label className="block text-xs font-bold text-gray-700">Jumlah pcs (bila ada)
+                                        <input data-fs-lapor-qty type="number" inputMode="numeric" min="0" value={sheet.lapQty} onChange={e => { const v = e.target.value; setSheet(s => ({ ...s, lapQty: v })); }} className="mt-1 w-full p-3 border rounded-xl font-normal" />
+                                    </label>
+                                    <label className="block text-xs font-bold text-gray-700">Keterangan
+                                        <textarea data-fs-lapor-pesan rows={2} value={sheet.pesan} onChange={e => { const v = e.target.value; setSheet(s => ({ ...s, pesan: v })); }} className="mt-1 w-full p-3 border rounded-xl font-normal" placeholder="mis. ukuran L kurang 2 pcs" />
+                                    </label>
+                                    <button data-fs-lapor-kirim onClick={kirimLapor} className="w-full py-4 rounded-xl bg-amber-600 text-white text-lg font-black">Kirim ke admin</button>
+                                </>)}
+                                <button onClick={() => setSheet(null)} disabled={sibuk} className="w-full py-3 rounded-xl border border-gray-300 font-bold text-gray-700">Batal</button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
         // ===== Menu Finishing Produksi (papan admin): borongan per tahap, catat lewat Proses Produksi =====
-        const FinishingProduksiView = ({ orders, setOrders, authUser, showToast, templates, setTemplates, onBukaProses = null }) => {
+        const FinishingProduksiView = ({ orders, setOrders, authUser, showToast, templates, setTemplates, onBukaProses = null, employees = [], laporan = [], setLaporan = null, bolehKelola = false }) => {
             const isAdmin = authUser?.role === 'Admin';
+            const kelola = isAdmin || bolehKelola;
+            const [serverOk, setServerOk] = useState(null);
+            const [lepasLog, setLepasLog] = useState(null); // { orderId, stageId, logId }
+            useEffect(() => { if (!isAdmin) return; let hidup = true; finishingCekServer().then(v => { if (hidup) setServerOk(v); }); return () => { hidup = false; }; }, [isAdmin]);
             const namaUser = authUser?.name || authUser?.username || 'Admin';
             const setting = getFinishingSetting(templates);
             const hariIni = toLocalDateStr();
@@ -10686,6 +11114,30 @@ window.addEventListener('load',function(){
             const fmtWaktu = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) || !iso ? '-' : d.toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
             const orderBypass = bypassForm ? semuaOrder.find(o => String(o.id) === String(bypassForm.orderId)) : null;
             const orderLewati = lewatiOrderId ? semuaOrder.find(o => String(o.id) === String(lewatiOrderId)) : null;
+            // ===== Bagian 2: laporan dari HP, ambilan yang dipegang, pengaman server =====
+            const namaKaryawan = (id) => (safeArray(employees).find(e => String(e.id) === String(id)) || {}).name || `ID ${id}`;
+            const semuaDipegang = finishingDipegang(semuaOrder);
+            const tanpaCekServer = semuaDipegang.filter(x => x.log.tanpaCekServer).length;
+            const laporanAktif = safeArray(laporan).filter(r => r && !r.isDeleted).sort((a, b) => (a.status === 'selesai') - (b.status === 'selesai') || String(b.at || '').localeCompare(String(a.at || '')));
+            const laporanBaru = laporanAktif.filter(r => r.status !== 'selesai');
+            const tandaiLaporan = (r) => {
+                if (!setLaporan) return;
+                const now = new Date().toISOString();
+                setLaporan(prev => safeArray(prev).map(x => String(x.id) === String(r.id) ? { ...x, status: 'selesai', selesaiOleh: namaUser, selesaiAt: now } : x));
+                showToast('Laporan ditandai selesai.', 'success');
+            };
+            const jalankanLepas = () => {
+                const { orderId, stageId, logId } = lepasLog || {};
+                setLepasLog(null);
+                const now = new Date().toISOString();
+                ubahOrder(orderId, o => {
+                    const stage = o.progress?.[stageId];
+                    if (!stage) return o;
+                    const logs = safeArray(stage.workLogs).map(l => String(l.id) !== String(logId) || l.isDeleted || l.checkAfter ? l : { ...l, isDeleted: true, deletedAt: now, dilepasOleh: namaUser, _syncUpdatedAt: now });
+                    return recalculateOrderStatuses({ ...o, progress: { ...o.progress, [stageId]: { ...stage, workLogs: logs } } });
+                });
+                showToast('Ambilan dilepas, barang kembali bisa diambil.', 'success');
+            };
 
             return (
                 <div data-fin-view className="space-y-4">
@@ -10731,6 +11183,63 @@ window.addEventListener('load',function(){
                             </div>
                         )}
                     </Card>
+
+                    {isAdmin && serverOk === false && (
+                        <div data-fin-sql-belum className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                            ⚠ <b>Pengaman dobel di server belum dipasang.</b> HP karyawan tetap bisa mengambil (dicek di HP saja), tetapi dua orang yang menekan Ambil bersamaan bisa mendapat barang yang sama. Tempel SQL "Finishing Produksi" dari README di Supabase → SQL Editor → Run (sekali).{tanpaCekServer > 0 ? ` ${tanpaCekServer} ambilan dicatat tanpa cek server.` : ''}
+                        </div>
+                    )}
+
+                    {laporanAktif.length > 0 && (
+                        <Card className="p-4">
+                            <h3 className="font-black text-gray-900 mb-2">📣 Laporan dari karyawan {laporanBaru.length > 0 && <span data-fin-laporan-baru={laporanBaru.length} className="ml-1 text-xs font-bold bg-red-600 text-white rounded-full px-2 py-0.5">{laporanBaru.length} baru</span>}</h3>
+                            <div className="divide-y text-sm">
+                                {laporanAktif.slice(0, 20).map(r => (
+                                    <div key={r.id} data-fin-laporan={r.id} className={`py-2 flex flex-wrap items-start justify-between gap-2 ${r.status === 'selesai' ? 'opacity-60' : ''}`}>
+                                        <div className="min-w-0">
+                                            <div><b>{r.empName || namaKaryawan(r.empId)}</b> · {r.jenisLabel || r.jenis}{r.qty ? ` · ${r.qty} pcs` : ''}</div>
+                                            {r.pesan && <div className="text-gray-700">"{r.pesan}"</div>}
+                                            <div className="text-xs text-gray-500">{r.tahap ? `${labelTahapProduksi(r.tahap)} ${r.ukuran || ''} · ${r.type || ''} · ${r.client || ''} · ` : ''}{fmtWaktu(r.at)}{r.status === 'selesai' ? ` · ✓ ${r.selesaiOleh || ''} ${fmtWaktu(r.selesaiAt)}` : ''}</div>
+                                        </div>
+                                        {kelola && r.status !== 'selesai' && <button data-fin-laporan-selesai onClick={() => tandaiLaporan(r)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-teal-300 text-teal-800">Tandai selesai</button>}
+                                    </div>
+                                ))}
+                            </div>
+                        </Card>
+                    )}
+
+                    {semuaDipegang.length > 0 && (
+                        <Card className="p-4">
+                            <h3 className="font-black text-gray-900 mb-2">🙋 Sedang dipegang karyawan ({semuaDipegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0)} pcs)</h3>
+                            <div className="divide-y text-sm">
+                                {semuaDipegang.map(x => {
+                                    const hari = toLocalDateStr(x.log.takenAt || '');
+                                    return (
+                                        <div key={x.log.id} data-fin-pegang={x.log.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <b>{namaKaryawan(x.log.empId)}</b> · {labelTahapProduksi(x.stageId)} {x.log.size} · <b>{getWorkLogTakenQty(x.log)} pcs</b>
+                                                <div className="text-xs text-gray-500">{x.order.client} · {x.order.type} · diambil {fmtWaktu(x.log.takenAt)}{x.log.via === 'hp' ? ' · HP' : ''}{hari && hari < hariIni ? ' · ⚠ dari hari sebelumnya' : ''}</div>
+                                            </div>
+                                            {kelola && <button data-fin-lepas onClick={() => setLepasLog({ orderId: x.order.id, stageId: x.stageId, logId: x.log.id })} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-red-200 text-red-700">Lepaskan</button>}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </Card>
+                    )}
+
+                    {lepasLog && (
+                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setLepasLog(null)}>
+                            <div data-fin-lepas-modal className="bg-white w-full max-w-sm rounded-2xl p-4" onClick={e => e.stopPropagation()}>
+                                <h3 className="font-black text-gray-900">Lepaskan ambilan ini?</h3>
+                                <p className="text-sm text-gray-600 mt-1">Barang yang dipegang kembali ke antrean dan bisa diambil orang lain. Pakai bila karyawan tidak masuk / barang ternyata sudah dikembalikan. Tercatat atas nama Anda.</p>
+                                <div className="flex gap-2 mt-4">
+                                    <button data-fin-lepas-ya onClick={jalankanLepas} className="flex-1 px-4 py-2 rounded-lg bg-red-600 text-white font-bold">Ya, lepaskan</button>
+                                    <button onClick={() => setLepasLog(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Tidak</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {tampilPengaturan && draft && (
                         <Card className="p-4">
@@ -10835,8 +11344,8 @@ window.addEventListener('load',function(){
                                         {dilewati.length > 0 && <div className="mt-1 text-[11px] text-gray-500">Dilewati: {dilewati.map(st => st.label).join(', ')}</div>}
                                         <div className="mt-2 flex flex-wrap gap-2">
                                             {onBukaProses && tujuanCatat && <button data-fin-catat onClick={() => onBukaProses(o.id, tujuanCatat.id)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-blue-600 text-white">Catat ambil/setor ›</button>}
-                                            {isAdmin && tahap.length > 0 && <button data-fin-bypass onClick={() => bukaBypass(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-amber-300 text-amber-800 bg-amber-50">Catat selesai tanpa upah</button>}
-                                            {isAdmin && <button data-fin-lewati onClick={() => setLewatiOrderId(o.id)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700">Lewati tahap…</button>}
+                                            {kelola && tahap.length > 0 && <button data-fin-bypass onClick={() => bukaBypass(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-amber-300 text-amber-800 bg-amber-50">Catat selesai tanpa upah</button>}
+                                            {kelola && <button data-fin-lewati onClick={() => setLewatiOrderId(o.id)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700">Lewati tahap…</button>}
                                             {isAdmin && bisaKembaliCaraLama(o) && <button data-fin-kembali onClick={() => kembalikanLama(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700">Kembalikan ke cara lama</button>}
                                         </div>
                                     </div>
@@ -10871,7 +11380,7 @@ window.addEventListener('load',function(){
                                             <div><b>{labelTahapProduksi(stageId)}</b> · {o.client} · {o.type} · {l.size} <b>{getWorkLogSubmittedQty(l)} pcs</b></div>
                                             <div className="text-xs text-gray-500">"{l.bypass?.alasan || '-'}" · {l.bypass?.by || '-'} · {fmtWaktu(l.bypass?.at || l.createdAt)}{l.isDeleted ? ` · dibatalkan ${l.bypass?.dibatalkanOleh || ''} ${fmtWaktu(l.bypass?.dibatalkanAt || l.deletedAt)}` : ''}</div>
                                         </div>
-                                        {isAdmin && !l.isDeleted && <button data-fin-batal-bypass onClick={() => setBatalBypass({ orderId: o.id, stageId, logId: l.id })} className="text-xs font-bold text-red-700">Batalkan</button>}
+                                        {kelola && !l.isDeleted && <button data-fin-batal-bypass onClick={() => setBatalBypass({ orderId: o.id, stageId, logId: l.id })} className="text-xs font-bold text-red-700">Batalkan</button>}
                                     </div>
                                 ))}
                             </div>
@@ -11326,7 +11835,7 @@ window.addEventListener('load',function(){
                                     <IconAlertCircle />
                                     <div>
                                         <h3 className="font-black text-lg">Finishing order ini lewat Finishing Produksi</h3>
-                                        <p className="text-sm mt-1">Order {order.id} memakai sistem Finishing Produksi (borongan per tahap). Untuk sementara setoran finishing dicatat oleh admin.</p>
+                                        <p className="text-sm mt-1">Order {order.id} memakai sistem Finishing Produksi (borongan per tahap). Ambil & setor lewat menu <b>Finishing Saya</b> (bila belum ada, minta admin mencentangnya di Master Akun) atau dicatat oleh admin.</p>
                                     </div>
                                 </div>
                             </Card>
@@ -32959,15 +33468,17 @@ ${getRekapShareLink(rekap)}
             const canManageGaji = bolehAturAkses(hasGajiSensitifEdit);
             const canManageDanaOps = bolehAturAkses(hasDanaOpsKelola);
             const canManageBiayaKunci = bolehAturAkses(hasBiayaKunciAccess);
+            const canManageFinishing = myAccount?.role === 'Admin' || authUser?.role === 'Admin';
             const AKSES_KHUSUS = [
                 { key: 'cekScanAsli', label: 'Cek Scan Asli', boleh: canManageCekScan },
                 { key: 'gajiSensitifLihat', label: 'Lihat Gaji Direksi & Marketing', boleh: canManageGaji },
                 { key: 'gajiSensitifEdit', label: 'Edit Gaji Direksi & Marketing', boleh: canManageGaji },
                 { key: 'danaOpsKelola', label: 'Kelola Dana Operasional', boleh: canManageDanaOps },
                 { key: 'biayaKunciLihat', label: '🔒 Lihat Biaya Terkunci', boleh: canManageBiayaKunci },
+                { key: 'finishingKelola', label: '🧵 Kelola Finishing (lepas ambilan, tanpa upah, lewati tahap, tandai laporan)', boleh: canManageFinishing },
             ];
             // Nilai centang dibuat tegas saat form dibuka (akun Admin lama: tercentang)
-            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc), biayaKunciLihat: hasBiayaKunciAccess(acc) });
+            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc),  biayaKunciLihat: hasBiayaKunciAccess(acc), finishingKelola: hasFinishingKelola(acc) });
             const AKSES_KUNCI = [
                 { has: hasCekScanAccess, pesan: 'Minimal satu akun harus tetap punya akses Cek Scan Asli.' },
                 { has: hasGajiSensitifEdit, pesan: 'Minimal satu akun harus tetap punya akses Edit Gaji Direksi & Marketing.' },
@@ -32980,8 +33491,9 @@ ${getRekapShareLink(rekap)}
             };
             const renderAksesKhususItems = (target, setTarget) => AKSES_KHUSUS.map(a => {
                 const editOn = target.gajiSensitifEdit === true;
-                const checked = a.key === 'gajiSensitifLihat' ? (target.gajiSensitifLihat === true || editOn) : target[a.key] === true;
-                const disabled = !a.boleh || (a.key === 'gajiSensitifLihat' && editOn);
+                const adminFin = a.key === 'finishingKelola' && target.role === 'Admin'; // Admin selalu punya
+                const checked = adminFin || (a.key === 'gajiSensitifLihat' ? (target.gajiSensitifLihat === true || editOn) : target[a.key] === true);
+                const disabled = adminFin || !a.boleh || (a.key === 'gajiSensitifLihat' && editOn);
                 return (
                     <label key={a.key} className={`flex items-center gap-2 text-xs border rounded p-2 ${disabled ? 'bg-gray-50 text-gray-500' : 'bg-white hover:bg-blue-50 cursor-pointer'}`}>
                         <input type="checkbox" disabled={disabled} checked={checked} onChange={() => setTarget({ ...target, [a.key]: !checked })} />
@@ -33040,6 +33552,7 @@ ${getRekapShareLink(rekap)}
                     gajiSensitifEdit: canManageGaji && newAcc.gajiSensitifEdit === true,
                     danaOpsKelola: canManageDanaOps && newAcc.danaOpsKelola === true,
                     biayaKunciLihat: canManageBiayaKunci && newAcc.biayaKunciLihat === true,
+                    finishingKelola: canManageFinishing && newAcc.finishingKelola === true,
                 };
                 setAccounts(prev => [...(prev||[]), { ...newAccRest, ...aksesBaru, ...makePasswordFields(newPlainPassword), id: genId('ACC-'), _syncUpdatedAt: now }]);
                 setShowForm(false);
@@ -33066,6 +33579,7 @@ ${getRekapShareLink(rekap)}
                 if (!canManageGaji) { editRest.gajiSensitifLihat = awalSebelum.gajiSensitifLihat; editRest.gajiSensitifEdit = awalSebelum.gajiSensitifEdit; }
                 if (!canManageDanaOps) editRest.danaOpsKelola = awalSebelum.danaOpsKelola;
                 if (!canManageBiayaKunci) editRest.biayaKunciLihat = awalSebelum.biayaKunciLihat;
+                if (!canManageFinishing) editRest.finishingKelola = awalSebelum.finishingKelola;
                 if (editRest.gajiSensitifEdit === true) editRest.gajiSensitifLihat = true;
                 const pesanTerakhir = cekPemegangTerakhir(safeAccounts.map(a => String(a.id) === String(editAcc.id) ? { ...a, ...editRest } : a));
                 if (pesanTerakhir) { showToast(pesanTerakhir, "error"); return; }
@@ -41908,6 +42422,7 @@ ${getRekapShareLink(rekap)}
             const [cloudSync, setCloudSync] = useState(() => ({ saving: syncFailedRef.current.size > 0, failedKeys: [] }));
             const inMemorySessionRef = React.useRef(null);
             const [authUser, setAuthUser] = useState(null);
+            const hematKunciRef = useRef(null); // Set kunci data yang tidak diunduh di HP karyawan finishing (lihat kunciHematKaryawan)
             const [activeTab, setActiveTab] = useState('dashboard');
             const [mountedTabs, setMountedTabs] = React.useState(() => new Set(['dashboard']));
             // Data Master → Vendor → "Lihat nota vendor ini": buka Pembelian Bahan dengan pencarian nama vendor
@@ -41969,6 +42484,7 @@ ${getRekapShareLink(rekap)}
             const [stockItems, setStockItems] = useState([]);
             const [masterBahan, setMasterBahan] = useState([]);
             const [stokBahan, setStokBahan] = useState([]);
+            const [finishingLaporan, setFinishingLaporan] = useState([]); // Lapor ke admin dari HP karyawan finishing
             const [absensiEdits, setAbsensiEdits] = useState([]);
             const [absensiRawLogs, setAbsensiRawLogs] = useState([]);
             const needsAbsensiRawRef = useRef(true);
@@ -42416,16 +42932,37 @@ ${getRekapShareLink(rekap)}
                 invoices: 'simpati_invoices_sync', clients: 'simpati_clients_sync', templates: 'simpati_templates_sync',
                 manualPurchases: 'simpati_manual_purchases_sync', investors: 'simpati_investors_sync', investorBagiHasil: 'simpati_investor_bagi_hasil_sync',
                 drivers: 'simpati_drivers_sync', driverTarifs: 'simpati_driver_tarifs_sync', driverTransactions: 'simpati_driver_trx_sync',
-                driverRekapGaji: 'simpati_driver_rekap_gaji_sync', driverKasbon: 'simpati_driver_kasbon_sync', stockItems: 'simpati_stock_items_sync', masterBahan: 'simpati_master_bahan_sync', stokBahan: 'simpati_stok_bahan_sync',
+                driverRekapGaji: 'simpati_driver_rekap_gaji_sync', driverKasbon: 'simpati_driver_kasbon_sync', stockItems: 'simpati_stock_items_sync', masterBahan: 'simpati_master_bahan_sync', stokBahan: 'simpati_stok_bahan_sync', finishingLaporan: 'simpati_finishing_laporan_sync',
                 absensiEdits: 'simpati_absensi_edits_sync', absensiRawLogs: 'simpati_absensiRawLogs_sync', kartu_kredit: 'simpati_kartu_kredit_sync',
                 transaksi_kartu: 'simpati_transaksi_kartu_sync', purchaseNotes: 'simpati_purchase_notes_sync', danaOperasional: 'simpati_dana_operasional_sync',
                 bagiHasilPromosi: 'simpati_bagi_hasil_promosi_sync'
             };
+            // HP karyawan finishing: data yang tidak dipakai menunya tidak diunduh/dikirim, salinan lamanya dihapus dari HP
+            const hematSetter = {
+                riwayatPengiriman: setRiwayatPengiriman, expenses: setExpenses, invoices: setInvoices, clients: setClients, manualPurchases: setManualPurchases,
+                investors: setInvestors, investorBagiHasil: setInvestorBagiHasil, drivers: setDrivers, driverTarifs: setDriverTarifs, driverTransactions: setDriverTransactions,
+                driverRekapGaji: setDriverRekapGaji, driverKasbon: setDriverKasbon, stockItems: setStockItems, kartu_kredit: setKartuKredit, transaksi_kartu: setTransaksiKartu,
+                purchaseNotes: setPurchaseNotes, danaOperasional: setDanaOperasional, bagiHasilPromosi: setBagiHasilPromosi, masterBahan: setMasterBahan, stokBahan: setStokBahan,
+                rekapKinerja: setRekapKinerja,
+            };
+            const terapkanHematKaryawan = (user) => {
+                const kunci = kunciHematKaryawan(user);
+                hematKunciRef.current = kunci;
+                if (!kunci) return;
+                kunci.forEach(k => {
+                    const lk = STORE_LOCAL_KEYS[k];
+                    if (lk) { try { dataCacheRemove(lk); } catch (e) {} }
+                    if (hematSetter[k]) hematSetter[k](prev => (Array.isArray(prev) && prev.length === 0) ? prev : []);
+                });
+            };
+            // Login / perubahan centang menu oleh admin → terapkan lagi (logout = kembali normal)
+            useEffect(() => { if (authUser) terapkanHematKaryawan(authUser); else hematKunciRef.current = null; }, [authUser]);
             const localCopyExists = (localKey) => dataCacheGet(localKey) !== null;
             // Data yang baru diunduh dari cloud pada refresh ini (untuk dicatat "sudah terbaru" setelah salinan tersimpan)
             const fetchedRemoteRef = useRef(new Map());
 
             const fetchStoreDataCached = async (key, defaultVal, remoteTsMap) => {
+                if (hematKunciRef.current && hematKunciRef.current.has(key)) return null;
                 const localTs = getTsCache()[key];
                 const remoteTs = remoteTsMap[key];
                 const localKey = STORE_LOCAL_KEYS[key];
@@ -43339,6 +43876,16 @@ ${getRekapShareLink(rekap)}
                     });
                 }
                 // Stok sisa bahan — dimuat terpisah seperti Database Bahan manual
+                // Lapor ke admin (Finishing Produksi) — dimuat terpisah seperti Database Bahan
+                const remoteFinLaporan = await fetchStoreDataCached('finishingLaporan', [], remoteTsMap);
+                if (Array.isArray(remoteFinLaporan)) {
+                    setFinishingLaporan(prev => {
+                        const merged = mergeRecordLists(prev || [], remoteFinLaporan);
+                        safeLocalSet('simpati_finishing_laporan_sync', JSON.stringify(merged));
+                        if (!sameJson(merged, remoteFinLaporan)) setTimeout(() => saveToSupabase('finishingLaporan', merged), 0);
+                        return merged;
+                    });
+                }
                 const remoteStokBahan = await fetchStoreDataCached('stokBahan', [], remoteTsMap);
                 if (Array.isArray(remoteStokBahan)) {
                     setStokBahan(prev => {
@@ -43441,6 +43988,9 @@ ${getRekapShareLink(rekap)}
                     if (e.key === 'simpati_master_bahan_sync' && e.newValue) {
                         try { setMasterBahan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
                     }
+                    if (e.key === 'simpati_finishing_laporan_sync' && e.newValue) {
+                        try { setFinishingLaporan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
+                    }
                     if (e.key === 'simpati_stok_bahan_sync' && e.newValue) {
                         try { setStokBahan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
                     }
@@ -43461,7 +44011,7 @@ ${getRekapShareLink(rekap)}
 
             useEffect(() => {
                 const savedUser = readValidAuthSession();
-                if (savedUser) { setAuthUser(stripCredentials(savedUser)); saveAuthSession(savedUser); }
+                if (savedUser) { terapkanHematKaryawan(savedUser); setAuthUser(stripCredentials(savedUser)); saveAuthSession(savedUser); }
 
                 const initData = async () => {
                     // Membuka link share = boleh langsung mencoba server sekali (jeda pengaman dari gangguan sebelumnya tidak menahan)
@@ -43780,6 +44330,18 @@ ${getRekapShareLink(rekap)}
                                     setStokBahan(lokalStokBahan);
                                 }
                             } catch (e) { setStokBahan(loadLocalData('simpati_stok_bahan_sync', [])); }
+                            // Lapor ke admin (Finishing Produksi): maks. 8 detik
+                            try {
+                                const remFinLap = await Promise.race([fetchStoreDataCached('finishingLaporan', [], initTsMap), new Promise(r => setTimeout(() => r(null), 8000))]);
+                                const lokalFinLap = loadLocalData('simpati_finishing_laporan_sync', []);
+                                if (Array.isArray(remFinLap)) {
+                                    const next = mergeRecordLists(lokalFinLap, remFinLap);
+                                    setFinishingLaporan(next); safeLocalSet('simpati_finishing_laporan_sync', JSON.stringify(next));
+                                    if (!sameJson(next, remFinLap)) setTimeout(() => saveToSupabase('finishingLaporan', next), 0);
+                                } else {
+                                    setFinishingLaporan(lokalFinLap);
+                                }
+                            } catch (e) { setFinishingLaporan(loadLocalData('simpati_finishing_laporan_sync', [])); }
                             supabaseLoadedRef.current = true;
                             commitFetchedTimestamps();
                             setTimeout(() => seedRemoteTimestamps(['accounts','employees','orders','rekapKinerja','riwayatPengiriman','expenses','invoices','clients','templates','manualPurchases','investors','investorBagiHasil','drivers','driverTarifs','driverTransactions','driverRekapGaji','driverKasbon','stockItems','absensiEdits','absensiRawLogs','kartu_kredit','transaksi_kartu','purchaseNotes','danaOperasional','bagiHasilPromosi']), 2000);
@@ -43825,6 +44387,7 @@ ${getRekapShareLink(rekap)}
                     setStockItems(loadLocalData('simpati_stock_items_sync', []));
                     setMasterBahan(loadLocalData('simpati_master_bahan_sync', []));
                     setStokBahan(loadLocalData('simpati_stok_bahan_sync', []));
+                    setFinishingLaporan(loadLocalData('simpati_finishing_laporan_sync', []));
                     setAbsensiEdits(loadLocalData('simpati_absensi_edits_sync', []));
                     setAbsensiRawLogs(loadLocalData('simpati_absensiRawLogs_sync', []));
                     setKartuKredit(loadLocalData('simpati_kartu_kredit_sync', []));
@@ -43940,6 +44503,8 @@ ${getRekapShareLink(rekap)}
 
             const saveToSupabase = async (key, data) => {
                 if (!supabaseClient) return;
+                // HP karyawan finishing tidak memegang data ini (tidak diunduh) → jangan pernah mengirimnya ke cloud
+                if (hematKunciRef.current && hematKunciRef.current.has(key)) { syncFailedRef.current.delete(key); return; }
                 const seq = ++syncSeqRef.current;
                 beginSync(key);
                 let ok = false;
@@ -44770,6 +45335,30 @@ ${getRekapShareLink(rekap)}
                 });
             };
 
+            const updateFinishingLaporan = (updater) => {
+                setFinishingLaporan(prev => {
+                    const nextVal = typeof updater === 'function' ? updater(prev) : updater;
+                    // Jam HP karyawan bisa lebih cepat dari komputer admin: perubahan selalu diberi cap waktu sesudah versi sebelumnya
+                    const prevById = new Map(safeArray(prev).filter(Boolean).map(r => [String(r.id), r]));
+                    const valid = stampChangedRecords(prev || [], Array.isArray(nextVal) ? nextVal : []).map(r => {
+                        const lama = r && prevById.get(String(r.id));
+                        if (!lama || lama === r || !lama._syncUpdatedAt || String(r._syncUpdatedAt || '') > String(lama._syncUpdatedAt)) return r;
+                        return { ...r, _syncUpdatedAt: new Date(new Date(lama._syncUpdatedAt).getTime() + 1).toISOString() };
+                    });
+                    safeLocalSet('simpati_finishing_laporan_sync', JSON.stringify(valid));
+                    setTimeout(async () => {
+                        const merged = await mergeRemoteRecordsForSave('finishingLaporan', valid);
+                        safeLocalSet('simpati_finishing_laporan_sync', JSON.stringify(merged));
+                        saveToSupabase('finishingLaporan', merged);
+                        setFinishingLaporan(current => {
+                            const m = mergeRecordLists(current || [], merged);
+                            return JSON.stringify(m) !== JSON.stringify(current || []) ? m : current;
+                        });
+                    }, 0);
+                    return valid;
+                });
+            };
+
             const updateStokBahan = (updater) => {
                 setStokBahan(prev => {
                     const nextVal = typeof updater === 'function' ? updater(prev) : updater;
@@ -44875,7 +45464,7 @@ ${getRekapShareLink(rekap)}
                     ['bagiHasilPromosi', 'Bagi Hasil Promosi', bagiHasilPromosi], ['manualPurchases', 'Pembelian Manual', manualPurchases], ['investors', 'Investor', investors],
                     ['investorBagiHasil', 'Bagi Hasil Investor', investorBagiHasil], ['drivers', 'Driver', drivers], ['driverTarifs', 'Tarif Driver', driverTarifs],
                     ['driverTransactions', 'Transaksi Driver', driverTransactions], ['driverRekapGaji', 'Rekap Gaji Driver', driverRekapGaji], ['driverKasbon', 'Kasbon Driver', driverKasbon],
-                    ['stockItems', 'Stock Barang', stockItems], ['masterBahan', 'Database Bahan (manual)', masterBahan], ['stokBahan', 'Stok Sisa Bahan', stokBahan], ['kartu_kredit', 'Kartu Kredit', kartuKredit], ['transaksi_kartu', 'Transaksi Kartu', transaksiKartu],
+                    ['stockItems', 'Stock Barang', stockItems], ['masterBahan', 'Database Bahan (manual)', masterBahan], ['stokBahan', 'Stok Sisa Bahan', stokBahan], ['finishingLaporan', 'Lapor ke admin (Finishing)', finishingLaporan], ['kartu_kredit', 'Kartu Kredit', kartuKredit], ['transaksi_kartu', 'Transaksi Kartu', transaksiKartu],
                     ['accounts', 'Akun', accounts]
                 ];
                 const photoRe = /data:image\/[a-zA-Z+.-]+;base64,[A-Za-z0-9+/=]+/g;
@@ -45154,7 +45743,7 @@ ${getRekapShareLink(rekap)}
                 manualPurchases: updateManualPurchases, purchaseNotes: updatePurchaseNotes, danaOperasional: updateDanaOperasional,
                 investors: updateInvestors, investorBagiHasil: updateInvestorBagiHasil, bagiHasilPromosi: updateBagiHasilPromosi,
                 drivers: updateDrivers, driverTarifs: updateDriverTarifs, driverTransactions: updateDriverTransactions,
-                driverRekapGaji: updateDriverRekapGaji, driverKasbon: updateDriverKasbon, stockItems: updateStockItems, masterBahan: updateMasterBahan, stokBahan: updateStokBahan,
+                driverRekapGaji: updateDriverRekapGaji, driverKasbon: updateDriverKasbon, stockItems: updateStockItems, masterBahan: updateMasterBahan, stokBahan: updateStokBahan, finishingLaporan: updateFinishingLaporan,
                 absensiEdits: updateAbsensiEdits, templates: updateTemplates, labelTemplates: updateTemplates
             };
             // Kirim ulang data yang belum tersimpan: satu jenis data per giliran (berikutnya baru dikirim setelah
@@ -45689,7 +46278,9 @@ ${getRekapShareLink(rekap)}
                 if (isReady) setTimeout(() => migrateAccountPasswords(accounts), 500);
                 showToast(`Selamat datang, ${user.name}!`, 'success');
                 const userAccess = getAccountNavAccess(user);
-                if (user.role === 'Karyawan' && userAccess.includes('produksi')) {
+                if (user.role === 'Karyawan' && userAccess.includes('finishing_saya')) {
+                    setActiveTab('finishing_saya');
+                } else if (user.role === 'Karyawan' && userAccess.includes('produksi')) {
                     setActiveTab('produksi');
                 } else {
                     setActiveTab(userAccess.includes('dashboard') ? 'dashboard' : (userAccess[0] || 'dashboard'));
@@ -45880,6 +46471,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
                 { id: 'input_order', label: 'Input Order', icon: <IconPlusCircle /> },
                 { id: 'produksi', label: authUser?.role === 'Karyawan' ? 'Pekerjaan Saya' : 'Proses Produksi', icon: <IconScissors /> },
+                { id: 'finishing_saya', label: 'Finishing Saya', icon: <IconKemeja /> },
                 { id: 'finishing_produksi', label: 'Finishing Produksi', icon: <IconKemeja /> },
                 { id: 'antrean', label: 'Monitor Antrean', icon: <IconMonitor /> },
                 { id: 'pembelian_bahan', label: 'Pembelian Bahan', icon: <IconShoppingCart /> },
@@ -46015,6 +46607,7 @@ ${getRekapShareLink(rekap)}
                             const bottomTabs = [
                                 { id: 'dashboard', label: 'Beranda', icon: <IconDashboard /> },
                                 { id: 'input_order', label: 'Order', icon: <IconPlusCircle /> },
+                                { id: 'finishing_saya', label: 'Finishing', icon: <IconKemeja /> },
                                 { id: 'produksi', label: 'Produksi', icon: <IconScissors /> },
                                 { id: 'invoice', label: 'Invoice', icon: <IconInvoiceRp /> },
                                 { id: 'laporan', label: 'Laporan', icon: <IconKinerja /> },
@@ -46088,7 +46681,8 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} bukaReq={produksiBukaReq} /></div>}
-                                {tabMounted('finishing_produksi', canOpen('finishing_produksi')) && <div hidden={!tabVisible('finishing_produksi')}><FinishingProduksiView orders={ordersTampil} setOrders={updateOrders} authUser={authUser} showToast={showToast} templates={templates} setTemplates={updateTemplates} onBukaProses={canOpen('produksi') ? (orderId, stageId) => { setProduksiBukaReq({ orderId, stageId, t: Date.now() }); setActiveTab('produksi'); } : null} /></div>}
+                                {tabMounted('finishing_saya', canOpen('finishing_saya')) && <div hidden={!tabVisible('finishing_saya')}><FinishingSayaView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} /></div>}
+                                {tabMounted('finishing_produksi', canOpen('finishing_produksi')) && <div hidden={!tabVisible('finishing_produksi')}><FinishingProduksiView orders={ordersTampil} setOrders={updateOrders} authUser={authUser} showToast={showToast} templates={templates} setTemplates={updateTemplates} employees={employees} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} bolehKelola={hasFinishingKelola(findAccountOfUser(accounts, authUser))} onBukaProses={canOpen('produksi') ? (orderId, stageId) => { setProduksiBukaReq({ orderId, stageId, t: Date.now() }); setActiveTab('produksi'); } : null} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
