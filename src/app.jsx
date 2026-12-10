@@ -11310,7 +11310,7 @@ window.addEventListener('load',function(){
                     <Card className="p-4">
                         <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
                             <h3 className="font-black text-gray-900">Order cara baru ({orderBaru.length})</h3>
-                            <span className="text-xs text-gray-500">Ambil & setor dicatat di Proses Produksi (grup "🧵 Finishing Produksi"). HP karyawan menyusul di Bagian 2.</span>
+                            <span className="text-xs text-gray-500">Karyawan ambil & setor dari HP (menu Finishing Saya), atau dicatat admin di Proses Produksi (grup "🧵 Finishing Produksi").</span>
                         </div>
                         {orderBaru.length === 0 && <div className="text-sm text-gray-500 py-4 text-center">{setting.aktif ? 'Belum ada order cara baru.' : 'Belum aktif. Tekan "Aktifkan sekarang" untuk mulai.'}</div>}
                         <div className="space-y-3">
