@@ -278,7 +278,7 @@
             const pulangPagi = !izin && pagiS.length >= 2 && pagiS[pagiS.length - 1] > mid ? pagiS[pagiS.length - 1] : null;
             const masukLembur = tanpaCek || izin || lemS.length > 0;
             const keluarLembur = !izin && lemS.length >= 2 ? lemS[lemS.length - 1] : null;
-            const info = { izin, darurat, tanpaCek, jamMasuk: pagiS.length ? menitKeJam(pagiS[0]) : '', jamLembur: lemS.length ? menitKeJam(lemS[0]) : '' };
+            const info = { izin, darurat, tanpaCek, jamMasuk: pagiS.length ? menitKeJam(pagiS[0]) : '', jamLembur: lemS.length ? menitKeJam(lemS[0]) : '', pulangMenit: pulangPagi };
             const buka = (mode, tutupMenit, extra = {}) => ({ buka: true, bolehAmbil: true, bolehSetor: true, mode, tutupMenit, ...info, ...extra });
             const tutup = (mode, judul, pesan) => ({ buka: false, bolehAmbil: false, bolehSetor: false, mode, judul, pesan, ...info });
             const sudahPulang = (p, judul) => nowMenit < p + FIN_SETOR_SETELAH_PULANG_MENIT
@@ -10676,6 +10676,7 @@ window.addEventListener('load',function(){
                 </button>
             );
         };
+        const finHarianDitutupScan = new Set(); // sesi Ikut Harian yang sudah ditutup otomatis karena scan pulang (sekali per sesi)
         const FIN_MAKS_AMBILAN = 2;
         const FIN_BATAL_SETOR_MENIT = 10;
         const FIN_JENIS_LAPOR = [
@@ -10794,6 +10795,15 @@ window.addEventListener('load',function(){
                 showToast(`Kembali borongan. Ikut Harian tercatat ${fmtMenit(menit)}.`, 'success');
             };
             const bolehAmbilSekarang = bolehAmbilBaru && !harianBerjalan;
+            // Sudah scan pulang tapi lupa "Kembali borongan" → Ikut Harian berhenti di jam scan pulang
+            const pulangSaatHarian = harianBerjalan && sesiAktif.tanggal === hariIni && st.pulangMenit != null ? st.pulangMenit : null;
+            if (pulangSaatHarian != null && sesiAktif && !finHarianDitutupScan.has(sesiAktif.id)) {
+                finHarianDitutupScan.add(sesiAktif.id);
+                const selesaiAt = new Date(`${hariIni}T${String(Math.floor(pulangSaatHarian / 60)).padStart(2, '0')}:${String(pulangSaatHarian % 60).padStart(2, '0')}:00`).toISOString();
+                const menit = menitDalamShift(sesiAktif.mulaiAt, selesaiAt, sesiAktif.tanggal, emp, templates, setting);
+                const idSesi = sesiAktif.id;
+                setTimeout(() => ubahSesi(idSesi, { status: 'selesai', selesaiAt, selesaiOleh: 'otomatis (scan pulang)', menit }), 0);
+            }
 
             // Orang yang bisa mengerjakan tahap ini (untuk saran jumlah ambil)
             const orangTahap = (id) => Math.max(1, safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif'
@@ -10941,13 +10951,16 @@ window.addEventListener('load',function(){
                     return ubah ? recalculateOrderStatuses({ ...o, progress }) : o;
                 }), { segera: true });
             };
+            const akhiriHarianJikaAda = () => { if (harianBerjalan) { const now = new Date().toISOString(); ubahSesi(sesiAktif.id, { status: 'selesai', selesaiAt: now, selesaiOleh: 'karyawan (pulang)', menit: menitDalamShift(sesiAktif.mulaiAt, now, sesiAktif.tanggal, emp, templates, setting) }); } };
             const lanjutBesok = (pulangAwal = false) => {
+                if (pulangAwal) akhiriHarianJikaAda();
                 const now = new Date().toISOString();
                 ubahSemuaPegang(l => ({ ...l, lanjutBesok: now, ...(pulangAwal ? { pulangAwal: now } : {}), _syncUpdatedAt: now }));
                 setSheet(null);
                 showToast(`⏭ ${dipegang.length} pekerjaan dilanjut besok. Tetap milik Anda.`, 'success');
             };
             const kembalikanSemua = () => {
+                akhiriHarianJikaAda();
                 const now = new Date().toISOString();
                 ubahSemuaPegang(l => ({ ...l, isDeleted: true, deletedAt: now, dikembalikan: true, _syncUpdatedAt: now }));
                 setSheet(null);
@@ -11066,7 +11079,7 @@ window.addEventListener('load',function(){
                     {tampilPekerjaan && (<>
                     <div>
                         <div className="font-black text-gray-900 mb-2">Sedang saya pegang {dipegang.length > 0 && <span className="text-sm font-bold text-gray-500">({dipegang.length}/{FIN_MAKS_AMBILAN})</span>}</div>
-                        {dipegang.length === 0 && <div className="text-sm text-gray-500 bg-white border border-dashed rounded-xl p-4 text-center">Belum ada. Ambil pekerjaan di bawah.</div>}
+                        {dipegang.length === 0 && <div className="text-sm text-gray-500 bg-white border border-dashed rounded-xl p-4 text-center">{harianBerjalan ? 'Belum ada.' : 'Belum ada. Ambil pekerjaan di bawah.'}</div>}
                         <div className="space-y-2">
                             {dipegang.map(x => (
                                 <div key={x.log.id} data-fs-pegang={x.log.id} className="rounded-xl bg-white border-2 border-amber-300 p-3">
@@ -11190,7 +11203,8 @@ window.addEventListener('load',function(){
                                 </>)}
                                 {sheet.jenis === 'pulang' && (<>
                                     <div className="font-black text-lg text-gray-900">🏠 Pulang lebih awal?</div>
-                                    {dipegang.length === 0 ? <div className="text-sm text-gray-600">Tidak ada pekerjaan yang dipegang. Silakan scan pulang di mesin absensi.</div> : (<>
+                                    {harianBerjalan && <div className="text-sm text-violet-800">Ikut Harian ikut diakhiri saat Anda pulang.</div>}
+                                    {dipegang.length === 0 ? <><div className="text-sm text-gray-600">Tidak ada pekerjaan yang dipegang. Silakan scan pulang di mesin absensi.</div>{harianBerjalan && <button data-fs-pulang-harian onClick={() => { akhiriHarianJikaAda(); setSheet(null); showToast('Ikut Harian diakhiri. Silakan scan pulang.', 'success'); }} className="w-full py-4 rounded-xl bg-violet-700 text-white text-lg font-black">Akhiri Ikut Harian & pulang</button>}</> : (<>
                                         <div className="text-sm text-gray-700">Masih dipegang: {dipegang.map(x => `${stInfo(x.stageId).label} · ${x.order.type} · ${x.log.size} · ${getWorkLogTakenQty(x.log)} pcs`).join('; ')}</div>
                                         <div className="text-sm text-gray-600">Setor dulu yang sudah selesai. Sisanya: <b>besok Anda masuk?</b></div>
                                         <button data-fs-pulang-lanjut onClick={() => lanjutBesok(true)} className="w-full py-4 rounded-xl bg-indigo-600 text-white text-lg font-black">⏭ Ya, lanjut besok</button>
