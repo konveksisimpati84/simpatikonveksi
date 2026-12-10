@@ -3747,11 +3747,12 @@
             list.sort((a, b) => urutTeksBahan(a.name, b.name) || (!a.code - !b.code) || urutTeksBahan(a.code, b.code) || (!a.color - !b.color) || urutTeksBahan(a.color, b.color));
             // Info untuk tombol "Pindahkan": warna & kode yang sudah pernah dipakai, nama bahan yang dikenal
             const warna = new Map(), nama = new Set(), kodePerNama = new Map();
+            list.forEach(k => { nama.add(k.name.toLowerCase()); if (k.color && !warna.has(k.color.toLowerCase())) warna.set(k.color.toLowerCase(), k.color); });
+            // Kode yang isinya nama warna (warna diketik di kolom kode) tidak dipakai sebagai saran kode
             list.forEach(k => {
+                if (!k.code || warna.has(k.code.toLowerCase())) return;
                 const nl = k.name.toLowerCase();
-                nama.add(nl);
-                if (k.color && !warna.has(k.color.toLowerCase())) warna.set(k.color.toLowerCase(), k.color);
-                if (k.code) { if (!kodePerNama.has(nl)) kodePerNama.set(nl, new Map()); const m = kodePerNama.get(nl); if (!m.has(k.code.toLowerCase())) m.set(k.code.toLowerCase(), k.code); }
+                if (!kodePerNama.has(nl)) kodePerNama.set(nl, new Map()); const m = kodePerNama.get(nl); if (!m.has(k.code.toLowerCase())) m.set(k.code.toLowerCase(), k.code);
             });
             return { list, idx, peta, info: { warna, nama, kodePerNama } };
         };
@@ -3801,7 +3802,7 @@
         );
         const PILIH_BAHAN_MAKS = 8;
         // Kotak "Pilih bahan": ketik nama / kode / warna → klik satu bahan lengkap → nama, kode, warna (+ satuan) terisi sekaligus
-        const PilihBahan = ({ data, onPilih, placeholder = '🔍 Pilih bahan: ketik nama / kode / warna…', className = '' }) => {
+        const PilihBahan = ({ data, onPilih, placeholder = '🔍 Pilih bahan: ketik nama / kode / warna…', className = '', autoFocus = false }) => {
             const [q, setQ] = useState('');
             const [buka, setBuka] = useState(false);
             const [hi, setHi] = useState(0);
@@ -3824,7 +3825,7 @@
             const tampil = buka && !!qq;
             return (
                 <div data-pilih-bahan className={className}>
-                    <input type="text" data-pilih-bahan-in value={q} placeholder={placeholder}
+                    <input type="text" data-pilih-bahan-in value={q} placeholder={placeholder} autoFocus={autoFocus}
                         onChange={e => { setQ(e.target.value); setBuka(true); setHi(0); }} onFocus={() => setBuka(true)} onBlur={() => setTimeout(() => setBuka(false), 150)}
                         onKeyDown={e => {
                             if (e.key === 'ArrowDown') { e.preventDefault(); setHi(h => Math.min(h + 1, Math.max(0, hasil.length - 1))); }
@@ -3853,10 +3854,17 @@
             );
         };
         // Di bawah isian bahan: tanda "dari database / bahan baru" + tombol "Pindahkan" warna / kode yang tertulis di nama
+        // Kode yang isinya nama warna (mis. kode "Putih"): disarankan dipindah ke Warna / dikosongkan
+        const saranKodeWarna = (info, name, code, color) => {
+            const kd = normBahanText(code);
+            if (!info || !kd || !info.warna.has(kd.toLowerCase())) return null;
+            const w = info.warna.get(kd.toLowerCase());
+            return normBahanText(color) ? { name: normBahanText(name), code: '', color: normBahanText(color), kodeWarna: kd, kosongkan: true } : { name: normBahanText(name), code: '', color: w, kodeWarna: kd, kosongkan: false };
+        };
         const BantuBahan = ({ data, name, code, color, onPindah, className = '' }) => {
             const [biarkan, setBiarkan] = useState('');
             const sig = [name, code, color].map(normBahanText).join('|').toLowerCase();
-            const s = useMemo(() => data && normBahanText(name) ? saranPindahBahan(data.info, name, code, color) : null, [data, sig]);
+            const s = useMemo(() => data && normBahanText(name) ? (saranKodeWarna(data.info, name, code, color) || saranPindahBahan(data.info, name, code, color)) : null, [data, sig]);
             if (!data || !normBahanText(name)) return null;
             const ada = !!kartuUntuk(data, { name, code, color });
             const tampilSaran = s && biarkan !== sig;
@@ -3867,9 +3875,11 @@
                         : <span data-tanda-bahan="baru" className="inline-block text-[10.5px] font-bold rounded-full px-2 py-0.5 bg-amber-100 text-amber-800">Bahan baru (belum ada di database)</span>}</div>
                     {tampilSaran && (
                         <div data-pindah-bahan className="flex flex-wrap items-center gap-2 text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-2.5 py-1.5">
-                            <span className="min-w-0">{s.pindahWarna && <><b>“{s.pindahWarna}”</b> sepertinya warna{s.pindahKode ? '; ' : '. '}</>}{s.pindahKode && <><b>“{s.pindahKode}”</b> adalah kode {s.name}. </>}Pindahkan ke kolom {[s.pindahKode && 'Kode', s.pindahWarna && 'Warna'].filter(Boolean).join(' & ')}?</span>
+                            {s.kodeWarna
+                                ? <span data-pindah-kode-warna className="min-w-0"><b>“{s.kodeWarna}”</b> adalah nama warna, bukan kode. {s.kosongkan ? 'Kosongkan kolom Kode?' : 'Pindahkan ke kolom Warna?'}</span>
+                                : <span className="min-w-0">{s.pindahWarna && <><b>“{s.pindahWarna}”</b> sepertinya warna{s.pindahKode ? '; ' : '. '}</>}{s.pindahKode && <><b>“{s.pindahKode}”</b> adalah kode {s.name}. </>}Pindahkan ke kolom {[s.pindahKode && 'Kode', s.pindahWarna && 'Warna'].filter(Boolean).join(' & ')}?</span>}
                             <span className="flex gap-1.5">
-                                <button type="button" data-pindah-ya onClick={() => onPindah({ name: s.name, code: s.code, color: s.color })} className="px-2 py-0.5 rounded-md font-bold bg-teal-600 text-white">Pindahkan</button>
+                                <button type="button" data-pindah-ya onClick={() => onPindah({ name: s.name, code: s.code, color: s.color })} className="px-2 py-0.5 rounded-md font-bold bg-teal-600 text-white">{s.kosongkan ? 'Kosongkan kode' : 'Pindahkan'}</button>
                                 <button type="button" data-pindah-biarkan onClick={() => setBiarkan(sig)} className="px-2 py-0.5 rounded-md font-bold bg-white border border-gray-300 text-gray-700">Biarkan</button>
                             </span>
                         </div>
@@ -3877,6 +3887,45 @@
                 </div>
             );
         };
+
+        // ===== Kotak bahan (input sederhana) =====
+        // 'pilih' : kotak 🔍 Pilih bahan (baris kosong / sedang Ganti)
+        // 'label' : bahan dari database tampil sebagai label + tombol Ganti (kolom nama/kode/warna disembunyikan)
+        // 'isi'   : kolom Nama · Kode · Warna seperti biasa (lewat "＋ Bahan baru", atau isian lama yang tidak ada di database)
+        // Baris yang sedang diketik manual tetap 'isi' walau isinya kebetulan cocok dengan database (tidak berpindah saat mengetik).
+        const modeKotakBahan = (data, x, manual, ganti) => {
+            if (!data) return 'isi';
+            if (ganti) return 'pilih';
+            if (manual) return 'isi';
+            const terisi = !!(x && (normBahanText(x.name) || normBahanText(x.code) || normBahanText(x.color)));
+            if (!terisi) return 'pilih';
+            return kartuUntuk(data, x) ? 'label' : 'isi';
+        };
+        const KotakBahan = ({ mode, data, x, onPilih, onBaru, onGanti, onBatal, bolehBatal = false, autoFocus = false, className = '', children }) => (
+            <div data-kotak-bahan={mode} className={`min-w-0 ${className}`}>
+                {mode === 'pilih' && (
+                    <>
+                        <PilihBahan data={data} onPilih={onPilih} autoFocus={autoFocus} />
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-gray-500">
+                            <span>Tidak ada di database? <button type="button" data-bahan-baru onClick={onBaru} className="font-bold text-teal-700 underline">＋ Bahan baru</button></span>
+                            {bolehBatal && <button type="button" data-bahan-batal-ganti onClick={onBatal} className="font-bold text-gray-600 underline">Batal ganti</button>}
+                        </div>
+                    </>
+                )}
+                {mode === 'label' && (
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <LabelBahan name={x.name} code={x.code} color={x.color} />
+                        <button type="button" data-bahan-ganti onClick={onGanti} className="text-[11.5px] font-bold px-2 py-0.5 rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50">Ganti</button>
+                    </div>
+                )}
+                {mode === 'isi' && (
+                    <>
+                        {children}
+                        {data && <div className="mt-1 text-[11.5px]"><button type="button" data-bahan-pilih-db onClick={onGanti} className="font-bold text-teal-700 underline">← Pilih dari database</button></div>}
+                    </>
+                )}
+            </div>
+        );
 
         // Saran bahan untuk satu instansi: dari rencana bahan order-order sebelumnya + nota yang terhubung ke order instansi itu
         // atau item nota yang diisi "Untuk Instansi" (dibeli sebelum ordernya ada)
@@ -4079,8 +4128,23 @@
             // Kotak "Pilih bahan": satu kartu = nama + kode + warna (stok di sini tidak menghitung order yang sedang diedit)
             const dataKartu = useMemo(() => buatKartuBahan(db, stokMap, petaAlias), [db, stokMap, petaAlias]);
             const pindahBahan = (idx, nx) => setRows(rows.map((x, i) => i === idx ? lepasPakaiStok({ ...x, name: nx.name, code: nx.code, color: nx.color }) : x));
+            // Input sederhana: baris diisi manual ("＋ Bahan baru") & baris yang sedang "Ganti"
+            const [barisManual, setBarisManual] = useState(() => new Set());
+            const [barisGanti, setBarisGanti] = useState(null);
+            const kunciBaris = (r, idx) => String((r && r.id) || 'i' + idx);
+            const tandaiManual = (k) => setBarisManual(prev => prev.has(k) ? prev : new Set(prev).add(k));
+            const pilihUntukBaris = (idx, k) => {
+                const r = rows[idx];
+                const kb = kunciBaris(r, idx);
+                setRows(rows.map((x, i) => i === idx ? lepasPakaiStok({ ...x, name: k.name, code: k.code, color: k.color, unit: normBahanUnit(k.unit) || x.unit }) : x));
+                if (r && r.id && normBahanUnit(k.unit)) { unitManual.current.add(r.id); setUnitOtomatis(prev => { if (!prev.has(r.id)) return prev; const n = new Set(prev); n.delete(r.id); return n; }); }
+                setBarisManual(prev => { if (!prev.has(kb)) return prev; const n = new Set(prev); n.delete(kb); return n; });
+                setBarisGanti(null);
+            };
             const setRows = (next) => onChange(next);
             const tambah = (r) => setRows([...rows, { id: genId('RB-'), name: r.name || '', code: r.code || '', color: r.color || '', qty: '', unit: normBahanUnit(r.unit) || 'kg' }]);
+            // "＋ Bahan baru": baris kosong yang langsung menampilkan kolom Nama · Kode · Warna
+            const tambahBaru = () => { const id = genId('RB-'); setRows([...rows, { id, name: '', code: '', color: '', qty: '', unit: 'kg' }]); tandaiManual(id); };
             // Nama / kode / warna / satuan diubah → bahannya lain, jadi pemakaian stok dilepas.
             // Kebutuhan dikecilkan → pemakaian stok ikut dibatasi.
             const ubah = (idx, field, v) => setRows(rows.map((x, i) => {
@@ -4258,7 +4322,7 @@
                         <div>
                             <div className="text-sm font-bold text-teal-900">🧵 Bahan / Kain <span className="font-normal text-teal-700 text-xs">(opsional — tampil di Lembar Kerja/SPK)</span></div>
                         </div>
-                        <button type="button" onClick={() => tambah({})} className="text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-lg">+ Tambah kain</button>
+                        <button type="button" data-rb-bahan-baru onClick={tambahBaru} title="Untuk kain yang belum ada di Database Bahan" className="text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white px-3 py-1.5 rounded-lg">＋ Bahan baru</button>
                     </div>
                     {saranCocok.length > 0 && (
                         <div>
@@ -4274,16 +4338,31 @@
                             {panelVariasi(saranLain)}
                         </div>
                     )}
-                    <PilihBahan data={dataKartu} onPilih={k => tambah({ name: k.name, code: k.code, color: k.color, unit: k.unit })} placeholder="🔍 Pilih dari Database Bahan: ketik nama kain / kode / warna / instansi…" />
+                    <div>
+                        <PilihBahan data={dataKartu} onPilih={k => tambah({ name: k.name, code: k.code, color: k.color, unit: k.unit })} placeholder="🔍 Pilih dari Database Bahan: ketik nama kain / kode / warna / instansi…" />
+                        <div className="mt-1 text-[11.5px] text-gray-500">Tidak ada di database? <button type="button" data-bahan-baru onClick={tambahBaru} className="font-bold text-teal-700 underline">＋ Bahan baru</button></div>
+                    </div>
                     {rows.length > 0 && (
                         <div className="space-y-2">
                             {rows.map((r, idx) => (
                                 <div key={r.id || idx} data-baris-bahan className="grid grid-cols-2 md:grid-cols-12 gap-2 items-center bg-white border border-teal-100 rounded-lg p-2">
-                                    <input type="text" list={`${ddId}-nama`} value={r.name || ''} onChange={e => ubah(idx, 'name', e.target.value)} onBlur={() => isiSatuan(idx)} placeholder="Nama kain" className="col-span-2 md:col-span-4 p-2 border rounded text-sm" />
-                                    <input type="text" list={`${ddId}-kode-${idx}`} value={r.code || ''} onChange={e => ubah(idx, 'code', e.target.value)} onBlur={() => isiSatuan(idx)} placeholder="Kode" className="md:col-span-2 p-2 border rounded text-sm" />
-                                    <input type="text" list={`${ddId}-warna-${idx}`} value={r.color || ''} onChange={e => ubah(idx, 'color', e.target.value)} placeholder="Warna" className="md:col-span-2 p-2 border rounded text-sm" />
-                                    <datalist id={`${ddId}-kode-${idx}`}>{saranDd.kode(r.name).map(k => <option key={k} value={k} />)}</datalist>
-                                    <datalist id={`${ddId}-warna-${idx}`}>{warnaOpsi(r).map(o => <option key={o.w} value={o.w} label={o.label} />)}</datalist>
+                                    {(() => {
+                                        const kb = kunciBaris(r, idx);
+                                        const mode = modeKotakBahan(dataKartu, r, barisManual.has(kb), barisGanti === kb);
+                                        const isi = (f, v) => { tandaiManual(kb); ubah(idx, f, v); };
+                                        return (
+                                            <KotakBahan mode={mode} data={dataKartu} x={r} className="col-span-2 md:col-span-8" bolehBatal={barisGanti === kb} autoFocus={barisGanti === kb}
+                                                onPilih={k => pilihUntukBaris(idx, k)} onBaru={() => { tandaiManual(kb); setBarisGanti(null); }} onGanti={() => setBarisGanti(kb)} onBatal={() => setBarisGanti(null)}>
+                                                <div data-rb-isi className="grid grid-cols-2 md:grid-cols-8 gap-2">
+                                                    <input type="text" data-rb-in="name" list={`${ddId}-nama`} value={r.name || ''} onChange={e => isi('name', e.target.value)} onBlur={() => isiSatuan(idx)} placeholder="Nama kain" autoFocus={barisManual.has(kb) && !normBahanText(r.name)} className="col-span-2 md:col-span-4 p-2 border rounded text-sm" />
+                                                    <input type="text" data-rb-in="code" list={`${ddId}-kode-${idx}`} value={r.code || ''} onChange={e => isi('code', e.target.value)} onBlur={() => isiSatuan(idx)} placeholder="Kode" className="md:col-span-2 p-2 border rounded text-sm" />
+                                                    <input type="text" data-rb-in="color" list={`${ddId}-warna-${idx}`} value={r.color || ''} onChange={e => isi('color', e.target.value)} placeholder="Warna" className="md:col-span-2 p-2 border rounded text-sm" />
+                                                    <datalist id={`${ddId}-kode-${idx}`}>{saranDd.kode(r.name).map(k => <option key={k} value={k} />)}</datalist>
+                                                    <datalist id={`${ddId}-warna-${idx}`}>{warnaOpsi(r).map(o => <option key={o.w} value={o.w} label={o.label} />)}</datalist>
+                                                </div>
+                                            </KotakBahan>
+                                        );
+                                    })()}
                                     <input type="text" inputMode="decimal" value={r.qty || ''} onChange={e => ubah(idx, 'qty', e.target.value)} placeholder="Kebutuhan" className="md:col-span-2 p-2 border rounded text-sm" />
                                     <div className="flex gap-1 md:col-span-2">
                                         <select data-satuan-bahan value={r.unit || ''} onChange={e => { if (r.id) { unitManual.current.add(r.id); setUnitOtomatis(prev => { const n = new Set(prev); n.delete(r.id); return n; }); } ubah(idx, 'unit', e.target.value); }}
@@ -4297,7 +4376,7 @@
                                     {normBahanText(r.name) && saranDd.cari(r.name, r.code) && saranDd.cari(r.name, r.code).lastBuyDate && (
                                         <div className="col-span-2 md:col-span-12"><InfoBahanTerakhir e={saranDd.cari(r.name, r.code)} kode={r.code} /></div>
                                     )}
-                                    <BantuBahan data={dataKartu} name={r.name} code={r.code} color={r.color} onPindah={nx => pindahBahan(idx, nx)} className="col-span-2 md:col-span-12" />
+                                    {modeKotakBahan(dataKartu, r, barisManual.has(kunciBaris(r, idx)), barisGanti === kunciBaris(r, idx)) === 'isi' && <BantuBahan data={dataKartu} name={r.name} code={r.code} color={r.color} onPindah={nx => pindahBahan(idx, nx)} className="col-span-2 md:col-span-12" />}
                                     {kotakStok(r, idx)}
                                 </div>
                             ))}
@@ -4627,11 +4706,12 @@
             const semua = [...varian.values()];
             const info = { warna: new Map(), nama: new Set(), kodePerNama: new Map() };
             const perNamaKode = new Map(); // nama|kode → varian (untuk warna & vendor)
+            semua.forEach(v => { info.nama.add(v.name.toLowerCase()); if (v.color && !info.warna.has(v.color.toLowerCase())) info.warna.set(v.color.toLowerCase(), v.color); });
+            // Kode yang isinya nama warna (warna diketik di kolom kode) tidak dianggap kode & tidak disarankan
+            const kodeIsiWarna = (v) => !!v.code && info.warna.has(v.code.toLowerCase());
             semua.forEach(v => {
                 const nl = v.name.toLowerCase();
-                info.nama.add(nl);
-                if (v.color && !info.warna.has(v.color.toLowerCase())) info.warna.set(v.color.toLowerCase(), v.color);
-                if (v.code) { if (!info.kodePerNama.has(nl)) info.kodePerNama.set(nl, new Map()); const m = info.kodePerNama.get(nl); if (!m.has(v.code.toLowerCase())) m.set(v.code.toLowerCase(), v.code); }
+                if (v.code && !kodeIsiWarna(v)) { if (!info.kodePerNama.has(nl)) info.kodePerNama.set(nl, new Map()); const m = info.kodePerNama.get(nl); if (!m.has(v.code.toLowerCase())) m.set(v.code.toLowerCase(), v.code); }
                 const nk = nl + '|' + v.code.toLowerCase();
                 if (!perNamaKode.has(nk)) perNamaKode.set(nk, []); perNamaKode.get(nk).push(v);
             });
@@ -4643,6 +4723,13 @@
             const out = [];
             semua.forEach(v => {
                 if (kelompokDiabaikan(abaikan, RAPIKAN_KUNCI + v.kunci, [v.kunci])) return;
+                // Warna diketik di kolom kode: kode dikosongkan (warna sudah ada) / dipindah ke warna (warna kosong)
+                if (kodeIsiWarna(v)) {
+                    const w = info.warna.get(v.code.toLowerCase());
+                    const t = v.color ? { name: v.name, code: '', color: v.color } : { name: v.name, code: '', color: w };
+                    out.push({ v, jenis: 'warna di kolom kode', pasti: false, periksa: true, opsi: [{ ...t, ada: ada(t), aksi: v.color ? 'kosongkan' : 'pindahkan' }] });
+                    return;
+                }
                 const s = saranPindahBahan(info, v.name, v.code, v.color);
                 if (s) {
                     const t = { name: s.name, code: s.code, color: s.color };
@@ -4655,8 +4742,8 @@
                     return;
                 }
                 if (!v.code && info.kodePerNama.has(v.name.toLowerCase())) {
-                    out.push({ v, jenis: 'tanpa kode', pasti: false, opsi: opsiKode(v, v) });
-                    return;
+                    const ok = opsiKode(v, v);
+                    if (ok.length) { out.push({ v, jenis: 'tanpa kode', pasti: false, opsi: ok }); return; }
                 }
                 if (!v.color) {
                     const warna = new Map();
@@ -4665,11 +4752,13 @@
                 }
             });
             const pakai = (x) => x.v.orders.size + x.v.beli;
-            return out.sort((a, b) => (b.pasti ? 1 : 0) - (a.pasti ? 1 : 0) || pakai(b) - pakai(a) || urutTeksBahan(a.v.name, b.v.name));
+            // Urutan: warna di kolom kode (dibetulkan dulu, saran lain ikut rapi) → pasti → perlu dipilih
+            return out.sort((a, b) => (b.periksa ? 1 : 0) - (a.periksa ? 1 : 0) || (b.pasti ? 1 : 0) - (a.pasti ? 1 : 0) || pakai(b) - pakai(a) || urutTeksBahan(a.v.name, b.v.name));
         };
-        const RapikanBahanPanel = ({ saran, stokMap, setMasterBahan, showToast, onClose }) => {
+        const RapikanBahanPanel = ({ saran, stokMap, setMasterBahan, showToast, onClose, dataKartu = null }) => {
             const [filter, setFilter] = useState('semua');
             const [pilihan, setPilihan] = useState({}); // kunci varian → index opsi
+            const [tulis, setTulis] = useState({}); // kunci varian → { name, code, color } (✏️ Tulis sendiri)
             const [konfirmasi, setKonfirmasi] = useState(false);
             const [semua, setSemua] = useState(false);
             const labelX = (x) => <LabelBahan name={x.name} code={x.code} color={x.color} kecil />;
@@ -4691,7 +4780,47 @@
                 setMasterBahan(prev => [...safeArray(prev), { id: genId('ALB-'), jenis: 'aliasAbaikan', kunci: RAPIKAN_KUNCI + x.v.kunci, varian: [x.v.kunci], contoh: [labelVarianBahan(x.v) + ' (biarkan)'], by: appBahan.nama || '-', at: now, _syncUpdatedAt: now, isDeleted: false }]);
                 showToast('Dibiarkan. Tidak akan disarankan lagi.', 'success');
             };
-            const JENIS = ['warna di nama', 'kode di nama', 'kode & warna di nama', 'tanpa kode', 'tanpa warna'];
+            // Tujuan yang dipakai: isian "✏️ Tulis sendiri" bila ada, selain itu saran yang dipilih
+            const tujuan = (x) => tulis[x.v.kunci] ? bersih(tulis[x.v.kunci]) : x.opsi[x.pasti ? 0 : (pilihan[x.v.kunci] != null ? pilihan[x.v.kunci] : 0)];
+            const simpanSatu = (x) => {
+                const t = tujuan(x);
+                if (!t || !normBahanText(t.name)) { showToast('Nama bahan wajib diisi.', 'error'); return; }
+                if (kunciVarianBahan(t.name, t.code, t.color) === x.v.kunci) { showToast('Tidak ada yang berubah dari penulisan lama.', 'error'); return; }
+                simpan([{ v: x.v, t }]);
+                setTulis(p => { const n = { ...p }; delete n[x.v.kunci]; return n; });
+            };
+            const mulaiTulis = (x) => { const o = x.opsi[x.pasti ? 0 : (pilihan[x.v.kunci] != null ? pilihan[x.v.kunci] : 0)] || x.v; setTulis(p => ({ ...p, [x.v.kunci]: { name: o.name, code: o.code, color: o.color } })); };
+            const ubahTulis = (x, f, val) => setTulis(p => ({ ...p, [x.v.kunci]: { ...(p[x.v.kunci] || { name: '', code: '', color: '' }), [f]: val } }));
+            const daftarNama = useMemo(() => dataKartu ? [...new Set(dataKartu.list.map(k => k.name))].sort(urutTeksBahan) : [], [dataKartu]);
+            const daftarWarna = useMemo(() => dataKartu ? [...dataKartu.info.warna.values()].sort(urutTeksBahan) : [], [dataKartu]);
+            const kotakTulis = (x) => {
+                const t = tulis[x.v.kunci];
+                if (!t) return null;
+                const tb = bersih(t);
+                const ada = dataKartu ? kartuUntuk(dataKartu, tb) : null;
+                const kw = dataKartu ? saranKodeWarna(dataKartu.info, tb.name, tb.code, tb.color) : null;
+                const kodeList = dataKartu && tb.name ? [...(dataKartu.info.kodePerNama.get(tb.name.toLowerCase()) || new Map()).values()] : [];
+                const lid = 'rp-tl-' + kunciVarianBahan(x.v.name, x.v.code, x.v.color).replace(/[^a-z0-9]/g, '');
+                return (
+                    <div data-rapikan-tulis className="border-2 border-teal-400 bg-teal-50 rounded-lg p-2 space-y-1.5">
+                        <div className="text-[11px] font-black text-teal-900">✏️ Tulis sendiri</div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                            <input type="text" data-rapikan-tulis-in="name" list={lid + '-n'} value={t.name} onChange={e => ubahTulis(x, 'name', e.target.value)} placeholder="Nama kain *" className="col-span-2 p-1.5 border rounded text-sm bg-white" />
+                            <input type="text" data-rapikan-tulis-in="code" list={lid + '-k'} value={t.code} onChange={e => ubahTulis(x, 'code', e.target.value)} placeholder="Kode (boleh kosong)" className="p-1.5 border rounded text-sm bg-white" />
+                            <input type="text" data-rapikan-tulis-in="color" list={lid + '-w'} value={t.color} onChange={e => ubahTulis(x, 'color', e.target.value)} placeholder="Warna" className="p-1.5 border rounded text-sm bg-white" />
+                            <datalist id={lid + '-n'}>{daftarNama.slice(0, 300).map(n => <option key={n} value={n} />)}</datalist>
+                            <datalist id={lid + '-k'}>{kodeList.map(k => <option key={k} value={k} />)}</datalist>
+                            <datalist id={lid + '-w'}>{daftarWarna.slice(0, 300).map(w => <option key={w} value={w} />)}</datalist>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-black text-teal-700">→</span>{labelX(tb)}
+                            {tb.name && <span data-rapikan-tulis-status={ada ? 'ada' : 'baru'} className={`text-[10.5px] font-bold rounded px-1.5 ${ada ? 'bg-teal-100 text-teal-800' : 'bg-gray-100 text-gray-600'}`}>{ada ? 'sudah ada · digabung' : 'kombinasi baru'}</span>}
+                        </div>
+                        {kw && <div data-rapikan-tulis-kode-warna className="text-[11px] text-amber-900 bg-amber-50 border border-amber-300 rounded px-2 py-1">“{kw.kodeWarna}” adalah nama warna, bukan kode. Kosongkan kolom kode bila kain ini tidak punya kode.</div>}
+                    </div>
+                );
+            };
+            const JENIS = ['warna di kolom kode', 'warna di nama', 'kode di nama', 'kode & warna di nama', 'tanpa kode', 'tanpa warna'];
             const hitung = (j) => saran.filter(x => x.jenis === j).length;
             const tersaring = filter === 'semua' ? saran : filter === 'pasti' ? saran.filter(x => x.pasti) : saran.filter(x => x.jenis === filter);
             const tampil = semua ? tersaring : tersaring.slice(0, 20);
@@ -4719,28 +4848,36 @@
                             const stok = stokVarian(x.v);
                             const pakai = [x.v.orders.size ? `${x.v.orders.size} order` : '', x.v.beli ? `${x.v.beli} nota` : '', x.v.vendors.size ? [...x.v.vendors].join(', ') : ''].filter(Boolean).join(' · ');
                             return (
-                                <div key={x.v.kunci} data-rapikan-item={labelVarianBahan(x.v)} data-rapikan-jenis={x.jenis} data-rapikan-status={x.pasti ? 'pasti' : 'pilih'} className="border border-gray-200 rounded-xl p-3 space-y-2">
-                                    <div className={`inline-block text-[10.5px] font-black rounded px-1.5 py-0.5 ${x.pasti ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>{x.pasti ? 'PASTI' : 'PERLU DIPILIH'} · {x.jenis}</div>
+                                <div key={x.v.kunci} data-rapikan-item={labelVarianBahan(x.v)} data-rapikan-jenis={x.jenis} data-rapikan-status={x.pasti ? 'pasti' : x.periksa ? 'periksa' : 'pilih'} className="border border-gray-200 rounded-xl p-3 space-y-2">
+                                    <div className={`inline-block text-[10.5px] font-black rounded px-1.5 py-0.5 ${x.pasti ? 'bg-green-100 text-green-800' : x.periksa ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800'}`}>{x.pasti ? 'PASTI' : x.periksa ? 'PERLU DIPERIKSA' : 'PERLU DIPILIH'} · {x.jenis}</div>
                                     <div className="flex flex-wrap items-center gap-2">
                                         <span className="opacity-80">{labelX(x.v)}</span>
-                                        {x.pasti && <><span className="font-black text-teal-700">→</span>{labelX(x.opsi[0])}</>}
+                                        {x.pasti && !tulis[x.v.kunci] && <><span className="font-black text-teal-700">→</span>{labelX(x.opsi[0])}</>}
                                     </div>
                                     <div className="text-[11px] text-gray-500">{pakai || 'Belum dipakai order / nota'}{stok ? ` · stok ${stok} ikut dipindah` : ''}</div>
                                     {!x.pasti && (
                                         <div className="space-y-1">
                                             {x.opsi.map((o, oi) => (
-                                                <label key={oi} data-rapikan-opsi={labelVarianBahan(o)} className={`flex flex-wrap items-center gap-2 border rounded-lg px-2 py-1.5 text-xs cursor-pointer ${pi === oi ? 'border-teal-500 bg-teal-50' : 'border-gray-200'}`}>
-                                                    <input type="radio" name={'rp-' + x.v.kunci} checked={pi === oi} onChange={() => setPilihan(p => ({ ...p, [x.v.kunci]: oi }))} className="accent-teal-600" />
+                                                <label key={oi} data-rapikan-opsi={labelVarianBahan(o)} className={`flex flex-wrap items-center gap-2 border rounded-lg px-2 py-1.5 text-xs cursor-pointer ${!tulis[x.v.kunci] && pi === oi ? 'border-teal-500 bg-teal-50' : 'border-gray-200'}`}>
+                                                    <input type="radio" name={'rp-' + x.v.kunci} checked={!tulis[x.v.kunci] && pi === oi} onChange={() => { setPilihan(p => ({ ...p, [x.v.kunci]: oi })); setTulis(p => { const n = { ...p }; delete n[x.v.kunci]; return n; }); }} className="accent-teal-600" />
+                                                    {o.aksi && <span className="font-bold">{o.aksi === 'kosongkan' ? 'Kosongkan kode →' : 'Pindahkan ke warna →'}</span>}
                                                     {labelX(o)}
                                                     {o.vendorSama && <span className="text-[10.5px] font-bold text-teal-800 bg-teal-100 rounded px-1.5">vendor sama</span>}
                                                     {!o.ada && <span className="text-[10.5px] text-gray-500">(kombinasi baru)</span>}
                                                 </label>
                                             ))}
+                                            <label data-rapikan-opsi-tulis className={`flex flex-wrap items-center gap-2 border rounded-lg px-2 py-1.5 text-xs cursor-pointer ${tulis[x.v.kunci] ? 'border-teal-500 bg-teal-50' : 'border-gray-200'}`}>
+                                                <input type="radio" name={'rp-' + x.v.kunci} checked={!!tulis[x.v.kunci]} onChange={() => mulaiTulis(x)} className="accent-teal-600" />
+                                                <span className="font-bold">✏️ Tulis sendiri</span>
+                                            </label>
                                         </div>
                                     )}
+                                    {kotakTulis(x)}
                                     <div className="flex flex-wrap gap-2">
-                                        <button type="button" data-rapikan-ya onClick={() => simpan([{ v: x.v, t: x.opsi[x.pasti ? 0 : pi] }])} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white">{x.pasti ? 'Setujui' : 'Simpan pilihan'}</button>
-                                        <button type="button" data-rapikan-biarkan onClick={() => biarkan(x)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-gray-300 text-gray-700">{x.jenis === 'tanpa warna' ? 'Biarkan tanpa warna' : x.jenis === 'tanpa kode' ? 'Biarkan tanpa kode' : 'Bukan, biarkan'}</button>
+                                        <button type="button" data-rapikan-ya onClick={() => simpanSatu(x)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white">{tulis[x.v.kunci] ? 'Simpan' : x.pasti ? 'Setujui' : 'Simpan pilihan'}</button>
+                                        {x.pasti && !tulis[x.v.kunci] && <button type="button" data-rapikan-tulis-buka onClick={() => mulaiTulis(x)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-teal-300 text-teal-800">✏️ Tulis sendiri</button>}
+                                        {x.pasti && tulis[x.v.kunci] && <button type="button" data-rapikan-tulis-batal onClick={() => setTulis(p => { const n = { ...p }; delete n[x.v.kunci]; return n; })} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-gray-300 text-gray-700">Batal tulis</button>}
+                                        <button type="button" data-rapikan-biarkan onClick={() => biarkan(x)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-gray-300 text-gray-700">{x.jenis === 'tanpa warna' ? 'Biarkan tanpa warna' : x.jenis === 'tanpa kode' ? 'Biarkan tanpa kode' : x.periksa ? 'Bukan, itu memang kodenya' : 'Bukan, biarkan'}</button>
                                     </div>
                                 </div>
                             );
@@ -4753,12 +4890,12 @@
                             <div data-rapikan-konfirmasi className="bg-white rounded-xl p-5 max-w-lg w-full shadow-xl space-y-3 max-h-[90vh] flex flex-col">
                                 <h3 className="font-bold text-gray-800">Setujui {pasti.length} saran yang pasti?</h3>
                                 <div className="overflow-y-auto space-y-1.5 text-sm">
-                                    {pasti.map(x => <div key={x.v.kunci} className="flex flex-wrap items-center gap-1.5">{labelX(x.v)}<span className="font-black text-teal-700">→</span>{labelX(x.opsi[0])}</div>)}
+                                    {pasti.map(x => <div key={x.v.kunci} className="flex flex-wrap items-center gap-1.5">{labelX(x.v)}<span className="font-black text-teal-700">→</span>{labelX(tujuan(x))}</div>)}
                                 </div>
                                 <div className="text-xs text-gray-500">Data order, nota & stok asli tidak diubah. Setiap aturan bisa dibatalkan di "Samakan nama bahan".</div>
                                 <div className="flex justify-end gap-2">
                                     <button type="button" onClick={() => setKonfirmasi(false)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">Batal</button>
-                                    <button type="button" data-rapikan-konfirmasi-ya onClick={() => { simpan(pasti.map(x => ({ v: x.v, t: x.opsi[0] }))); setKonfirmasi(false); }} className="px-4 py-2 bg-teal-600 text-white rounded-lg font-bold">Setujui semua</button>
+                                    <button type="button" data-rapikan-konfirmasi-ya onClick={() => { simpan(pasti.map(x => ({ v: x.v, t: tujuan(x) })).filter(p => normBahanText(p.t.name) && kunciVarianBahan(p.t.name, p.t.code, p.t.color) !== p.v.kunci)); setTulis({}); setKonfirmasi(false); }} className="px-4 py-2 bg-teal-600 text-white rounded-lg font-bold">Setujui semua</button>
                                 </div>
                             </div>
                         </div>
@@ -5038,7 +5175,7 @@
                             </span>
                         </div>
                     </div>
-                    {isAdmin && rapikanOpen && <RapikanBahanPanel saran={saranRapikan} stokMap={stokMap} setMasterBahan={setMasterBahan} showToast={showToast} onClose={() => setRapikanOpen(false)} />}
+                    {isAdmin && rapikanOpen && <RapikanBahanPanel saran={saranRapikan} stokMap={stokMap} setMasterBahan={setMasterBahan} showToast={showToast} dataKartu={dataKartu} onClose={() => setRapikanOpen(false)} />}
                     {isAdmin && samakanOpen && <SamakanBahanPanel kelompok={kelompokMirip} stokMap={stokMap} masterBahan={masterBahan} setMasterBahan={setMasterBahan} showToast={showToast} onClose={() => setSamakanOpen(false)} />}
                     {formOpen && (
                         <div data-form-bahan className="bg-teal-50 border border-teal-200 rounded-2xl p-4 space-y-3">
@@ -6568,7 +6705,7 @@ ${totalHtml}
             const pilihBahanManual = (k) => setManualForm(x => {
                 if (!x) return x;
                 const unit = k.unit || x.unit;
-                const nx = { ...x, name: k.name, code: k.code, color: k.color, unit };
+                const nx = { ...x, name: k.name, code: k.code, color: k.color, unit, mb: undefined };
                 if (x.ubah) return nx;
                 const sar = saranHarga(k.name, k.code, unit, x.vendor);
                 const h = sar.diVendor || sar.terbaru;
@@ -6828,7 +6965,8 @@ ${totalHtml}
                     {manualForm && (() => {
                         const f = manualForm;
                         // Harga yang diisi otomatis ikut dikosongkan bila nama / kode / warna / satuan diubah (agar tidak tertinggal harga bahan lain)
-                        const ubah = (k) => (e) => { const v = e.target.value; setManualForm(x => ({ ...x, [k]: v, ...(x.hargaInfo && ['name', 'code', 'color', 'unit'].includes(k) ? { harga: '', hargaInfo: '' } : {}) })); };
+                        // Mengetik nama / kode / warna = isian manual (kolom tetap tampil walau isinya kebetulan cocok dengan database)
+                        const ubah = (k) => (e) => { const v = e.target.value; setManualForm(x => ({ ...x, [k]: v, ...(['name', 'code', 'color'].includes(k) ? { mb: 'baru' } : {}), ...(x.hargaInfo && ['name', 'code', 'color', 'unit'].includes(k) ? { harga: '', hargaInfo: '' } : {}) })); };
                         const qtyOk = !String(f.qty || '').trim() || parseBelanjaQty(f.qty) != null;
                         const inCls = 'w-full p-2 border border-gray-300 rounded-lg text-sm';
                         return (
@@ -6845,18 +6983,25 @@ ${totalHtml}
                                     <div className="p-5 space-y-3 overflow-y-auto">
                                         <datalist id="belanja-manual-nama">{saranNamaBahan.map(n => <option key={n} value={n} />)}</datalist>
                                         <datalist id="belanja-manual-satuan">{SATUAN_MANUAL.map(n => <option key={n} value={n} />)}</datalist>
-                                        <PilihBahan data={kartuManual} onPilih={pilihBahanManual} />
-                                        <label className="block text-xs font-bold text-gray-600">Nama bahan <span className="text-red-500">*</span>
-                                            <input data-bm-in="name" list="belanja-manual-nama" autoFocus value={f.name} onChange={ubah('name')} maxLength={120} placeholder="mis. American Drill, Benang Jahit" className={`mt-1 ${inCls}`} /></label>
-                                        <div className="grid grid-cols-2 gap-2">
-                                            <label className="block text-xs font-bold text-gray-600">Kode (opsional)<input data-bm-in="code" value={f.code} onChange={ubah('code')} maxLength={60} className={`mt-1 ${inCls}`} /></label>
-                                            <label className="block text-xs font-bold text-gray-600">Warna (opsional)<input data-bm-in="color" value={f.color} onChange={ubah('color')} maxLength={60} className={`mt-1 ${inCls}`} /></label>
+                                        <div>
+                                            <div className="text-xs font-bold text-gray-600 mb-1">Bahan <span className="text-red-500">*</span></div>
+                                            <KotakBahan mode={modeKotakBahan(kartuManual, f, f.mb === 'baru', f.mb === 'ganti')} data={kartuManual} x={f} bolehBatal={f.mb === 'ganti'} autoFocus
+                                                onPilih={pilihBahanManual} onBaru={() => setManualForm(x => x ? { ...x, mb: 'baru' } : x)} onGanti={() => setManualForm(x => x ? { ...x, mb: 'ganti' } : x)} onBatal={() => setManualForm(x => x ? { ...x, mb: undefined } : x)}>
+                                                <div data-bm-isi className="space-y-2">
+                                                    <label className="block text-xs font-bold text-gray-600">Nama bahan <span className="text-red-500">*</span>
+                                                        <input data-bm-in="name" list="belanja-manual-nama" autoFocus value={f.name} onChange={ubah('name')} maxLength={120} placeholder="mis. American Drill, Benang Jahit" className={`mt-1 ${inCls}`} /></label>
+                                                    <div className="grid grid-cols-2 gap-2">
+                                                        <label className="block text-xs font-bold text-gray-600">Kode (opsional)<input data-bm-in="code" value={f.code} onChange={ubah('code')} maxLength={60} className={`mt-1 ${inCls}`} /></label>
+                                                        <label className="block text-xs font-bold text-gray-600">Warna (opsional)<input data-bm-in="color" value={f.color} onChange={ubah('color')} maxLength={60} className={`mt-1 ${inCls}`} /></label>
+                                                    </div>
+                                                </div>
+                                            </KotakBahan>
                                         </div>
                                         <div className="grid grid-cols-[2fr_1fr] gap-2">
                                             <label className="block text-xs font-bold text-gray-600">Jumlah <span className="text-red-500">*</span><input data-bm-in="qty" inputMode="decimal" value={f.qty} onChange={ubah('qty')} placeholder="mis. 10 atau 2,5" className={`mt-1 ${inCls} ${qtyOk ? '' : 'border-red-400'}`} /></label>
                                             <label className="block text-xs font-bold text-gray-600">Satuan<input data-bm-in="unit" list="belanja-manual-satuan" value={f.unit} onChange={ubah('unit')} maxLength={20} className={`mt-1 ${inCls}`} /></label>
                                         </div>
-                                        <BantuBahan data={kartuManual} name={f.name} code={f.code} color={f.color} onPindah={nx => { const k = kartuUntuk(kartuManual, nx); if (k && (!Number(String(f.harga || '').replace(/[^0-9]/g, '')) || f.hargaInfo)) pilihBahanManual({ ...k, unit: f.unit || k.unit }); else setManualForm(x => x ? { ...x, name: nx.name, code: nx.code, color: nx.color, ...(x.hargaInfo ? { harga: '', hargaInfo: '' } : {}) } : x); }} />
+                                        {modeKotakBahan(kartuManual, f, f.mb === 'baru', f.mb === 'ganti') === 'isi' && <BantuBahan data={kartuManual} name={f.name} code={f.code} color={f.color} onPindah={nx => { const k = kartuUntuk(kartuManual, nx); if (k && (!Number(String(f.harga || '').replace(/[^0-9]/g, '')) || f.hargaInfo)) pilihBahanManual({ ...k, unit: f.unit || k.unit }); else setManualForm(x => x ? { ...x, name: nx.name, code: nx.code, color: nx.color, ...(x.hargaInfo ? { harga: '', hargaInfo: '' } : {}) } : x); }} />}
                                         {!qtyOk && <div className="text-xs font-bold text-red-700 -mt-1">Angka jumlah tidak dikenali.</div>}
                                         <label className="block text-xs font-bold text-gray-600">Untuk
                                             <select data-bm-in="untuk" value={f.untuk} onChange={ubah('untuk')} className={`mt-1 ${inCls} bg-white`}>
@@ -12586,8 +12731,15 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const u = NOTA_SATUAN.find(x => x.toLowerCase() === normBahanUnit(k.unit) || x.toLowerCase() === String(k.unit || '').toLowerCase()) || null;
                 setNoteForm(f => ({ ...f, items: f.items.map((x, i) => i === idx ? { ...x, name: k.name, code: k.code, color: k.color, ...(u ? { unit: u } : {}) } : x) }));
                 if (u && it && it.id && u !== it.unit) setNotaUnitOtomatis(prev => new Set(prev).add(it.id));
+                if (it && it.id) setNotaManual(prev => { if (!prev.has(it.id)) return prev; const n = new Set(prev); n.delete(it.id); return n; });
+                setNotaGanti(null);
             };
             const pindahBahanNota = (idx, nx) => setNoteForm(f => ({ ...f, items: f.items.map((x, i) => i === idx ? { ...x, name: nx.name, code: nx.code, color: nx.color } : x) }));
+            // Input sederhana di item nota: item yang diisi manual ("＋ Bahan baru") & item yang sedang "Ganti"
+            const [notaManual, setNotaManual] = useState(() => new Set());
+            const [notaGanti, setNotaGanti] = useState(null);
+            useEffect(() => { setNotaManual(new Set()); setNotaGanti(null); }, [noteFormOpen, editNoteId]);
+            const tandaiNotaManual = (id) => setNotaManual(prev => prev.has(id) ? prev : new Set(prev).add(id));
             const notaUnitManual = React.useRef(new Set());
             const [notaUnitOtomatis, setNotaUnitOtomatis] = useState(() => new Set());
             // Item yang sudah berisi nama saat form dibuka (edit nota / data lama) tidak pernah diubah satuannya secara otomatis
@@ -13376,22 +13528,26 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <button onClick={() => setNoteForm(f => ({ ...f, items: f.items.filter((_, i) => i !== idx) }))} className="w-7 h-7 bg-red-100 hover:bg-red-200 text-red-500 rounded-lg flex items-center justify-center transition-colors" disabled={noteForm.items.length <= 1}><IconTrash /></button>
                                                     </div>
                                                     <div className="p-3 space-y-2">
-                                                        {notaKartu && <PilihBahan data={notaKartu} onPilih={k => pilihBahanNota(idx, k)} />}
                                                         <div className="grid grid-cols-12 gap-2">
-                                                            <div className="col-span-12 sm:col-span-4">
+                                                            <KotakBahan mode={modeKotakBahan(notaKartu, it, notaManual.has(it.id), notaGanti === it.id)} data={notaKartu} x={it} className="col-span-12 sm:col-span-8" bolehBatal={notaGanti === it.id} autoFocus={notaGanti === it.id}
+                                                                onPilih={k => pilihBahanNota(idx, k)} onBaru={() => { tandaiNotaManual(it.id); setNotaGanti(null); }} onGanti={() => setNotaGanti(it.id)} onBatal={() => setNotaGanti(null)}>
+                                                                <div data-nota-isi className="grid grid-cols-8 gap-2">
+                                                            <div className="col-span-8 sm:col-span-4">
                                                                 <label className="block text-[10px] font-bold text-gray-400 mb-1 uppercase tracking-wide">Nama Bahan</label>
-                                                                <input type="text" className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-blue-400" placeholder="Cth: Kain Cotton 30s" list="pn-bahan-list" value={it.name} onChange={e => updateItem(idx, 'name', e.target.value)} onBlur={() => isiSatuanNota(idx)} />
+                                                                <input type="text" className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-blue-400" placeholder="Cth: Kain Cotton 30s" list="pn-bahan-list" value={it.name} onChange={e => { tandaiNotaManual(it.id); updateItem(idx, 'name', e.target.value); }} onBlur={() => isiSatuanNota(idx)} />
                                                             </div>
-                                                            <div className="col-span-6 sm:col-span-2">
+                                                            <div className="col-span-4 sm:col-span-2">
                                                                 <label className="block text-[10px] font-bold text-gray-400 mb-1 uppercase tracking-wide">Kode <span className="normal-case font-normal text-gray-300">(opsional)</span></label>
-                                                                <input type="text" className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-blue-400" placeholder="KB-001" list={`pn-kode-${idx}`} value={it.code} onChange={e => updateItem(idx, 'code', e.target.value)} onBlur={() => isiSatuanNota(idx)} />
+                                                                <input type="text" className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-blue-400" placeholder="KB-001" list={`pn-kode-${idx}`} value={it.code} onChange={e => { tandaiNotaManual(it.id); updateItem(idx, 'code', e.target.value); }} onBlur={() => isiSatuanNota(idx)} />
                                                                 <datalist id={`pn-kode-${idx}`}>{notaSaranDd ? notaSaranDd.kode(it.name).map(k => <option key={k} value={k} />) : null}</datalist>
                                                             </div>
-                                                            <div className="col-span-6 sm:col-span-2">
+                                                            <div className="col-span-4 sm:col-span-2">
                                                                 <label className="block text-[10px] font-bold text-gray-400 mb-1 uppercase tracking-wide">Warna <span className="normal-case font-normal text-gray-300">(opsional)</span></label>
-                                                                <input type="text" data-warna-nota className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-blue-400" placeholder="Navy" list={`pn-warna-${idx}`} value={it.color || ''} onChange={e => updateItem(idx, 'color', e.target.value)} />
+                                                                <input type="text" data-warna-nota className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white focus:ring-1 focus:ring-blue-400" placeholder="Navy" list={`pn-warna-${idx}`} value={it.color || ''} onChange={e => { tandaiNotaManual(it.id); updateItem(idx, 'color', e.target.value); }} />
                                                                 <datalist id={`pn-warna-${idx}`}>{notaSaranDd ? notaSaranDd.warna(it.name, it.code).map(w => <option key={w} value={w} />) : null}</datalist>
                                                             </div>
+                                                                </div>
+                                                            </KotakBahan>
                                                             <div className="col-span-6 sm:col-span-2">
                                                                 <label className="block text-[10px] font-bold text-gray-400 mb-1 uppercase tracking-wide">Qty</label>
                                                                 <input type="text" inputMode="decimal" className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white text-center focus:ring-1 focus:ring-blue-400" placeholder="0" value={tampilQty(it.qty)} onChange={e => updateItem(idx, 'qty', normQty(e.target.value))} data-nota-qty={idx} />
@@ -13403,7 +13559,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                                 </select>
                                                             </div>
                                                         </div>
-                                                        {notaKartu && <BantuBahan data={notaKartu} name={it.name} code={it.code} color={it.color} onPindah={nx => pindahBahanNota(idx, nx)} />}
+                                                        {notaKartu && modeKotakBahan(notaKartu, it, notaManual.has(it.id), notaGanti === it.id) === 'isi' && <BantuBahan data={notaKartu} name={it.name} code={it.code} color={it.color} onPindah={nx => pindahBahanNota(idx, nx)} />}
                                                         {notaSaranDd && normBahanText(it.name) && <InfoBahanTerakhir e={notaSaranDd.cari(it.name, it.code)} kode={it.code} />}
                                                         <div className="grid grid-cols-12 gap-2 items-end">
                                                             <div className="col-span-3">

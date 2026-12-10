@@ -596,6 +596,12 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - Nama + warna sama tetapi kode berbeda → catatan "Ada 2 kode … pastikan kodenya".
   - Harga: **Nota tidak diisi** (harga nota harus harga sebenarnya). **Daftar Belanja manual diisi** harga terakhir (bisa diubah / "Kosongkan").
   - Di bawah isian: tanda **✓ Bahan dari database** / **Bahan baru**.
+- **Input sederhana** (Order Bahan/Kain, item Nota Pembelian, Daftar Belanja → bahan manual): kolom Nama · Kode · Warna **disembunyikan**.
+  - Baris/item baru = kotak 🔍 Pilih bahan. Bahan dari database tampil sebagai **label + Ganti** (`data-kotak-bahan="pilih|label|isi"`).
+  - Kolom isian hanya muncul lewat **"＋ Bahan baru"** (tombol atas di Order menggantikan "+ Tambah kain"), atau bila isian lama tidak ada di database (mis. edit nota lama).
+  - Baris yang sedang diketik manual tetap berupa kolom walau isinya cocok dengan database (tidak berpindah saat mengetik). "← Pilih dari database" kembali ke kotak pilih; "Batal ganti" kembali ke keadaan semula.
+  - Isi data yang disimpan tetap sama (nama, kode, warna, satuan).
+- **Kode berisi nama warna** (mis. kode "Putih"): tidak dipakai sebagai saran kode di mana pun. Di form muncul saran "adalah nama warna, bukan kode" → Pindahkan ke Warna (warna kosong) / Kosongkan kode.
 - **Tombol "Pindahkan"**: warna di akhir nama (warna yang sudah pernah dipakai) dan/atau kode di nama (kode yang sudah dipakai bahan dengan nama itu).
   - Hanya bila sisa namanya nama bahan yang dikenal. Tidak menghalangi simpan; "Biarkan" menyembunyikan saran.
 - **Daftar Belanja:** kolom Bahan memakai label Nama | Kode | Warna (kolom Warna terpisah dihapus). Cetakan & WA tidak berubah.
@@ -604,6 +610,8 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - **Perlu dipilih** → Admin memilih kode / warna; kode dengan vendor yang sama ditandai "vendor sama".
   - Disimpan sebagai aturan "Samakan nama bahan" (`aliasNama`, `asal: 'rapikan'`) → stok ikut pindah, bisa dibatalkan di "Samakan nama bahan".
   - "Biarkan" = `aliasAbaikan` dengan kunci `rapikan:<kunci varian>`.
+  - Jenis **"warna di kolom kode"** (PERLU DIPERIKSA, tampil paling atas): kode yang isinya nama warna → kosongkan kode / pindahkan ke warna. "Bukan, itu memang kodenya" = biarkan.
+  - **✏️ Tulis sendiri** di setiap saran: nama, kode, warna bisa diketik (dropdown dari database), dengan status "sudah ada · digabung" / "kombinasi baru" dan peringatan kode berisi warna. Tulisan yang sama dengan penulisan lama ditolak.
   - Data order, nota & stok asli tidak pernah diubah.
 
 ## Daftar Belanja: harga perkiraan & estimasi biaya
@@ -764,6 +772,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Input bahan sederhana: pilih dari database (label + Ganti), kolom Nama/Kode/Warna hanya untuk ＋ Bahan baru; Rapikan data lama: ✏️ Tulis sendiri + saran "warna di kolom kode"
 - ✅ Bahan: 1 kartu = Nama · Kode · Warna di Database Bahan (+ tampilan Per jenis kain), kotak Pilih bahan di Order/Nota/Daftar Belanja/Database Bahan, tombol Pindahkan warna/kode dari nama, label satu bahan di Daftar Belanja, 🧹 Rapikan data lama (Admin)
 - ✅ Daftar Belanja: saran harga terakhir per vendor (klik Pakai), subtotal & estimasi biaya, harga di Checklist (selalu) / Surat Pesanan & WA (bila dicentang), bahan manual bisa disimpan ke Database Bahan
 - ✅ Rekap Gaji SIJEK: potong kasbon dari seluruh gaji (termasuk tip & apresiasi), mulai dari 0, tombol Semua/Separuh/Tidak dipotong, batas & sisa kasbon terlihat jelas
