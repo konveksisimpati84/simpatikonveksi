@@ -2985,6 +2985,119 @@
             if (total === 0) return { total: 0, totalTepat: 0, items: [], perInvoice: false };
             return { total, totalTepat: selisih, items: [{ invId: null, client: `${ids.length} invoice (total komisi)`, lama, baru, selisih, dihapus: false }], perInvoice: false };
         };
+        // ===== Koreksi komisi: rekap yang sudah dibuat TIDAK diubah; selisih komisi invoice dibawa ke rekap berikutnya =====
+        // (Input Kinerja: naik → Tambahan komisi, turun → Potongan komisi). Koreksi dihitung dari data (tidak disimpan) sampai direkap;
+        // setelah direkap tersimpan di rekap tujuan (komisiKoreksi). Rumus: komisi invoice sekarang − (komisi saat rekap asal
+        // + penyesuaian lama yang sudah diterapkan + koreksi yang sudah pernah direkap) → tidak pernah dobel.
+        const getRekapKoreksiKomisi = (r) => safeArray(r?.komisiKoreksi).filter(k => k && Math.abs(safeMoney(k.nilai)) >= TOL_KOMISI);
+        // Komisi bersih rekap = komisi invoice + tambahan koreksi − potongan koreksi (dipakai laporan keuangan & ringkasan)
+        const komisiBersihRekap = (r) => safeMoney(r?.marketingCommission) + safeMoney(r?.komisiTambahan) - safeMoney(r?.komisiPotongan);
+        // Rekap lain (masih aktif) yang sudah membawa koreksi dari rekap ini → rekap ini tidak boleh dibatalkan dulu (agar tidak dobel)
+        const rekapPembawaKoreksi = (rekaps, rekapId) => safeArray(rekaps).filter(r => r && isVisibleRecord(r) && String(r.id) !== String(rekapId) && getRekapKoreksiKomisi(r).some(k => String(k.rekapAsalId) === String(rekapId)));
+        const pesanPembawaKoreksi = (list) => `Rekap ini tidak bisa dibatalkan: koreksi komisinya sudah ikut rekap ${list.map(r => `${String(r.dateProcessed || '').replace(/^(\d{4})-(\d{2})-(\d{2}).*$/, '$3/$2/$1')} (${r.empName || '-'})`).join(', ')}. Batalkan rekap itu dulu.`;
+        const kunciKoreksiKomisi = (rekapAsalId, invId, empId) => `${rekapAsalId}|${invId == null || invId === '' ? '__total' : invId}|${empId}`;
+        const hitungKoreksiKomisiSemua = (rekaps, petaInv, employees) => {
+            const hasil = new Map();
+            const semua = safeArray(rekaps).filter(r => r && isVisibleRecord(r));
+            const sudah = new Map();
+            const penerimaLama = new Map();
+            semua.forEach(s => getRekapKoreksiKomisi(s).forEach(k => {
+                const key = kunciKoreksiKomisi(k.rekapAsalId, k.invId, k.empId);
+                const at = String(s.dibuatAt || s.dateProcessed || '');
+                const lama = sudah.get(key) || { nilai: 0, dasar: null, at: '' };
+                sudah.set(key, { nilai: lama.nilai + safeMoney(k.nilai), dasar: k.dasar && at >= lama.at ? k.dasar : lama.dasar, at: at > lama.at ? at : lama.at });
+                const kInv = `${k.rekapAsalId}|${k.invId == null || k.invId === '' ? '__total' : k.invId}`;
+                if (!penerimaLama.has(kInv)) penerimaLama.set(kInv, new Set());
+                penerimaLama.get(kInv).add(String(k.empId));
+            }));
+            const empById = new Map(safeArray(employees).filter(e => e && e.id != null).map(e => [String(e.id), e]));
+            const bisaKomisi = (e) => e && isVisibleRecord(e) && !getEmployeeDivisions(e).some(d => d === 'Direktur' || d === 'Komisaris');
+            const marketingSekarang = safeArray(employees).filter(bisaKomisi);
+            const tambah = (empId, item) => { const k = String(empId); if (!hasil.has(k)) hasil.set(k, []); hasil.get(k).push(item); };
+            const objAman = (o) => o && typeof o === 'object' ? o : {};
+            semua.forEach(R => {
+                const ids = safeArray(R.marketingInvoiceIds);
+                if (!ids.length) return;
+                const pemilikId = String(R.empId);
+                const empR = empById.get(pemilikId);
+                const abaikan = objAman(R.komisiDiabaikan);
+                const snap = R.marketingInvoiceAmounts;
+                const asal = { rekapAsalId: String(R.id), rekapAsalTgl: R.dateProcessed || '', rekapAsalEmpName: R.empName || (empR && empR.name) || '' };
+                if (!(snap && typeof snap === 'object' && Object.keys(snap).length > 0)) {
+                    // Rekap lama tanpa catatan komisi per invoice: dibandingkan totalnya
+                    if (ids.some(id => !petaInv.get(String(id)))) return;
+                    const target = ids.reduce((s, id) => { const inv = petaInv.get(String(id)); return s + (isVisibleRecord(inv) ? getInvoiceCommissionTotal(inv) : 0); }, 0);
+                    const key = kunciKoreksiKomisi(R.id, null, pemilikId);
+                    const base = safeMoney(R.marketingCommission) + ((sudah.get(key) || {}).nilai || 0);
+                    const tol = Math.max(TOL_KOMISI, 0.5 * ids.length + 0.001);
+                    if (Math.abs(target - base) < tol) return;
+                    if (abaikan.__total != null && Math.abs(safeMoney(abaikan.__total) - target) < tol) return;
+                    tambah(pemilikId, { ...asal, key, invId: null, invDate: R.dateProcessed || '', client: `${ids.length} invoice (total komisi)`, empId: pemilikId, lama: base, baru: target, nilai: Math.round(target - base), dihapus: false, sebab: 'rekap lama, rincian per invoice tidak tersimpan', kAbaikan: '__total', dasar: null });
+                    return;
+                }
+                const diterapkan = {};
+                let dasarPenyesuaian = {};
+                getRekapKomisiPenyesuaian(R).forEach(p => safeArray(p.items).forEach(it => {
+                    if (!it || it.invId == null) return;
+                    diterapkan[String(it.invId)] = (diterapkan[String(it.invId)] || 0) + safeMoney(it.selisih);
+                    if (it.dasar) dasarPenyesuaian[String(it.invId)] = it.dasar;
+                }));
+                ids.forEach(id => {
+                    const invId = String(id);
+                    const inv = petaInv.get(invId);
+                    if (!inv) return; // data invoice belum ada di perangkat ini → tidak dinilai
+                    const hidup = isVisibleRecord(inv);
+                    const komisiNow = hidup ? getInvoiceCommissionTotal(inv) : 0;
+                    // Dianggap pindah marketing HANYA bila jelas milik karyawan lain (ID, atau nama karyawan lain) atau nama marketing dikosongkan.
+                    // Nama yang tidak cocok dengan siapa pun (salah ketik / ganti nama) tetap dianggap milik pemilik rekap.
+                    const pemilikBaru = hidup && adaMarketingInvoice(inv) ? (inv.marketingEmpId
+                        ? (String(inv.marketingEmpId) === pemilikId ? null : marketingSekarang.find(e => String(e.id) === String(inv.marketingEmpId)) || null)
+                        : (normalizeText(inv.marketing) === normalizeText(R.empName) || (!!empR && isInvoiceOfMarketing(inv, empR)) ? null : marketingSekarang.find(e => String(e.id) !== pemilikId && isInvoiceOfMarketing(inv, e)) || null)) : null;
+                    // ID marketing lain yang dikenal (karyawan dihapus / direksi) → pindah, tapi tidak ada penerima baru
+                    const idLain = !!inv.marketingEmpId && String(inv.marketingEmpId) !== pemilikId && empById.has(String(inv.marketingEmpId));
+                    const milikPemilik = hidup && adaMarketingInvoice(inv) && !pemilikBaru && !idLain;
+                    const penerima = new Set([pemilikId]);
+                    if (pemilikBaru) penerima.add(String(pemilikBaru.id));
+                    (penerimaLama.get(`${R.id}|${invId}`) || new Set()).forEach(x => penerima.add(x));
+                    penerima.forEach(empId => {
+                        const isPemilik = empId === pemilikId;
+                        const empX = empById.get(empId);
+                        const target = !hidup ? 0 : isPemilik ? (milikPemilik ? komisiNow : 0) : (empX && isInvoiceOfMarketing(inv, empX) ? komisiNow : 0);
+                        const key = kunciKoreksiKomisi(R.id, invId, empId);
+                        const sd = sudah.get(key);
+                        const base = (isPemilik ? safeMoney(snap[invId]) + (diterapkan[invId] || 0) : 0) + (sd ? sd.nilai : 0);
+                        if (Math.abs(target - base) < TOL_KOMISI) return;
+                        const kAbaikan = isPemilik ? invId : `${invId}@${empId}`;
+                        if (abaikan[kAbaikan] != null && Math.abs(safeMoney(abaikan[kAbaikan]) - target) < TOL_KOMISI) return;
+                        const acuan = (sd && sd.dasar) || dasarPenyesuaian[invId] || (R.marketingInvoiceDasar || {})[invId] || null;
+                        let sebab = '';
+                        if (!hidup) sebab = 'invoice dihapus';
+                        else if (isPemilik && !milikPemilik) sebab = adaMarketingInvoice(inv) ? `marketing diganti ke ${inv.marketing || '-'}` : 'nama marketing dikosongkan';
+                        else if (!isPemilik && target > 0 && base === 0) sebab = `invoice dipindah dari marketing ${asal.rekapAsalEmpName || '-'}`;
+                        else if (!isPemilik && target === 0) sebab = adaMarketingInvoice(inv) ? `marketing diganti ke ${inv.marketing || '-'}` : 'nama marketing dikosongkan';
+                        else if (acuan) sebab = alasanSingkatKomisi(bandingDasarKomisi(acuan, dasarKomisiInvoice(inv)));
+                        tambah(empId, { ...asal, key, invId, invDate: inv.date || '', client: inv.customer || inv.client || inv.customerName || invId, empId, lama: base, baru: target, nilai: Math.round(target - base), dihapus: !hidup, sebab, kAbaikan, dasar: hidup ? dasarKomisiInvoice(inv) : null, sudahDibawa: !!(sd && Math.abs(sd.nilai) >= TOL_KOMISI), penerimaNama: (empX && empX.name) || '' });
+                    });
+                });
+            });
+            hasil.forEach(list => list.sort((a, b) => String(a.rekapAsalTgl).localeCompare(String(b.rekapAsalTgl)) || String(a.invId || '').localeCompare(String(b.invId || ''))));
+            return hasil;
+        };
+        // Bagi koreksi terpilih untuk satu rekap: tambahan selalu penuh; potongan dipotong paling lama dulu, maksimal "ruang" gaji.
+        // Sisa potongan yang tidak muat tetap menunggu di Input Kinerja (dihitung ulang otomatis).
+        const alokasiKoreksiKomisi = (items, ruangGaji) => {
+            const tambahan = safeArray(items).filter(k => k.nilai > 0);
+            const tambahanTotal = tambahan.reduce((s, k) => s + k.nilai, 0);
+            let ruang = Math.max(0, Math.floor(safeMoney(ruangGaji) + tambahanTotal));
+            const potongan = safeArray(items).filter(k => k.nilai < 0).map(k => {
+                const pakai = Math.min(-k.nilai, ruang);
+                ruang -= pakai;
+                return { ...k, nilai: -pakai, nilaiPenuh: k.nilai };
+            }).filter(k => k.nilai < 0);
+            const potonganTotal = potongan.reduce((s, k) => s - k.nilai, 0);
+            const sisaPotongan = safeArray(items).filter(k => k.nilai < 0).reduce((s, k) => s - k.nilai, 0) - potonganTotal;
+            return { list: [...tambahan, ...potongan], tambahan: tambahanTotal, potongan: potonganTotal, sisaPotongan };
+        };
         // ===== Penjelasan perubahan komisi: dasar komisi invoice, riwayat perubahan, kalimat sebab =====
         // Cara hitung komisi TIDAK berubah (getInvoiceCommissionTotal); bagian ini hanya mencatat & menjelaskan.
         const rpKomisi = (n) => formatRupiah(Math.round(safeMoney(n))).replace(/\s/g, '');
@@ -18249,7 +18362,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 const dK = invLama ? getInvoiceCommissionTotal(row) - getInvoiceCommissionTotal(invLama) : 0;
                 if (rkTerkait && perubahanSimpan.length) {
                     if (!canViewKomisi) setDampakKomisi({ netral: true, t: Date.now() });
-                    else if (Math.abs(dK) >= TOL_KOMISI) setDampakKomisi({ teks: kalimatSebabKomisi(perubahanSimpan, dK).replace(/^Komisi /, `Komisi ${rkTerkait.empName || row.marketing || ''} `), rekapId: rkTerkait.id, t: Date.now() });
+                    else if (Math.abs(dK) >= TOL_KOMISI) setDampakKomisi({ teks: kalimatSebabKomisi(perubahanSimpan, dK).replace(/^Komisi /, `Komisi ${rkTerkait.empName || row.marketing || ''} `), rekapId: rkTerkait.id, naik: dK > 0, t: Date.now() });
                 }
                 resetForm();
                 const _luarPeriode = !cocokPeriode(row.date, invTahun, invBulan);
@@ -18664,7 +18777,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             <div className="flex-1 min-w-0">
                                 {dampakKomisi.netral
                                     ? <>✓ Invoice diperbarui. Perubahan tercatat di riwayat invoice dan akan dilihat pengelola gaji.</>
-                                    : <><div>⚠ <b className="text-amber-200">{dampakKomisi.teks}</b></div><div className="mt-0.5 text-gray-300">Invoice ini sudah masuk rekap gaji — perlu diterapkan di Laporan Kinerja.</div>
+                                    : <><div>⚠ <b className="text-amber-200">{dampakKomisi.teks}</b></div><div className="mt-0.5 text-gray-300">Invoice ini sudah masuk rekap gaji. Rekap itu tidak diubah; selisihnya masuk <b className="text-white">Input Kinerja</b> sebagai {dampakKomisi.naik ? 'tambahan komisi' : 'potongan komisi'} untuk rekap berikutnya.</div>
                                         {bukaRekapGaji && <button type="button" data-inv-dampak-buka onClick={() => { const id = dampakKomisi.rekapId; setDampakKomisi(null); bukaRekapGaji(id); }} className="mt-2 bg-amber-200 text-amber-900 font-extrabold rounded-lg px-3 py-1 text-[12px]">Buka rekap ›</button>}</>}
                             </div>
                             <button type="button" onClick={() => setDampakKomisi(null)} className="text-white/70 hover:text-white text-lg leading-none" aria-label="Tutup">×</button>
@@ -18797,7 +18910,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 if (!rk) return null;
                                 const tgl = String(rk.dateProcessed || '').replace(/^(\d{4})-(\d{2})-(\d{2}).*$/, '$3/$2/$1');
                                 if (!canViewKomisi) return <div data-inv-edit-komisi-direkap data-netral className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">ℹ️ Invoice ini sudah masuk <b>rekap gaji</b>. Perubahan qty, harga, atau diskon akan tercatat dan dilihat pengelola gaji.</div>;
-                                return <div data-inv-edit-komisi-direkap className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">⚠ Komisi invoice ini <b>sudah direkap</b> di gaji {rk.empName || '-'} ({tgl}). Mengubah harga, qty, diskon, atau komisi akan menimbulkan <b>selisih komisi</b> yang perlu diterapkan di Laporan Kinerja.</div>;
+                                return <div data-inv-edit-komisi-direkap className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">⚠ Komisi invoice ini <b>sudah direkap</b> di gaji {rk.empName || '-'} ({tgl}). Rekap itu <b>tidak akan diubah</b>. Bila komisinya berubah, selisihnya masuk <b>Input Kinerja</b> sebagai tambahan atau potongan komisi untuk rekap berikutnya.</div>;
                             })()}
                             <form onSubmit={saveInvoice} className="space-y-5">
                                 {/* Info dasar */}
@@ -19248,7 +19361,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 <>
                                     <p className="text-sm text-gray-600 mb-3">Invoice <strong>{deleteInvConfirmId}</strong> akan disembunyikan dari daftar. Data tetap tersimpan di sistem.</p>
                                     {saldoDpH > 0 && <div data-inv-hapus-saldo-dp className="mb-3 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[12.5px] text-blue-900">ℹ Saldo DP klien {formatRupiah(saldoDpH)} yang dipakai invoice ini dikembalikan ke saldo klien.</div>}
-                                    {rkH && <div data-inv-hapus-komisi className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900">⚠ Komisinya sudah direkap{canViewKomisi ? <> di gaji <b>{rkH.empName || '-'}</b></> : ' di rekap gaji'}. Setelah dihapus, Laporan Kinerja akan menandai komisi turun untuk diterapkan.</div>}
+                                    {rkH && <div data-inv-hapus-komisi className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12.5px] text-amber-900">⚠ Komisinya sudah direkap{canViewKomisi ? <> di gaji <b>{rkH.empName || '-'}</b></> : ' di rekap gaji'}. Rekap itu tidak diubah; setelah dihapus, komisinya masuk <b>Input Kinerja</b> sebagai potongan komisi untuk rekap berikutnya.</div>}
                                 </>
                             )}
                             <div className="flex justify-end gap-2">
@@ -20212,7 +20325,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 if (rows.length > 0) {
                     acc.count += 1; rows.forEach(row => { acc.employees.add(row.empId || row.name); acc.net += safeNumber(row.net); acc.kasbon += safeNumber(row.deduction); acc.commission += safeNumber(row.commission); });
                 } else {
-                    acc.count += 1; acc.employees.add(rekap.empId || rekap.empName); acc.net += safeNumber(rekap.netSalary ?? rekap.totalWage); acc.kasbon += safeNumber(rekap.cashAdvanceDeduction); acc.commission += safeNumber(rekap.marketingCommission);
+                    acc.count += 1; acc.employees.add(rekap.empId || rekap.empName); acc.net += safeNumber(rekap.netSalary ?? rekap.totalWage); acc.kasbon += safeNumber(rekap.cashAdvanceDeduction); acc.commission += safeNumber(komisiBersihRekap(rekap));
                 }
                 return acc;
             }, { count: 0, employees: new Set(), net: 0, kasbon: 0, commission: 0 });
@@ -20254,10 +20367,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const printRekap = (rekap) => {
                 if (safeArray(rekap.employees).length > 0) {
                     const rows = safeArray(rekap.employees).map(emp => ({ emp: { name: emp.name, division: emp.division }, summary: { production: emp.production, commission: emp.commission, daily: emp.daily, overtime: emp.overtime, deduction: emp.deduction, net: emp.net } }));
-                    printBulkRekap(rows, { production: rekap.productionSalary || 0, commission: rekap.marketingCommission || 0, daily: rekap.dailySalary || 0, overtime: rekap.overtimeSalary || 0, kasbon: rekap.cashAdvanceDeduction || 0, net: rekap.netSalary || 0 });
+                    printBulkRekap(rows, { production: rekap.productionSalary || 0, commission: komisiBersihRekap(rekap), daily: rekap.dailySalary || 0, overtime: rekap.overtimeSalary || 0, kasbon: rekap.cashAdvanceDeduction || 0, net: rekap.netSalary || 0 });
                     return;
                 }
-                printBulkRekap([{ emp: { name: rekap.empName || '-', division: rekap.division || '-' }, summary: { production: rekap.productionSalary || rekap.totalWage || 0, commission: rekap.marketingCommission || 0, daily: rekap.dailySalary || 0, overtime: rekap.overtimeSalary || 0, bonus: rekap.bonusSalary || 0, deduction: rekap.cashAdvanceDeduction || 0, net: rekap.netSalary ?? rekap.totalWage ?? 0 } }], { production: rekap.productionSalary || rekap.totalWage || 0, commission: rekap.marketingCommission || 0, daily: rekap.dailySalary || 0, overtime: rekap.overtimeSalary || 0, bonus: rekap.bonusSalary || 0, kasbon: rekap.cashAdvanceDeduction || 0, net: rekap.netSalary ?? rekap.totalWage ?? 0 });
+                printBulkRekap([{ emp: { name: rekap.empName || '-', division: rekap.division || '-' }, summary: { production: rekap.productionSalary || rekap.totalWage || 0, commission: komisiBersihRekap(rekap), daily: rekap.dailySalary || 0, overtime: rekap.overtimeSalary || 0, bonus: rekap.bonusSalary || 0, deduction: rekap.cashAdvanceDeduction || 0, net: rekap.netSalary ?? rekap.totalWage ?? 0 } }], { production: rekap.productionSalary || rekap.totalWage || 0, commission: komisiBersihRekap(rekap), daily: rekap.dailySalary || 0, overtime: rekap.overtimeSalary || 0, bonus: rekap.bonusSalary || 0, kasbon: rekap.cashAdvanceDeduction || 0, net: rekap.netSalary ?? rekap.totalWage ?? 0 });
             };
             return (
                 <div className="space-y-6">
@@ -22391,7 +22504,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         grossSalary: safeMoney(rekap.grossSalary ?? rekap.totalWage),
                         cashAdvanceDeduction: safeMoney(rekap.cashAdvanceDeduction),
                         netSalary: safeMoney(rekap.netSalary ?? rekap.grossSalary ?? rekap.totalWage),
-                        commissionSalary: safeMoney(rekap.marketingCommission || 0),
+                        // Komisi bersih = komisi invoice rekap ini + tambahan koreksi − potongan koreksi (koreksi dari rekap sebelumnya)
+                        commissionSalary: komisiBersihRekap(rekap),
+                        komisiInvoice: safeMoney(rekap.marketingCommission || 0),
+                        komisiKoreksiNet: safeMoney(rekap.komisiTambahan) - safeMoney(rekap.komisiPotongan),
                         bagiHasilDireksiSalary: safeMoney(rekap.bagiHasilDireksiAmount || 0),
                         items: rekap.items || [],
                         payments: rekap.payments,
@@ -22399,7 +22515,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         // Pembagian untuk Laba Rugi: upah borongan (setoran) selalu produksi; gaji harian/lembur/bonus divisi Kantor → Gaji Kantor
                         ...(() => {
                             const gross = safeMoney(rekap.grossSalary ?? rekap.totalWage);
-                            const sisa = Math.max(0, gross - safeMoney(rekap.marketingCommission || 0) - safeMoney(rekap.bagiHasilDireksiAmount || 0));
+                            const sisa = Math.max(0, gross - komisiBersihRekap(rekap) - safeMoney(rekap.bagiHasilDireksiAmount || 0));
                             const prodSal = rekap.productionSalary != null ? safeMoney(rekap.productionSalary) : null;
                             const divUtama = String((emp && (emp.division || getEmployeeDivisions(emp)[0])) || String(rekap.division || '').split(',')[0] || '').trim();
                             const kantor = getDivisiKantor(templates).includes(divUtama);
@@ -22720,12 +22836,15 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 if (!kas) {
                     const invPeta = new Map(safeFinanceInvoices.filter(isVisibleRecord).map(i => [String(i.id), i]));
                     allWageRows.forEach(r => {
-                        if (!(r.commissionSalary > 0) || !cocokUpah(r)) return;
+                        if (!cocokUpah(r)) return;
+                        // Koreksi komisi (invoice berubah sesudah rekap sebelumnya) diakui di tanggal rekap yang membawanya
+                        if (Math.abs(r.komisiKoreksiNet) >= 0.5) { sumber(r.id, `Koreksi komisi · ${r.empName || '-'}`); if (inP(r.date)) tambah('beban', 'komisi', 'Komisi marketing', r.komisiKoreksiNet); }
+                        if (!(r.komisiInvoice > 0)) return;
                         sumber(r.id, `Komisi · ${r.empName || '-'}`);
                         const invs = r.mktInvoiceIds.map(id => invPeta.get(id)).filter(Boolean);
                         const dasar = invs.reduce((t, i) => t + getInvoiceCommission(i), 0);
-                        if (!invs.length || dasar <= 0) { if (inP(r.date)) tambah('beban', 'komisi', 'Komisi marketing', r.commissionSalary); return; }
-                        invs.forEach(i => { if (inP(i.date)) tambah('beban', 'komisi', 'Komisi marketing', r.commissionSalary * getInvoiceCommission(i) / dasar); });
+                        if (!invs.length || dasar <= 0) { if (inP(r.date)) tambah('beban', 'komisi', 'Komisi marketing', r.komisiInvoice); return; }
+                        invs.forEach(i => { if (inP(i.date)) tambah('beban', 'komisi', 'Komisi marketing', r.komisiInvoice * getInvoiceCommission(i) / dasar); });
                     });
                     safeFinanceInvoices.filter(isVisibleRecord).forEach(inv => {
                         if (inv.commissionRekapId && !deletedRekapIds.has(String(inv.commissionRekapId))) return;
@@ -22951,12 +23070,14 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     je(r.date, r.id, 'Rekap gaji', r.empName, [['5-2000', r.prodPart], ['6-1000', r.kantorPart], ['6-1110', r.bagiHasilDireksiSalary], ['2-1400', r.commissionSalary], ['1-1500', -r.cashAdvanceDeduction], ['2-1300', -(debit - r.cashAdvanceDeduction)]]);
                     getWagePaidEvents(r).forEach(ev => je(ev.date, r.id, 'Bayar gaji', r.empName, [['2-1300', ev.amount], [KAS(ev.akun), -ev.amount]], [['operasi', 'Pembayaran gaji karyawan', 1]]));
                     // Komisi yang direkap diakui di tanggal invoice-invoicenya (sama dengan Laba Rugi akrual)
-                    if (r.commissionSalary > 0) {
+                    if (r.komisiInvoice > 0) {
                         const invs = r.mktInvoiceIds.map(id => invPeta.get(id)).filter(Boolean);
                         const dasar = invs.reduce((t, i) => t + getInvoiceCommission(i), 0);
-                        if (!invs.length || dasar <= 0) je(r.date, r.id, 'Komisi marketing', r.empName, [['6-1100', r.commissionSalary], ['2-1400', -r.commissionSalary]]);
-                        else invs.forEach(i => { const v = r.commissionSalary * getInvoiceCommission(i) / dasar; je(i.date, i.id, 'Komisi marketing', r.empName, [['6-1100', v], ['2-1400', -v]]); });
+                        if (!invs.length || dasar <= 0) je(r.date, r.id, 'Komisi marketing', r.empName, [['6-1100', r.komisiInvoice], ['2-1400', -r.komisiInvoice]]);
+                        else invs.forEach(i => { const v = r.komisiInvoice * getInvoiceCommission(i) / dasar; je(i.date, i.id, 'Komisi marketing', r.empName, [['6-1100', v], ['2-1400', -v]]); });
                     }
+                    // Koreksi komisi dari rekap sebelumnya (tambahan − potongan) diakui di tanggal rekap ini
+                    if (Math.abs(r.komisiKoreksiNet) >= 0.5) je(r.date, r.id, 'Koreksi komisi marketing', r.empName, [['6-1100', r.komisiKoreksiNet], ['2-1400', -r.komisiKoreksiNet]]);
                 });
                 safeFinanceInvoices.filter(isVisibleRecord).forEach(inv => {
                     if (inv.commissionRekapId && !deletedRekapIds.has(String(inv.commissionRekapId))) return;
@@ -25293,11 +25414,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         };
 
                         const petaInvKomisi = new Map(safeArray(invoices).filter(i => i && i.id != null).map(i => [String(i.id), i]));
-                        const rekapKomisiBerubah = safeFinanceRekaps.filter(r => r && isVisibleRecord(r) && safeArray(r.marketingInvoiceIds).length > 0).filter(r => { try { return hitungSelisihKomisiRekap(r, petaInvKomisi).total !== 0; } catch (e) { return false; } }).length;
+                        const rekapKomisiBerubah = (() => { try { const ids = new Set(); hitungKoreksiKomisiSemua(safeFinanceRekaps, petaInvKomisi, safeFinanceEmployees).forEach(list => list.forEach(k => ids.add(String(k.rekapAsalId)))); return ids.size; } catch (e) { return 0; } })();
                         return (
                             <div className="space-y-4">
                                 <div data-lk-komisi-catatan className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">ℹ️ Komisi = persen × nilai barang (setelah diskon, tanpa ongkir), atau tarif per pcs × jumlah pcs. Persen/tarif diambil dari Data Karyawan saat invoice dibuat. Komisi dibayar lewat rekap gaji di Laporan Kinerja.</div>
-                                {rekapKomisiBerubah > 0 && <div data-lk-komisi-berubah={rekapKomisiBerubah} className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded-xl px-3 py-2">⚠ {rekapKomisiBerubah} rekap punya perubahan komisi yang belum diterapkan. Periksa di Laporan Kinerja → Rekap Kinerja, saringan "⚠ Selisih".</div>}
+                                {rekapKomisiBerubah > 0 && <div data-lk-komisi-berubah={rekapKomisiBerubah} className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-300 rounded-xl px-3 py-2">⚠ {rekapKomisiBerubah} rekap punya invoice yang komisinya berubah sesudah direkap. Koreksinya (tambahan/potongan komisi) menunggu di Laporan Kinerja → Input Kinerja dan ikut rekap berikutnya.</div>}
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                     <Card><h3 className="text-xs font-bold text-gray-500">Total Marketing</h3><p className="text-xl font-black">{allRows.length}</p></Card>
                                     <Card><h3 className="text-xs font-bold text-gray-500">Total Invoice Berkomisi</h3><p className="text-xl font-black">{totalInvoiceCount}</p></Card>
@@ -25834,6 +25955,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const bulanLama = Object.keys(perBulan).filter(m => m < bulanIni).sort();
                 return { amount, perBulan, invBulanIni, bulanLama };
             };
+            // Koreksi komisi yang menunggu direkap (per karyawan penerima)
+            const petaInvKoreksi = React.useMemo(() => new Map(safeInvoicesForReport.filter(Boolean).map(inv => [String(inv.id), inv])), [invoices]);
+            const koreksiKomisiPerEmp = React.useMemo(() => hitungKoreksiKomisiSemua(safeRekapForReport, petaInvKoreksi, employees), [rekapKinerja, petaInvKoreksi, employees]);
+            const getKoreksiKomisiOf = (empId) => koreksiKomisiPerEmp.get(String(empId)) || [];
             const pendingPerEmp = React.useMemo(() => {
                 const visibleRekapIdSet = new Set(visibleRekapsBase.map(rk => String(rk.id)));
                 const belumDirekap = (log) => !log.rekapId || !visibleRekapIdSet.has(String(log.rekapId));
@@ -25927,18 +26052,23 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     const bagiHasil = bhInfo.amount;
                     const bhBulanLama = bhInfo.bulanLama;
                     const totalProdWage = prodWage + manualProdWage;
-                    const total = totalProdWage + harian + lembur + komisi + previewHarian + previewLembur + bagiHasil;
+                    const koreksiRows = koreksiKomisiPerEmp.get(empKey) || [];
+                    const koreksiTambah = koreksiRows.filter(k => k.nilai > 0).reduce((t, k) => t + k.nilai, 0);
+                    const koreksiPotong = koreksiRows.filter(k => k.nilai < 0).reduce((t, k) => t - k.nilai, 0);
+                    const totalSebelumPotong = totalProdWage + harian + lembur + komisi + previewHarian + previewLembur + bagiHasil + koreksiTambah;
+                    const total = Math.max(0, totalSebelumPotong - koreksiPotong);
                     // Siap direkap hanya bila memang ada gaji yang bisa direkap (scan absensi saja tanpa gaji tidak dihitung)
-                    const isPending = unsettledItems.length > 0 || dailyRows.length > 0 || overtimeRows.length > 0 || mktRows.length > 0 || (previewHarian + previewLembur) > 0 || bagiHasil > 0;
+                    const isPending = unsettledItems.length > 0 || dailyRows.length > 0 || overtimeRows.length > 0 || mktRows.length > 0 || (previewHarian + previewLembur) > 0 || bagiHasil > 0 || koreksiRows.length > 0;
                     result.set(empKey, {
                         unsettledItems, totalUnsettled, totalUnsettledWage, prodWage, manualProdWage, totalProdWage,
                         dailyRows, overtimeRows, harian, lembur, isDireksi, mktRows, komisi,
-                        hasAbsensiPending, previewHarian, previewLembur, bagiHasil, bhBulanLama, total, isPending
+                        hasAbsensiPending, previewHarian, previewLembur, bagiHasil, bhBulanLama, total, isPending,
+                        koreksiRows, koreksiTambah, koreksiPotong
                     });
                 });
                 return result;
-            }, [visibleEmployees, visibleOrdersForPending, visibleInvoicesForPending, visibleRekapsBase, absensiRawLogs, absensiEdits, templates, invoices, lkTodayStr, lkMonthStr]);
-            const EMPTY_PENDING = { unsettledItems: [], totalUnsettled: 0, totalUnsettledWage: 0, prodWage: 0, manualProdWage: 0, totalProdWage: 0, dailyRows: [], overtimeRows: [], harian: 0, lembur: 0, isDireksi: false, mktRows: [], komisi: 0, hasAbsensiPending: false, previewHarian: 0, previewLembur: 0, bagiHasil: 0, bhBulanLama: [], total: 0, isPending: false };
+            }, [visibleEmployees, visibleOrdersForPending, visibleInvoicesForPending, visibleRekapsBase, absensiRawLogs, absensiEdits, templates, invoices, lkTodayStr, lkMonthStr, koreksiKomisiPerEmp]);
+            const EMPTY_PENDING = { unsettledItems: [], totalUnsettled: 0, totalUnsettledWage: 0, prodWage: 0, manualProdWage: 0, totalProdWage: 0, dailyRows: [], overtimeRows: [], harian: 0, lembur: 0, isDireksi: false, mktRows: [], komisi: 0, hasAbsensiPending: false, previewHarian: 0, previewLembur: 0, bagiHasil: 0, bhBulanLama: [], total: 0, isPending: false, koreksiRows: [], koreksiTambah: 0, koreksiPotong: 0 };
             const getPendingOf = (emp) => pendingPerEmp.get(String(emp?.id)) || EMPTY_PENDING;
             const empIdsWithPendingSalary = React.useMemo(() => {
                 const ids = new Set();
@@ -26070,6 +26200,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     showToast(sudahBayarHapus === null ? "Rekap lama ini tercatat sudah dibayar, tidak bisa dibatalkan." : `Rekap ini sudah dibayar ${formatRupiah(sudahBayarHapus)}. Hapus dulu pembayarannya di tab Pembayaran.`, "error");
                     return;
                 }
+                const pembawaHapus = rekapPembawaKoreksi(rekapKinerja, rekapToDelete.id);
+                if (pembawaHapus.length > 0) { setDeleteRekapConfirmId(null); showToast(pesanPembawaKoreksi(pembawaHapus), "error"); return; }
                 // Kelebihan bayar rekap ini sudah dijadikan kasbon → kasbonnya harus dihapus dulu agar tidak menggantung
                 const kasbonAsal = getRekapKasbonLebihBayar(rekapToDelete, employees);
                 if (kasbonAsal.length > 0) {
@@ -26337,7 +26469,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     const sudahDiganti = milikEmp.some(r => isVisibleRecord(r) && String(waktuRekapDibuat(r)) > String(dikembalikan.deletedAt || ''));
                     return sudahDiganti || dikembalikan.dateProcessed > toLocalDateStr() ? '' : dikembalikan.dateProcessed;
                 })();
-                setModalData({ empId, tglDariEdit, allItems: items || [], selectedKeys, selectedDailyKeys, selectedOvertimeKeys, selectedMarketingKeys, autoPreviewLogs: previewLogs, absensiWarnings: warnings, bagiHasilDireksiAmount: 0, bagiHasilDireksiSelected: hasBHData && bagiHasilDireksiSelectedKeys.size > 0, bagiHasilDireksiSelectedKeys, bagiHasilDireksiMonth: '', bagiHasilDireksiMonths: [], bagiHasilDireksiInvoicesByMonth: bhInvoicesByMonth, bagiHasilDireksiInvoices: flatBHInvoices, totalInvoiceBulan: flatBHInvoices.reduce((s, inv) => s + getInvoiceTotals(inv).total, 0) });
+                setModalData({ empId, tglDariEdit, allItems: items || [], selectedKeys, selectedDailyKeys, selectedOvertimeKeys, selectedMarketingKeys, selectedKoreksiKeys: new Set(getKoreksiKomisiOf(empId).map(k => k.key)), autoPreviewLogs: previewLogs, absensiWarnings: warnings, bagiHasilDireksiAmount: 0, bagiHasilDireksiSelected: hasBHData && bagiHasilDireksiSelectedKeys.size > 0, bagiHasilDireksiSelectedKeys, bagiHasilDireksiMonth: '', bagiHasilDireksiMonths: [], bagiHasilDireksiInvoicesByMonth: bhInvoicesByMonth, bagiHasilDireksiInvoices: flatBHInvoices, totalInvoiceBulan: flatBHInvoices.reduce((s, inv) => s + getInvoiceTotals(inv).total, 0) });
                 setSelectedItemKeys(new Set());
                 // Kasbon dari lebih bayar komisi otomatis diisikan sebagai potongan (masih bisa diubah)
                 const kasbonLebih = getEmployeeCashAdvances(emp).filter(isKasbonLebihBayar).filter(k => getCashAdvanceRemaining(k) > 0);
@@ -26391,6 +26523,9 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             };
             const toggleAllModalMarketingItems = (invs) => {
                 setModalData(prev => { if (!prev) return prev; const keys = invs.map(i => String(i.id)); const allSel = keys.every(k => prev.selectedMarketingKeys?.has(k)); return { ...prev, selectedMarketingKeys: allSel ? new Set([...prev.selectedMarketingKeys].filter(k => !keys.includes(k))) : new Set([...(prev.selectedMarketingKeys || []), ...keys]) }; });
+            };
+            const toggleModalKoreksi = (key) => {
+                setModalData(prev => { if (!prev) return prev; const next = new Set(prev.selectedKoreksiKeys || []); next.has(key) ? next.delete(key) : next.add(key); return { ...prev, selectedKoreksiKeys: next }; });
             };
             const toggleBagiHasilDireksi = () => {
                 setModalData(prev => {
@@ -26449,7 +26584,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const hasAnyOvertimeSelected = (modalData?.selectedOvertimeKeys?.size || 0) > 0;
                 const hasAnyMarketingSelected = (modalData?.selectedMarketingKeys?.size || 0) > 0;
                 const hasAnyBagiHasilDireksi = modalBagiHasilDireksiAmount > 0;
-                if (selectedItems.length === 0 && !hasAnyDailySelected && !hasAnyOvertimeSelected && !hasAnyMarketingSelected && !hasAnyBagiHasilDireksi) {
+                const hasAnyKoreksi = getKoreksiKomisiOf(modalData.empId).some(k => modalData?.selectedKoreksiKeys?.has(k.key));
+                if (selectedItems.length === 0 && !hasAnyDailySelected && !hasAnyOvertimeSelected && !hasAnyMarketingSelected && !hasAnyBagiHasilDireksi && !hasAnyKoreksi) {
                     showToast("Pilih minimal 1 item untuk direkap.", "error");
                     setIsRekapProcessing(false);
                     return;
@@ -26549,7 +26685,15 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 const selectedBHMonths = Object.entries(modalData?.bagiHasilDireksiInvoicesByMonth || {})
                     .filter(([, invs]) => invs.some(inv => (modalData?.bagiHasilDireksiSelectedKeys || new Set()).has(String(inv.id))))
                     .map(([m]) => m).sort();
-                const grossSalary = selectedWage + dailySalary + overtimeSalary + marketingCommission + bonusSal + bagiHasilDireksiAmt;
+                const grossSebelumKoreksi = selectedWage + dailySalary + overtimeSalary + marketingCommission + bonusSal + bagiHasilDireksiAmt;
+                // Koreksi komisi dari rekap sebelumnya (dihitung ulang dari data terbaru saat simpan)
+                const koreksiAlok = alokasiKoreksiKomisi(getKoreksiKomisiOf(empForRekap.id).filter(k => modalData?.selectedKoreksiKeys?.has(k.key)), grossSebelumKoreksi);
+                const koreksiSimpan = koreksiAlok.list.map(k => ({
+                    rekapAsalId: k.rekapAsalId, rekapAsalTgl: k.rekapAsalTgl, invId: k.invId, invDate: k.invDate, client: k.client, empId: String(empForRekap.id),
+                    lama: k.lama, baru: k.baru, nilai: k.nilai, ...(k.nilaiPenuh != null && k.nilaiPenuh !== k.nilai ? { nilaiPenuh: k.nilaiPenuh } : {}),
+                    sebab: k.sebab || '', dihapus: !!k.dihapus, ...(k.dasar ? { dasar: k.dasar } : {}),
+                }));
+                const grossSalary = Math.max(0, grossSebelumKoreksi + koreksiAlok.tambahan - koreksiAlok.potongan);
                 if (grossSalary === 0 && !window.confirm(`Rekap ini bernilai Rp 0 untuk ${empForRekap.name}. Tetap simpan?`)) {
                     setIsRekapProcessing(false);
                     return;
@@ -26586,6 +26730,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     marketingInvoiceAmounts: marketingInvoicesForRekap.reduce((acc, inv) => { acc[String(inv.id)] = getInvoiceCommissionTotal(inv); return acc; }, {}),
                     // Dasar komisi per invoice saat rekap dibuat (nilai barang, pcs, persen/tarif, barang): untuk menjelaskan perubahan sesudahnya
                     marketingInvoiceDasar: marketingInvoicesForRekap.reduce((acc, inv) => { acc[String(inv.id)] = dasarKomisiInvoice(inv); return acc; }, {}),
+                    // Koreksi komisi dari rekap sebelumnya: tambahan masuk bruto, potongan mengurangi bruto (kolom sendiri, bukan kasbon)
+                    ...(koreksiSimpan.length ? { komisiKoreksi: koreksiSimpan, komisiTambahan: koreksiAlok.tambahan, komisiPotongan: koreksiAlok.potongan } : {}),
                     dibuatAt: new Date().toISOString(),
                     bagiHasilDireksiAmount: bagiHasilDireksiAmt,
                     bagiHasilDireksiMonths: selectedBHMonths,
@@ -26718,6 +26864,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 if (overtimeSal > 0) incomeLines.push(`• Lembur: *${rpWa(overtimeSal)}*`);
                 if (commission  > 0) incomeLines.push(`• Komisi marketing: *${rpWa(commission)}*`);
                 { const adjWa = getRekapKomisiPenyesuaian(rekap).reduce((t, p) => t + safeMoney(p.total), 0); if (Math.round(adjWa) !== 0) incomeLines.push(`   (termasuk penyesuaian komisi ${adjWa > 0 ? '+' : '−'}${rpWa(Math.abs(Math.round(adjWa)))})`); }
+                if (safeMoney(rekap.komisiTambahan) > 0) incomeLines.push(`• Tambahan komisi (koreksi rekap sebelumnya): *+${rpWa(rekap.komisiTambahan)}*`);
+                if (safeMoney(rekap.komisiPotongan) > 0) incomeLines.push(`• Potongan komisi (koreksi rekap sebelumnya): *−${rpWa(rekap.komisiPotongan)}*`);
                 if (bonusSal    > 0) incomeLines.push(`• Apresiasi kinerja${rekap.bonusNote ? ` (${rekap.bonusNote})` : ''}: *${rpWa(bonusSal)}*`);
                 const jmlKomponen = incomeLines.filter(l => l.startsWith('•')).length;
 
@@ -27072,6 +27220,150 @@ ${getRekapShareLink(rekap)}
                 setKomisiKonfirm(null);
                 showToast("Selisih komisi diabaikan. Akan muncul lagi bila invoice berubah lagi.", "success");
             };
+            // ===== Pindahkan penyesuaian komisi lama (yang sudah "diterapkan" ke rekap lama) ke Input Kinerja =====
+            // Hanya yang BELUM tuntas: tidak ada pembayaran sesudah penyesuaian & kasbon lebih bayarnya belum dipotong.
+            // Rekap dikembalikan ke angka saat dibayar; selisihnya otomatis muncul sebagai koreksi di Input Kinerja.
+            const waktuBayarRekap = (p) => String((p && (p.createdAt || p.at)) || waktuDariIdGen(p && p.id) || '');
+            const nilaiPindahLama = (r) => {
+                const entri = [...getRekapKomisiPenyesuaian(r)].sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+                if (!entri.length) return null;
+                const pertama = entri[0];
+                const batas = String(pertama.at || '');
+                const totalAdj = entri.reduce((t, p) => t + safeMoney(p.total), 0);
+                const pays = safeArray(r.payments).filter(p => safeMoney(p && p.amount) > 0);
+                const bayarSesudah = pays.filter(p => { const t = waktuBayarRekap(p); return t && batas ? t > batas : String(p.date || '') > String(pertama.date || ''); });
+                const kasbon = getRekapKasbonLebihBayar(r, employees);
+                const kasbonTerpotong = kasbon.some(k => getCashAdvanceDeducted(k) > 0);
+                const deduction = safeMoney(r.cashAdvanceDeduction);
+                const netAwal = pertama.netSebelum != null ? safeMoney(pertama.netSebelum) : Math.max(0, getRekapNet(r) - totalAdj);
+                const grossAwal = pertama.netSebelum != null ? netAwal + deduction : Math.max(0, safeMoney(r.grossSalary ?? r.totalWage) - totalAdj);
+                const komisiAwal = r.marketingCommissionAwal != null ? safeMoney(r.marketingCommissionAwal) : Math.max(0, safeMoney(r.marketingCommission) - totalAdj);
+                const paid = pays.reduce((t, p) => t + safeMoney(p.amount), 0);
+                const statusAwal = paid <= 0 ? 'belum' : paid >= netAwal - 1 ? 'lunas' : 'sebagian';
+                const tuntas = bayarSesudah.length > 0 || kasbonTerpotong;
+                const jenis = tuntas ? 'B' : kasbon.length > 0 ? 'D' : 'C';
+                const alasanTuntas = bayarSesudah.length > 0 ? `sudah ada pembayaran ${formatRupiah(bayarSesudah.reduce((t, p) => t + safeMoney(p.amount), 0))} sesudah penyesuaian` : kasbonTerpotong ? 'kasbon lebih bayarnya sudah dipotong' : '';
+                return { rekap: r, entri, totalAdj, kasbon, jenis, tuntas, alasanTuntas, netAwal, grossAwal, komisiAwal, statusAwal, paid };
+            };
+            const kandidatPindahLama = React.useMemo(() => safeRekapForReport.filter(r => r && isVisibleRecord(r) && getRekapKomisiPenyesuaian(r).length > 0)
+                .filter(r => { const e = visibleEmployees.find(x => String(x.id) === String(r.empId)); return canViewSens || !(e && isSensitiveEmp(e)); })
+                .map(nilaiPindahLama).filter(Boolean)
+                .sort((a, b) => String(a.rekap.dateProcessed || '').localeCompare(String(b.rekap.dateProcessed || ''))), [rekapKinerja, employees, canViewSens]);
+            const sudahDipindahLama = safeRekapForReport.filter(r => r && isVisibleRecord(r) && r.komisiPindahLama && !r.komisiPindahLama.dibatalkan);
+            const [showPindahLama, setShowPindahLama] = useState(false);
+            const [pindahLamaPilih, setPindahLamaPilih] = useState(null); // Set id rekap; null = semua yang bisa
+            const pindahkanKomisiLama = (ids) => {
+                if (!canEditRekapBonus) return;
+                const now = new Date().toISOString();
+                const by = authUser?.name || authUser?.username || '-';
+                const target = kandidatPindahLama.filter(x => !x.tuntas && ids.has(String(x.rekap.id)) && !(isSensitiveEmp(visibleEmployees.find(e => String(e.id) === String(x.rekap.empId))) && !canEditSens));
+                if (!target.length) { showToast("Tidak ada yang dipindahkan.", "error"); return; }
+                const kasbonPerEmp = new Map();
+                target.forEach(x => x.kasbon.forEach(k => { const e = String(x.rekap.empId); if (!kasbonPerEmp.has(e)) kasbonPerEmp.set(e, new Set()); kasbonPerEmp.get(e).add(String(k.id)); }));
+                const peta = new Map(target.map(x => [String(x.rekap.id), x]));
+                setRekapKinerja(prev => (prev || []).map(r => {
+                    const x = peta.get(String(r.id));
+                    if (!x || r.isDeleted) return r;
+                    return {
+                        ...r,
+                        marketingCommission: x.komisiAwal,
+                        grossSalary: x.grossAwal,
+                        netSalary: x.netAwal,
+                        paymentStatus: x.statusAwal,
+                        komisiPenyesuaian: safeArray(r.komisiPenyesuaian).map(p => p && !p.isDeleted ? { ...p, isDeleted: true, dipindahAt: now } : p),
+                        kasbonLebihBayar: [],
+                        komisiPindahLama: { at: now, by, jenis: x.jenis, sebelum: { marketingCommission: r.marketingCommission, grossSalary: r.grossSalary, netSalary: r.netSalary, paymentStatus: r.paymentStatus, kasbonLebihBayar: safeArray(r.kasbonLebihBayar) }, kasbonIds: x.kasbon.map(k => String(k.id)) },
+                        _syncUpdatedAt: now,
+                    };
+                }));
+                if (kasbonPerEmp.size > 0) setEmployees(prev => (prev || []).map(e => {
+                    const ids2 = kasbonPerEmp.get(String(e.id));
+                    if (!ids2) return e;
+                    return { ...e, cashAdvances: safeArray(e.cashAdvances).map(k => ids2.has(String(k.id)) && getCashAdvanceDeducted(k) <= 0 ? { ...k, isDeleted: true, deletedAt: now, dipindahKeKoreksi: true, _syncUpdatedAt: now } : k), _syncUpdatedAt: now };
+                }));
+                setPindahLamaPilih(null);
+                showToast(`${target.length} rekap dikembalikan ke angka saat dibayar. Selisih komisinya sekarang ada di Input Kinerja.`, "success");
+            };
+            const batalkanPindahLama = (rekapId) => {
+                const r = safeRekapForReport.find(x => String(x.id) === String(rekapId));
+                if (!r || !r.komisiPindahLama || r.komisiPindahLama.dibatalkan || !canEditRekapBonus || tolakEditSensitif(r.empId)) return;
+                const pembawa = rekapPembawaKoreksi(rekapKinerja, r.id);
+                if (pembawa.length > 0) { showToast(pesanPembawaKoreksi(pembawa).replace('Rekap ini tidak bisa dibatalkan', 'Pemindahan tidak bisa dibatalkan'), "error"); return; }
+                const now = new Date().toISOString();
+                const info = r.komisiPindahLama;
+                const sb = info.sebelum || {};
+                setRekapKinerja(prev => (prev || []).map(x => String(x.id) !== String(r.id) ? x : {
+                    ...x,
+                    marketingCommission: sb.marketingCommission, grossSalary: sb.grossSalary, netSalary: sb.netSalary, paymentStatus: sb.paymentStatus,
+                    kasbonLebihBayar: safeArray(sb.kasbonLebihBayar),
+                    komisiPenyesuaian: safeArray(x.komisiPenyesuaian).map(p => p && p.dipindahAt === info.at ? (({ isDeleted, dipindahAt, ...rest }) => rest)(p) : p),
+                    komisiPindahLama: { ...info, dibatalkan: true, dibatalkanAt: now },
+                    _syncUpdatedAt: now,
+                }));
+                const ids2 = new Set(safeArray(info.kasbonIds).map(String));
+                if (ids2.size > 0) setEmployees(prev => (prev || []).map(e => String(e.id) !== String(r.empId) ? e : {
+                    ...e, cashAdvances: safeArray(e.cashAdvances).map(k => ids2.has(String(k.id)) && k.dipindahKeKoreksi ? (({ isDeleted, deletedAt, dipindahKeKoreksi, ...rest }) => ({ ...rest, _syncUpdatedAt: now }))(k) : k), _syncUpdatedAt: now,
+                }));
+                showToast("Pemindahan dibatalkan. Rekap kembali seperti sebelumnya.", "success");
+            };
+            // ===== Koreksi komisi di Input Kinerja: abaikan (dengan alasan) =====
+            const [abaikanKoreksi, setAbaikanKoreksi] = useState(null); // { key, alasan }
+            const abaikanKoreksiKomisi = (item, alasan) => {
+                const teks = String(alasan || '').trim();
+                if (!teks) { showToast("Tulis alasan kenapa koreksi ini diabaikan.", "error"); return; }
+                const rekap = (rekapKinerja || []).find(r => String(r.id) === String(item.rekapAsalId));
+                if (!rekap || rekap.isDeleted) { showToast("Rekap asal tidak ditemukan.", "error"); return; }
+                if (!canEditRekapBonus || tolakEditSensitif(item.empId) || tolakEditSensitif(rekap.empId)) return;
+                const now = new Date().toISOString();
+                const by = authUser?.name || authUser?.username || '-';
+                setRekapKinerja(prev => (prev || []).map(r => String(r.id) !== String(rekap.id) ? r : {
+                    ...r,
+                    komisiDiabaikan: { ...(r.komisiDiabaikan && typeof r.komisiDiabaikan === 'object' ? r.komisiDiabaikan : {}), [item.kAbaikan]: item.baru },
+                    komisiDiabaikanInfo: { ...(r.komisiDiabaikanInfo && typeof r.komisiDiabaikanInfo === 'object' ? r.komisiDiabaikanInfo : {}), [item.kAbaikan]: { alasan: teks, by, at: now, nilai: item.nilai, empId: item.empId } },
+                    _syncUpdatedAt: now,
+                }));
+                setAbaikanKoreksi(null);
+                showToast("Koreksi komisi diabaikan. Akan muncul lagi bila invoice berubah lagi.", "success");
+            };
+            const fmtTglKoreksi = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : (d || '-'); };
+            const keteranganKoreksi = (k) => [`dari rekap ${fmtTglKoreksi(k.rekapAsalTgl)}`, k.sebab].filter(Boolean).join(' · ');
+            const renderKoreksiKomisi = (empId, opsi = {}) => {
+                const rows = getKoreksiKomisiOf(empId);
+                if (!rows.length) return null;
+                const tambah = rows.filter(k => k.nilai > 0), potong = rows.filter(k => k.nilai < 0);
+                const baris = (k) => {
+                    const buka = abaikanKoreksi && abaikanKoreksi.key === k.key;
+                    return (
+                        <div key={k.key} data-koreksi-item={`${k.invId || 'total'}|${k.nilai > 0 ? 'tambah' : 'potong'}`} className="px-3 py-2 border-t border-gray-100 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                    <div className="font-bold text-gray-800">{k.invId || 'Rekap lama'} · {safeText(k.client)} <span className={`ml-1 text-[10px] font-black px-1.5 rounded-full ${k.nilai > 0 ? 'bg-green-100 text-green-800' : 'bg-rose-100 text-rose-800'}`}>{k.nilai > 0 ? 'naik' : 'turun'}</span></div>
+                                    <div data-koreksi-ket className="text-[11px] text-gray-500">{keteranganKoreksi(k)} · {rpKomisi(k.lama)} → {rpKomisi(k.baru)}</div>
+                                </div>
+                                <div className={`font-black whitespace-nowrap ${k.nilai > 0 ? 'text-green-700' : 'text-rose-700'}`}>{k.nilai > 0 ? '+' : '−'}{formatRupiah(Math.abs(k.nilai))}</div>
+                            </div>
+                            {opsi.bisaAbaikan && canEditRekapBonus && !buka && <button data-koreksi-abaikan onClick={() => setAbaikanKoreksi({ key: k.key, alasan: '' })} className="mt-1 text-[11px] font-bold text-gray-500 underline hover:text-gray-700">Abaikan…</button>}
+                            {buka && (
+                                <div data-koreksi-abaikan-form className="mt-2 bg-gray-50 border border-gray-200 rounded-lg p-2 space-y-1.5">
+                                    <div className="text-[11px] text-gray-600">Koreksi ini tidak akan dibayar/dipotong. Muncul lagi bila invoice berubah lagi.</div>
+                                    <input data-koreksi-alasan value={abaikanKoreksi.alasan} onChange={e => setAbaikanKoreksi(p => ({ ...p, alasan: e.target.value }))} placeholder="Alasan (wajib), mis. sudah dibayar tunai" className="w-full text-xs border border-gray-300 rounded px-2 py-1.5" />
+                                    <div className="flex gap-2">
+                                        <button data-koreksi-abaikan-ya onClick={() => abaikanKoreksiKomisi(k, abaikanKoreksi.alasan)} className="text-xs px-3 py-1 rounded-lg bg-slate-700 text-white font-bold">Ya, abaikan</button>
+                                        <button onClick={() => setAbaikanKoreksi(null)} className="text-xs px-3 py-1 rounded-lg bg-white border border-gray-300 font-bold text-gray-600">Batal</button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    );
+                };
+                return (
+                    <div data-koreksi-komisi className="border border-violet-200 rounded-xl overflow-hidden">
+                        <div className="bg-violet-50 px-3 py-2 text-xs text-violet-900"><b>Koreksi komisi dari rekap sebelumnya</b> · invoice berubah sesudah direkap. Ikut di rekap berikutnya; rekap lama tidak diubah.</div>
+                        {tambah.length > 0 && <div data-koreksi-tambah><div className="px-3 pt-2 text-[11px] font-black uppercase tracking-wide text-green-700">＋ Tambahan komisi</div>{tambah.map(baris)}</div>}
+                        {potong.length > 0 && <div data-koreksi-potong><div className="px-3 pt-2 text-[11px] font-black uppercase tracking-wide text-rose-700">− Potongan komisi</div>{potong.map(baris)}</div>}
+                    </div>
+                );
+            };
             // Kelebihan bayar → kasbon khusus (bukan uang keluar baru), dipotong di rekap berikutnya
             const jadikanKasbonLebihBayar = (rekapId) => {
                 const rekap = (rekapKinerja || []).find(r => String(r.id) === String(rekapId));
@@ -27125,6 +27417,8 @@ ${getRekapShareLink(rekap)}
                         : `Rekap ini sudah dibayar ${formatRupiah(paidForRestore)}. Hapus dulu pembayarannya, atau gunakan tombol 🎁 Bonus untuk menambah bonus.`, "error");
                     return;
                 }
+                const pembawaRestore = rekapPembawaKoreksi(rekapKinerja, rekap.id);
+                if (pembawaRestore.length > 0) { showToast(pesanPembawaKoreksi(pembawaRestore).replace('dibatalkan', 'dikembalikan ke Input'), "error"); return; }
                 if (!window.confirm('Kembalikan rekap ini ke Input Laporan Kinerja untuk diperbaiki?')) return;
                 const now = new Date().toISOString();
                 const logsToUnlock = (rekap.items || []).flatMap(item => (item.logIds || []).map(l => ({ orderId: item.orderId, stageId: l.stageId, logId: l.logId })));
@@ -27200,11 +27494,14 @@ ${getRekapShareLink(rekap)}
                     .filter(inv => selKeys.has(String(inv.id)))
                     .reduce((sum, inv) => sum + Math.round(getInvoiceTotals(inv).productionTotal * bhNilai / 100), 0);
             })();
-            const modalPrintableGross = modalSelectedWage + modalDailySalary + modalOvertimeSalary + modalMarketingCommission + modalBonusSalary + modalBagiHasilDireksiAmount;
+            const modalGrossSebelumKoreksi = modalSelectedWage + modalDailySalary + modalOvertimeSalary + modalMarketingCommission + modalBonusSalary + modalBagiHasilDireksiAmount;
+            const modalKoreksiSemua = modalData ? getKoreksiKomisiOf(modalData.empId) : [];
+            const modalKoreksiAlokasi = alokasiKoreksiKomisi(modalKoreksiSemua.filter(k => modalData?.selectedKoreksiKeys?.has(k.key)), modalGrossSebelumKoreksi);
+            const modalPrintableGross = Math.max(0, modalGrossSebelumKoreksi + modalKoreksiAlokasi.tambahan - modalKoreksiAlokasi.potongan);
             const modalGrossSalary = modalPrintableGross;
             const modalDeduction = Math.min(safeMoney(cashAdvanceDeduction), modalGrossSalary, modalCashAdvanceSummary.remaining);
             const modalHasPrintableIncome = modalPrintableGross > 0;
-            const modalHasAnySelected = modalSelectedItems.length > 0 || (modalData?.selectedDailyKeys?.size || 0) > 0 || (modalData?.selectedOvertimeKeys?.size || 0) > 0 || (modalData?.selectedMarketingKeys?.size || 0) > 0 || modalBagiHasilDireksiAmount > 0;
+            const modalHasAnySelected = modalSelectedItems.length > 0 || (modalData?.selectedDailyKeys?.size || 0) > 0 || (modalData?.selectedOvertimeKeys?.size || 0) > 0 || (modalData?.selectedMarketingKeys?.size || 0) > 0 || modalBagiHasilDireksiAmount > 0 || modalKoreksiAlokasi.list.length > 0;
             // Tanggal pekerjaan terakhir yang ikut direkap (produksi, manual, harian/lembur, invoice komisi) → saran & peringatan tanggal rekap
             const modalTglKerjaTerakhir = (() => {
                 if (!modalData) return '';
@@ -27274,17 +27571,30 @@ ${getRekapShareLink(rekap)}
             const cancelledPaidTotal = cancelledPaidRekaps.reduce((s, { pays }) => s + pays.reduce((ps, p) => ps + safeMoney(p.amount), 0), 0);
             // Selisih komisi (naik/turun) tiap rekap, dihitung sekali untuk semua rekap
             const petaInvoiceRekap = React.useMemo(() => new Map(safeInvoicesForReport.filter(Boolean).map(inv => [String(inv.id), inv])), [invoices]);
+            // Koreksi yang masih menunggu, dikelompokkan per rekap asal (rekap asal tidak diubah; koreksi ikut rekap berikutnya)
             const selisihKomisiPerRekap = React.useMemo(() => {
                 const m = new Map();
-                safeRekapForReport.forEach(r => { if (r && safeArray(r.marketingInvoiceIds).length > 0) m.set(String(r.id), hitungSelisihKomisiRekap(r, petaInvoiceRekap)); });
+                const rekapById = new Map(safeRekapForReport.filter(Boolean).map(r => [String(r.id), r]));
+                koreksiKomisiPerEmp.forEach(list => list.forEach(k => {
+                    const id = String(k.rekapAsalId);
+                    if (!m.has(id)) m.set(id, { total: 0, totalTepat: 0, items: [], perInvoice: true });
+                    const e = m.get(id);
+                    const asal = rekapById.get(id);
+                    const lain = asal && String(asal.empId) !== String(k.empId);
+                    e.items.push({ invId: k.invId, client: `${k.client}${lain ? ` · untuk ${k.penerimaNama || 'marketing baru'}` : ''}`, lama: k.lama, baru: k.baru, selisih: k.nilai, dihapus: k.dihapus, sebab: k.sebab, sudahDibawa: k.sudahDibawa || lain, empId: k.empId });
+                    e.totalTepat += k.nilai;
+                    if (k.invId == null) e.perInvoice = false;
+                }));
+                m.forEach(e => { e.total = Math.round(e.totalTepat); });
                 return m;
-            }, [rekapKinerja, petaInvoiceRekap]);
+            }, [koreksiKomisiPerEmp, rekapKinerja]);
             const SELISIH_KOSONG = { total: 0, items: [], perInvoice: true };
             const getRekapKomisiSelisihInfo = (rekap) => selisihKomisiPerRekap.get(String(rekap?.id)) || SELISIH_KOSONG;
             // Selisih bertanda: + komisi naik, − komisi turun
             const getRekapKomisiSelisih = (rekap) => getRekapKomisiSelisihInfo(rekap).total;
+            const adaKoreksiDariRekap = (rekap) => getRekapKomisiSelisihInfo(rekap).items.length > 0;
             const filteredRekaps = rekapStatusFilter === 'semua' ? visibleRekaps
-                : rekapStatusFilter === 'selisih' ? visibleRekaps.filter(r => getRekapKomisiSelisih(r) !== 0)
+                : rekapStatusFilter === 'selisih' ? visibleRekaps.filter(adaKoreksiDariRekap)
                 : rekapStatusFilter === 'lebih' ? visibleRekaps.filter(r => getRekapPayBadge(r) === 'Lebih Bayar')
                 : rekapStatusFilter === 'belum' ? visibleRekaps.filter(r => getRekapPayBadge(r) === 'Belum Dibayar')
                 : rekapStatusFilter === 'sebagian' ? visibleRekaps.filter(r => getRekapPayBadge(r) === 'Dibayar Sebagian')
@@ -27300,7 +27610,7 @@ ${getRekapShareLink(rekap)}
                 if (rekapSortBy === 'tanggal') return (b.dateProcessed || '').localeCompare(a.dateProcessed || '');
                 return (b.dateProcessed || '').localeCompare(a.dateProcessed || '') || String(b.id).localeCompare(String(a.id));
             });
-            const selisihCount = visibleRekaps.filter(r => getRekapKomisiSelisih(r) !== 0).length;
+            const selisihCount = visibleRekaps.filter(adaKoreksiDariRekap).length;
             const lebihBayarCount = visibleRekaps.filter(r => getRekapPayBadge(r) === 'Lebih Bayar').length;
             const belumCount = visibleRekaps.filter(r => getRekapPayBadge(r) === 'Belum Dibayar').length;
             const sebagianCount = visibleRekaps.filter(r => getRekapPayBadge(r) === 'Dibayar Sebagian').length;
@@ -27318,7 +27628,7 @@ ${getRekapShareLink(rekap)}
                     { h: 'Produksi', t: 'uang', w: 13, sum: true }, { h: 'Harian', t: 'uang', w: 13, sum: true }, { h: 'Lembur', t: 'uang', w: 12, sum: true }, { h: 'Komisi', t: 'uang', w: 13, sum: true },
                     { h: 'Bonus', t: 'uang', w: 12, sum: true }, { h: 'Bagi Hasil', t: 'uang', w: 12, sum: true }, { h: 'Gaji Kotor', t: 'uang', w: 14, sum: true }, { h: 'Potong Kasbon', t: 'uang', w: 13, sum: true },
                     { h: 'Gaji Bersih', t: 'uang', w: 14, sum: true }, { h: 'Dibayar', t: 'uang', w: 14, sum: true }, { h: 'Sisa', t: 'uang', w: 13, sum: true }, { h: 'Status', w: 16 }],
-                    baris: rows.map(r => [r.dateProcessed, r.id, r.empName || '', r.division || '', safeMoney(r.total), safeMoney(r.productionSalary ?? r.totalWage), safeMoney(r.dailySalary), safeMoney(r.overtimeSalary), safeMoney(r.marketingCommission),
+                    baris: rows.map(r => [r.dateProcessed, r.id, r.empName || '', r.division || '', safeMoney(r.total), safeMoney(r.productionSalary ?? r.totalWage), safeMoney(r.dailySalary), safeMoney(r.overtimeSalary), komisiBersihRekap(r),
                         safeMoney(r.bonusSalary), safeMoney(r.bagiHasilDireksiAmount), safeMoney(r.grossSalary ?? r.totalWage), safeMoney(r.cashAdvanceDeduction), getRekapNet(r), xlDibayarRekap(r), getRekapSisa(r), xlStatusRekap(r)]) }) },
                 { k: 'produksi', label: 'Rincian produksi', ket: 'order, tahap, ukuran, qty, upah per pcs', def: false, buat: (rows) => ({ nama: 'Rincian Produksi', judul: 'RINCIAN GAJI PRODUKSI', kolom: [
                     { h: 'Tgl Rekap', t: 'tgl', w: 12 }, { h: 'Karyawan', w: 16 }, { h: 'Order', w: 12 }, { h: 'Klien', w: 20 }, { h: 'Jenis', w: 14 }, { h: 'Tahap / Pekerjaan', w: 18 }, { h: 'Ukuran', w: 20 },
@@ -27372,7 +27682,7 @@ ${getRekapShareLink(rekap)}
                 production: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.productionSalary), 0),
                 daily: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.dailySalary), 0),
                 overtime: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.overtimeSalary), 0),
-                commission: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.marketingCommission), 0),
+                commission: visibleRekaps.reduce((sum, r) => sum + komisiBersihRekap(r), 0),
                 bonus: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.bonusSalary), 0),
                 bagiHasil: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.bagiHasilDireksiAmount), 0),
                 kasbon: visibleRekaps.reduce((sum, r) => sum + safeMoney(r.cashAdvanceDeduction), 0),
@@ -27494,8 +27804,8 @@ ${getRekapShareLink(rekap)}
 
             const readyToRekapSummary = React.useMemo(() => filteredReportEmployees.reduce((acc, emp) => {
                 const p = getPendingOf(emp);
-                return { produksi: acc.produksi + p.totalProdWage, harian: acc.harian + p.harian + p.previewHarian, lembur: acc.lembur + p.lembur + p.previewLembur, komisi: acc.komisi + p.komisi, bagiHasil: acc.bagiHasil + p.bagiHasil, total: acc.total + p.total, karyawan: acc.karyawan + (p.total > 0 ? 1 : 0) };
-            }, { produksi: 0, harian: 0, lembur: 0, komisi: 0, bagiHasil: 0, total: 0, karyawan: 0 }), [filteredReportEmployees, pendingPerEmp]);
+                return { produksi: acc.produksi + p.totalProdWage, harian: acc.harian + p.harian + p.previewHarian, lembur: acc.lembur + p.lembur + p.previewLembur, komisi: acc.komisi + p.komisi, koreksiTambah: acc.koreksiTambah + p.koreksiTambah, koreksiPotong: acc.koreksiPotong + p.koreksiPotong, bagiHasil: acc.bagiHasil + p.bagiHasil, total: acc.total + p.total, karyawan: acc.karyawan + (p.total > 0 || p.koreksiRows.length > 0 ? 1 : 0) };
+            }, { produksi: 0, harian: 0, lembur: 0, komisi: 0, koreksiTambah: 0, koreksiPotong: 0, bagiHasil: 0, total: 0, karyawan: 0 }), [filteredReportEmployees, pendingPerEmp]);
 
             const pinnedSummary = React.useMemo(() => pinnedEmpIds.size === 0 ? { net: 0, kasbon: 0, count: 0 } : filteredReportEmployees
                 .filter(emp => pinnedEmpIds.has(emp.id))
@@ -27646,6 +27956,7 @@ ${getRekapShareLink(rekap)}
                                 <div className="text-xs font-bold text-purple-100 mb-1 uppercase tracking-wide">Komisi Marketing</div>
                                 <div className="text-base font-black leading-tight">{formatRupiah(readyToRekapSummary.komisi)}</div>
                                 <div className="text-xs text-purple-200 mt-1">Siap Direkap</div>
+                                {(readyToRekapSummary.koreksiTambah > 0 || readyToRekapSummary.koreksiPotong > 0) && <div data-koreksi-ringkas className="text-[11px] text-white mt-1 font-bold">Koreksi: {readyToRekapSummary.koreksiTambah > 0 ? `+${formatRupiah(readyToRekapSummary.koreksiTambah)}` : ''}{readyToRekapSummary.koreksiTambah > 0 && readyToRekapSummary.koreksiPotong > 0 ? ' / ' : ''}{readyToRekapSummary.koreksiPotong > 0 ? `−${formatRupiah(readyToRekapSummary.koreksiPotong)}` : ''}</div>}
                             </div>
                             <div className="bg-gradient-to-br from-amber-500 to-amber-700 rounded-xl p-4 text-white shadow-sm">
                                 <div className="text-xs font-bold text-amber-100 mb-1 uppercase tracking-wide">Bagi Hasil Direksi</div>
@@ -27706,7 +28017,7 @@ ${getRekapShareLink(rekap)}
                                 const totalMarketingCommission = marketingRows.reduce((sum, inv) => sum + safeNumber(inv.commissionTotal), 0);
                                 const cashAdvanceSummary = getEmployeeCashAdvanceSummary(emp);
                                 const cardBagiHasil = empPending.bagiHasil;
-                                const totalIncome = safeNumber(totalUnsettledWage) + safeNumber(totalMarketingCommission) + safeNumber(totalDailySalary) + safeNumber(totalOvertimeSalary) + safeNumber(cardBagiHasil);
+                                const totalIncome = Math.max(0, safeNumber(totalUnsettledWage) + safeNumber(totalMarketingCommission) + safeNumber(totalDailySalary) + safeNumber(totalOvertimeSalary) + safeNumber(cardBagiHasil) + safeNumber(empPending.koreksiTambah) - safeNumber(empPending.koreksiPotong));
                                 const empSelectedItems = unsettledItems.filter(item => selectedItemKeys.has(`${item.orderId}-${item.stage}`));
                                 const empSelectedTotal = empSelectedItems.reduce((sum, item) => sum + item.qty, 0);
                                 const empSelectedWage = empSelectedItems.reduce((sum, item) => sum + (Math.round(item.wageTotal) || 0), 0);
@@ -27728,6 +28039,7 @@ ${getRekapShareLink(rekap)}
                                             <div className="font-bold text-gray-900 text-sm truncate">{emp.name}</div>
                                             <div className="text-xs text-gray-500">{getEmployeeDivisions(emp).join(', ')}</div>
                                             {cardBagiHasil > 0 && <div data-bh-bulan-ini-info className="text-[11px] text-amber-700">Bagi hasil {formatBulanPendek(lkMonthStr, true)}: <b>{formatRupiah(cardBagiHasil)}</b></div>}
+                                            {empPending.koreksiRows.length > 0 && <div data-koreksi-kartu className="text-[11px] font-semibold text-violet-700">Koreksi komisi:{empPending.koreksiTambah > 0 ? <span className="text-green-700"> +{formatRupiah(empPending.koreksiTambah)}</span> : null}{empPending.koreksiPotong > 0 ? <span className="text-rose-700"> −{formatRupiah(empPending.koreksiPotong)}</span> : null}</div>}
                                             {empPending.bhBulanLama.length > 0 && <div data-bh-lama-warn className="text-[11px] font-semibold text-amber-700">⚠ {empPending.bhBulanLama.length} bulan lama bagi hasil belum direkap ({empPending.bhBulanLama.length <= 4 ? empPending.bhBulanLama.map(m => formatBulanPendek(m)).join(', ') : `${formatBulanPendek(empPending.bhBulanLama[0])} – ${formatBulanPendek(empPending.bhBulanLama[empPending.bhBulanLama.length - 1])}`}) — tidak dicentang otomatis</div>}
                                         </div>
                                         <div className="text-right w-36 hidden sm:block flex-shrink-0">
@@ -27791,6 +28103,51 @@ ${getRekapShareLink(rekap)}
                                 )}
                             </div>
                         )}
+                        {canEditRekapBonus && (kandidatPindahLama.length > 0 || sudahDipindahLama.length > 0) && (() => {
+                            const bisa = kandidatPindahLama.filter(x => !x.tuntas);
+                            const pilih = pindahLamaPilih || new Set(bisa.map(x => String(x.rekap.id)));
+                            const label = { C: 'belum tuntas', D: 'kasbon belum dipotong', B: 'sudah tuntas' };
+                            const nDipilih = bisa.filter(x => pilih.has(String(x.rekap.id))).length;
+                            return (
+                                <div data-pindah-lama className="bg-violet-50 border border-violet-200 rounded-xl p-3 text-sm">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="min-w-0"><b className="text-violet-900">🧹 Penyesuaian komisi lama</b> <span className="text-violet-800 text-xs">· {bisa.length} bisa dipindah ke Input Kinerja{kandidatPindahLama.length - bisa.length > 0 ? ` · ${kandidatPindahLama.length - bisa.length} sudah tuntas` : ''}{sudahDipindahLama.length ? ` · ${sudahDipindahLama.length} sudah dipindah` : ''}</span></div>
+                                        <button data-pindah-lama-buka onClick={() => setShowPindahLama(v => !v)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-white text-violet-800">{showPindahLama ? 'Tutup' : 'Lihat'}</button>
+                                    </div>
+                                    {showPindahLama && (
+                                        <div className="mt-2 space-y-2">
+                                            <div className="text-xs text-violet-900">Dulu perubahan komisi diterapkan langsung ke rekap lama. Yang <b>belum tuntas</b> bisa dipindah: rekap dikembalikan ke angka saat dibayar (status kembali seperti semula), lalu selisihnya muncul di <b>Input Kinerja</b> sebagai tambahan/potongan komisi. Yang sudah tuntas dibiarkan agar tidak dobel. Buku Kas tidak berubah.</div>
+                                            {kandidatPindahLama.map(x => {
+                                                const id = String(x.rekap.id);
+                                                return (
+                                                    <label key={id} data-pindah-lama-baris={id} data-jenis={x.jenis} className={`flex items-start gap-2 bg-white border rounded-lg px-3 py-2 ${x.tuntas ? 'border-gray-200 opacity-70' : 'border-violet-200'}`}>
+                                                        <input type="checkbox" className="mt-1" disabled={x.tuntas} checked={!x.tuntas && pilih.has(id)} onChange={() => { const n = new Set(pilih); n.has(id) ? n.delete(id) : n.add(id); setPindahLamaPilih(n); }} />
+                                                        <span className="min-w-0 flex-1 text-xs">
+                                                            <b className="text-gray-800">{x.rekap.empName || '-'}</b> · rekap {fmtTglId(x.rekap.dateProcessed)} <span className="ml-1 text-[10px] font-black rounded-full px-1.5 bg-gray-100 text-gray-700">{x.jenis} · {label[x.jenis]}</span>
+                                                            <span className="block text-gray-600">Penyesuaian {tandaRpKomisi(x.totalAdj)}{x.kasbon.length ? ` · kasbon ${x.kasbon.map(k => k.id).join(', ')} (${formatRupiah(x.kasbon.reduce((t, k) => t + getCashAdvanceAmount(k), 0))}) dihapus & diganti potongan komisi` : ''}</span>
+                                                            {x.tuntas ? <span className="block text-gray-500">Tidak dipindah: {x.alasanTuntas}.</span>
+                                                                : <span data-pindah-lama-sesudah className="block text-violet-800">Gaji bersih rekap {formatRupiah(getRekapNet(x.rekap))} → {formatRupiah(x.netAwal)} · status → {x.statusAwal === 'lunas' ? 'Lunas' : x.statusAwal === 'sebagian' ? 'Dibayar sebagian' : 'Belum dibayar'}</span>}
+                                                        </span>
+                                                    </label>
+                                                );
+                                            })}
+                                            {bisa.length > 0 && <button data-pindah-lama-ya disabled={nDipilih === 0} onClick={() => pindahkanKomisiLama(pilih)} className="text-xs font-bold px-3 py-2 rounded-lg bg-violet-600 text-white disabled:opacity-50">Pindahkan {nDipilih} ke Input Kinerja</button>}
+                                            {sudahDipindahLama.length > 0 && (
+                                                <div className="pt-1 space-y-1">
+                                                    <div className="text-[11px] font-bold text-violet-900">Sudah dipindah</div>
+                                                    {sudahDipindahLama.map(r => (
+                                                        <div key={r.id} data-pindah-lama-selesai={r.id} className="flex items-center justify-between gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-xs">
+                                                            <span className="min-w-0">{r.empName || '-'} · rekap {fmtTglId(r.dateProcessed)} · dipindah {fmtTglId(String(r.komisiPindahLama.at || '').slice(0, 10))} oleh {r.komisiPindahLama.by || '-'}</span>
+                                                            <button data-pindah-lama-batal={r.id} onClick={() => batalkanPindahLama(r.id)} className="shrink-0 font-bold text-gray-600 underline">Batalkan</button>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })()}
                         <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                             <Card><h3 className="text-xs font-bold text-gray-500">Total Karyawan Direkap</h3><p className="text-xl font-black text-blue-700">{rekapSummary.employees}</p></Card>
                             <Card><h3 className="text-xs font-bold text-gray-500">Total Pcs</h3><p className="text-xl font-black text-slate-700">{rekapSummary.pcs} pcs</p></Card>
@@ -28013,7 +28370,7 @@ ${getRekapShareLink(rekap)}
                                                 </td>
                                                 <td className="p-3 text-center">
                                                     <Badge status={payBadge} />{isLegacyPaid && <div data-rk-legacy className="text-[10px] text-gray-500 mt-0.5">data lama</div>}
-                                                    {komisiSelisih !== 0 && <div><span data-rk-komisi-chip={komisiSelisih} title="Komisi invoice berubah setelah rekap dibuat — buka rincian untuk menerapkan" className={`inline-block mt-1 text-[10.5px] font-extrabold rounded-md px-1.5 py-0.5 whitespace-nowrap text-white ${komisiSelisih > 0 ? 'bg-slate-800' : 'bg-violet-600'}`}>{komisiSelisih > 0 ? '▲ Komisi naik +' : '▼ Komisi turun −'}{formatRupiah(Math.abs(komisiSelisih))}</span></div>}
+                                                    {adaKoreksiDariRekap(rekap) && <div><span data-rk-komisi-chip={komisiSelisih} title="Komisi invoice berubah setelah rekap dibuat — koreksinya menunggu di Input Kinerja (rekap ini tidak diubah)" className={`inline-block mt-1 text-[10.5px] font-extrabold rounded-md px-1.5 py-0.5 whitespace-nowrap text-white ${komisiSelisih >= 0 ? 'bg-slate-800' : 'bg-violet-600'}`}>{komisiSelisih > 0 ? '▲ Koreksi komisi +' : komisiSelisih < 0 ? '▼ Koreksi komisi −' : '⇄ Koreksi komisi '}{komisiSelisih !== 0 ? formatRupiah(Math.abs(komisiSelisih)) : ''}</span></div>}
                                                 </td>
                                                 <td className="p-3">
                                                     <div className="flex justify-center gap-1.5">
@@ -28059,7 +28416,7 @@ ${getRekapShareLink(rekap)}
                                                         </div>
                                                         <Badge status={payBadge} />{isLegacyPaid && <span data-rk-legacy className="text-[10px] text-gray-500">data lama</span>}
                                                     </div>
-                                                    {komisiSelisihMobile !== 0 && <span data-rk-komisi-chip={komisiSelisihMobile} className={`inline-block mt-1 text-[10.5px] font-extrabold rounded-md px-1.5 py-0.5 whitespace-nowrap text-white ${komisiSelisihMobile > 0 ? 'bg-slate-800' : 'bg-violet-600'}`}>{komisiSelisihMobile > 0 ? '▲ Komisi naik +' : '▼ Komisi turun −'}{formatRupiah(Math.abs(komisiSelisihMobile))}</span>}
+                                                    {adaKoreksiDariRekap(rekap) && <span data-rk-komisi-chip={komisiSelisihMobile} className={`inline-block mt-1 text-[10.5px] font-extrabold rounded-md px-1.5 py-0.5 whitespace-nowrap text-white ${komisiSelisihMobile >= 0 ? 'bg-slate-800' : 'bg-violet-600'}`}>{komisiSelisihMobile > 0 ? '▲ Koreksi komisi +' : komisiSelisihMobile < 0 ? '▼ Koreksi komisi −' : '⇄ Koreksi komisi '}{komisiSelisihMobile !== 0 ? formatRupiah(Math.abs(komisiSelisihMobile)) : ''}</span>}
                                                 </div>
                                             </div>
                                             <div className="flex gap-1.5 flex-wrap">
@@ -28344,6 +28701,30 @@ ${getRekapShareLink(rekap)}
                                         </div>
                                     )}
 
+                                    {/* Koreksi komisi dari rekap sebelumnya (invoice berubah sesudah direkap) */}
+                                    {modalKoreksiSemua.length>0 && (
+                                        <div data-rk-modal-koreksi className="border border-violet-200 rounded-lg overflow-hidden">
+                                            <div className="bg-violet-600 text-white px-4 py-2 flex items-center justify-between gap-2 flex-wrap">
+                                                <span className="font-black text-sm">Koreksi Komisi (rekap sebelumnya)</span>
+                                                <span className="text-sm font-bold bg-white/20 px-2 py-0.5 rounded">+{formatRupiah(modalKoreksiAlokasi.tambahan)} / −{formatRupiah(modalKoreksiAlokasi.potongan)}</span>
+                                            </div>
+                                            <div className="overflow-x-auto"><table className="w-full text-xs">
+                                                <thead className="bg-violet-50 text-violet-900"><tr><th className="py-2 px-3 w-8"></th><th className="py-2 px-3 text-left">Invoice</th><th className="py-2 px-3 text-left">Keterangan</th><th className="py-2 px-3 text-right">Tambahan</th><th className="py-2 px-3 text-right">Potongan</th></tr></thead>
+                                                <tbody>
+                                                    {modalKoreksiSemua.map(k => { const isSel = !!modalData?.selectedKoreksiKeys?.has(k.key); const dipakai = modalKoreksiAlokasi.list.find(x => x.key === k.key); return (
+                                                        <tr key={k.key} data-rk-modal-koreksi-baris={`${k.invId || 'total'}`} className={`border-t ${isSel ? 'bg-violet-50/60' : ''}`}>
+                                                            <td className="py-2 px-3 text-center"><input type="checkbox" className="w-3.5 h-3.5 rounded" checked={isSel} onChange={() => toggleModalKoreksi(k.key)} /></td>
+                                                            <td className="py-2 px-3 font-bold text-blue-700">{k.invId || 'Rekap lama'}<div className="text-gray-500 font-normal">{safeText(k.client)}</div></td>
+                                                            <td className="py-2 px-3 text-gray-600">{keteranganKoreksi(k)}{isSel && k.nilai < 0 && dipakai && dipakai.nilai !== k.nilai ? <div className="text-amber-700 font-semibold">Dipotong {formatRupiah(-dipakai.nilai)} dulu (gaji tidak cukup); sisa {formatRupiah(dipakai.nilai - k.nilai)} menunggu rekap berikutnya.</div> : null}{isSel && k.nilai < 0 && !dipakai ? <div className="text-amber-700 font-semibold">Gaji tidak cukup; menunggu rekap berikutnya.</div> : null}</td>
+                                                            <td className="py-2 px-3 text-right font-black text-green-700">{k.nilai > 0 ? `+${formatRupiah(k.nilai)}` : ''}</td>
+                                                            <td className="py-2 px-3 text-right font-black text-rose-700">{k.nilai < 0 ? `−${formatRupiah(-k.nilai)}` : ''}</td>
+                                                        </tr>); })}
+                                                </tbody>
+                                            </table></div>
+                                            <div className="px-3 py-2 text-[11px] text-violet-800 bg-violet-50 border-t border-violet-100">Rekap lama tidak diubah. Yang tidak dicentang tetap menunggu di Input Kinerja.</div>
+                                        </div>
+                                    )}
+
                                     {/* Bagi Hasil Direksi/Komisaris — multi-bulan */}
                                     {Object.keys(modalData?.bagiHasilDireksiInvoicesByMonth || {}).length > 0 && (
                                         <div className={`border rounded-lg overflow-hidden ${modalData?.bagiHasilDireksiSelected ? 'border-amber-200' : 'border-gray-200 opacity-60'}`}>
@@ -28492,6 +28873,8 @@ ${getRekapShareLink(rekap)}
                                                 {modalDailySalary>0 && <div className="flex justify-between"><span className="text-gray-600">Gaji Harian</span><span className="font-bold text-indigo-700">{formatRupiah(modalDailySalary)}</span></div>}
                                                 {modalOvertimeSalary>0 && <div className="flex justify-between"><span className="text-gray-600">Gaji Lembur</span><span className="font-bold text-sky-700">{formatRupiah(modalOvertimeSalary)}</span></div>}
                                                 {modalMarketingCommission>0 && <div className="flex justify-between"><span className="text-gray-600">Komisi Marketing</span><span className="font-bold text-purple-700">{formatRupiah(modalMarketingCommission)}</span></div>}
+                                                {modalKoreksiAlokasi.tambahan>0 && <div data-rk-total-koreksi-tambah className="flex justify-between"><span className="text-gray-600">＋ Tambahan komisi (koreksi)</span><span className="font-bold text-green-700">+{formatRupiah(modalKoreksiAlokasi.tambahan)}</span></div>}
+                                                {modalKoreksiAlokasi.potongan>0 && <div data-rk-total-koreksi-potong className="flex justify-between"><span className="text-gray-600">− Potongan komisi (koreksi)</span><span className="font-bold text-rose-700">−{formatRupiah(modalKoreksiAlokasi.potongan)}</span></div>}
                                                 {modalBagiHasilDireksiAmount>0 && <div className="flex justify-between"><span className="text-gray-600">Bagi Hasil Direksi</span><span className="font-bold text-amber-700">{formatRupiah(modalBagiHasilDireksiAmount)}</span></div>}
                                                 {modalBonusSalary>0 && <div className="flex justify-between"><span className="text-gray-600">Bonus Kinerja</span><span className="font-bold text-yellow-700">{formatRupiah(modalBonusSalary)}</span></div>}
                                                 <div className="flex justify-between border-t border-blue-200 pt-1.5"><span className="font-bold">Total Bruto</span><span className="font-black">{formatRupiah(modalGrossSalary)}</span></div>
@@ -28639,7 +29022,8 @@ ${getRekapShareLink(rekap)}
                         const dCashAdvanceSummary = getEmployeeCashAdvanceSummary(dEmp);
                         // Bagi hasil: sama dengan kartu & modal rekap (bulan berjalan, dicek dari bulan bagi hasil tersimpan)
                         const dBagiHasil = getPendingOf(dEmp).bagiHasil;
-                        const dTotalIncome = dTotalUnsettledWage + dTotalMarketingCommission + dTotalDailySalary + dTotalOvertimeSalary + dBagiHasil;
+                        const dKoreksi = getPendingOf(dEmp);
+                        const dTotalIncome = Math.max(0, dTotalUnsettledWage + dTotalMarketingCommission + dTotalDailySalary + dTotalOvertimeSalary + dBagiHasil + dKoreksi.koreksiTambah - dKoreksi.koreksiPotong);
                         const dEmpPin = String(dEmp.fingerPin || '').trim();
                         const dEmpIsHarian = getEmployeeSalaryTypes(dEmp).includes('Harian');
                         let dHasAbsensiPending = false;
@@ -28676,6 +29060,7 @@ ${getRekapShareLink(rekap)}
                                             <div className="bg-purple-50 rounded-xl p-3 border border-purple-100 text-center"><div className="text-xs text-gray-400 mb-1">Komisi Marketing</div><div className="font-black text-purple-700 text-sm">{formatRupiah(dTotalMarketingCommission)}</div></div>
                                             <div className="bg-indigo-50 rounded-xl p-3 border border-indigo-100 text-center"><div className="text-xs text-gray-400 mb-1">Gaji Harian</div><div className="font-black text-indigo-700 text-sm">{formatRupiah(dEffectiveDailySalary)}</div></div>
                                             <div className="bg-sky-50 rounded-xl p-3 border border-sky-100 text-center"><div className="text-xs text-gray-400 mb-1">Gaji Lembur</div><div className="font-black text-sky-700 text-sm">{formatRupiah(dEffectiveOvertimeSalary)}</div></div>
+                                            {dKoreksi.koreksiRows.length > 0 && <div data-koreksi-tile className="md:col-span-2 bg-violet-50 rounded-xl p-3 border border-violet-100 text-center"><div className="text-xs text-gray-400 mb-1">Koreksi komisi</div><div className="font-black text-sm"><span className="text-green-700">+{formatRupiah(dKoreksi.koreksiTambah)}</span> <span className="text-gray-300">/</span> <span className="text-rose-700">−{formatRupiah(dKoreksi.koreksiPotong)}</span></div></div>}
                                             <div className="bg-slate-50 rounded-xl p-3 border border-slate-100 text-center"><div className="text-xs text-gray-400 mb-1">Total Pendapatan</div><div className="font-black text-slate-800 text-sm">{formatRupiah(dEffectiveTotalIncome)}</div></div>
                                             <div className="bg-orange-50 rounded-xl p-3 border border-orange-100 text-center"><div className="text-xs text-gray-400 mb-1">Sisa Kasbon</div><div className="font-black text-orange-700 text-sm">{formatRupiah(dCashAdvanceSummary.remaining)}</div></div>
                                             <div className="md:col-span-2 bg-blue-50 rounded-xl p-3 border border-blue-200 text-center"><div className="text-xs text-gray-400 mb-1">Gaji Bersih (Proyeksi, jika kasbon dipotong semua)</div><div className="font-black text-blue-700 text-xl">{formatRupiah(dEffectiveNetSalary)}</div></div>
@@ -28708,6 +29093,7 @@ ${getRekapShareLink(rekap)}
                                                 </table>
                                             </div>
                                         </div>
+                                        {renderKoreksiKomisi(dEmp.id, { bisaAbaikan: !(isSensitiveEmp(dEmp) && !canEditSens) })}
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                             <div className="border border-gray-200 rounded-xl overflow-hidden">
                                                 <div className="bg-gray-50 px-3 py-2 font-black text-xs text-gray-700">Komisi Marketing ({dMarketingRows.length})</div>
@@ -28861,14 +29247,16 @@ ${getRekapShareLink(rekap)}
                                             </div>
                                         </div>
                                     )}
-                                    {detailKomisiSelisih !== 0 && (
+                                    {selisihInfo.items.length > 0 && (
                                         <div data-rk-selisih={detailKomisiSelisih} className={`border-b flex-shrink-0 px-4 py-3 max-h-[60vh] overflow-y-auto ${komisiNaik ? 'bg-amber-50 border-amber-200' : 'bg-violet-50 border-violet-200'}`}>
-                                            <div className={`font-bold text-sm ${komisiNaik ? 'text-amber-800' : 'text-violet-800'}`}>{komisiNaik ? '▲' : '▼'} Komisi berubah sejak rekap dibuat: {tandaRp(detailKomisiSelisih)}</div>
-                                            <div className={`text-xs mt-0.5 ${komisiNaik ? 'text-amber-700' : 'text-violet-700'}`}>{selisihInfo.perInvoice ? 'Invoice di bawah ini diubah setelah rekap dibuat.' : 'Rekap lama: hanya total komisi yang bisa dibandingkan.'} Angka rekap belum berubah sampai Anda menekan "Terapkan".</div>
+                                            <div className={`font-bold text-sm ${komisiNaik ? 'text-amber-800' : 'text-violet-800'}`}>{komisiNaik ? '▲' : detailKomisiSelisih < 0 ? '▼' : '⇄'} Komisi berubah sejak rekap dibuat{detailKomisiSelisih !== 0 ? `: ${tandaRp(detailKomisiSelisih)}` : ''}</div>
+                                            <div className={`text-xs mt-0.5 ${komisiNaik ? 'text-amber-700' : 'text-violet-700'}`}>{selisihInfo.perInvoice ? 'Invoice di bawah ini diubah setelah rekap dibuat.' : 'Rekap lama: hanya total komisi yang bisa dibandingkan.'} <b data-rk-selisih-info>Rekap ini tidak diubah.</b> Koreksinya menunggu di <b>Input Kinerja</b> dan ikut rekap berikutnya (naik = tambahan komisi, turun = potongan komisi).</div>
                                             <div className="mt-2 space-y-2">
                                                 {selisihInfo.items.map((row, ri) => {
                                                     const invNow = row.invId != null ? petaInvoiceRekap.get(String(row.invId)) : null;
-                                                    const jl = jelaskanSelisihKomisi(rekap, row, invNow);
+                                                    const jl0 = jelaskanSelisihKomisi(rekap, row, invNow);
+                                                    // Bila sebagian koreksi sudah pernah dibawa ke rekap lain, pakai sebab dari perbandingan terakhir
+                                                    const jl = row.sudahDibawa ? { kalimat: `${row.selisih > 0 ? 'Naik' : 'Turun'} ${rpKomisi(Math.abs(row.selisih))}${row.sebab ? ` karena ${row.sebab}` : ''}.`, perubahan: [], perkiraan: false, oleh: jl0.oleh } : jl0;
                                                     return (
                                                         <div key={ri} data-rk-selisih-baris={row.invId || 'total'} className="bg-white rounded-lg border border-gray-200 px-2.5 py-2 text-[12px]">
                                                             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
@@ -28937,12 +29325,9 @@ ${getRekapShareLink(rekap)}
                                                     <button type="button" data-rk-selisih-rincian-buka onClick={() => setRincianKomisiBuka(v => !v)} className="text-[12px] font-bold text-blue-700">{rincianKomisiBuka ? 'Tutup rincian ▴' : 'Lihat rincian ▾'}</button>
                                                 )}
                                             </div>
-                                            {canEditRekapBonus && (
-                                                <div className="flex gap-2 mt-2.5 flex-wrap">
-                                                    <button data-rk-terapkan onClick={() => setKomisiKonfirm({ rekapId: rekap.id, jenis: 'terapkan' })} className={`text-xs font-bold text-white px-3 py-2 rounded-lg ${komisiNaik ? 'bg-amber-600 hover:bg-amber-700' : 'bg-violet-600 hover:bg-violet-700'}`}>✓ Terapkan perubahan komisi</button>
-                                                    <button data-rk-abaikan onClick={() => setKomisiKonfirm({ rekapId: rekap.id, jenis: 'abaikan' })} className="text-xs font-bold bg-white border border-gray-300 text-gray-600 px-3 py-2 rounded-lg hover:bg-gray-50">Abaikan</button>
-                                                </div>
-                                            )}
+                                            <div className="flex gap-2 mt-2.5 flex-wrap">
+                                                <button data-rk-ke-input onClick={() => { const empIds = [...new Set(selisihInfo.items.map(it => String(it.empId)))]; setDetailRekapId(null); setActiveReportTab('input'); if (empIds.length) setInputDetailEmpId(empIds.includes(String(rekap.empId)) ? String(rekap.empId) : empIds[0]); }} className={`text-xs font-bold text-white px-3 py-2 rounded-lg ${komisiNaik ? 'bg-amber-600 hover:bg-amber-700' : 'bg-violet-600 hover:bg-violet-700'}`}>Lihat di Input Kinerja →</button>
+                                            </div>
                                         </div>
                                     )}
                                     {lebihBayarDetail > 0 && (
@@ -29001,7 +29386,8 @@ ${getRekapShareLink(rekap)}
                                                 const mktComm = safeMoney(rekap.marketingCommission);
                                                 const bonusSal = safeMoney(rekap.bonusSalary);
                                                 const bhAmt = safeMoney(rekap.bagiHasilDireksiAmount);
-                                                const hasMultiple = [prodSalary, dailySal, overtimeSal, mktComm, bonusSal, bhAmt].filter(v => v > 0).length > 1;
+                                                const korTambah = safeMoney(rekap.komisiTambahan), korPotong = safeMoney(rekap.komisiPotongan);
+                                                const hasMultiple = [prodSalary, dailySal, overtimeSal, mktComm, bonusSal, bhAmt, korTambah, korPotong].filter(v => v > 0).length > 1;
                                                 if (!hasMultiple) return null;
                                                 return (
                                                     <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
@@ -29011,6 +29397,8 @@ ${getRekapShareLink(rekap)}
                                                             {dailySal > 0 && <span className="bg-indigo-50 border border-indigo-100 rounded-lg px-2 py-1">Harian: <b className="text-indigo-700">{formatRupiah(dailySal)}</b></span>}
                                                             {overtimeSal > 0 && <span className="bg-sky-50 border border-sky-100 rounded-lg px-2 py-1">Lembur: <b className="text-sky-700">{formatRupiah(overtimeSal)}</b></span>}
                                                             {mktComm > 0 && <span className="bg-purple-50 border border-purple-100 rounded-lg px-2 py-1">Komisi: <b className="text-purple-700">{formatRupiah(mktComm)}</b></span>}
+                                                            {korTambah > 0 && <span data-rk-detail-koreksi-tambah className="bg-green-50 border border-green-200 rounded-lg px-2 py-1">Tambahan komisi: <b className="text-green-700">+{formatRupiah(korTambah)}</b></span>}
+                                                            {korPotong > 0 && <span data-rk-detail-koreksi-potong className="bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">Potongan komisi: <b className="text-rose-700">−{formatRupiah(korPotong)}</b></span>}
                                                             {bonusSal > 0 && <span className="bg-yellow-50 border border-yellow-200 rounded-lg px-2 py-1">Bonus: <b className="text-yellow-700">{formatRupiah(bonusSal)}</b></span>}
                                                             {bhAmt > 0 && <span className="bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">Bagi Hasil: <b className="text-amber-700">{formatRupiah(bhAmt)}</b></span>}
                                                             <span className="text-gray-400">=</span>
@@ -29035,6 +29423,17 @@ ${getRekapShareLink(rekap)}
                                                     </div>
                                                 );
                                             })()}
+                                            {getRekapKoreksiKomisi(rekap).length > 0 && (
+                                                <div data-rk-detail-koreksi className="border border-violet-200 rounded-xl overflow-hidden text-sm">
+                                                    <div className="px-3 py-2 bg-violet-50 text-violet-900 text-xs"><b>Koreksi komisi dari rekap sebelumnya</b> · invoice berubah sesudah direkap</div>
+                                                    {getRekapKoreksiKomisi(rekap).map((k, ki) => (
+                                                        <div key={ki} data-rk-detail-koreksi-baris={k.invId || 'total'} className={`flex justify-between gap-3 px-3 py-2 border-t border-gray-100 ${k.nilai > 0 ? 'bg-green-50' : 'bg-rose-50'}`}>
+                                                            <span className="min-w-0">{k.nilai > 0 ? 'Tambahan' : 'Potongan'} · {k.invId || 'rekap lama'} · {k.client || '-'}<span className="block text-[11.5px] text-gray-500">dari rekap {fmtTglId(k.rekapAsalTgl)}{k.sebab ? ` · ${k.sebab}` : ''}{k.nilaiPenuh != null && k.nilaiPenuh !== k.nilai ? ` · sebagian, sisa ${formatRupiah(Math.abs(safeMoney(k.nilaiPenuh) - safeMoney(k.nilai)))} di rekap berikutnya` : ''}</span></span>
+                                                            <b className={`whitespace-nowrap ${k.nilai > 0 ? 'text-green-700' : 'text-rose-700'}`}>{tandaRp(Math.round(safeMoney(k.nilai)))}</b>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
                                             {rekap.cashAdvanceDeductionNote && (
                                                 <div className="bg-amber-50 border border-amber-100 rounded-xl p-3 text-xs text-amber-800"><span className="font-bold">Catatan Kasbon:</span> {rekap.cashAdvanceDeductionNote}</div>
                                             )}
@@ -29285,6 +29684,8 @@ ${getRekapShareLink(rekap)}
                     showToast(bayarAda.length > 0 ? `Rekap ini sudah dibayar ${formatRupiah(bayarAda.reduce((t, p) => t + safeMoney(p.amount), 0))}. Hapus dulu pembayarannya.` : "Rekap ini tercatat sudah dibayar, tidak bisa dibatalkan.", "error");
                     return;
                 }
+                const pembawaHapus2 = rekapPembawaKoreksi(rekapKinerja, rekapToDelete.id);
+                if (pembawaHapus2.length > 0) { setDeleteRekapConfirmId(null); showToast(pesanPembawaKoreksi(pembawaHapus2), "error"); return; }
                 const now = new Date().toISOString();
                 const logsToUnlock = (rekapToDelete.items || []).flatMap(item =>
                     (item.logIds || []).map(l => ({ orderId: item.orderId, stageId: l.stageId, logId: l.logId }))
@@ -31160,8 +31561,11 @@ ${getRekapShareLink(rekap)}
             // (marketingCommission sudah termasuk penyesuaian, jadi pakai nilai awalnya)
             const komisiAwal = rekap.marketingCommissionAwal != null ? safeMoney(rekap.marketingCommissionAwal) : safeMoney(rekap.marketingCommission) - totalPenyesuaian;
             if (komisiBaris.length === 0 && komisiAwal > 0) komisiBaris.push({ id: safeArray(rekap.marketingInvoiceIds).length ? `${safeArray(rekap.marketingInvoiceIds).length} invoice` : 'Komisi marketing', inv: null, nilai: komisiAwal, dihapus: false, stInv: '' });
-            const totalKomisi = komisiBaris.reduce((s, r) => s + r.nilai, 0) + totalPenyesuaian;
-            const adaKomisi = komisiBaris.length > 0 || penyesuaian.length > 0;
+            // Koreksi komisi dari rekap sebelumnya (tambahan / potongan)
+            const koreksiSlip = getRekapKoreksiKomisi(rekap).map(k => ({ invId: k.invId, client: k.client || '', v: Math.round(safeMoney(k.nilai)), tgl: k.rekapAsalTgl || '', sebab: String(k.sebab || '') })).filter(r => r.v !== 0);
+            const totalKoreksiSlip = koreksiSlip.reduce((s, r) => s + r.v, 0);
+            const totalKomisi = komisiBaris.reduce((s, r) => s + r.nilai, 0) + totalPenyesuaian + totalKoreksiSlip;
+            const adaKomisi = komisiBaris.length > 0 || penyesuaian.length > 0 || koreksiSlip.length > 0;
 
             // ② Gaji produksi
             const produksi = safeArray(rekap.items);
@@ -31246,7 +31650,7 @@ ${getRekapShareLink(rekap)}
 
             // Baris ringkasan (urutan sama dengan nota)
             const ringkas = [];
-            if (adaKomisi) ringkas.push({ c: 'cK', ik: '💼', judul: 'Komisi Marketing', ket: `${komisiBaris.length} invoice${penyesuaian.length ? ' · termasuk penyesuaian' : ''}`, nilai: rp(totalKomisi), v: totalKomisi });
+            if (adaKomisi) ringkas.push({ c: 'cK', ik: '💼', judul: 'Komisi Marketing', ket: `${komisiBaris.length} invoice${penyesuaian.length ? ' · termasuk penyesuaian' : ''}${koreksiSlip.length ? ' · termasuk koreksi rekap sebelumnya' : ''}`, nilai: totalKomisi < 0 ? rpTanda(totalKomisi) : rp(totalKomisi), v: totalKomisi });
             if (produksi.length) ringkas.push({ c: 'cP', ik: '🧵', judul: 'Gaji Produksi', ket: `${String(pcsProduksi).replace('.', ',')} pcs${jumlahOrder ? ` · ${jumlahOrder} order` : ''}`, nilai: rp(totalProduksi), v: totalProduksi });
             else if (safeMoney(rekap.productionSalary) > 0) ringkas.push({ c: 'cP', ik: '🧵', judul: 'Gaji Produksi', ket: '', nilai: rp(rekap.productionSalary), v: safeMoney(rekap.productionSalary) });
             if (harianLogs.length) {
@@ -31308,7 +31712,7 @@ ${getRekapShareLink(rekap)}
                         )}
 
                         {adaKomisi && (
-                            <Det cls="dK" bagian="komisi" judul="💼 Rincian Komisi Marketing" total={rp(totalKomisi)}>
+                            <Det cls="dK" bagian="komisi" judul="💼 Rincian Komisi Marketing" total={totalKomisi < 0 ? rpTanda(totalKomisi) : rp(totalKomisi)}>
                                 {komisiBaris.map((r, i) => (
                                     <Baris key={r.id} awal={i === 0}
                                         kiri={<>{r.id}{r.dihapus ? <span className="tg tgB">Dihapus</span> : r.stInv === 'Lunas' ? <span className="tg tgL">Lunas</span> : r.stInv === 'Termin' ? <span className="tg tgT">Termin</span> : r.stInv ? <span className="tg tgB">Belum bayar</span> : null}</>}
@@ -31319,6 +31723,11 @@ ${getRekapShareLink(rekap)}
                                     <Baris key={`adj${i}`} awal={komisiBaris.length === 0 && i === 0}
                                         kiri={`Penyesuaian · ${r.invId || 'total komisi'}${r.dihapus ? ' (dihapus)' : ''}`}
                                         kecil={r.tgl || r.alasan ? <>{r.tgl ? fmtTglStruk(r.tgl) : ''}{r.alasan ? <span data-slip-alasan style={{ display: 'block' }}>{r.alasan}</span> : null}</> : ''} nilai={rpTanda(r.v)} warna={r.v > 0 ? 'grn' : 'red'} />
+                                ))}
+                                {koreksiSlip.map((r, i) => (
+                                    <Baris key={`kor${i}`} awal={komisiBaris.length === 0 && penyesuaian.length === 0 && i === 0}
+                                        kiri={<span data-slip-koreksi>{r.v > 0 ? 'Tambahan komisi' : 'Potongan komisi'} · {r.invId || 'rekap lama'}</span>}
+                                        kecil={<>{[r.client, r.tgl ? `dari rekap ${fmtTglStruk(r.tgl)}` : ''].filter(Boolean).join(' · ')}{r.sebab ? <span style={{ display: 'block' }}>{r.sebab}</span> : null}</>} nilai={rpTanda(r.v)} warna={r.v > 0 ? 'grn' : 'red'} />
                                 ))}
                             </Det>
                         )}
@@ -32530,6 +32939,16 @@ ${getRekapShareLink(rekap)}
                         <span>${v > 0 ? '+' : '-'}${formatReceiptMoney(Math.abs(v))}</span>
                     </div>`);
                 }));
+                // Koreksi komisi dari rekap sebelumnya (invoice berubah sesudah direkap): tambahan / potongan, dengan asal-usulnya
+                const fmtTglSlip = (d) => String(d || '').replace(/^(\d{4})-(\d{2})-(\d{2}).*$/, '$3/$2/$1') || '-';
+                const koreksiRows = getRekapKoreksiKomisi(data).map(k => {
+                    const v = Math.round(safeMoney(k.nilai));
+                    return `
+                    <div class="item-row" data-nota-koreksi style="background:${v > 0 ? '#f0fdf4' : '#fff1f2'}">
+                        <span><b>${v > 0 ? '+ Tambahan' : '− Potongan'} · ${escapeHtmlText(String(k.invId || 'rekap lama'))}</b><small>${escapeHtmlText(String(k.client || '-'))} · dari rekap ${fmtTglSlip(k.rekapAsalTgl)}</small>${k.sebab ? `<small>${escapeHtmlText(String(k.sebab))}</small>` : ''}${k.nilaiPenuh != null && k.nilaiPenuh !== k.nilai ? `<small>sebagian; sisa ${formatReceiptMoney(Math.abs(safeMoney(k.nilaiPenuh) - v))} di rekap berikutnya</small>` : ''}</span>
+                        <span>${v > 0 ? '+' : '-'}${formatReceiptMoney(Math.abs(v))}</span>
+                    </div>`;
+                });
                 const productionRows = (data.items || []).map(item => `
                     <div class="item-row">
                         <span><b>${item.orderId || '-'} - ${item.stageLabel || item.stage || '-'}</b><small>${item.client ? `${item.client} &middot; ` : ''}${item.type || '-'} | ${item.qty || 0} x ${formatReceiptMoney(item.unitPrice || 0)}</small></span>
@@ -32637,6 +33056,7 @@ ${getRekapShareLink(rekap)}
                         </div>
 
                         ${marketingRows.length > 0 ? sectionRows('Komisi Marketing', marketingRows) : ''}
+                        ${koreksiRows.length > 0 ? sectionRows('Koreksi Komisi Rekap Sebelumnya', koreksiRows) : ''}
                         ${productionRows.length > 0 ? sectionRows('Gaji Produksi', productionRows) : ''}
                         ${dailyRows.length > 0 ? sectionRows('Gaji Harian', dailyRows) : ''}
                         ${overtimeRows.length > 0 ? sectionRows('Lembur', overtimeRows) : ''}
@@ -32647,6 +33067,8 @@ ${getRekapShareLink(rekap)}
                         <div class="total-box">
                             <div class="total-row"><span>Total Pendapatan</span><span class="font-bold">${formatReceiptMoney(data.grossSalary || data.totalWage || 0)}</span></div>
                             ${safeMoney(data.bonusSalary) > 0 ? `<div class="total-sub">★ termasuk apresiasi kinerja ${formatReceiptMoney(data.bonusSalary || 0)}</div>` : ''}
+                            ${safeMoney(data.komisiTambahan) > 0 ? `<div class="total-sub" style="display:flex;justify-content:space-between"><span>· termasuk tambahan komisi (koreksi)</span><span>+${formatReceiptMoney(data.komisiTambahan)}</span></div>` : ''}
+                            ${safeMoney(data.komisiPotongan) > 0 ? `<div class="total-sub" style="display:flex;justify-content:space-between"><span>· potongan komisi (koreksi) sudah dikurangkan</span><span>-${formatReceiptMoney(data.komisiPotongan)}</span></div>` : ''}
                             ${susunanHarian.potonganJam !== 0 ? `<div class="total-sub" style="display:flex;justify-content:space-between"><span>· potongan jam sudah dikurangkan</span><span>${uangBertanda(susunanHarian.potonganJam)}</span></div>` : ''}
                             <div class="total-row"><span>Potongan Kasbon</span><span class="font-bold">${formatReceiptMoney(data.cashAdvanceDeduction || 0)}</span></div>
                             <div class="total-row grand-total"><span>Total Diterima</span><span>${formatReceiptMoney(data.netSalary ?? Math.max(0, safeMoney(data.grossSalary ?? data.totalWage) - safeMoney(data.cashAdvanceDeduction)))}</span></div>

@@ -614,6 +614,28 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - **✏️ Tulis sendiri** di setiap saran: nama, kode, warna bisa diketik (dropdown dari database), dengan status "sudah ada · digabung" / "kombinasi baru" dan peringatan kode berisi warna. Tulisan yang sama dengan penulisan lama ditolak.
   - Data order, nota & stok asli tidak pernah diubah.
 
+## Komisi berubah sesudah rekap: koreksi lewat Input Kinerja
+
+- **Rekap yang sudah dibuat tidak diubah lagi** (angka, status bayar, slip). Tombol lama "Terapkan perubahan komisi" (yang mengubah rekap lama → Dibayar Sebagian / Lebih Bayar → kasbon) **dihapus**.
+- Bila invoice yang komisinya sudah direkap berubah (qty, harga, diskon, persen/tarif, dihapus, ganti marketing), selisihnya muncul di **Laporan Kinerja → Input Kinerja** karyawan itu:
+  - naik → **＋ Tambahan komisi**; turun → **− Potongan komisi** (kolom sendiri, **bukan kasbon**);
+  - tiap baris berketerangan: invoice, customer, "dari rekap dd/mm/yyyy", sebab (mis. qty, invoice dihapus, marketing diganti), komisi lama → sekarang.
+- Koreksi **dihitung dari data** (tidak disimpan) sampai direkap: `komisi invoice sekarang − (komisi saat rekap asal + penyesuaian lama yang diterapkan + koreksi yang sudah pernah direkap)` (`hitungKoreksiKomisiSemua`). Berubah berkali-kali sebelum direkap = tetap 1 baris; kembali ke angka semula = hilang sendiri.
+- **Buat rekap**: koreksi tampil di bagian "Koreksi Komisi (rekap sebelumnya)", bisa dicentang/tidak. Disimpan di rekap baru: `komisiKoreksi[]` (rekapAsalId, invId, nilai, sebab…), `komisiTambahan`, `komisiPotongan`.
+  - Bruto = komponen lain + komisi invoice + tambahan − potongan; bersih = bruto − kasbon. `marketingCommission` tetap = komisi invoice rekap itu saja.
+  - Potongan lebih besar dari gaji → dipotong sebanyak yang ada (bruto tidak minus); sisanya tetap menunggu di Input Kinerja (`nilaiPenuh`).
+- **Ganti marketing** sesudah direkap: potongan untuk marketing lama + tambahan untuk marketing baru. Dianggap pindah hanya bila jelas milik karyawan lain (ID/nama karyawan lain) atau nama marketing dikosongkan; nama lama/salah ketik yang tidak cocok siapa pun tetap milik pemilik rekap.
+- **Abaikan** (di rincian Input Kinerja) wajib alasan; dicatat di rekap asal (`komisiDiabaikan`, `komisiDiabaikanInfo`). Muncul lagi bila invoice berubah lagi.
+- Rekap asal tidak bisa dibatalkan/dikembalikan ke Input bila koreksinya sudah ikut rekap lain (cegah dobel).
+- Rekap Kinerja: tanda "Koreksi komisi" + penjelasan "Rekap ini tidak diubah" + tombol "Lihat di Input Kinerja". Slip cetak, slip link HP, dan teks WA menampilkan koreksi beserta asalnya.
+- **Laporan keuangan**: komisi bersih rekap (= invoice + tambahan − potongan) melunasi hutang komisi; koreksi diakui sebagai beban komisi **di tanggal rekap yang membawanya** (periode lama/tutup buku tidak berubah). Koreksi yang belum direkap belum dibukukan (sama seperti selisih yang belum diterapkan dulu).
+- **Data lama** (Rekap Kinerja → "🧹 Penyesuaian komisi lama", admin):
+  - A. selisih yang belum diterapkan → otomatis jadi koreksi di Input Kinerja (tanpa tindakan);
+  - C. penyesuaian sudah diterapkan tapi belum tuntas (tidak ada pembayaran sesudahnya) → rekap dikembalikan ke angka saat dibayar, selisih pindah ke Input Kinerja;
+  - D. kasbon lebih bayar komisi yang belum dipotong → kasbon dihapus, diganti potongan komisi;
+  - B. sudah tuntas (ada pembayaran sesudah penyesuaian / kasbonnya sudah terpotong) → dibiarkan.
+  - Bisa **Batalkan** per rekap (selama koreksinya belum ikut rekap lain). Buku Kas tidak berubah.
+
 ## Daftar Belanja: harga perkiraan & estimasi biaya
 
 - **Saran harga terakhir** di kolom *Harga / satuan* dibaca dari item **Nota Pembelian** (sama seperti tab Harga Bahan; ikut "Samakan nama bahan").
@@ -772,6 +794,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Komisi berubah sesudah rekap: rekap lama tidak diubah; selisih masuk Input Kinerja (＋ Tambahan / − Potongan komisi, berketerangan) dan ikut rekap berikutnya; alat pindah penyesuaian komisi lama
 - ✅ Input bahan sederhana: pilih dari database (label + Ganti), kolom Nama/Kode/Warna hanya untuk ＋ Bahan baru; Rapikan data lama: ✏️ Tulis sendiri + saran "warna di kolom kode"
 - ✅ Bahan: 1 kartu = Nama · Kode · Warna di Database Bahan (+ tampilan Per jenis kain), kotak Pilih bahan di Order/Nota/Daftar Belanja/Database Bahan, tombol Pindahkan warna/kode dari nama, label satu bahan di Daftar Belanja, 🧹 Rapikan data lama (Admin)
 - ✅ Daftar Belanja: saran harga terakhir per vendor (klik Pakai), subtotal & estimasi biaya, harga di Checklist (selalu) / Surat Pesanan & WA (bila dicentang), bahan manual bisa disimpan ke Database Bahan
