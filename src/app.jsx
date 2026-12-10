@@ -196,6 +196,7 @@
             { jenis: 'Kaos', f_lobang: '', f_pasang: '', f_bersih: 500, f_setrika: '', f_packing: 500 },
             { jenis: 'Jaket', f_lobang: 500, f_pasang: 800, f_bersih: 700, f_setrika: 1500, f_packing: 700 },
         ];
+        const FIN_JAM_BAWAAN = { pagiTutup: '17:30', lemburBuka: '19:00', lemburTutup: '22:00' };
         const FINISHING_PENJELASAN_BAWAAN = {
             f_lobang: 'Tandai posisi sesuai pola → lubangi dengan mesin → cek lubang tidak miring & benang rapi.',
             f_pasang: 'Pasang kancing sesuai posisi lubang → jumlah kancing sesuai model → tarik, pastikan kuat.',
@@ -211,7 +212,54 @@
                 riwayat: Array.isArray(s.riwayat) ? s.riwayat : [],
                 hargaTemplate: Array.isArray(s.hargaTemplate) ? s.hargaTemplate : FINISHING_TEMPLATE_BAWAAN,
                 penjelasan: { ...FINISHING_PENJELASAN_BAWAAN, ...(s.penjelasan && typeof s.penjelasan === 'object' ? s.penjelasan : {}) },
+                jam: { ...FIN_JAM_BAWAAN, ...(s.jam && typeof s.jam === 'object' ? s.jam : {}) },
+                bukaDarurat: Array.isArray(s.bukaDarurat) ? s.bukaDarurat : [],
+                izinTanpaAbsen: Array.isArray(s.izinTanpaAbsen) ? s.izinTanpaAbsen : [],
             };
+        };
+        // ===== Jam kerja HP finishing (Bagian 3): wajib absen, tutup pagi, lembur, buka darurat =====
+        const jamKeMenit = (t) => { const m = String(t || '').match(/^(\d{1,2})[:.](\d{2})/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null; };
+        const menitKeJam = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}.${String(Math.round(m) % 60).padStart(2, '0')}`;
+        const FIN_SETOR_SETELAH_PULANG_MENIT = 30;
+        const berlakuUntukEmp = (x, empId) => !!x && !x.batal && (x.semua === true || safeArray(x.empIds).map(String).includes(String(empId)));
+        // scans: daftar jam scan hari ini ('HH:MM') · null = tidak bisa dicek (fungsi server belum dipasang)
+        const statusJamFinishing = ({ nowMenit, scans, setting, tpl, empId, tanggal }) => {
+            const J = setting.jam || FIN_JAM_BAWAAN;
+            const pagiTutup = jamKeMenit(J.pagiTutup) ?? 1050, lemBuka = jamKeMenit(J.lemburBuka) ?? 1140, lemTutup = jamKeMenit(J.lemburTutup) ?? 1320;
+            const izin = safeArray(setting.izinTanpaAbsen).some(x => x.tanggal === tanggal && berlakuUntukEmp(x, empId));
+            const darurat = safeArray(setting.bukaDarurat)
+                .filter(x => x.tanggal === tanggal && berlakuUntukEmp(x, empId) && (jamKeMenit(x.dari) ?? 0) <= nowMenit && nowMenit < (jamKeMenit(x.sampai) ?? 0))
+                .sort((a, b) => (jamKeMenit(b.sampai) || 0) - (jamKeMenit(a.sampai) || 0))[0] || null;
+            const tanpaCek = scans == null;
+            const batasLemburAbsen = jamKeMenit(tpl?.absensiLemburMulai || '18:00') ?? 1080;
+            const mid = getTitikTengahMenit(null, tpl?.absensiTitikTengah, tpl?.absensiJamMasuk || '07:00', tpl?.absensiJamPulang || '16:30') ?? 720;
+            const sm = safeArray(scans).map(jamKeMenit).filter(x => x != null).sort((a, b) => a - b);
+            const pagiS = sm.filter(m => m < batasLemburAbsen), lemS = sm.filter(m => m >= batasLemburAbsen);
+            const masukPagi = tanpaCek || izin || pagiS.length > 0;
+            const pulangPagi = !izin && pagiS.length >= 2 && pagiS[pagiS.length - 1] > mid ? pagiS[pagiS.length - 1] : null;
+            const masukLembur = tanpaCek || izin || lemS.length > 0;
+            const keluarLembur = !izin && lemS.length >= 2 ? lemS[lemS.length - 1] : null;
+            const info = { izin, darurat, tanpaCek, jamMasuk: pagiS.length ? menitKeJam(pagiS[0]) : '', jamLembur: lemS.length ? menitKeJam(lemS[0]) : '' };
+            const buka = (mode, tutupMenit, extra = {}) => ({ buka: true, bolehAmbil: true, bolehSetor: true, mode, tutupMenit, ...info, ...extra });
+            const tutup = (mode, judul, pesan) => ({ buka: false, bolehAmbil: false, bolehSetor: false, mode, judul, pesan, ...info });
+            const sudahPulang = (p, judul) => nowMenit < p + FIN_SETOR_SETELAH_PULANG_MENIT
+                ? { buka: true, bolehAmbil: false, bolehSetor: true, mode: 'pulang', judul, pesan: `Masih bisa setor sampai ${menitKeJam(p + FIN_SETOR_SETELAH_PULANG_MENIT)}. Tidak bisa ambil pekerjaan baru.`, ...info }
+                : tutup('pulang', judul, 'Setor berikutnya lewat admin. Sampai besok!');
+            const belumAbsen = (lembur) => tutup(lembur ? 'belum_absen_lembur' : 'belum_absen', lembur ? '🌙 Mohon absen lembur dahulu' : '☝️ Mohon absen dahulu',
+                `Scan sidik jari di mesin absensi. Pekerjaan muncul setelah absen ${lembur ? 'lembur ' : ''}tercatat (± 5 menit), lalu tekan Cek lagi.`);
+            if (darurat) return (masukPagi || masukLembur) ? buka('darurat', jamKeMenit(darurat.sampai), { pesan: `Dibuka admin sampai ${String(darurat.sampai).replace(':', '.')}${darurat.alasan ? ` · ${darurat.alasan}` : ''}` }) : belumAbsen(nowMenit >= pagiTutup);
+            if (nowMenit < pagiTutup) {
+                if (!masukPagi) return belumAbsen(false);
+                if (pulangPagi != null) return sudahPulang(pulangPagi, `🏠 Sudah scan pulang ${menitKeJam(pulangPagi)}`);
+                return buka('pagi', pagiTutup);
+            }
+            if (nowMenit < lemBuka) return tutup('tutup', `🕠 Tutup ${String(J.pagiTutup).replace(':', '.')}`, `Buka lagi ${String(J.lemburBuka).replace(':', '.')} untuk lembur (setelah scan lembur). Pekerjaan yang masih dipegang otomatis lanjut besok atau dilanjutkan saat lembur.`);
+            if (nowMenit < lemTutup) {
+                if (!masukLembur) return belumAbsen(true);
+                if (keluarLembur != null) return sudahPulang(keluarLembur, `🏠 Sudah scan keluar lembur ${menitKeJam(keluarLembur)}`);
+                return buka('lembur', lemTutup);
+            }
+            return tutup('tutup', '🌙 Tutup', 'Aplikasi buka lagi besok setelah absen masuk.');
         };
         // Template harga untuk jenis barang: nama jenis terpanjang yang terkandung di jenis order ("Kemeja PDH" → "Kemeja")
         const cariTemplateFinishing = (templates, jenisOrder) => {
@@ -10561,6 +10609,32 @@ window.addEventListener('load',function(){
                 return null;
             } catch (e) { return null; }
         };
+        // Cek absen ringan: jam-jam scan PIN ini pada tanggal itu (fungsi SQL absen_scan_hari_ini, teksnya di README).
+        // HP tidak mengunduh seluruh data absensi. Hasil: { ok: true, scans: ['07:28', …] } · { tanpaServer: true } · { gagal: true }
+        const absenScanHariIni = async (pin, tanggal) => {
+            if (!supabaseClient) return { tanpaServer: true };
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return { gagal: true };
+            try {
+                const { data, error } = await supabaseClient.rpc('absen_scan_hari_ini', { p_pin: String(pin || ''), p_tanggal: tanggal });
+                if (error) {
+                    if (error.code === 'PGRST202' || /could not find the function|does not exist/i.test(String(error.message || ''))) return { tanpaServer: true };
+                    return { gagal: true };
+                }
+                return { ok: true, scans: safeArray(data).map(x => String(x || '').slice(0, 5)).filter(Boolean) };
+            } catch (e) { return { gagal: true }; }
+        };
+        // Gambar desain order (depan) kecil; ketuk → layar penuh yang bisa di-zoom
+        const FinThumb = ({ order, besar = false }) => {
+            const g = gambarDesainOrder(order);
+            const ukuran = besar ? 'w-20 h-20' : 'w-16 h-16';
+            if (!g.length) return <div data-fin-thumb-kosong className={`${ukuran} shrink-0 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-3xl`}>👕</div>;
+            return (
+                <button type="button" data-fin-thumb={order.id} onClick={(e) => { e.stopPropagation(); bukaDesainOrder(order, 0); }} className={`${ukuran} shrink-0 relative rounded-xl overflow-hidden bg-teal-50 border border-teal-100`} title="Lihat gambar (bisa di-zoom)">
+                    <StoredImg src={g[0].src} alt="Desain" className="w-full h-full object-cover" />
+                    <span className="absolute right-0.5 bottom-0.5 bg-black/60 text-white text-[10px] leading-none rounded px-1 py-0.5">🔍</span>
+                </button>
+            );
+        };
         const FIN_MAKS_AMBILAN = 2;
         const FIN_BATAL_SETOR_MENIT = 10;
         const FIN_JENIS_LAPOR = [
@@ -10603,6 +10677,24 @@ window.addEventListener('load',function(){
             const boleh = (id) => keahlian.length === 0 || keahlian.includes(id);
             const orderAktif = safeArray(orders).filter(o => o && !o.isDeleted && isFinishingBaru(o) && o.status !== 'Terkirim');
             const stInfo = (id) => finishingStageOptions.find(s => s.id === id) || { label: id, ikon: '' };
+            // Absen hari ini (dicek ringan ke server tiap 3 menit / saat HP dibuka lagi / tombol Cek lagi)
+            const pin = String(emp?.fingerPin || '').trim();
+            const [absen, setAbsen] = useState({ status: 'muat', scans: null, at: 0 });
+            const cekAbsen = React.useCallback(async () => {
+                // Tanpa PIN finger: wajib absen tidak bisa dipenuhi (kecuali admin mengizinkan) — bila fungsi server belum dipasang, absen memang belum dicek
+                const r = await absenScanHariIni(pin || '__tanpa_pin__', toLocalDateStr());
+                if (!pin && !r.tanpaServer && !r.gagal) { setAbsen({ status: 'tanpaPin', scans: [], at: Date.now() }); return; }
+                if (r.ok) setAbsen({ status: 'ok', scans: r.scans, at: Date.now() });
+                else if (r.tanpaServer) setAbsen({ status: 'tanpaServer', scans: null, at: Date.now() });
+                else setAbsen(prev => (prev.status === 'ok' || prev.status === 'tanpaServer' || prev.status === 'tanpaPin') ? prev : { status: 'gagal', scans: null, at: Date.now() });
+            }, [pin]);
+            useEffect(() => {
+                cekAbsen();
+                const t = setInterval(() => { if (!document.hidden) cekAbsen(); }, 180000);
+                const vis = () => { if (!document.hidden) cekAbsen(); };
+                document.addEventListener('visibilitychange', vis);
+                return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+            }, [cekAbsen]);
 
             if (!emp) return (
                 <Card className="p-5"><div data-fs-kosong className="text-center text-gray-600"><div className="text-4xl mb-2">🔗</div><b>Akun ini belum terhubung ke data karyawan.</b><p className="text-sm mt-1">Minta admin membuka Master Akun lalu memilih nama Anda.</p></div></Card>
@@ -10620,6 +10712,18 @@ window.addEventListener('load',function(){
                 .sort((a, b) => String(b.log.submittedAt || b.log.takenAt || '').localeCompare(String(a.log.submittedAt || a.log.takenAt || '')));
             const setorHariIni = riwayat.filter(x => x.log.checkAfter && toLocalDateStr(x.log.submittedAt || '') === hariIni).reduce((t, x) => t + getWorkLogSubmittedQty(x.log), 0);
             const totalDipegang = dipegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0);
+            // Jam kerja & absen → boleh ambil/setor?
+            const sekarang = new Date();
+            const nowMenit = sekarang.getHours() * 60 + sekarang.getMinutes();
+            const st = absen.status === 'muat' ? { buka: false, bolehAmbil: false, bolehSetor: false, mode: 'muat', judul: '⏳ Mengecek absen…', pesan: '' }
+                : absen.status === 'gagal' ? { buka: false, bolehAmbil: false, bolehSetor: false, mode: 'gagal', judul: '📵 Tidak bisa mengecek absen', pesan: 'Periksa internet, lalu tekan Cek lagi.' }
+                : statusJamFinishing({ nowMenit, scans: absen.status === 'tanpaServer' ? null : absen.scans, setting, tpl: templates, empId: emp.id, tanggal: hariIni });
+            if (absen.status === 'tanpaPin' && !st.buka && /belum_absen/.test(st.mode)) st.pesan = 'PIN finger Anda belum diisi di Data Karyawan. Minta admin mengisinya, atau mengizinkan kerja tanpa absen hari ini.';
+            // Pekerjaan hari sebelumnya yang belum disetor → pekerjaan baru dikunci sampai selesai
+            const pegangLama = dipegang.filter(x => toLocalDateStr(x.log.takenAt || '') < hariIni);
+            const bolehAmbilBaru = st.bolehAmbil && pegangLama.length === 0;
+            const tampilPekerjaan = st.buka || st.mode === 'tutup' || st.mode === 'pulang';
+            const hampirTutup = st.buka && st.tutupMenit != null && st.tutupMenit - nowMenit <= 15 && st.tutupMenit - nowMenit >= 0;
 
             // Orang yang bisa mengerjakan tahap ini (untuk saran jumlah ambil)
             const orangTahap = (id) => Math.max(1, safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif'
@@ -10642,6 +10746,8 @@ window.addEventListener('load',function(){
             const penjelasan = (id) => setting.penjelasan[id] || '';
 
             const bukaAmbil = (t) => {
+                if (!st.bolehAmbil) { showToast(st.judul ? `${st.judul.replace(/^\S+\s/, '')}. ${st.pesan || ''}` : 'Belum bisa mengambil pekerjaan.', 'error'); return; }
+                if (pegangLama.length) { showToast('Selesaikan dulu pekerjaan kemarin (setor atau kembalikan).', 'error'); return; }
                 if (dipegang.length >= FIN_MAKS_AMBILAN) { showToast(`Maksimal ${FIN_MAKS_AMBILAN} ambilan yang belum disetor. Setor dulu pekerjaan yang dipegang.`, 'error'); return; }
                 const z = t.ukuran[0];
                 const saran = Math.max(1, Math.min(t.sisa[z], Math.ceil(t.total / orangTahap(t.stageId))));
@@ -10654,6 +10760,7 @@ window.addEventListener('load',function(){
                 const qty = parseInt(sheet.qty) || 0;
                 const sisaLokal = Math.max(0, batasAmbilTahap(o, stageId, ukuran) - (hitungTotalTahapPerUkuran(o.progress?.[stageId], 'taken')[ukuran] || 0));
                 if (qty <= 0) { showToast('Isi jumlah pcs.', 'error'); return; }
+                if (!bolehAmbilBaru) { showToast('Belum bisa mengambil pekerjaan sekarang (jam kerja / absen / pekerjaan kemarin).', 'error'); return; }
                 if (qty > sisaLokal) { showToast(`Ukuran ${ukuran} tersisa ${sisaLokal} pcs.`, 'error'); return; }
                 if (finishingDipegang(orderAktif, emp.id).length >= FIN_MAKS_AMBILAN) { showToast(`Maksimal ${FIN_MAKS_AMBILAN} ambilan yang belum disetor.`, 'error'); return; }
                 const id = genId('FH-');
@@ -10694,6 +10801,7 @@ window.addEventListener('load',function(){
                 return recalculateOrderStatuses({ ...ord, progress: { ...ord.progress, [stageId]: { ...stage, workLogs: logs } } });
             });
             const jalankanSetor = () => {
+                if (!st.bolehSetor) { showToast('Di luar jam kerja. Setor lewat admin.', 'error'); return; }
                 const qty = parseInt(sheet.qty) || 0;
                 const x = dipegang.find(d => String(d.log.id) === String(sheet.logId));
                 if (!x) { setSheet(null); return; }
@@ -10713,6 +10821,7 @@ window.addEventListener('load',function(){
                 showToast(`✓ Setor ${qty} pcs tercatat.${pegang - qty > 0 ? ` Sisa ${pegang - qty} pcs masih Anda pegang.` : ''}`, 'success');
             };
             const jalankanKembali = () => {
+                if (!st.buka) { showToast('Di luar jam kerja. Hubungi admin.', 'error'); return; }
                 const qty = parseInt(sheet.qty) || 0;
                 const x = dipegang.find(d => String(d.log.id) === String(sheet.logId));
                 if (!x) { setSheet(null); return; }
@@ -10730,6 +10839,7 @@ window.addEventListener('load',function(){
             };
             const bisaBatalSetor = (l) => l && !l.isDeleted && l.checkAfter && !l.isReported && l.submittedAt && (Date.now() - new Date(l.submittedAt).getTime()) < FIN_BATAL_SETOR_MENIT * 60000;
             const batalSetor = (x) => {
+                if (!st.bolehSetor) { showToast('Di luar jam kerja. Hubungi admin.', 'error'); return; }
                 if (!bisaBatalSetor(x.log)) { showToast(`Batal setor hanya bisa dalam ${FIN_BATAL_SETOR_MENIT} menit. Hubungi admin.`, 'error'); return; }
                 const o = orderAktif.find(z => String(z.id) === String(x.order.id));
                 if (!o) return;
@@ -10743,6 +10853,35 @@ window.addEventListener('load',function(){
                 showToast('Setor dibatalkan, barang kembali Anda pegang.', 'success');
             };
 
+            // Lanjut besok / pulang lebih awal: pekerjaan tetap milik karyawan (ditandai), atau semua dikembalikan ke antrean
+            const ubahSemuaPegang = (fn) => {
+                const ids = new Set(dipegang.map(x => String(x.log.id)));
+                if (!ids.size) return;
+                setOrders(prev => prev.map(o => {
+                    if (!o || !isFinishingBaru(o)) return o;
+                    let ubah = false;
+                    const progress = { ...o.progress };
+                    FINISHING_IDS.forEach(id => {
+                        const stg = o.progress?.[id];
+                        if (!stg) return;
+                        const logs = safeArray(stg.workLogs).map(l => { if (!l || !ids.has(String(l.id)) || l.isDeleted || l.checkAfter) return l; ubah = true; return fn(l); });
+                        progress[id] = { ...stg, workLogs: logs };
+                    });
+                    return ubah ? recalculateOrderStatuses({ ...o, progress }) : o;
+                }), { segera: true });
+            };
+            const lanjutBesok = (pulangAwal = false) => {
+                const now = new Date().toISOString();
+                ubahSemuaPegang(l => ({ ...l, lanjutBesok: now, ...(pulangAwal ? { pulangAwal: now } : {}), _syncUpdatedAt: now }));
+                setSheet(null);
+                showToast(`⏭ ${dipegang.length} pekerjaan dilanjut besok. Tetap milik Anda.`, 'success');
+            };
+            const kembalikanSemua = () => {
+                const now = new Date().toISOString();
+                ubahSemuaPegang(l => ({ ...l, isDeleted: true, deletedAt: now, dikembalikan: true, _syncUpdatedAt: now }));
+                setSheet(null);
+                showToast(`${totalDipegang} pcs dikembalikan ke antrean.`, 'success');
+            };
             const kirimLapor = () => {
                 const pesan = String(sheet.pesan || '').trim();
                 const jenis = FIN_JENIS_LAPOR.find(j => j.id === sheet.lapJenis);
@@ -10782,12 +10921,40 @@ window.addEventListener('load',function(){
                         </div>
                     </div>
                     {!online && <div data-fs-offline className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm p-3">📵 Tidak ada internet. <b>Ambil</b> butuh internet; setor tetap tersimpan di HP dan terkirim saat online.</div>}
+                    {(!st.buka || st.mode !== 'pagi') && (
+                        <div data-fs-status={st.mode} className={`rounded-2xl border-2 p-4 ${st.buka ? 'bg-indigo-50 border-indigo-200 text-indigo-900' : /belum_absen|gagal/.test(st.mode) ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-gray-50 border-gray-300 text-gray-800'}`}>
+                            <div className="text-lg font-black">{st.buka && st.mode === 'lembur' ? `🌙 Lembur · tutup ${menitKeJam(st.tutupMenit)}` : st.buka && st.mode === 'darurat' ? '⏰ Dibuka admin' : st.judul}</div>
+                            {st.pesan && <div className="text-sm mt-1">{st.pesan}</div>}
+                            {st.buka && st.mode === 'lembur' && <div className="text-sm mt-1">Scan lembur {st.jamLembur || '-'}. Ambil & setor seperti biasa (borongan).</div>}
+                            {(/belum_absen|gagal|muat/.test(st.mode) || st.mode === 'tutup') && <button data-fs-cek-absen onClick={cekAbsen} className="mt-3 px-4 py-2 rounded-xl bg-white border border-current font-bold text-sm">🔄 Cek lagi</button>}
+                        </div>
+                    )}
+                    {st.buka && st.mode === 'pagi' && <div data-fs-status="pagi" className="text-xs text-gray-500 px-1">☀️ Absen {st.izin ? '(diizinkan admin)' : st.tanpaCek ? '(belum bisa dicek)' : st.jamMasuk} · aplikasi tutup {menitKeJam(st.tutupMenit)}</div>}
+                    {hampirTutup && dipegang.length > 0 && (
+                        <div data-fs-hampir-tutup className="rounded-2xl border-2 border-orange-300 bg-orange-50 p-4 text-orange-900">
+                            <div className="font-black">🕠 Hampir tutup ({menitKeJam(st.tutupMenit)})</div>
+                            <div className="text-sm mt-1">Anda masih memegang <b>{totalDipegang} pcs</b>. Setor yang sudah selesai; sisanya otomatis <b>lanjut besok</b>.</div>
+                        </div>
+                    )}
+                    {tampilPekerjaan && pegangLama.length > 0 && (
+                        <div data-fs-kemarin className="rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-red-900">
+                            <div className="font-black">⚠ Pekerjaan kemarin belum selesai</div>
+                            <div className="text-sm mt-1">{pegangLama.map(x => `${stInfo(x.stageId).label} · ${x.order.type} · ${x.log.size} · ${getWorkLogTakenQty(x.log)} pcs`).join('; ')}</div>
+                            <div className="text-sm mt-1">Selesaikan dahulu (setor atau kembalikan). Pekerjaan baru terbuka setelah itu.</div>
+                        </div>
+                    )}
 
                     <div className="flex gap-2">
                         <button data-fs-lapor onClick={() => setSheet({ jenis: 'lapor', lapJenis: '', pesan: '', terkait: dipegang[0]?.log.id || '', lapQty: '' })} className="flex-1 py-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-bold">📣 Lapor ke admin</button>
                         <button data-fs-panduan onClick={() => setPanduan(v => !v)} className="flex-1 py-3 rounded-xl bg-white border border-gray-300 text-gray-800 font-bold">📖 Cara pakai</button>
-                        <button onClick={() => { if (appSinkron.cek) appSinkron.cek(null, ['orders']).catch(() => {}); }} title="Perbarui" className="px-4 py-3 rounded-xl bg-white border border-gray-300 font-bold">🔄</button>
+                        <button onClick={() => { cekAbsen(); if (appSinkron.cek) appSinkron.cek(null, ['orders']).catch(() => {}); }} title="Perbarui" className="px-4 py-3 rounded-xl bg-white border border-gray-300 font-bold">🔄</button>
                     </div>
+                    {st.buka && (dipegang.length > 0 || st.mode === 'pagi') && (
+                        <div className="flex gap-2">
+                            {dipegang.length > 0 && <button data-fs-lanjut onClick={() => lanjutBesok(false)} className="flex-1 py-3 rounded-xl bg-white border border-indigo-300 text-indigo-900 font-bold">⏭ Lanjut besok</button>}
+                            {st.mode === 'pagi' && <button data-fs-pulang onClick={() => setSheet({ jenis: 'pulang' })} className="flex-1 py-3 rounded-xl bg-white border border-gray-300 text-gray-800 font-bold">🏠 Pulang lebih awal</button>}
+                        </div>
+                    )}
                     {panduan && (
                         <div data-fs-panduan-isi className="rounded-xl bg-white border border-gray-200 p-4 text-sm text-gray-700 space-y-1">
                             <div className="font-black text-gray-900 mb-1">Cara pakai</div>
@@ -10798,50 +10965,57 @@ window.addEventListener('load',function(){
                             <div>5. Salah setor → <b>Batal setor</b> (hanya {FIN_BATAL_SETOR_MENIT} menit).</div>
                             <div>• Maksimal {FIN_MAKS_AMBILAN} ambilan yang belum disetor. Ambil butuh internet.</div>
                             <div>• Barang kurang/rusak/kancing habis → <b>Lapor ke admin</b>.</div>
+                            <div>• Wajib absen dulu. Aplikasi tutup {String(setting.jam.pagiTutup).replace(':', '.')}, buka lagi {String(setting.jam.lemburBuka).replace(':', '.')}–{String(setting.jam.lemburTutup).replace(':', '.')} untuk lembur (setelah scan lembur).</div>
+                            <div>• Belum selesai saat tutup / pulang → <b>Lanjut besok</b>: tetap milik Anda, besok diselesaikan dulu.</div>
+                            <div>• Ketuk gambar produk untuk memperbesar (cubit dua jari untuk zoom).</div>
                         </div>
                     )}
 
+                    {tampilPekerjaan && (<>
                     <div>
                         <div className="font-black text-gray-900 mb-2">Sedang saya pegang {dipegang.length > 0 && <span className="text-sm font-bold text-gray-500">({dipegang.length}/{FIN_MAKS_AMBILAN})</span>}</div>
                         {dipegang.length === 0 && <div className="text-sm text-gray-500 bg-white border border-dashed rounded-xl p-4 text-center">Belum ada. Ambil pekerjaan di bawah.</div>}
                         <div className="space-y-2">
                             {dipegang.map(x => (
                                 <div key={x.log.id} data-fs-pegang={x.log.id} className="rounded-xl bg-white border-2 border-amber-300 p-3">
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
+                                    <div className="flex items-start gap-3">
+                                        <FinThumb order={x.order} />
+                                        <div className="min-w-0 flex-1">
                                             <div className="font-black text-gray-900">{stInfo(x.stageId).ikon} {stInfo(x.stageId).label} · {x.log.size}</div>
                                             <div className="text-sm text-gray-600">{x.order.type} · {x.order.client}</div>
+                                            {x.log.lanjutBesok && <div className="text-[11px] font-bold text-indigo-700">⏭ lanjut besok{x.log.pulangAwal ? ' · pulang awal' : ''}</div>}
                                             <div className="text-xs text-gray-400">diambil {jam(x.log.takenAt)}{toLocalDateStr(x.log.takenAt || '') !== hariIni ? ` (${toLocalDateStr(x.log.takenAt || '')})` : ''}</div>
                                         </div>
                                         <div className="text-3xl font-black text-amber-700 tabular-nums">{getWorkLogTakenQty(x.log)}<span className="text-sm"> pcs</span></div>
                                     </div>
-                                    <div className="mt-2 grid grid-cols-3 gap-2">
-                                        <button data-fs-setor onClick={() => setSheet({ jenis: 'setor', logId: x.log.id, qty: String(getWorkLogTakenQty(x.log)) })} className="col-span-2 py-3 rounded-xl bg-teal-600 text-white font-black">✅ Setor</button>
+                                    {st.buka && <div className="mt-2 grid grid-cols-3 gap-2">
+                                        <button data-fs-setor disabled={!st.bolehSetor} onClick={() => setSheet({ jenis: 'setor', logId: x.log.id, qty: String(getWorkLogTakenQty(x.log)) })} className="col-span-2 py-3 rounded-xl bg-teal-600 text-white font-black">✅ Setor</button>
                                         <button data-fs-kembali onClick={() => setSheet({ jenis: 'kembali', logId: x.log.id, qty: String(getWorkLogTakenQty(x.log)) })} className="py-3 rounded-xl bg-white border border-gray-300 font-bold text-gray-700">Kembalikan</button>
-                                    </div>
+                                    </div>}
                                 </div>
                             ))}
                         </div>
                     </div>
 
-                    <div>
-                        <div className="font-black text-gray-900 mb-2">Bisa diambil</div>
+                    {st.bolehAmbil && <div>
+                        <div className="font-black text-gray-900 mb-2">Bisa diambil {pegangLama.length > 0 && <span data-fs-terkunci className="text-sm font-bold text-red-700">· 🔒 terkunci</span>}</div>
                         {tersedia.length === 0 && <div data-fs-tidak-ada className="text-sm text-gray-500 bg-white border border-dashed rounded-xl p-4 text-center">Belum ada pekerjaan yang bisa diambil{keahlian.length ? ' untuk tahap Anda' : ''}.</div>}
                         <div className="space-y-2">
                             {tersedia.map(t => (
-                                <button key={`${t.order.id}|${t.stageId}`} data-fs-tersedia={`${t.order.id}|${t.stageId}`} onClick={() => bukaAmbil(t)} className="w-full text-left rounded-xl bg-white border border-teal-200 p-3 hover:bg-teal-50">
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div className="min-w-0">
+                                <div key={`${t.order.id}|${t.stageId}`} role="button" tabIndex={0} data-fs-tersedia={`${t.order.id}|${t.stageId}`} onClick={() => bukaAmbil(t)} className={`w-full text-left rounded-xl bg-white border border-teal-200 p-3 cursor-pointer hover:bg-teal-50 ${pegangLama.length ? 'opacity-50' : ''}`}>
+                                    <div className="flex items-start gap-3">
+                                        <FinThumb order={t.order} />
+                                        <div className="min-w-0 flex-1">
                                             <div className="font-black text-gray-900">{stInfo(t.stageId).ikon} {stInfo(t.stageId).label}</div>
                                             <div className="text-sm text-gray-600">{t.order.type} · {t.order.client}</div>
                                             <div className="text-xs text-gray-500 mt-1">{t.ukuran.map(z => `${z} ${t.sisa[z]}`).join(' · ')}</div>
                                         </div>
                                         <div className="text-right"><div className="text-2xl font-black text-teal-700 tabular-nums">{t.total}</div><div className="text-[11px] text-gray-500">pcs</div></div>
                                     </div>
-                                </button>
+                                </div>
                             ))}
                         </div>
-                    </div>
+                    </div>}
 
                     {riwayat.length > 0 && (
                         <div>
@@ -10853,12 +11027,14 @@ window.addEventListener('load',function(){
                                             <div className="font-bold text-gray-900">{x.log.checkAfter ? `✅ Setor ${getWorkLogSubmittedQty(x.log)}` : `📥 Ambil ${getWorkLogTakenQty(x.log)}`} pcs · {stInfo(x.stageId).label} {x.log.size}</div>
                                             <div className="text-xs text-gray-500">{x.order.type} · {x.order.client} · {jam(x.log.checkAfter ? x.log.submittedAt : x.log.takenAt)}</div>
                                         </div>
-                                        {bisaBatalSetor(x.log) && <button data-fs-batal-setor onClick={() => batalSetor(x)} className="shrink-0 text-xs font-bold text-red-700 border border-red-200 rounded-lg px-2 py-1">Batal setor</button>}
+                                        {st.bolehSetor && bisaBatalSetor(x.log) && <button data-fs-batal-setor onClick={() => batalSetor(x)} className="shrink-0 text-xs font-bold text-red-700 border border-red-200 rounded-lg px-2 py-1">Batal setor</button>}
                                     </div>
                                 ))}
                             </div>
                         </div>
                     )}
+
+                    </>)}
 
                     {laporanSaya.length > 0 && (
                         <div>
@@ -10882,6 +11058,17 @@ window.addEventListener('load',function(){
                                     return (<>
                                         <div className="font-black text-lg text-gray-900">{stInfo(sheet.stageId).ikon} Ambil · {stInfo(sheet.stageId).label}</div>
                                         <div className="text-sm text-gray-600">{orderSheet.type} · {orderSheet.client}</div>
+                                        {gambarDesainOrder(orderSheet).length > 0 && (
+                                            <div data-fs-gambar-ambil className="grid grid-cols-2 gap-2">
+                                                {gambarDesainOrder(orderSheet).map((g, gi) => (
+                                                    <button key={gi} type="button" onClick={() => bukaDesainOrder(orderSheet, gi)} className="relative aspect-square rounded-xl overflow-hidden bg-teal-50 border border-teal-100">
+                                                        <StoredImg src={g.src} alt={g.label} className="w-full h-full object-contain" />
+                                                        <span className="absolute left-1 top-1 text-[11px] font-bold bg-teal-700 text-white rounded px-1.5">{g.label}</span>
+                                                        <span className="absolute right-1 bottom-1 text-[11px] bg-black/60 text-white rounded px-1">🔍</span>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
                                         {penjelasan(sheet.stageId) && <div data-fs-penjelasan className="text-sm bg-teal-50 border border-teal-200 rounded-xl p-3 text-teal-900">📋 <b>Yang dikerjakan:</b> {penjelasan(sheet.stageId)}</div>}
                                         <div className="flex flex-wrap gap-2">
                                             {ukuran.map(z => (
@@ -10899,6 +11086,16 @@ window.addEventListener('load',function(){
                                     {stepper(getWorkLogTakenQty(sheetPegang.log))}
                                     <div className="text-xs text-gray-500">{sheet.jenis === 'setor' ? `Boleh sebagian, sisanya tetap Anda pegang · batal setor dalam ${FIN_BATAL_SETOR_MENIT} menit` : 'Barang dikembalikan ke antrean dan bisa diambil orang lain.'}</div>
                                     <button data-fs-ya onClick={sheet.jenis === 'setor' ? jalankanSetor : jalankanKembali} className={`w-full py-4 rounded-xl text-white text-lg font-black ${sheet.jenis === 'setor' ? 'bg-teal-600' : 'bg-gray-700'}`}>{sheet.jenis === 'setor' ? 'Setor' : 'Kembalikan'} {parseInt(sheet.qty) || 0} pcs</button>
+                                </>)}
+                                {sheet.jenis === 'pulang' && (<>
+                                    <div className="font-black text-lg text-gray-900">🏠 Pulang lebih awal?</div>
+                                    {dipegang.length === 0 ? <div className="text-sm text-gray-600">Tidak ada pekerjaan yang dipegang. Silakan scan pulang di mesin absensi.</div> : (<>
+                                        <div className="text-sm text-gray-700">Masih dipegang: {dipegang.map(x => `${stInfo(x.stageId).label} · ${x.order.type} · ${x.log.size} · ${getWorkLogTakenQty(x.log)} pcs`).join('; ')}</div>
+                                        <div className="text-sm text-gray-600">Setor dulu yang sudah selesai. Sisanya: <b>besok Anda masuk?</b></div>
+                                        <button data-fs-pulang-lanjut onClick={() => lanjutBesok(true)} className="w-full py-4 rounded-xl bg-indigo-600 text-white text-lg font-black">⏭ Ya, lanjut besok</button>
+                                        <button data-fs-pulang-kembali onClick={kembalikanSemua} className="w-full py-4 rounded-xl bg-white border-2 border-gray-300 text-gray-800 text-lg font-black">↩ Tidak, kembalikan ke antrean</button>
+                                        <div className="text-xs text-gray-500">"Kembalikan" = orang lain bisa melanjutkan hari ini.</div>
+                                    </>)}
                                 </>)}
                                 {sheet.jenis === 'lapor' && (<>
                                     <div className="font-black text-lg text-gray-900">📣 Lapor ke admin</div>
@@ -11090,7 +11287,7 @@ window.addEventListener('load',function(){
             riwayatBypass.sort((a, b) => String(b.log.createdAt || '').localeCompare(String(a.log.createdAt || '')));
 
             const bukaPengaturan = () => {
-                setDraft({ harga: setting.hargaTemplate.map(r => ({ ...r })), penjelasan: { ...setting.penjelasan } });
+                setDraft({ harga: setting.hargaTemplate.map(r => ({ ...r })), penjelasan: { ...setting.penjelasan }, jam: { ...setting.jam } });
                 setTampilPengaturan(true);
             };
             const simpanPengaturan = () => {
@@ -11103,12 +11300,16 @@ window.addEventListener('load',function(){
                 if (dobel) { showToast(`Jenis "${dobel}" tertulis dua kali.`, 'error'); return; }
                 const penjelasan = {};
                 FINISHING_IDS.forEach(id => { penjelasan[id] = String(draft?.penjelasan?.[id] || '').trim(); });
+                const jam = { ...FIN_JAM_BAWAAN, ...safeObject(draft?.jam) };
+                const mJ = { pt: jamKeMenit(jam.pagiTutup), lb: jamKeMenit(jam.lemburBuka), lt: jamKeMenit(jam.lemburTutup) };
+                if (mJ.pt == null || mJ.lb == null || mJ.lt == null || !(mJ.pt <= mJ.lb && mJ.lb < mJ.lt)) { showToast('Jam kerja tidak urut: tutup pagi ≤ buka lembur < tutup lembur.', 'error'); return; }
                 setTemplates(prev => {
                     const lama = safeObject(prev?.finishingBorongan);
-                    return { ...prev, finishingBorongan: { ...lama, hargaTemplate: harga, penjelasan, riwayat: [...safeArray(lama.riwayat), catatRiwayat('pengaturan')].slice(-50) } };
+                    return { ...prev, finishingBorongan: { ...lama, hargaTemplate: harga, penjelasan, jam, riwayat: [...safeArray(lama.riwayat), catatRiwayat('pengaturan')].slice(-50) } };
                 });
                 setTampilPengaturan(false);
-                showToast('Pengaturan Finishing Produksi disimpan. Berlaku untuk order baru.', 'success');
+                const beda = (templates?.absensiLemburMulai || '18:00') !== jam.lemburBuka || (templates?.absensiLemburSelesai || '21:00') !== jam.lemburTutup;
+                showToast(beda ? `Disimpan. ⚠ Jam lembur di Absensi Finger (${templates?.absensiLemburMulai || '18:00'}–${templates?.absensiLemburSelesai || '21:00'}) berbeda dengan ${jam.lemburBuka}–${jam.lemburTutup}; uang lembur tetap dihitung dari Absensi Finger.` : 'Pengaturan Finishing Produksi disimpan.', beda ? 'error' : 'success');
             };
 
             const fmtWaktu = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) || !iso ? '-' : d.toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
@@ -11138,6 +11339,56 @@ window.addEventListener('load',function(){
                 });
                 showToast('Ambilan dilepas, barang kembali bisa diambil.', 'success');
             };
+            // ===== Bagian 3: pindahkan ambilan, buka darurat, izin tanpa absen, ambilan ≥ 2 hari =====
+            const karyawanFinishing = safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif' && getEmployeeDivisions(e).some(d => d === 'Finishing' || d === 'Pasang Kancing'));
+            const jalankanPindah = (keEmpId) => {
+                const { orderId, stageId, logId } = lepasLog || {};
+                if (!keEmpId) { showToast('Pilih karyawan tujuan.', 'error'); return; }
+                setLepasLog(null);
+                const now = new Date().toISOString();
+                ubahOrder(orderId, o => {
+                    const stage = o.progress?.[stageId];
+                    if (!stage) return o;
+                    const logs = safeArray(stage.workLogs).map(l => String(l.id) !== String(logId) || l.isDeleted || l.checkAfter ? l : { ...l, empId: String(keEmpId), pindahDari: l.empId, dipindahOleh: namaUser, dipindahAt: now, lanjutBesok: null, pulangAwal: null, takenAt: now, checkBeforeChangedAt: now, _syncUpdatedAt: now });
+                    const ada = safeArray(stage.employees).some(x => String(x) === String(keEmpId));
+                    return recalculateOrderStatuses({ ...o, progress: { ...o.progress, [stageId]: { ...stage, workLogs: logs, employees: ada ? stage.employees : [...safeArray(stage.employees), String(keEmpId)], employeeLinks: ada ? stage.employeeLinks : { ...safeObject(stage.employeeLinks), [String(keEmpId)]: now } } } });
+                });
+                showToast(`Ambilan dipindah ke ${namaKaryawan(keEmpId)}.`, 'success');
+            };
+            const umurHari = (iso) => { const t = toLocalDateStr(iso || ''); return t ? Math.round((new Date(`${hariIni}T00:00:00`) - new Date(`${t}T00:00:00`)) / 864e5) : 0; };
+            const dipegangLama = semuaDipegang.filter(x => umurHari(x.log.takenAt) >= 2);
+            const [aturJam, setAturJam] = useState(null); // { jenis: 'darurat'|'izin', semua, empIds, sampai, alasan }
+            const aktifHariIni = (list) => safeArray(list).filter(x => x && x.tanggal === hariIni && !x.batal);
+            const simpanAturJam = () => {
+                const f = aturJam || {};
+                const alasan = String(f.alasan || '').trim();
+                if (alasan.length < 3) { showToast('Alasan wajib diisi.', 'error'); return; }
+                if (!f.semua && !safeArray(f.empIds).length) { showToast('Pilih karyawan.', 'error'); return; }
+                const now = new Date();
+                const jamSekarang = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+                const batas = setting.jam.lemburTutup || '22:00';
+                if (f.jenis === 'darurat') {
+                    const m = jamKeMenit(f.sampai);
+                    if (m == null || m <= jamKeMenit(jamSekarang) || m > (jamKeMenit(batas) ?? 1320)) { showToast(`Jam "sampai" harus sesudah sekarang dan paling lambat ${batas}.`, 'error'); return; }
+                }
+                const rec = { id: genId(f.jenis === 'darurat' ? 'BUKA-' : 'IZIN-'), tanggal: hariIni, semua: !!f.semua, empIds: f.semua ? [] : safeArray(f.empIds).map(String), alasan, by: namaUser, at: now.toISOString(), ...(f.jenis === 'darurat' ? { dari: jamSekarang, sampai: f.sampai } : {}) };
+                const kunci = f.jenis === 'darurat' ? 'bukaDarurat' : 'izinTanpaAbsen';
+                setTemplates(prev => {
+                    const lama = safeObject(prev?.finishingBorongan);
+                    return { ...prev, finishingBorongan: { ...lama, [kunci]: [...safeArray(lama[kunci]), rec].slice(-60) } };
+                });
+                setAturJam(null);
+                showToast(f.jenis === 'darurat' ? `Aplikasi dibuka sampai ${f.sampai}.` : 'Kerja tanpa absen diizinkan hari ini.', 'success');
+            };
+            const batalAturJam = (kunci, id) => {
+                setTemplates(prev => {
+                    const lama = safeObject(prev?.finishingBorongan);
+                    return { ...prev, finishingBorongan: { ...lama, [kunci]: safeArray(lama[kunci]).map(x => x && x.id === id ? { ...x, batal: true, batalOleh: namaUser, batalAt: new Date().toISOString() } : x) } };
+                });
+                showToast('Dibatalkan.', 'success');
+            };
+            const labelUntuk = (x) => x.semua ? 'semua karyawan' : safeArray(x.empIds).map(namaKaryawan).join(', ');
+            const jamAbsensiBeda = (templates?.absensiLemburMulai || '18:00') !== setting.jam.lemburBuka || (templates?.absensiLemburSelesai || '21:00') !== setting.jam.lemburTutup;
 
             return (
                 <div data-fin-view className="space-y-4">
@@ -11184,9 +11435,32 @@ window.addEventListener('load',function(){
                         )}
                     </Card>
 
+                    {isAdmin && (
+                        <div data-fin-jamkerja className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>🕒 Jam HP: wajib absen · tutup <b>{String(setting.jam.pagiTutup).replace(':', '.')}</b> · lembur <b>{String(setting.jam.lemburBuka).replace(':', '.')}–{String(setting.jam.lemburTutup).replace(':', '.')}</b> (setelah scan lembur)</div>
+                                <div className="flex flex-wrap gap-2">
+                                    <button data-fin-buka-darurat onClick={() => setAturJam({ jenis: 'darurat', semua: true, empIds: [], sampai: setting.jam.lemburTutup || '22:00', alasan: '' })} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-indigo-300">⏰ Buka sekarang (darurat)</button>
+                                    <button data-fin-izin-absen onClick={() => setAturJam({ jenis: 'izin', semua: true, empIds: [], alasan: '' })} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-indigo-300">✅ Izinkan tanpa absen hari ini</button>
+                                </div>
+                            </div>
+                            {jamAbsensiBeda && <div data-fin-jam-beda className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">⚠ Jam lembur di Absensi Finger {templates?.absensiLemburMulai || '18:00'}–{templates?.absensiLemburSelesai || '21:00'} berbeda dengan jam lembur finishing {setting.jam.lemburBuka}–{setting.jam.lemburTutup}. Uang lembur per jam dihitung dari Absensi Finger; samakan di menu Absensi Finger bila perlu.</div>}
+                            {[...aktifHariIni(setting.bukaDarurat).map(x => ({ ...x, kunci: 'bukaDarurat' })), ...aktifHariIni(setting.izinTanpaAbsen).map(x => ({ ...x, kunci: 'izinTanpaAbsen' }))].map(x => (
+                                <div key={x.id} data-fin-aturjam-aktif={x.id} className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white border border-indigo-200 rounded-lg px-2 py-1">
+                                    <span>{x.kunci === 'bukaDarurat' ? `⏰ Dibuka ${x.dari}–${x.sampai}` : '✅ Tanpa absen hari ini'} · {labelUntuk(x)} · "{x.alasan}" · {x.by}</span>
+                                    <button data-fin-aturjam-batal onClick={() => batalAturJam(x.kunci, x.id)} className="font-bold text-red-700">Batalkan</button>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {dipegangLama.length > 0 && (
+                        <div data-fin-dipegang-lama={dipegangLama.length} className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm text-red-900">
+                            🔔 <b>{dipegangLama.length} ambilan belum disetor 2 hari atau lebih</b> ({[...new Set(dipegangLama.map(x => namaKaryawan(x.log.empId)))].join(', ')}). {kelola ? 'Lepaskan atau Pindahkan ke orang lain di daftar "Sedang dipegang".' : 'Hubungi admin.'}
+                        </div>
+                    )}
                     {isAdmin && serverOk === false && (
                         <div data-fin-sql-belum className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                            ⚠ <b>Pengaman dobel di server belum dipasang.</b> HP karyawan tetap bisa mengambil (dicek di HP saja), tetapi dua orang yang menekan Ambil bersamaan bisa mendapat barang yang sama. Tempel SQL "Finishing Produksi" dari README di Supabase → SQL Editor → Run (sekali).{tanpaCekServer > 0 ? ` ${tanpaCekServer} ambilan dicatat tanpa cek server.` : ''}
+                            ⚠ <b>Fungsi server belum dipasang.</b> HP karyawan tetap bisa mengambil (dicek di HP saja) dan absen belum bisa dicek (pekerjaan tampil tanpa wajib absen), serta dua orang yang menekan Ambil bersamaan bisa mendapat barang yang sama. Tempel SQL "Finishing Produksi" (bagian 5 README) di Supabase → SQL Editor → Run.{tanpaCekServer > 0 ? ` ${tanpaCekServer} ambilan dicatat tanpa cek server.` : ''}
                         </div>
                     )}
 
@@ -11218,9 +11492,9 @@ window.addEventListener('load',function(){
                                         <div key={x.log.id} data-fin-pegang={x.log.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
                                             <div className="min-w-0">
                                                 <b>{namaKaryawan(x.log.empId)}</b> · {labelTahapProduksi(x.stageId)} {x.log.size} · <b>{getWorkLogTakenQty(x.log)} pcs</b>
-                                                <div className="text-xs text-gray-500">{x.order.client} · {x.order.type} · diambil {fmtWaktu(x.log.takenAt)}{x.log.via === 'hp' ? ' · HP' : ''}{hari && hari < hariIni ? ' · ⚠ dari hari sebelumnya' : ''}</div>
+                                                <div className="text-xs text-gray-500">{x.order.client} · {x.order.type} · diambil {fmtWaktu(x.log.takenAt)}{x.log.via === 'hp' ? ' · HP' : ''}{x.log.lanjutBesok ? ' · ⏭ lanjut besok' : ''}{x.log.pulangAwal ? ' · 🏠 pulang awal' : ''}{umurHari(x.log.takenAt) >= 2 ? ` · 🔔 ${umurHari(x.log.takenAt)} hari` : ''}{x.log.pindahDari ? ` · dipindah dari ${namaKaryawan(x.log.pindahDari)}` : ''}{hari && hari < hariIni ? ' · ⚠ dari hari sebelumnya' : ''}</div>
                                             </div>
-                                            {kelola && <button data-fin-lepas onClick={() => setLepasLog({ orderId: x.order.id, stageId: x.stageId, logId: x.log.id })} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-red-200 text-red-700">Lepaskan</button>}
+                                            {kelola && <button data-fin-lepas onClick={() => setLepasLog({ orderId: x.order.id, stageId: x.stageId, logId: x.log.id })} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-red-200 text-red-700">Lepaskan / Pindahkan</button>}
                                         </div>
                                     );
                                 })}
@@ -11231,11 +11505,54 @@ window.addEventListener('load',function(){
                     {lepasLog && (
                         <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setLepasLog(null)}>
                             <div data-fin-lepas-modal className="bg-white w-full max-w-sm rounded-2xl p-4" onClick={e => e.stopPropagation()}>
-                                <h3 className="font-black text-gray-900">Lepaskan ambilan ini?</h3>
+                                <h3 className="font-black text-gray-900">Lepaskan atau pindahkan ambilan ini?</h3>
                                 <p className="text-sm text-gray-600 mt-1">Barang yang dipegang kembali ke antrean dan bisa diambil orang lain. Pakai bila karyawan tidak masuk / barang ternyata sudah dikembalikan. Tercatat atas nama Anda.</p>
                                 <div className="flex gap-2 mt-4">
                                     <button data-fin-lepas-ya onClick={jalankanLepas} className="flex-1 px-4 py-2 rounded-lg bg-red-600 text-white font-bold">Ya, lepaskan</button>
                                     <button onClick={() => setLepasLog(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Tidak</button>
+                                </div>
+                                <div className="mt-4 border-t pt-3">
+                                    <div className="text-sm font-bold text-gray-800">atau pindahkan ke karyawan lain</div>
+                                    <div className="flex gap-2 mt-2">
+                                        <select data-fin-pindah-ke value={lepasLog.keEmpId || ''} onChange={e => { const v = e.target.value; setLepasLog(x => ({ ...x, keEmpId: v })); }} className="flex-1 min-w-0 p-2 border rounded-lg text-sm">
+                                            <option value="">— pilih —</option>
+                                            {karyawanFinishing.filter(e => String(e.id) !== String((semuaDipegang.find(d => String(d.log.id) === String(lepasLog.logId)) || {}).log?.empId)).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                                        </select>
+                                        <button data-fin-pindah-ya onClick={() => jalankanPindah(lepasLog.keEmpId)} className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold">Pindahkan</button>
+                                    </div>
+                                    <div className="text-xs text-gray-500 mt-1">Upah dibayar ke karyawan yang menyetor.</div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {aturJam && (
+                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setAturJam(null)}>
+                            <div data-fin-aturjam-modal className="bg-white w-full max-w-md rounded-2xl p-4 space-y-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                                <h3 className="font-black text-gray-900">{aturJam.jenis === 'darurat' ? '⏰ Buka aplikasi sekarang (darurat)' : '✅ Izinkan kerja tanpa absen hari ini'}</h3>
+                                <p className="text-sm text-gray-600">{aturJam.jenis === 'darurat' ? `HP karyawan terbuka mulai sekarang sampai jam yang dipilih (paling lambat ${setting.jam.lemburTutup}). Tetap harus sudah absen (masuk atau lembur).` : 'Untuk mesin absensi rusak / listrik mati. Berlaku hari ini saja, pagi dan lembur.'}</p>
+                                <div className="flex flex-wrap gap-3 text-sm">
+                                    <label className="flex items-center gap-1"><input type="radio" checked={!!aturJam.semua} onChange={() => setAturJam(f => ({ ...f, semua: true }))} /> Semua karyawan finishing</label>
+                                    <label className="flex items-center gap-1"><input type="radio" data-fin-aturjam-pilih checked={!aturJam.semua} onChange={() => setAturJam(f => ({ ...f, semua: false }))} /> Pilih karyawan</label>
+                                </div>
+                                {!aturJam.semua && (
+                                    <div className="grid grid-cols-2 gap-1 text-sm">
+                                        {karyawanFinishing.map(e => (
+                                            <label key={e.id} className="flex items-center gap-1"><input type="checkbox" data-fin-aturjam-emp={e.id} checked={safeArray(aturJam.empIds).includes(String(e.id))} onChange={() => setAturJam(f => ({ ...f, empIds: safeArray(f.empIds).includes(String(e.id)) ? f.empIds.filter(x => x !== String(e.id)) : [...safeArray(f.empIds), String(e.id)] }))} /> {e.name}</label>
+                                        ))}
+                                    </div>
+                                )}
+                                {aturJam.jenis === 'darurat' && (
+                                    <label className="block text-xs font-bold text-gray-700">Sampai jam
+                                        <input type="time" data-fin-aturjam-sampai value={aturJam.sampai || ''} onChange={e => { const v = e.target.value; setAturJam(f => ({ ...f, sampai: v })); }} className="mt-1 w-full p-2 border rounded-lg" />
+                                    </label>
+                                )}
+                                <label className="block text-xs font-bold text-gray-700">Alasan (wajib)
+                                    <input data-fin-aturjam-alasan value={aturJam.alasan || ''} onChange={e => { const v = e.target.value; setAturJam(f => ({ ...f, alasan: v })); }} className="mt-1 w-full p-2 border rounded-lg" placeholder={aturJam.jenis === 'darurat' ? 'mis. order mendesak' : 'mis. mesin absensi mati'} />
+                                </label>
+                                <div className="flex gap-2">
+                                    <button data-fin-aturjam-simpan onClick={simpanAturJam} className="flex-1 px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold">Simpan</button>
+                                    <button onClick={() => setAturJam(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
                                 </div>
                             </div>
                         </div>
@@ -11247,6 +11564,17 @@ window.addEventListener('load',function(){
                                 <div className="flex items-center justify-between gap-2">
                                     <h3 className="font-black text-gray-900">⚙ Pengaturan Finishing Produksi</h3>
                                     <button onClick={() => setTampilPengaturan(false)} className="text-gray-500 text-sm font-bold">✕ Tutup</button>
+                                </div>
+                                <div>
+                                    <div className="text-sm font-bold text-gray-800 mb-1">Jam kerja HP karyawan</div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        {[['pagiTutup', 'Pagi tutup otomatis'], ['lemburBuka', 'Lembur buka (setelah scan lembur)'], ['lemburTutup', 'Lembur tutup']].map(([k, l]) => (
+                                            <label key={k} className="block text-xs font-bold text-gray-700">{l}
+                                                <input type="time" data-fin-jam={k} value={draft.jam?.[k] || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, jam: { ...d.jam, [k]: v } })); }} className="mt-1 w-full p-1.5 border rounded" />
+                                            </label>
+                                        ))}
+                                    </div>
+                                    <p className="text-xs text-gray-500 mt-1">Pagi dibuka setelah scan masuk. Uang lembur tetap dihitung dari Absensi Finger (sekarang {templates?.absensiLemburMulai || '18:00'}–{templates?.absensiLemburSelesai || '21:00'}).</p>
                                 </div>
                                 <div>
                                     <div className="text-sm font-bold text-gray-800 mb-1">Template harga per jenis barang (Rp / pcs)</div>
@@ -11321,7 +11649,8 @@ window.addEventListener('load',function(){
                                 const tujuanCatat = tahap.find(st => infoTahap(o, st.id).bisaDiambil > 0) || tahap.find(st => infoTahap(o, st.id).dipegang > 0) || tahap[0];
                                 return (
                                     <div key={o.id} data-fin-order={o.id} className="rounded-xl border border-gray-200 p-3">
-                                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                        <div className="flex items-center gap-3">
+                                            <FinThumb order={o} />
                                             <div className="min-w-0">
                                                 <div className="font-bold text-gray-900">{o.client} · {o.type}</div>
                                                 <div className="text-xs text-gray-500">{total} pcs · {o.status}{o.deadline ? ` · deadline ${String(o.deadline).slice(0, 10)}` : ''}</div>

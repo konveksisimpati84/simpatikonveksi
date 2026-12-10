@@ -153,12 +153,14 @@ grant execute on function public.share_invoice_marketing(text, text) to anon, au
 
 Hasil fungsi tetap disaring ulang oleh aplikasi dengan aturan yang sama seperti sebelumnya, jadi isi halaman share tidak berubah.
 
-### 5. Pengaman "Ambil" Finishing Produksi dari HP (anti-dobel)
+### 5. Fungsi server Finishing Produksi (pengaman "Ambil" anti-dobel + cek absen HP)
 
 Dipakai menu **Finishing Saya** (HP karyawan). Saat karyawan menekan **Ambil**, server mengecek sisa barang dari data
 order di Supabase + ambilan HP lain yang belum tersimpan, dengan antrean per order/tahap/ukuran, sehingga dua HP yang
 menekan Ambil bersamaan tidak mendapat barang yang sama. Jalankan **sekali** di Supabase → **SQL Editor** → tempel → **Run**.
-Aman dijalankan ulang. Sebelum dipasang, HP tetap bisa mengambil (dicek di HP saja) dan papan admin menampilkan peringatan.
+Aman dijalankan ulang. Fungsi kedua (`absen_scan_hari_ini`) dipakai HP untuk cek "sudah absen?" hanya untuk PIN-nya sendiri
+(tanpa mengunduh seluruh data absensi). Sebelum dipasang, HP tetap bisa mengambil (dicek di HP saja), absen belum bisa dicek,
+dan papan admin menampilkan peringatan. **Bila sudah pernah memasang versi Bagian 2, jalankan ulang seluruh teks ini.**
 
 ```sql
 -- Pengaman "Ambil" Finishing Produksi dari HP (anti-dobel). Aman dijalankan ulang.
@@ -238,6 +240,20 @@ begin
 end $$;
 
 grant execute on function public.finishing_ambil(text, text, text, text, integer, text) to anon, authenticated;
+
+-- Cek absen ringan untuk HP karyawan finishing: jam-jam scan satu PIN pada satu tanggal (tanpa mengunduh semua data absensi)
+create or replace function public.absen_scan_hari_ini(p_pin text, p_tanggal text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(left(e ->> 'jam', 5) order by e ->> 'jam'), '[]'::jsonb)
+  from app_data a
+  cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
+  where a.id = 'absensiRawLogs'
+    and btrim(coalesce(e ->> 'pin', '')) = btrim(coalesce(p_pin, ''))
+    and e ->> 'tanggal' = p_tanggal
+    and coalesce(e ->> 'isDeleted', 'false') <> 'true';
+$$;
+
+grant execute on function public.absen_scan_hari_ini(text, text) to anon, authenticated;
 ```
 
 Tabel `finishing_klaim` hanya bisa dibaca/ditulis lewat fungsi ini (bukan oleh aplikasi langsung). Klaim lebih dari 3 hari dihapus otomatis.
@@ -726,6 +742,15 @@ Menu **Finishing Produksi** (papan admin). Menggantikan tahap lama *Pasang Kanci
 - **Keahlian** (opsional) di Data Karyawan (divisi Finishing/Pasang Kancing): "Bisa mengerjakan" → HP hanya menampilkan tahap itu. Kosong = semua tahap.
 - **Papan admin**: daftar laporan, *Sedang dipegang karyawan* + **Lepaskan**, peringatan bila SQL belum dipasang.
 - **Akses khusus "Kelola Finishing"** (Master Akun, diatur Admin): catat tanpa upah, lewati tahap, lepaskan ambilan, tandai laporan. Aktifkan/Nonaktifkan, Pengaturan, Pindahkan/Kembalikan cara lama tetap hanya Admin.
+
+### Bagian 3: absen, jam kerja, lanjut besok, gambar produk
+
+- **Wajib absen**: HP menanyakan jam scan PIN karyawan hari ini ke server (`absen_scan_hari_ini`, tiap 3 menit / saat dibuka / tombol Cek lagi). Belum scan → "Mohon absen dahulu", pekerjaan tidak tampil. PIN finger kosong → minta admin. Scan dianggap *lembur* bila ≥ jam mulai lembur Absensi Finger; scan pulang = scan terakhir sesudah titik tengah shift.
+- **Jam HP** (Pengaturan Finishing, bawaan): pagi terbuka setelah scan masuk s.d. **17.30**; tutup 17.30–19.00; **lembur 19.00–22.00** setelah scan lembur (tanpa persetujuan); sesudah 22.00 tutup. Sudah scan pulang → hanya setor s.d. **30 menit** sesudahnya. Peringatan bila jam lembur Absensi Finger berbeda (uang lembur tetap dihitung dari Absensi Finger).
+- **Admin** (papan): **Buka sekarang (darurat)** untuk semua/karyawan tertentu sampai jam tertentu (maks. tutup lembur), **Izinkan tanpa absen hari ini** (mesin mati / PIN belum ada) — keduanya wajib alasan, tercatat, bisa dibatalkan (`templates.finishingBorongan.bukaDarurat / izinTanpaAbsen`).
+- **Lanjut besok**: tombol di HP, dan otomatis bila masih dipegang saat tutup. **Pulang lebih awal** → "besok masuk?": *Ya, lanjut besok* (tanda `lanjutBesok`, `pulangAwal`) / *Kembalikan ke antrean*. Besok: peringatan merah, pekerjaan baru **terkunci** sampai pekerjaan kemarin disetor/dikembalikan. Papan: notifikasi ambilan ≥ 2 hari + **Pindahkan** ke karyawan lain (`pindahDari`, `dipindahOleh`).
+- **Gambar produk**: gambar desain depan/belakang order tampil kecil di kartu HP & papan; ketuk → layar penuh, bisa di-zoom. Gambar diunduh saat dibutuhkan lalu disimpan di HP.
+
 - **Data di HP karyawan finishing** (akun Karyawan yang menunya hanya Finishing Saya / Pekerjaan Saya / Laporan Rekap Saya): Biaya, Invoice, Klien, Pengiriman, Pembelian Bahan, Dana Operasional, Investor, SIJEK, Stock, kartu kredit, bagi hasil, Database Bahan **tidak diunduh** dan salinan lamanya dihapus dari HP; Rekap Kinerja juga tidak diunduh bila menu Laporan Rekap Saya tidak dicentang. HP juga tidak pernah mengirim data itu. **Masih terunduh** (dibutuhkan aplikasi): akun (password berbentuk hash), data karyawan (termasuk pengaturan gaji karyawan lain), order, pengaturan, absensi. Saat HP baru pertama kali membuka halaman login (belum login), semua data masih terunduh sekali lalu dihapus setelah login sebagai karyawan.
 
 ## Komisi berubah sesudah rekap: koreksi lewat Input Kinerja
@@ -908,6 +933,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Finishing Produksi Bagian 3: wajib absen (cek scan per PIN di server), tutup 17.30, lembur 19.00–22.00, buka darurat & izin tanpa absen, Lanjut besok/Pulang lebih awal + kunci pekerjaan kemarin, notifikasi ≥2 hari + Pindahkan, gambar produk + zoom di HP
 - ✅ Finishing Produksi Bagian 2: menu HP Finishing Saya (ambil/setor/kembalikan/batal setor 10 menit, maks 2 ambilan, saran jumlah, tanpa uang), pengaman dobel di server (SQL), keahlian, Lapor ke admin, papan: laporan + dipegang + Lepaskan, akses khusus Kelola Finishing, HP karyawan tidak mengunduh data keuangan
 - ✅ Finishing Produksi Bagian 1: 5 tahap borongan (Lobang Kancing, Pasang Kancing, Bersih Benang, Setrika, Packing), harga per order + template per jenis, tombol Aktifkan/Nonaktifkan, papan admin, catat tanpa upah, lewati tahap, gaji & pengiriman dari tahap finishing
 - ✅ Komisi berubah sesudah rekap: rekap lama tidak diubah; selisih masuk Input Kinerja (＋ Tambahan / − Potongan komisi, berketerangan) dan ikut rekap berikutnya; alat pindah penyesuaian komisi lama
