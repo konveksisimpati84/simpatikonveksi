@@ -196,7 +196,7 @@
             { jenis: 'Kaos', f_lobang: '', f_pasang: '', f_bersih: 500, f_setrika: '', f_packing: 500 },
             { jenis: 'Jaket', f_lobang: 500, f_pasang: 800, f_bersih: 700, f_setrika: 1500, f_packing: 700 },
         ];
-        const FIN_JAM_BAWAAN = { pagiTutup: '17:30', lemburBuka: '19:00', lemburTutup: '22:00' };
+        const FIN_JAM_BAWAAN = { pagiTutup: '17:30', lemburBuka: '19:00', lemburTutup: '22:00', istirahatMulai: '12:00', istirahatSelesai: '13:00' };
         const FINISHING_PENJELASAN_BAWAAN = {
             f_lobang: 'Tandai posisi sesuai pola → lubangi dengan mesin → cek lubang tidak miring & benang rapi.',
             f_pasang: 'Pasang kancing sesuai posisi lubang → jumlah kancing sesuai model → tarik, pastikan kuat.',
@@ -223,6 +223,45 @@
         const FIN_SETOR_SETELAH_PULANG_MENIT = 30;
         const berlakuUntukEmp = (x, empId) => !!x && !x.batal && (x.semua === true || safeArray(x.empIds).map(String).includes(String(empId)));
         // scans: daftar jam scan hari ini ('HH:MM') · null = tidak bisa dicek (fungsi server belum dipasang)
+        // ===== Ikut Harian & pembantu (Bagian 4) =====
+        // Jam shift karyawan: shift di Absensi Finger (per PIN) atau jam masuk/pulang umum
+        const jamShiftKaryawan = (emp, tpl) => {
+            const pin = String(emp?.fingerPin || '').trim();
+            const asg = pin ? safeArray(tpl?.absensiShiftAssignments).find(a => String(a.pin) === pin) : null;
+            const sid = asg ? safeArray(asg.shifts).find(id => id !== 'shift3') : null;
+            const sh = sid ? safeArray(tpl?.absensiShifts).find(x => x.id === sid) : null;
+            const masuk = jamKeMenit(sh?.jamMasuk || tpl?.absensiJamMasuk || '07:00') ?? 420;
+            const pulang = jamKeMenit(sh?.jamPulang || tpl?.absensiJamPulang || '16:30') ?? 990;
+            return { masuk, pulang };
+        };
+        const tarifIkutHarian = (emp) => safeMoney(emp?.tarifIkutHarian) || safeMoney(emp?.rateLebih) || 0;
+        const menitLokal = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) ? null : d.getHours() * 60 + d.getMinutes(); };
+        // Menit dihitung: [mulai, selesai] di dalam jam shift tanggal itu, dikurangi jam istirahat (Pengaturan Finishing)
+        const menitDalamShift = (mulaiIso, selesaiIso, tanggal, emp, tpl, setting) => {
+            const sh = jamShiftKaryawan(emp, tpl);
+            if (!mulaiIso || toLocalDateStr(mulaiIso) !== tanggal) return 0;
+            const a = menitLokal(mulaiIso);
+            const b = selesaiIso && toLocalDateStr(selesaiIso) === tanggal ? menitLokal(selesaiIso) : sh.pulang;
+            const awal = Math.max(a, sh.masuk), akhir = Math.min(b, sh.pulang);
+            if (!(akhir > awal)) return 0;
+            let menit = akhir - awal;
+            const im = jamKeMenit(setting?.jam?.istirahatMulai), is = jamKeMenit(setting?.jam?.istirahatSelesai);
+            if (im != null && is != null && is > im) menit -= Math.max(0, Math.min(akhir, is) - Math.max(awal, im));
+            return Math.max(0, menit);
+        };
+        // Lama kerja efektif 1 hari shift (untuk potongan harian pembantu): jam shift dikurangi istirahat
+        const menitKerjaShift = (emp, tpl, setting) => {
+            const sh = jamShiftKaryawan(emp, tpl);
+            let m = sh.pulang - sh.masuk;
+            const im = jamKeMenit(setting?.jam?.istirahatMulai), is = jamKeMenit(setting?.jam?.istirahatSelesai);
+            if (im != null && is != null && is > im) m -= Math.max(0, Math.min(sh.pulang, is) - Math.max(sh.masuk, im));
+            return Math.max(0, m);
+        };
+        const feeIkutHarian = (menit, tarif) => Math.round((safeMoney(menit) * safeMoney(tarif)) / 60);
+        const fmtMenit = (m) => { const h = Math.floor(m / 60), mm = Math.round(m % 60); return h > 0 ? `${h} jam ${String(mm).padStart(2, '0')} menit` : `${mm} menit`; };
+        const FIN_ALASAN_HARIAN = ['Pekerjaan saya habis', 'Diminta membantu bagian lain'];
+        // Pembantu dari bagian lain yang aktif hari ini untuk karyawan ini (menu Finishing Saya muncul hari itu)
+        const pembantuHariIni = (list, empId, tanggal) => safeArray(list).find(r => r && !r.isDeleted && r.jenis === 'bantu' && r.tanggal === tanggal && r.status === 'aktif' && String(r.empId) === String(empId)) || null;
         const statusJamFinishing = ({ nowMenit, scans, setting, tpl, empId, tanggal }) => {
             const J = setting.jam || FIN_JAM_BAWAAN;
             const pagiTutup = jamKeMenit(J.pagiTutup) ?? 1050, lemBuka = jamKeMenit(J.lemburBuka) ?? 1140, lemTutup = jamKeMenit(J.lemburTutup) ?? 1320;
@@ -408,6 +447,7 @@
         // Akses khusus "Lihat Biaya Terkunci": melihat & mengunci transaksi Biaya 🔒 (bawaan: akun Admin)
         const hasBiayaKunciAccess = (account) => !!account && !account.isDeleted && (account.biayaKunciLihat === true || (account.biayaKunciLihat == null && account.role === 'Admin'));
         // Akses khusus "Kelola Finishing": lepaskan ambilan, catat tanpa upah, lewati tahap, tandai laporan (Admin selalu)
+        const hasFinishingSetujui = (account) => !!account && !account.isDeleted && (account.role === 'Admin' || account.finishingSetujui === true);
         const hasFinishingKelola = (account) => !!account && !account.isDeleted && (account.role === 'Admin' || account.finishingKelola === true);
         // HP karyawan finishing (akun Karyawan yang hanya memakai menu Finishing Saya / Pekerjaan Saya / Laporan Rekap Saya):
         // data yang tidak dipakai menu itu tidak diunduh ke HP & salinan lamanya dihapus dari HP
@@ -3058,7 +3098,7 @@
                     const rincian = safeArray(log.hourAdjDetails).filter(d => d && safeMoney(d.amount) !== 0).map(d => {
                         const amt = safeMoney(d.amount);
                         const label = String(formatSelisihJamLabel(d)).replace(/^[+\-−]\s*/, '');
-                        return { date: d.date || '', amount: amt, text: `${amt < 0 ? 'Kurang' : 'Lebih'} ${label}` };
+                        return { date: d.date || '', amount: amt, text: `${d.ket || (amt < 0 ? 'Kurang' : 'Lebih')} ${label}` };
                     });
                     khusus.push({ log, date: log.date || '-', note: log.note || '', hari: log.workDays || 0, rate: safeMoney(log.dailySalary), base: t.base, daily: t.daily, selisih, rincian });
                     return;
@@ -8929,7 +8969,7 @@ ${totalHtml}
             const canEditSens = gajiSensitif ? !!gajiSensitif.edit : true;
             const gajiTersembunyi = (emp) => isSensitiveSalaryEmp(emp) && !canViewSens;
             const gajiTerkunci = (emp) => isSensitiveSalaryEmp(emp) && !canEditSens;
-            const SALARY_FIELDS = ['salaryTypes', 'salaryType', 'dailySalary', 'overtimeRate', 'rateKurang', 'rateLebih', 'commissionType', 'commissionValue', 'bagiHasilTipe', 'bagiHasilNilai'];
+            const SALARY_FIELDS = ['salaryTypes', 'salaryType', 'dailySalary', 'overtimeRate', 'rateKurang', 'rateLebih', 'tarifIkutHarian', 'commissionType', 'commissionValue', 'bagiHasilTipe', 'bagiHasilNilai'];
             const tolakGajiTerkunci = (emp) => {
                 if (gajiTerkunci(emp)) { showToast('Data gaji Direksi & Marketing hanya bisa diubah oleh akun dengan akses Edit Gaji Direksi & Marketing.', 'error'); return true; }
                 return false;
@@ -9905,6 +9945,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     <div><label className="block text-sm mb-1 font-semibold">Tarif Lembur/jam</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder="Nominal lembur per jam" value={editEmp.overtimeRate || ''} onChange={e => setEditEmp({...editEmp, overtimeRate: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Potongan Kurang Jam (Rp/jam)</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder="0 = tidak ada potongan" value={editEmp.rateKurang || ''} onChange={e => setEditEmp({...editEmp, rateKurang: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Tambahan Lebih Jam (Rp/jam)</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder="0 = tidak ada tambahan" value={editEmp.rateLebih || ''} onChange={e => setEditEmp({...editEmp, rateLebih: e.target.value})} /></div>
+                                    {getEmployeeDivisions(editEmp).some(d => d === 'Finishing' || d === 'Pasang Kancing') && <div data-emp-tarif-ih><label className="block text-sm mb-1 font-semibold">Tarif Ikut Harian (Rp/jam)</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder={`kosong = tarif lebih jam${safeMoney(editEmp.rateLebih) ? ` (${safeMoney(editEmp.rateLebih)})` : ''}`} value={editEmp.tarifIkutHarian || ''} onChange={e => setEditEmp({ ...editEmp, tarifIkutHarian: e.target.value })} /><p className="text-[11px] text-gray-500 mt-1">Finishing: dibayar per menit selama Ikut Harian yang disetujui (dalam jam shift).</p></div>}
                                     {((editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)).includes('Marketing') || getEmployeeDivisions(editEmp).includes('Marketing')) && (
                                       <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
                                         <div className="text-sm font-bold text-purple-800 mb-3">Pengaturan Komisi Marketing</div>
@@ -10658,7 +10699,7 @@ window.addEventListener('load',function(){
         };
 
         // ===== Menu HP karyawan: Finishing Saya (hanya jumlah pcs, tanpa uang) =====
-        const FinishingSayaView = ({ orders, setOrders, employees, authUser, showToast, templates, laporan = [], setLaporan }) => {
+        const FinishingSayaView = ({ orders, setOrders, employees, authUser, showToast, templates, laporan = [], setLaporan, harian = [], setHarian = null }) => {
             const [sheet, setSheet] = useState(null); // { jenis: 'ambil'|'setor'|'kembali'|'lapor', ... }
             const [sibuk, setSibuk] = useState(false);
             const [panduan, setPanduan] = useState(false);
@@ -10673,7 +10714,9 @@ window.addEventListener('load',function(){
             const setting = getFinishingSetting(templates);
             const emp = safeArray(employees).find(e => e && !e.isDeleted && String(e.id) === String(authUser?.linkedEmpId || ''));
             const hariIni = toLocalDateStr();
-            const keahlian = safeArray(emp?.keahlianFinishing);
+            // Pembantu dari bagian lain hari ini: tahap yang boleh = tahap dari admin
+            const bantu = emp ? pembantuHariIni(harian, emp.id, hariIni) : null;
+            const keahlian = bantu ? safeArray(bantu.tahap) : safeArray(emp?.keahlianFinishing);
             const boleh = (id) => keahlian.length === 0 || keahlian.includes(id);
             const orderAktif = safeArray(orders).filter(o => o && !o.isDeleted && isFinishingBaru(o) && o.status !== 'Terkirim');
             const stInfo = (id) => finishingStageOptions.find(s => s.id === id) || { label: id, ikon: '' };
@@ -10724,6 +10767,33 @@ window.addEventListener('load',function(){
             const bolehAmbilBaru = st.bolehAmbil && pegangLama.length === 0;
             const tampilPekerjaan = st.buka || st.mode === 'tutup' || st.mode === 'pulang';
             const hampirTutup = st.buka && st.tutupMenit != null && st.tutupMenit - nowMenit <= 15 && st.tutupMenit - nowMenit >= 0;
+            // Ikut Harian: dibayar per menit (sejak disetujui sampai Kembali borongan), hanya di jam shift
+            const shift = jamShiftKaryawan(emp, templates);
+            const sesiSaya = safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && String(r.empId) === String(emp.id));
+            const sesiAktif = sesiSaya.filter(r => r.status === 'menunggu' || r.status === 'berjalan').sort((a, b) => String(b.diajukanAt || '').localeCompare(String(a.diajukanAt || '')))[0] || null;
+            const sesiDitolak = !sesiAktif ? sesiSaya.filter(r => r.status === 'ditolak' && r.tanggal === hariIni).sort((a, b) => String(b.diputusAt || '').localeCompare(String(a.diputusAt || '')))[0] || null : null;
+            const harianBerjalan = sesiAktif && sesiAktif.status === 'berjalan';
+            const bolehAjukanHarian = !bantu && st.buka && st.mode === 'pagi' && nowMenit >= shift.masuk && nowMenit < shift.pulang && !sesiAktif;
+            const ubahSesi = (id, patch) => { if (setHarian) setHarian(prev => safeArray(prev).map(r => r && String(r.id) === String(id) ? { ...r, ...patch } : r)); };
+            const ajukanHarian = () => {
+                if (!setHarian) return;
+                if (dipegang.length) { showToast('Setor atau kembalikan dulu pekerjaan yang dipegang sebelum Ikut Harian.', 'error'); return; }
+                const alasan = sheet?.alasanHarian === 'lain' ? String(sheet?.alasanLain || '').trim() : String(sheet?.alasanHarian || '');
+                if (alasan.length < 3) { showToast('Pilih atau tulis alasan.', 'error'); return; }
+                const now = new Date().toISOString();
+                setHarian(prev => [...safeArray(prev), { id: genId('IH-'), jenis: 'harian', empId: String(emp.id), empName: emp.name || '', tanggal: hariIni, alasan, status: 'menunggu', diajukanAt: now, createdAt: now }]);
+                setSheet(null);
+                showToast('Pengajuan Ikut Harian terkirim. Tunggu persetujuan admin; sementara tetap borongan.', 'success');
+            };
+            const kembaliBorongan = () => {
+                if (!sesiAktif) return;
+                const now = new Date().toISOString();
+                if (sesiAktif.status === 'menunggu') { ubahSesi(sesiAktif.id, { status: 'batal', selesaiAt: now }); showToast('Pengajuan Ikut Harian dibatalkan.', 'success'); return; }
+                const menit = menitDalamShift(sesiAktif.mulaiAt, now, sesiAktif.tanggal, emp, templates, setting);
+                ubahSesi(sesiAktif.id, { status: 'selesai', selesaiAt: now, selesaiOleh: 'karyawan', menit });
+                showToast(`Kembali borongan. Ikut Harian tercatat ${fmtMenit(menit)}.`, 'success');
+            };
+            const bolehAmbilSekarang = bolehAmbilBaru && !harianBerjalan;
 
             // Orang yang bisa mengerjakan tahap ini (untuk saran jumlah ambil)
             const orangTahap = (id) => Math.max(1, safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif'
@@ -10746,6 +10816,7 @@ window.addEventListener('load',function(){
             const penjelasan = (id) => setting.penjelasan[id] || '';
 
             const bukaAmbil = (t) => {
+                if (harianBerjalan) { showToast('Sedang Ikut Harian. Tekan "Kembali borongan" dulu untuk mengambil pekerjaan.', 'error'); return; }
                 if (!st.bolehAmbil) { showToast(st.judul ? `${st.judul.replace(/^\S+\s/, '')}. ${st.pesan || ''}` : 'Belum bisa mengambil pekerjaan.', 'error'); return; }
                 if (pegangLama.length) { showToast('Selesaikan dulu pekerjaan kemarin (setor atau kembalikan).', 'error'); return; }
                 if (dipegang.length >= FIN_MAKS_AMBILAN) { showToast(`Maksimal ${FIN_MAKS_AMBILAN} ambilan yang belum disetor. Setor dulu pekerjaan yang dipegang.`, 'error'); return; }
@@ -10760,7 +10831,7 @@ window.addEventListener('load',function(){
                 const qty = parseInt(sheet.qty) || 0;
                 const sisaLokal = Math.max(0, batasAmbilTahap(o, stageId, ukuran) - (hitungTotalTahapPerUkuran(o.progress?.[stageId], 'taken')[ukuran] || 0));
                 if (qty <= 0) { showToast('Isi jumlah pcs.', 'error'); return; }
-                if (!bolehAmbilBaru) { showToast('Belum bisa mengambil pekerjaan sekarang (jam kerja / absen / pekerjaan kemarin).', 'error'); return; }
+                if (!bolehAmbilSekarang) { showToast('Belum bisa mengambil pekerjaan sekarang (jam kerja / absen / pekerjaan kemarin / Ikut Harian).', 'error'); return; }
                 if (qty > sisaLokal) { showToast(`Ukuran ${ukuran} tersisa ${sisaLokal} pcs.`, 'error'); return; }
                 if (finishingDipegang(orderAktif, emp.id).length >= FIN_MAKS_AMBILAN) { showToast(`Maksimal ${FIN_MAKS_AMBILAN} ambilan yang belum disetor.`, 'error'); return; }
                 const id = genId('FH-');
@@ -10943,12 +11014,33 @@ window.addEventListener('load',function(){
                             <div className="text-sm mt-1">Selesaikan dahulu (setor atau kembalikan). Pekerjaan baru terbuka setelah itu.</div>
                         </div>
                     )}
+                    {bantu && (
+                        <div data-fs-bantu className="rounded-2xl border-2 border-sky-300 bg-sky-50 p-4 text-sky-900">
+                            <div className="font-black">👷 Membantu finishing hari ini</div>
+                            <div className="text-sm mt-1">Mulai {jam(bantu.mulaiAt)}{safeArray(bantu.tahap).length ? ` · tahap: ${bantu.tahap.map(t => stInfo(t).label).join(', ')}` : ''}. Dibayar borongan per pcs; jam membantu dipotong dari gaji harian hari ini.</div>
+                        </div>
+                    )}
+                    {sesiAktif && (
+                        <div data-fs-harian={sesiAktif.status} className={`rounded-2xl border-2 p-4 ${sesiAktif.status === 'berjalan' ? 'border-violet-300 bg-violet-50 text-violet-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+                            {sesiAktif.status === 'menunggu' ? (<>
+                                <div className="font-black">⏳ Ikut Harian · menunggu persetujuan</div>
+                                <div className="text-sm mt-1">Diajukan {jam(sesiAktif.diajukanAt)} · "{sesiAktif.alasan}". Sementara tetap borongan.</div>
+                                <button data-fs-harian-batal onClick={kembaliBorongan} className="mt-3 px-4 py-2 rounded-xl bg-white border border-current font-bold text-sm">Batalkan pengajuan</button>
+                            </>) : (<>
+                                <div className="font-black">⏱ Ikut Harian · berjalan {fmtMenit(menitDalamShift(sesiAktif.mulaiAt, new Date().toISOString(), sesiAktif.tanggal, emp, templates, setting))}</div>
+                                <div className="text-sm mt-1">Disetujui {sesiAktif.disetujuiOleh || 'admin'} {jam(sesiAktif.mulaiAt)} · dihitung per menit, hanya sampai {menitKeJam(shift.pulang)} (tanpa jam istirahat). Tidak bisa ambil borongan selama Ikut Harian.</div>
+                                <button data-fs-kembali-borongan onClick={kembaliBorongan} className="mt-3 w-full py-3 rounded-xl bg-violet-700 text-white font-black">↩ Kembali borongan</button>
+                            </>)}
+                        </div>
+                    )}
+                    {sesiDitolak && <div data-fs-harian-ditolak className="rounded-xl border border-gray-300 bg-gray-50 p-3 text-sm text-gray-700">Ikut Harian {jam(sesiDitolak.diajukanAt)} ditolak {sesiDitolak.diputusOleh || 'admin'}{sesiDitolak.alasanTolak ? `: "${sesiDitolak.alasanTolak}"` : ''}. Tetap borongan.</div>}
 
                     <div className="flex gap-2">
                         <button data-fs-lapor onClick={() => setSheet({ jenis: 'lapor', lapJenis: '', pesan: '', terkait: dipegang[0]?.log.id || '', lapQty: '' })} className="flex-1 py-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-bold">📣 Lapor ke admin</button>
                         <button data-fs-panduan onClick={() => setPanduan(v => !v)} className="flex-1 py-3 rounded-xl bg-white border border-gray-300 text-gray-800 font-bold">📖 Cara pakai</button>
-                        <button onClick={() => { cekAbsen(); if (appSinkron.cek) appSinkron.cek(null, ['orders']).catch(() => {}); }} title="Perbarui" className="px-4 py-3 rounded-xl bg-white border border-gray-300 font-bold">🔄</button>
+                        <button onClick={() => { cekAbsen(); if (appSinkron.cek) appSinkron.cek(null, ['orders', 'finishingHarian', 'finishingLaporan', 'templates', 'employees']).catch(() => {}); }} title="Perbarui" className="px-4 py-3 rounded-xl bg-white border border-gray-300 font-bold">🔄</button>
                     </div>
+                    {bolehAjukanHarian && <button data-fs-ikut-harian onClick={() => dipegang.length ? showToast('Setor atau kembalikan dulu pekerjaan yang dipegang sebelum Ikut Harian.', 'error') : setSheet({ jenis: 'harian', alasanHarian: '', alasanLain: '' })} className="w-full py-3 rounded-xl bg-white border border-violet-300 text-violet-900 font-bold">⏱ Ikut Harian (pekerjaan habis / diminta membantu)</button>}
                     {st.buka && (dipegang.length > 0 || st.mode === 'pagi') && (
                         <div className="flex gap-2">
                             {dipegang.length > 0 && <button data-fs-lanjut onClick={() => lanjutBesok(false)} className="flex-1 py-3 rounded-xl bg-white border border-indigo-300 text-indigo-900 font-bold">⏭ Lanjut besok</button>}
@@ -10997,7 +11089,7 @@ window.addEventListener('load',function(){
                         </div>
                     </div>
 
-                    {st.bolehAmbil && <div>
+                    {st.bolehAmbil && !harianBerjalan && <div>
                         <div className="font-black text-gray-900 mb-2">Bisa diambil {pegangLama.length > 0 && <span data-fs-terkunci className="text-sm font-bold text-red-700">· 🔒 terkunci</span>}</div>
                         {tersedia.length === 0 && <div data-fs-tidak-ada className="text-sm text-gray-500 bg-white border border-dashed rounded-xl p-4 text-center">Belum ada pekerjaan yang bisa diambil{keahlian.length ? ' untuk tahap Anda' : ''}.</div>}
                         <div className="space-y-2">
@@ -11087,6 +11179,15 @@ window.addEventListener('load',function(){
                                     <div className="text-xs text-gray-500">{sheet.jenis === 'setor' ? `Boleh sebagian, sisanya tetap Anda pegang · batal setor dalam ${FIN_BATAL_SETOR_MENIT} menit` : 'Barang dikembalikan ke antrean dan bisa diambil orang lain.'}</div>
                                     <button data-fs-ya onClick={sheet.jenis === 'setor' ? jalankanSetor : jalankanKembali} className={`w-full py-4 rounded-xl text-white text-lg font-black ${sheet.jenis === 'setor' ? 'bg-teal-600' : 'bg-gray-700'}`}>{sheet.jenis === 'setor' ? 'Setor' : 'Kembalikan'} {parseInt(sheet.qty) || 0} pcs</button>
                                 </>)}
+                                {sheet.jenis === 'harian' && (<>
+                                    <div className="font-black text-lg text-gray-900">⏱ Ajukan Ikut Harian</div>
+                                    <div className="text-sm text-gray-600">Dibayar per jam (dihitung per menit) sejak disetujui admin sampai Anda menekan "Kembali borongan", hanya di jam shift ({menitKeJam(shift.masuk)}–{menitKeJam(shift.pulang)}).</div>
+                                    <div className="grid grid-cols-1 gap-2">
+                                        {[...FIN_ALASAN_HARIAN, 'lain'].map(a => <button key={a} data-fs-harian-alasan={a} onClick={() => setSheet(x => ({ ...x, alasanHarian: a }))} className={`text-left px-3 py-3 rounded-xl border-2 font-bold ${sheet.alasanHarian === a ? 'border-violet-500 bg-violet-50 text-violet-900' : 'border-gray-200 text-gray-700'}`}>{a === 'lain' ? 'Lainnya (tulis sendiri)' : a}</button>)}
+                                    </div>
+                                    {sheet.alasanHarian === 'lain' && <input data-fs-harian-lain value={sheet.alasanLain} onChange={e => { const v = e.target.value; setSheet(x => ({ ...x, alasanLain: v })); }} className="w-full p-3 border rounded-xl" placeholder="mis. bantu gudang" />}
+                                    <button data-fs-harian-kirim onClick={ajukanHarian} className="w-full py-4 rounded-xl bg-violet-700 text-white text-lg font-black">Kirim ke admin</button>
+                                </>)}
                                 {sheet.jenis === 'pulang' && (<>
                                     <div className="font-black text-lg text-gray-900">🏠 Pulang lebih awal?</div>
                                     {dipegang.length === 0 ? <div className="text-sm text-gray-600">Tidak ada pekerjaan yang dipegang. Silakan scan pulang di mesin absensi.</div> : (<>
@@ -11127,7 +11228,7 @@ window.addEventListener('load',function(){
         };
 
         // ===== Menu Finishing Produksi (papan admin): borongan per tahap, catat lewat Proses Produksi =====
-        const FinishingProduksiView = ({ orders, setOrders, authUser, showToast, templates, setTemplates, onBukaProses = null, employees = [], laporan = [], setLaporan = null, bolehKelola = false }) => {
+        const FinishingProduksiView = ({ orders, setOrders, authUser, showToast, templates, setTemplates, onBukaProses = null, employees = [], laporan = [], setLaporan = null, bolehKelola = false, harian = [], setHarian = null, bolehSetujui = false }) => {
             const isAdmin = authUser?.role === 'Admin';
             const kelola = isAdmin || bolehKelola;
             const [serverOk, setServerOk] = useState(null);
@@ -11388,6 +11489,59 @@ window.addEventListener('load',function(){
                 showToast('Dibatalkan.', 'success');
             };
             const labelUntuk = (x) => x.semua ? 'semua karyawan' : safeArray(x.empIds).map(namaKaryawan).join(', ');
+            // ===== Bagian 4: Ikut Harian & pembantu =====
+            const setujui = isAdmin || bolehSetujui;
+            const [tolakSesi, setTolakSesi] = useState(null); // { id, alasan }
+            const [formBantu, setFormBantu] = useState(null); // { empId, tahap: [], mulai }
+            const empOf = (id) => safeArray(employees).find(e => String(e.id) === String(id));
+            const harianHariIni = safeArray(harian).filter(r => r && !r.isDeleted && r.tanggal === hariIni);
+            const mintaHarian = harianHariIni.filter(r => r.jenis === 'harian' && r.status === 'menunggu').sort((a, b) => String(a.diajukanAt || '').localeCompare(String(b.diajukanAt || '')));
+            const berjalanHarian = safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && r.status === 'berjalan');
+            const selesaiHarian = harianHariIni.filter(r => r.jenis === 'harian' && (r.status === 'selesai' || r.status === 'ditolak' || r.status === 'batal')).sort((a, b) => String(b.diajukanAt || '').localeCompare(String(a.diajukanAt || '')));
+            const pembantuList = harianHariIni.filter(r => r.jenis === 'bantu' && r.status !== 'batal');
+            const ubahSesiHarian = (id, patch) => { if (setHarian) setHarian(prev => safeArray(prev).map(r => r && String(r.id) === String(id) ? { ...r, ...patch } : r)); };
+            const jamIso = (iso) => { const m = menitLokal(iso); return m == null ? '-' : menitKeJam(m); };
+            // Pekerjaan yang masih bisa dikerjakan karyawan ini (agar admin tahu sebelum menyetujui)
+            const sisaUntuk = (emp) => {
+                const kh = safeArray(emp?.keahlianFinishing);
+                let t = 0;
+                orderBaru.forEach(o => tahapFinOrder(o).forEach(st => { if (!kh.length || kh.includes(st.id)) t += infoTahap(o, st.id).bisaDiambil; }));
+                return t;
+            };
+            const keputusanHarian = (r, setuju, alasanTolak = '') => {
+                const cur = safeArray(harian).find(x => String(x.id) === String(r.id));
+                if (!cur || cur.status !== 'menunggu') { showToast('Pengajuan ini sudah diputuskan / dibatalkan.', 'error'); return; }
+                const now = new Date().toISOString();
+                if (setuju) ubahSesiHarian(r.id, { status: 'berjalan', mulaiAt: now, disetujuiOleh: namaUser, diputusOleh: namaUser, diputusAt: now, tarif: tarifIkutHarian(empOf(r.empId)) });
+                else ubahSesiHarian(r.id, { status: 'ditolak', diputusOleh: namaUser, diputusAt: now, alasanTolak });
+                setTolakSesi(null);
+                showToast(setuju ? `Ikut Harian ${r.empName} disetujui mulai ${jamIso(now)}.` : `Ikut Harian ${r.empName} ditolak.`, 'success');
+            };
+            const akhiriHarian = (r) => {
+                const now = new Date().toISOString();
+                const menit = menitDalamShift(r.mulaiAt, now, r.tanggal, empOf(r.empId), templates, setting);
+                ubahSesiHarian(r.id, { status: 'selesai', selesaiAt: now, selesaiOleh: namaUser, menit });
+                showToast(`Ikut Harian ${r.empName} diakhiri (${fmtMenit(menit)}).`, 'success');
+            };
+            const calonPembantu = safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif' && !getEmployeeDivisions(e).some(d => d === 'Finishing' || d === 'Pasang Kancing') && !pembantuList.some(p => String(p.empId) === String(e.id) && p.status === 'aktif'));
+            const simpanPembantu = () => {
+                const f = formBantu || {};
+                const emp = empOf(f.empId);
+                if (!emp) { showToast('Pilih karyawan.', 'error'); return; }
+                const mulaiM = jamKeMenit(f.mulai);
+                if (mulaiM == null) { showToast('Isi jam mulai bantu.', 'error'); return; }
+                const now = new Date();
+                const mulaiAt = new Date(`${hariIni}T${String(Math.floor(mulaiM / 60)).padStart(2, '0')}:${String(mulaiM % 60).padStart(2, '0')}:00`).toISOString();
+                if (setHarian) setHarian(prev => [...safeArray(prev), { id: genId('BT-'), jenis: 'bantu', empId: String(emp.id), empName: emp.name || '', tanggal: hariIni, tahap: safeArray(f.tahap), status: 'aktif', mulaiAt, dibuatOleh: namaUser, createdAt: now.toISOString() }]);
+                setFormBantu(null);
+                showToast(`${emp.name} ditambahkan sebagai pembantu finishing hari ini.`, 'success');
+            };
+            const selesaiBantu = (r) => {
+                const masih = finishingDipegang(semuaOrder, r.empId);
+                if (masih.length) { showToast(`${r.empName} masih memegang ${masih.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0)} pcs. Setor / lepaskan dulu.`, 'error'); return; }
+                ubahSesiHarian(r.id, { status: 'selesai', selesaiAt: new Date().toISOString(), selesaiOleh: namaUser });
+                showToast(`${r.empName} selesai membantu.`, 'success');
+            };
             const jamAbsensiBeda = (templates?.absensiLemburMulai || '18:00') !== setting.jam.lemburBuka || (templates?.absensiLemburSelesai || '21:00') !== setting.jam.lemburTutup;
 
             return (
@@ -11461,6 +11615,111 @@ window.addEventListener('load',function(){
                     {isAdmin && serverOk === false && (
                         <div data-fin-sql-belum className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
                             ⚠ <b>Fungsi server belum dipasang.</b> HP karyawan tetap bisa mengambil (dicek di HP saja) dan absen belum bisa dicek (pekerjaan tampil tanpa wajib absen), serta dua orang yang menekan Ambil bersamaan bisa mendapat barang yang sama. Tempel SQL "Finishing Produksi" (bagian 5 README) di Supabase → SQL Editor → Run.{tanpaCekServer > 0 ? ` ${tanpaCekServer} ambilan dicatat tanpa cek server.` : ''}
+                        </div>
+                    )}
+
+                    {(mintaHarian.length > 0 || berjalanHarian.length > 0 || selesaiHarian.length > 0) && (
+                        <Card className="p-4">
+                            <h3 className="font-black text-gray-900 mb-2">⏱ Ikut Harian {mintaHarian.length > 0 && <span data-fin-minta-harian={mintaHarian.length} className="ml-1 text-xs font-bold bg-violet-600 text-white rounded-full px-2 py-0.5">{mintaHarian.length} menunggu</span>}</h3>
+                            <div className="divide-y text-sm">
+                                {mintaHarian.map(r => {
+                                    const emp = empOf(r.empId);
+                                    const sisa = sisaUntuk(emp);
+                                    const pegang = finishingDipegang(semuaOrder, r.empId);
+                                    const tarif = tarifIkutHarian(emp);
+                                    return (
+                                        <div key={r.id} data-fin-minta={r.id} className="py-2 flex flex-wrap items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <div>🔔 <b>{r.empName}</b> minta Ikut Harian · "{r.alasan}" · {jamIso(r.diajukanAt)}</div>
+                                                <div className="text-xs text-gray-600">{formatRupiah(tarif)}/jam{tarif <= 0 ? ' ⚠ tarif belum diisi (Data Karyawan)' : ''} · shift sampai {menitKeJam(jamShiftKaryawan(emp, templates).pulang)}</div>
+                                                {sisa > 0 && <div data-fin-minta-sisa className="text-xs font-bold text-amber-700">⚠ Masih ada {sisa} pcs yang bisa {r.empName} kerjakan</div>}
+                                                {pegang.length > 0 && <div className="text-xs font-bold text-red-700">⚠ Masih memegang {pegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0)} pcs</div>}
+                                            </div>
+                                            {setujui && <div className="flex gap-2">
+                                                <button data-fin-setujui onClick={() => keputusanHarian(r, true)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-violet-600 text-white">Setujui</button>
+                                                <button data-fin-tolak onClick={() => setTolakSesi({ id: r.id, alasan: '' })} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300">Tolak</button>
+                                            </div>}
+                                        </div>
+                                    );
+                                })}
+                                {berjalanHarian.map(r => (
+                                    <div key={r.id} data-fin-berjalan={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                                        <div className="min-w-0">⏱ <b>{r.empName}</b> Ikut Harian sejak {jamIso(r.mulaiAt)}{r.tanggal !== hariIni ? ` (${r.tanggal})` : ''} · {fmtMenit(menitDalamShift(r.mulaiAt, new Date().toISOString(), r.tanggal, empOf(r.empId), templates, setting))} · disetujui {r.disetujuiOleh}</div>
+                                        {(setujui || kelola) && <button data-fin-akhiri onClick={() => akhiriHarian(r)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 text-violet-800">Akhiri</button>}
+                                    </div>
+                                ))}
+                                {selesaiHarian.map(r => (
+                                    <div key={r.id} data-fin-harian-riwayat={r.id} className="py-2 text-xs text-gray-600">
+                                        {r.status === 'selesai' ? `✓ ${r.empName} · ${jamIso(r.mulaiAt)}–${jamIso(r.selesaiAt)} · ${r.menit != null ? fmtMenit(r.menit) : '-'}${r.fee != null ? ` · ${formatRupiah(r.fee)}` : ''} · ${r.logId ? 'masuk gaji (Input Kinerja)' : r.tanpaUpah ? `tanpa upah (${r.tanpaUpah})` : 'menunggu dicatat ke gaji'}${r.selesaiOleh && r.selesaiOleh !== 'karyawan' ? ` · diakhiri ${r.selesaiOleh}` : ''}`
+                                            : r.status === 'ditolak' ? `✕ ${r.empName} · ${jamIso(r.diajukanAt)} · ditolak ${r.diputusOleh || ''}${r.alasanTolak ? ` ("${r.alasanTolak}")` : ''}` : `— ${r.empName} · ${jamIso(r.diajukanAt)} · dibatalkan karyawan`}
+                                    </div>
+                                ))}
+                            </div>
+                        </Card>
+                    )}
+
+                    {(kelola || pembantuList.length > 0) && (
+                        <Card className="p-4">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+                                <h3 className="font-black text-gray-900">👷 Pembantu dari bagian lain (hari ini)</h3>
+                                {kelola && <button data-fin-tambah-pembantu onClick={() => { const n = new Date(); setFormBantu({ empId: '', tahap: [], mulai: `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` }); }} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-sky-300 text-sky-800 bg-sky-50">＋ Tambah pembantu hari ini</button>}
+                            </div>
+                            {pembantuList.length === 0 && <div className="text-xs text-gray-500">Belum ada. Pembantu bisa login di HP-nya; menu Finishing Saya muncul hari ini saja. Dibayar borongan; jam membantu dipotong dari gaji hariannya.</div>}
+                            <div className="divide-y text-sm">
+                                {pembantuList.map(r => {
+                                    const emp = empOf(r.empId);
+                                    const menit = menitDalamShift(r.mulaiAt, r.selesaiAt || new Date().toISOString(), r.tanggal, emp, templates, setting);
+                                    const pot = getEmployeeSalaryTypes(emp || {}).includes('Harian') && menitKerjaShift(emp, templates, setting) > 0 ? Math.round(menit / menitKerjaShift(emp, templates, setting) * safeMoney(emp?.dailySalary)) : 0;
+                                    return (
+                                        <div key={r.id} data-fin-pembantu={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <b>{r.empName}</b> ({getEmployeeDivisions(emp || {}).join(', ') || '-'}) · {jamIso(r.mulaiAt)}–{r.status === 'aktif' ? 'sekarang' : jamIso(r.selesaiAt)} · {fmtMenit(menit)}
+                                                <div className="text-xs text-gray-500">{safeArray(r.tahap).length ? `Tahap: ${r.tahap.map(labelTahapProduksi).join(', ')}` : 'Semua tahap'} · {pot > 0 ? `potongan harian ±${formatRupiah(pot)}` : 'gaji bukan harian / tanpa potongan'} · oleh {r.dibuatOleh}</div>
+                                            </div>
+                                            {kelola && r.status === 'aktif' && <button data-fin-selesai-bantu onClick={() => selesaiBantu(r)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300">Selesai bantu</button>}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </Card>
+                    )}
+
+                    {tolakSesi && (
+                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setTolakSesi(null)}>
+                            <div data-fin-tolak-modal className="bg-white w-full max-w-sm rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
+                                <h3 className="font-black text-gray-900">Tolak Ikut Harian?</h3>
+                                <input data-fin-tolak-alasan value={tolakSesi.alasan} onChange={e => { const v = e.target.value; setTolakSesi(x => ({ ...x, alasan: v })); }} className="w-full p-2 border rounded-lg" placeholder="Alasan (opsional), mis. Setrika masih banyak" />
+                                <div className="flex gap-2">
+                                    <button data-fin-tolak-ya onClick={() => { const r = mintaHarian.find(x => x.id === tolakSesi.id) || safeArray(harian).find(x => x.id === tolakSesi.id); if (r) keputusanHarian(r, false, String(tolakSesi.alasan || '').trim()); }} className="flex-1 px-4 py-2 rounded-lg bg-gray-800 text-white font-bold">Tolak</button>
+                                    <button onClick={() => setTolakSesi(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {formBantu && (
+                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setFormBantu(null)}>
+                            <div data-fin-bantu-modal className="bg-white w-full max-w-md rounded-2xl p-4 space-y-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                                <h3 className="font-black text-gray-900">＋ Pembantu finishing hari ini</h3>
+                                <p className="text-sm text-gray-600">Karyawan bagian lain (punya akun Karyawan) bisa memakai menu Finishing Saya hari ini. Dibayar borongan per pcs; jam membantu ({'mulai → selesai bantu'}) dipotong dari gaji hariannya hari ini.</p>
+                                <label className="block text-xs font-bold text-gray-700">Karyawan
+                                    <select data-fin-bantu-emp value={formBantu.empId} onChange={e => { const v = e.target.value; setFormBantu(f => ({ ...f, empId: v })); }} className="mt-1 w-full p-2 border rounded-lg">
+                                        <option value="">— pilih —</option>
+                                        {calonPembantu.map(e => <option key={e.id} value={e.id}>{e.name} · {getEmployeeDivisions(e).join(', ')}</option>)}
+                                    </select>
+                                </label>
+                                <div className="text-xs font-bold text-gray-700">Tahap yang boleh (kosong = semua)</div>
+                                <div className="flex flex-wrap gap-2">
+                                    {finishingStageOptions.map(st => <label key={st.id} className="flex items-center gap-1 text-xs border rounded-lg px-2 py-1"><input type="checkbox" data-fin-bantu-tahap={st.id} checked={safeArray(formBantu.tahap).includes(st.id)} onChange={() => setFormBantu(f => ({ ...f, tahap: safeArray(f.tahap).includes(st.id) ? f.tahap.filter(x => x !== st.id) : FINISHING_IDS.filter(x => x === st.id || safeArray(f.tahap).includes(x)) }))} />{st.label}</label>)}
+                                </div>
+                                <label className="block text-xs font-bold text-gray-700">Mulai bantu
+                                    <input type="time" data-fin-bantu-mulai value={formBantu.mulai} onChange={e => { const v = e.target.value; setFormBantu(f => ({ ...f, mulai: v })); }} className="mt-1 w-full p-2 border rounded-lg" />
+                                </label>
+                                <div className="flex gap-2">
+                                    <button data-fin-bantu-simpan onClick={simpanPembantu} className="flex-1 px-4 py-2 rounded-lg bg-sky-700 text-white font-bold">Simpan</button>
+                                    <button onClick={() => setFormBantu(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
+                                </div>
+                            </div>
                         </div>
                     )}
 
@@ -11568,7 +11827,7 @@ window.addEventListener('load',function(){
                                 <div>
                                     <div className="text-sm font-bold text-gray-800 mb-1">Jam kerja HP karyawan</div>
                                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                        {[['pagiTutup', 'Pagi tutup otomatis'], ['lemburBuka', 'Lembur buka (setelah scan lembur)'], ['lemburTutup', 'Lembur tutup']].map(([k, l]) => (
+                                        {[['pagiTutup', 'Pagi tutup otomatis'], ['lemburBuka', 'Lembur buka (setelah scan lembur)'], ['lemburTutup', 'Lembur tutup'], ['istirahatMulai', 'Istirahat mulai (Ikut Harian & pembantu)'], ['istirahatSelesai', 'Istirahat selesai']].map(([k, l]) => (
                                             <label key={k} className="block text-xs font-bold text-gray-700">{l}
                                                 <input type="time" data-fin-jam={k} value={draft.jam?.[k] || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, jam: { ...d.jam, [k]: v } })); }} className="mt-1 w-full p-1.5 border rounded" />
                                             </label>
@@ -27128,7 +27387,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             );
         };
 
-        const LaporanView = ({ orders, setOrders, employees, setEmployees, rekapKinerja, setRekapKinerja, invoices = [], setInvoices, showToast, templates, absensiRawLogs = [], absensiEdits = [], danaOperasional = [], purchaseNotes = [], expenses = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, absensiRawSync = 'idle', onRetryAbsensiRaw = null, bukaRekapDana = null }) => {
+        const LaporanView = ({ orders, setOrders, employees, setEmployees, rekapKinerja, setRekapKinerja, invoices = [], setInvoices, showToast, templates, finishingHarian = [], absensiRawLogs = [], absensiEdits = [], danaOperasional = [], purchaseNotes = [], expenses = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, absensiRawSync = 'idle', onRetryAbsensiRaw = null, bukaRekapDana = null }) => {
             const [modalData, setModalData] = useState(null);
             const [deleteRekapConfirmId, setDeleteRekapConfirmId] = useState(null);
             const [restoreRekapConfirmId, setRestoreRekapConfirmId] = useState(null);
@@ -27275,6 +27534,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 return map;
             }, [absensiEdits]);
 
+            const finSettingLK = getFinishingSetting(templates);
             const computeAutoAbsensiForEmp = (emp, { includeGaps = false } = {}) => {
                 const ttm = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m; };
                 const pin = String(emp?.fingerPin || '').trim();
@@ -27380,6 +27640,14 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 const amount = selisihMenit > 0 ? Math.round((selisihMenit / 60) * rateLebih) : -Math.round((Math.abs(selisihMenit) / 60) * rateKurang);
                                 if (amount !== 0) { dayAdjAmt = amount; dayAdjDetails = [{ date, selisihMenit, selisihJam, amount }]; }
                             }
+                        }
+                        // Pembantu finishing hari itu: jam membantu (dibayar borongan) dipotong dari gaji harian
+                        const menitBantu = safeArray(finishingHarian).filter(r => r && !r.isDeleted && r.jenis === 'bantu' && r.status !== 'batal' && String(r.empId) === String(emp.id) && r.tanggal === date)
+                            .reduce((t, r) => t + menitDalamShift(r.mulaiAt, r.selesaiAt || null, date, emp, templates, finSettingLK), 0);
+                        if (menitBantu > 0) {
+                            const kerja = menitKerjaShift(emp, templates, finSettingLK);
+                            const pot = kerja > 0 ? Math.round(menitBantu / kerja * safeMoney(emp.dailySalary)) : 0;
+                            if (pot > 0) { dayAdjAmt -= pot; dayAdjDetails = [...dayAdjDetails, { date, selisihMenit: -menitBantu, selisihJam: -Math.round(menitBantu / 60 * 10) / 10, amount: -pot, ket: 'Bantu finishing' }]; }
                         }
                         const dayAdjFields = {};
                         if (dayAdjAmt !== 0) dayAdjFields.hourAdjustment = dayAdjAmt;
@@ -27572,7 +27840,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     });
                 });
                 return result;
-            }, [visibleEmployees, visibleOrdersForPending, visibleInvoicesForPending, visibleRekapsBase, absensiRawLogs, absensiEdits, templates, invoices, lkTodayStr, lkMonthStr, koreksiKomisiPerEmp]);
+            }, [finishingHarian, visibleEmployees, visibleOrdersForPending, visibleInvoicesForPending, visibleRekapsBase, absensiRawLogs, absensiEdits, templates, invoices, lkTodayStr, lkMonthStr, koreksiKomisiPerEmp]);
             const EMPTY_PENDING = { unsettledItems: [], totalUnsettled: 0, totalUnsettledWage: 0, prodWage: 0, manualProdWage: 0, totalProdWage: 0, dailyRows: [], overtimeRows: [], harian: 0, lembur: 0, isDireksi: false, mktRows: [], komisi: 0, hasAbsensiPending: false, previewHarian: 0, previewLembur: 0, bagiHasil: 0, bhBulanLama: [], total: 0, isPending: false, koreksiRows: [], koreksiTambah: 0, koreksiPotong: 0 };
             const getPendingOf = (emp) => pendingPerEmp.get(String(emp?.id)) || EMPTY_PENDING;
             const empIdsWithPendingSalary = React.useMemo(() => {
@@ -30987,7 +31255,7 @@ ${getRekapShareLink(rekap)}
                                                                                 <td className="p-2.5 text-gray-600">
                                                                                     <div>{log.note || 'Masuk kerja'}</div>
                                                                                     {selisih !== 0 && (rincianJam.length > 0
-                                                                                        ? rincianJam.map((d, di) => <div key={di} data-rinc-adj className={`text-[11px] font-semibold ${safeMoney(d.amount) > 0 ? 'text-green-700' : 'text-red-600'}`}>{rincianJam.length > 1 && d.date ? `${d.date} ` : ''}{safeMoney(d.amount) > 0 ? 'Lebih' : 'Kurang'} {String(formatSelisihJamLabel(d)).replace(/^[+\-−]\s*/, '')}: {safeMoney(d.amount) > 0 ? '+' : '−'}{formatRupiah(Math.abs(safeMoney(d.amount)))}</div>)
+                                                                                        ? rincianJam.map((d, di) => <div key={di} data-rinc-adj className={`text-[11px] font-semibold ${safeMoney(d.amount) > 0 ? 'text-green-700' : 'text-red-600'}`}>{rincianJam.length > 1 && d.date ? `${d.date} ` : ''}{d.ket || (safeMoney(d.amount) > 0 ? 'Lebih' : 'Kurang')} {String(formatSelisihJamLabel(d)).replace(/^[+\-−]\s*/, '')}: {safeMoney(d.amount) > 0 ? '+' : '−'}{formatRupiah(Math.abs(safeMoney(d.amount)))}</div>)
                                                                                         : <div data-rinc-adj className={`text-[11px] font-semibold ${selisih > 0 ? 'text-green-700' : 'text-red-600'}`}>Penyesuaian jam kerja: {selisih > 0 ? '+' : '−'}{formatRupiah(Math.abs(selisih))}</div>)}
                                                                                 </td>
                                                                                 <td className="p-2.5 text-right font-bold">{log.workDays || 0}</td>
@@ -33104,7 +33372,7 @@ ${getRekapShareLink(rekap)}
                     rinci.forEach(d => {
                         const amt = safeMoney(d.amount);
                         const lbl = String(formatSelisihJamLabel(d)).replace(/^[+\-−]\s*/, '');
-                        penyesuaianJam.push({ date: d.date || log.date || '', teks: `${amt < 0 ? 'kurang' : 'lebih'} ${lbl}`, amount: amt });
+                        penyesuaianJam.push({ date: d.date || log.date || '', teks: `${d.ket ? String(d.ket).toLowerCase() : (amt < 0 ? 'kurang' : 'lebih')} ${lbl}`, amount: amt });
                         tandai(d.date || log.date, amt, `${amt < 0 ? '−' : '+'}${lbl.replace(/\s*jam$/, 'j')}`);
                     });
                 } else {
@@ -33804,10 +34072,11 @@ ${getRekapShareLink(rekap)}
                 { key: 'gajiSensitifEdit', label: 'Edit Gaji Direksi & Marketing', boleh: canManageGaji },
                 { key: 'danaOpsKelola', label: 'Kelola Dana Operasional', boleh: canManageDanaOps },
                 { key: 'biayaKunciLihat', label: '🔒 Lihat Biaya Terkunci', boleh: canManageBiayaKunci },
-                { key: 'finishingKelola', label: '🧵 Kelola Finishing (lepas ambilan, tanpa upah, lewati tahap, tandai laporan)', boleh: canManageFinishing },
+                { key: 'finishingKelola', label: '🧵 Kelola Finishing (lepas ambilan, tanpa upah, lewati tahap, tandai laporan, pembantu)', boleh: canManageFinishing },
+                { key: 'finishingSetujui', label: '🧵 Setujui / tolak Ikut Harian', boleh: canManageFinishing },
             ];
             // Nilai centang dibuat tegas saat form dibuka (akun Admin lama: tercentang)
-            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc),  biayaKunciLihat: hasBiayaKunciAccess(acc), finishingKelola: hasFinishingKelola(acc) });
+            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc),  biayaKunciLihat: hasBiayaKunciAccess(acc), finishingKelola: hasFinishingKelola(acc), finishingSetujui: hasFinishingSetujui(acc) });
             const AKSES_KUNCI = [
                 { has: hasCekScanAccess, pesan: 'Minimal satu akun harus tetap punya akses Cek Scan Asli.' },
                 { has: hasGajiSensitifEdit, pesan: 'Minimal satu akun harus tetap punya akses Edit Gaji Direksi & Marketing.' },
@@ -33820,7 +34089,7 @@ ${getRekapShareLink(rekap)}
             };
             const renderAksesKhususItems = (target, setTarget) => AKSES_KHUSUS.map(a => {
                 const editOn = target.gajiSensitifEdit === true;
-                const adminFin = a.key === 'finishingKelola' && target.role === 'Admin'; // Admin selalu punya
+                const adminFin = (a.key === 'finishingKelola' || a.key === 'finishingSetujui') && target.role === 'Admin'; // Admin selalu punya
                 const checked = adminFin || (a.key === 'gajiSensitifLihat' ? (target.gajiSensitifLihat === true || editOn) : target[a.key] === true);
                 const disabled = adminFin || !a.boleh || (a.key === 'gajiSensitifLihat' && editOn);
                 return (
@@ -33882,6 +34151,7 @@ ${getRekapShareLink(rekap)}
                     danaOpsKelola: canManageDanaOps && newAcc.danaOpsKelola === true,
                     biayaKunciLihat: canManageBiayaKunci && newAcc.biayaKunciLihat === true,
                     finishingKelola: canManageFinishing && newAcc.finishingKelola === true,
+                    finishingSetujui: canManageFinishing && newAcc.finishingSetujui === true,
                 };
                 setAccounts(prev => [...(prev||[]), { ...newAccRest, ...aksesBaru, ...makePasswordFields(newPlainPassword), id: genId('ACC-'), _syncUpdatedAt: now }]);
                 setShowForm(false);
@@ -33908,7 +34178,7 @@ ${getRekapShareLink(rekap)}
                 if (!canManageGaji) { editRest.gajiSensitifLihat = awalSebelum.gajiSensitifLihat; editRest.gajiSensitifEdit = awalSebelum.gajiSensitifEdit; }
                 if (!canManageDanaOps) editRest.danaOpsKelola = awalSebelum.danaOpsKelola;
                 if (!canManageBiayaKunci) editRest.biayaKunciLihat = awalSebelum.biayaKunciLihat;
-                if (!canManageFinishing) editRest.finishingKelola = awalSebelum.finishingKelola;
+                if (!canManageFinishing) { editRest.finishingKelola = awalSebelum.finishingKelola; editRest.finishingSetujui = awalSebelum.finishingSetujui; }
                 if (editRest.gajiSensitifEdit === true) editRest.gajiSensitifLihat = true;
                 const pesanTerakhir = cekPemegangTerakhir(safeAccounts.map(a => String(a.id) === String(editAcc.id) ? { ...a, ...editRest } : a));
                 if (pesanTerakhir) { showToast(pesanTerakhir, "error"); return; }
@@ -42814,6 +43084,7 @@ ${getRekapShareLink(rekap)}
             const [masterBahan, setMasterBahan] = useState([]);
             const [stokBahan, setStokBahan] = useState([]);
             const [finishingLaporan, setFinishingLaporan] = useState([]); // Lapor ke admin dari HP karyawan finishing
+            const [finishingHarian, setFinishingHarian] = useState([]); // Ikut Harian & pembantu finishing (Bagian 4)
             const [absensiEdits, setAbsensiEdits] = useState([]);
             const [absensiRawLogs, setAbsensiRawLogs] = useState([]);
             const needsAbsensiRawRef = useRef(true);
@@ -43261,7 +43532,7 @@ ${getRekapShareLink(rekap)}
                 invoices: 'simpati_invoices_sync', clients: 'simpati_clients_sync', templates: 'simpati_templates_sync',
                 manualPurchases: 'simpati_manual_purchases_sync', investors: 'simpati_investors_sync', investorBagiHasil: 'simpati_investor_bagi_hasil_sync',
                 drivers: 'simpati_drivers_sync', driverTarifs: 'simpati_driver_tarifs_sync', driverTransactions: 'simpati_driver_trx_sync',
-                driverRekapGaji: 'simpati_driver_rekap_gaji_sync', driverKasbon: 'simpati_driver_kasbon_sync', stockItems: 'simpati_stock_items_sync', masterBahan: 'simpati_master_bahan_sync', stokBahan: 'simpati_stok_bahan_sync', finishingLaporan: 'simpati_finishing_laporan_sync',
+                driverRekapGaji: 'simpati_driver_rekap_gaji_sync', driverKasbon: 'simpati_driver_kasbon_sync', stockItems: 'simpati_stock_items_sync', masterBahan: 'simpati_master_bahan_sync', stokBahan: 'simpati_stok_bahan_sync', finishingLaporan: 'simpati_finishing_laporan_sync', finishingHarian: 'simpati_finishing_harian_sync',
                 absensiEdits: 'simpati_absensi_edits_sync', absensiRawLogs: 'simpati_absensiRawLogs_sync', kartu_kredit: 'simpati_kartu_kredit_sync',
                 transaksi_kartu: 'simpati_transaksi_kartu_sync', purchaseNotes: 'simpati_purchase_notes_sync', danaOperasional: 'simpati_dana_operasional_sync',
                 bagiHasilPromosi: 'simpati_bagi_hasil_promosi_sync'
@@ -44215,6 +44486,15 @@ ${getRekapShareLink(rekap)}
                         return merged;
                     });
                 }
+                const remoteFinHarian = await fetchStoreDataCached('finishingHarian', [], remoteTsMap);
+                if (Array.isArray(remoteFinHarian)) {
+                    setFinishingHarian(prev => {
+                        const merged = mergeRecordLists(prev || [], remoteFinHarian);
+                        safeLocalSet('simpati_finishing_harian_sync', JSON.stringify(merged));
+                        if (!sameJson(merged, remoteFinHarian)) setTimeout(() => saveToSupabase('finishingHarian', merged), 0);
+                        return merged;
+                    });
+                }
                 const remoteStokBahan = await fetchStoreDataCached('stokBahan', [], remoteTsMap);
                 if (Array.isArray(remoteStokBahan)) {
                     setStokBahan(prev => {
@@ -44316,6 +44596,9 @@ ${getRekapShareLink(rekap)}
                     }
                     if (e.key === 'simpati_master_bahan_sync' && e.newValue) {
                         try { setMasterBahan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
+                    }
+                    if (e.key === 'simpati_finishing_harian_sync' && e.newValue) {
+                        try { setFinishingHarian(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
                     }
                     if (e.key === 'simpati_finishing_laporan_sync' && e.newValue) {
                         try { setFinishingLaporan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
@@ -44671,6 +44954,18 @@ ${getRekapShareLink(rekap)}
                                     setFinishingLaporan(lokalFinLap);
                                 }
                             } catch (e) { setFinishingLaporan(loadLocalData('simpati_finishing_laporan_sync', [])); }
+                            // Ikut Harian & pembantu finishing: maks. 8 detik
+                            try {
+                                const remFinHar = await Promise.race([fetchStoreDataCached('finishingHarian', [], initTsMap), new Promise(r => setTimeout(() => r(null), 8000))]);
+                                const lokalFinHar = loadLocalData('simpati_finishing_harian_sync', []);
+                                if (Array.isArray(remFinHar)) {
+                                    const next = mergeRecordLists(lokalFinHar, remFinHar);
+                                    setFinishingHarian(next); safeLocalSet('simpati_finishing_harian_sync', JSON.stringify(next));
+                                    if (!sameJson(next, remFinHar)) setTimeout(() => saveToSupabase('finishingHarian', next), 0);
+                                } else {
+                                    setFinishingHarian(lokalFinHar);
+                                }
+                            } catch (e) { setFinishingHarian(loadLocalData('simpati_finishing_harian_sync', [])); }
                             supabaseLoadedRef.current = true;
                             commitFetchedTimestamps();
                             setTimeout(() => seedRemoteTimestamps(['accounts','employees','orders','rekapKinerja','riwayatPengiriman','expenses','invoices','clients','templates','manualPurchases','investors','investorBagiHasil','drivers','driverTarifs','driverTransactions','driverRekapGaji','driverKasbon','stockItems','absensiEdits','absensiRawLogs','kartu_kredit','transaksi_kartu','purchaseNotes','danaOperasional','bagiHasilPromosi']), 2000);
@@ -44717,6 +45012,7 @@ ${getRekapShareLink(rekap)}
                     setMasterBahan(loadLocalData('simpati_master_bahan_sync', []));
                     setStokBahan(loadLocalData('simpati_stok_bahan_sync', []));
                     setFinishingLaporan(loadLocalData('simpati_finishing_laporan_sync', []));
+                    setFinishingHarian(loadLocalData('simpati_finishing_harian_sync', []));
                     setAbsensiEdits(loadLocalData('simpati_absensi_edits_sync', []));
                     setAbsensiRawLogs(loadLocalData('simpati_absensiRawLogs_sync', []));
                     setKartuKredit(loadLocalData('simpati_kartu_kredit_sync', []));
@@ -45688,6 +45984,113 @@ ${getRekapShareLink(rekap)}
                 });
             };
 
+            const updateFinishingHarian = (updater) => {
+                setFinishingHarian(prev => {
+                    const nextVal = typeof updater === 'function' ? updater(prev) : updater;
+                    // Jam HP karyawan bisa lebih cepat dari komputer admin: perubahan selalu diberi cap waktu sesudah versi sebelumnya
+                    const prevById = new Map(safeArray(prev).filter(Boolean).map(r => [String(r.id), r]));
+                    const valid = stampChangedRecords(prev || [], Array.isArray(nextVal) ? nextVal : []).map(r => {
+                        const lama = r && prevById.get(String(r.id));
+                        if (!lama || lama === r || !lama._syncUpdatedAt || String(r._syncUpdatedAt || '') > String(lama._syncUpdatedAt)) return r;
+                        return { ...r, _syncUpdatedAt: new Date(new Date(lama._syncUpdatedAt).getTime() + 1).toISOString() };
+                    });
+                    safeLocalSet('simpati_finishing_harian_sync', JSON.stringify(valid));
+                    setTimeout(async () => {
+                        const merged = await mergeRemoteRecordsForSave('finishingHarian', valid);
+                        safeLocalSet('simpati_finishing_harian_sync', JSON.stringify(merged));
+                        saveToSupabase('finishingHarian', merged);
+                        setFinishingHarian(current => {
+                            const m = mergeRecordLists(current || [], merged);
+                            return JSON.stringify(m) !== JSON.stringify(current || []) ? m : current;
+                        });
+                    }, 0);
+                    return valid;
+                });
+            };
+
+            // Pembantu dari bagian lain: menu Finishing Saya muncul di HP-nya hari itu saja (tanpa mengubah Master Akun)
+            const navAksesDenganBantu = (user) => {
+                const a = getAccountNavAccess(user);
+                if (user && user.role === 'Karyawan' && user.linkedEmpId && !a.includes('finishing_saya') && pembantuHariIni(finishingHarian, user.linkedEmpId, toLocalDateStr())) return ['finishing_saya', ...a];
+                return a;
+            };
+            // Komputer Admin: Ikut Harian yang selesai dicatat otomatis sebagai produksi manual karyawan (masuk rekap, slip, link HP & WA);
+            // Ikut Harian yang lupa diakhiri ditutup di jam pulang shift; pembantu hari sebelumnya ditutup.
+            const prosesHarianRef = useRef(null);
+            prosesHarianRef.current = () => {
+                if (!isReady || authUser?.role !== 'Admin') return;
+                const list = safeArray(finishingHarian);
+                if (!list.length) return;
+                const today = toLocalDateStr();
+                const now = new Date();
+                const nowIso = now.toISOString();
+                const nowMenit = now.getHours() * 60 + now.getMinutes();
+                const setting = getFinishingSetting(templates);
+                const empById = new Map(safeArray(employees).filter(Boolean).map(e => [String(e.id), e]));
+                const patch = new Map();
+                const logBaru = new Map(); // empId -> [log]
+                const isoJam = (tanggal, menit) => new Date(`${tanggal}T${String(Math.floor(menit / 60)).padStart(2, '0')}:${String(menit % 60).padStart(2, '0')}:00`).toISOString();
+                list.forEach(r0 => {
+                    if (!r0 || r0.isDeleted) return;
+                    let r = r0;
+                    const emp = empById.get(String(r.empId));
+                    if (r.jenis === 'harian' && r.status === 'berjalan') {
+                        const sh = jamShiftKaryawan(emp, templates);
+                        if (r.tanggal < today || (r.tanggal === today && nowMenit >= sh.pulang)) {
+                            const selesaiAt = isoJam(r.tanggal, sh.pulang);
+                            const p0 = { status: 'selesai', selesaiAt, selesaiOleh: 'otomatis (jam pulang)' };
+                            patch.set(r.id, p0); r = { ...r, ...p0 };
+                        }
+                    }
+                    if (r.jenis === 'harian' && r.status === 'selesai' && !r.logId && !r.dicatatAt && emp) {
+                        const tarif = tarifIkutHarian(emp);
+                        const menit = menitDalamShift(r.mulaiAt, r.selesaiAt, r.tanggal, emp, templates, setting);
+                        const fee = feeIkutHarian(menit, tarif);
+                        const logId = `IH-LOG-${r.id}`;
+                        if (fee > 0) {
+                            const j = (iso) => { const m = menitLokal(iso); return m == null ? '-' : menitKeJam(m); };
+                            const log = { id: logId, date: r.tanggal, description: `Ikut Harian ${j(r.mulaiAt)}–${j(r.selesaiAt)} (${menit} menit × ${formatRupiah(tarif)}/jam) · ${r.alasan || '-'} · disetujui ${r.disetujuiOleh || '-'}`, qty: 1, unitPrice: fee, isDeleted: false, rekapId: '', createdAt: nowIso, _syncUpdatedAt: nowIso, ikutHarianId: r.id };
+                            if (!logBaru.has(String(emp.id))) logBaru.set(String(emp.id), []);
+                            logBaru.get(String(emp.id)).push(log);
+                        }
+                        patch.set(r.id, { ...(patch.get(r.id) || {}), menit, tarif, fee, logId: fee > 0 ? logId : '', dicatatAt: nowIso, ...(fee > 0 ? {} : { tanpaUpah: tarif <= 0 ? 'tarif kosong' : 'di luar jam shift' }) });
+                    }
+                    if (r.jenis === 'bantu' && r.status === 'aktif' && r.tanggal < today) {
+                        const sh = jamShiftKaryawan(emp, templates);
+                        patch.set(r.id, { status: 'selesai', selesaiAt: isoJam(r.tanggal, sh.pulang), selesaiOleh: 'otomatis (jam pulang)' });
+                    }
+                });
+                if (!patch.size) return;
+                if (logBaru.size) {
+                    updateEmployees(prev => safeArray(prev).map(e => {
+                        const baru = e && logBaru.get(String(e.id));
+                        if (!baru) return e;
+                        const ada = new Set(safeArray(e.manualProductionLogs).map(l => String(l?.id)));
+                        const tambah = baru.filter(l => !ada.has(String(l.id)));
+                        return tambah.length ? { ...e, manualProductionLogs: [...safeArray(e.manualProductionLogs), ...tambah], _syncUpdatedAt: nowIso } : e;
+                    }));
+                }
+                updateFinishingHarian(prev => safeArray(prev).map(r => r && patch.has(r.id) && !(r.logId && patch.get(r.id).logId !== undefined) ? { ...r, ...patch.get(r.id) } : r));
+            };
+            useEffect(() => {
+                if (!isReady) return;
+                const jalan = () => { try { prosesHarianRef.current && prosesHarianRef.current(); } catch (e) { console.error(e); } };
+                jalan();
+                const t = setInterval(jalan, 60000);
+                return () => clearInterval(t);
+            }, [isReady]);
+            useEffect(() => { try { prosesHarianRef.current && prosesHarianRef.current(); } catch (e) { console.error(e); } }, [finishingHarian, authUser?.role]);
+            // Notifikasi permintaan Ikut Harian untuk akun yang boleh menyetujui (lonceng + bunyi pendek)
+            const jumlahMintaHarian = safeArray(finishingHarian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && r.status === 'menunggu' && r.tanggal === toLocalDateStr()).length;
+            const mintaSebelumRef = useRef(0);
+            useEffect(() => {
+                const boleh = authUser && hasFinishingSetujui(findAccountOfUser(accounts, authUser));
+                if (boleh && jumlahMintaHarian > mintaSebelumRef.current) {
+                    try { const Ctx = window.AudioContext || window.webkitAudioContext; if (Ctx) { const c = new Ctx(); const o = c.createOscillator(); const g = c.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(c.destination); o.start(); setTimeout(() => { try { o.stop(); c.close(); } catch (e) {} }, 250); } } catch (e) {}
+                }
+                mintaSebelumRef.current = jumlahMintaHarian;
+            }, [jumlahMintaHarian]);
+
             const updateStokBahan = (updater) => {
                 setStokBahan(prev => {
                     const nextVal = typeof updater === 'function' ? updater(prev) : updater;
@@ -45793,7 +46196,7 @@ ${getRekapShareLink(rekap)}
                     ['bagiHasilPromosi', 'Bagi Hasil Promosi', bagiHasilPromosi], ['manualPurchases', 'Pembelian Manual', manualPurchases], ['investors', 'Investor', investors],
                     ['investorBagiHasil', 'Bagi Hasil Investor', investorBagiHasil], ['drivers', 'Driver', drivers], ['driverTarifs', 'Tarif Driver', driverTarifs],
                     ['driverTransactions', 'Transaksi Driver', driverTransactions], ['driverRekapGaji', 'Rekap Gaji Driver', driverRekapGaji], ['driverKasbon', 'Kasbon Driver', driverKasbon],
-                    ['stockItems', 'Stock Barang', stockItems], ['masterBahan', 'Database Bahan (manual)', masterBahan], ['stokBahan', 'Stok Sisa Bahan', stokBahan], ['finishingLaporan', 'Lapor ke admin (Finishing)', finishingLaporan], ['kartu_kredit', 'Kartu Kredit', kartuKredit], ['transaksi_kartu', 'Transaksi Kartu', transaksiKartu],
+                    ['stockItems', 'Stock Barang', stockItems], ['masterBahan', 'Database Bahan (manual)', masterBahan], ['stokBahan', 'Stok Sisa Bahan', stokBahan], ['finishingLaporan', 'Lapor ke admin (Finishing)', finishingLaporan], ['finishingHarian', 'Ikut Harian & pembantu (Finishing)', finishingHarian], ['kartu_kredit', 'Kartu Kredit', kartuKredit], ['transaksi_kartu', 'Transaksi Kartu', transaksiKartu],
                     ['accounts', 'Akun', accounts]
                 ];
                 const photoRe = /data:image\/[a-zA-Z+.-]+;base64,[A-Za-z0-9+/=]+/g;
@@ -45858,11 +46261,11 @@ ${getRekapShareLink(rekap)}
                     return;
                 }
                 if (!authUser || !isReady) return;
-                const allowedIds = getAccountNavAccess(authUser);
+                const allowedIds = navAksesDenganBantu(authUser);
                 if (allowedIds.length > 0 && !allowedIds.includes(activeTab)) {
                     setActiveTab(allowedIds[0]);
                 }
-            }, [activeTab, authUser, isReady]);
+            }, [activeTab, authUser, isReady, finishingHarian]);
             
             // Pengaturan disimpan per bagian: hanya kolom yang diubah di perangkat ini yang menimpa data cloud,
             // kolom lain diambil dari cloud (perubahan perangkat lain tidak tertimpa data lama).
@@ -46072,7 +46475,7 @@ ${getRekapShareLink(rekap)}
                 manualPurchases: updateManualPurchases, purchaseNotes: updatePurchaseNotes, danaOperasional: updateDanaOperasional,
                 investors: updateInvestors, investorBagiHasil: updateInvestorBagiHasil, bagiHasilPromosi: updateBagiHasilPromosi,
                 drivers: updateDrivers, driverTarifs: updateDriverTarifs, driverTransactions: updateDriverTransactions,
-                driverRekapGaji: updateDriverRekapGaji, driverKasbon: updateDriverKasbon, stockItems: updateStockItems, masterBahan: updateMasterBahan, stokBahan: updateStokBahan, finishingLaporan: updateFinishingLaporan,
+                driverRekapGaji: updateDriverRekapGaji, driverKasbon: updateDriverKasbon, stockItems: updateStockItems, masterBahan: updateMasterBahan, stokBahan: updateStokBahan, finishingLaporan: updateFinishingLaporan, finishingHarian: updateFinishingHarian,
                 absensiEdits: updateAbsensiEdits, templates: updateTemplates, labelTemplates: updateTemplates
             };
             // Kirim ulang data yang belum tersimpan: satu jenis data per giliran (berikutnya baru dikirim setelah
@@ -46822,7 +47225,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'pengaturan', label: 'Pengaturan Cetak', icon: <IconPrinter className="w-5 h-5" /> },
                 { id: 'master_akun', label: 'Master Akun', icon: <IconShieldUser /> },
             ];
-            const allowedMenuIds = new Set(getAccountNavAccess(authUser));
+            const allowedMenuIds = new Set(navAksesDenganBantu(authUser));
             const canOpen = (menuId) => allowedMenuIds.has(menuId);
             const navItems = allNavItems.filter(item => canOpen(item.id));
             const activeMenuAllowed = navItems.some(item => item.id === activeTab);
@@ -46995,6 +47398,9 @@ ${getRekapShareLink(rekap)}
                                 <button onClick={() => setTroubleSnoozeUntil(0)} className="bg-white text-red-700 px-3 py-1 rounded-lg text-xs">Detail</button>
                             </div>
                         )}
+                        {jumlahMintaHarian > 0 && activeTab !== 'finishing_produksi' && canOpen('finishing_produksi') && hasFinishingSetujui(findAccountOfUser(accounts, authUser)) && (
+                            <button type="button" data-notif-ikut-harian={jumlahMintaHarian} onClick={() => setActiveTab('finishing_produksi')} className="fixed z-[96] right-3 top-16 lg:top-4 lg:right-48 bg-violet-700 text-white text-sm font-bold rounded-full shadow-xl px-4 py-2 print:hidden">🔔 {jumlahMintaHarian} minta Ikut Harian</button>
+                        )}
                         {danaKembali && activeTab !== 'dana_operasional' && canOpen('dana_operasional') && (
                             <div data-dana-kembali className="fixed z-[95] left-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] lg:left-auto lg:right-6 lg:bottom-24 flex items-center gap-0.5 bg-slate-800 text-white rounded-full shadow-xl p-1 print:hidden">
                                 <button type="button" data-dana-kembali-btn onClick={() => { setDanaPilihReq({ empId: danaKembali.empId, t: Date.now() }); setActiveTab('dana_operasional'); }} className="px-3 py-1.5 text-sm font-bold rounded-full hover:bg-slate-700">← Kembali ke Dana Operasional ({danaKembali.empName})</button>
@@ -47010,9 +47416,9 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} bukaReq={produksiBukaReq} /></div>}
-                                {tabMounted('finishing_saya', canOpen('finishing_saya')) && <div hidden={!tabVisible('finishing_saya')}><FinishingSayaView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} /></div>}
-                                {tabMounted('finishing_produksi', canOpen('finishing_produksi')) && <div hidden={!tabVisible('finishing_produksi')}><FinishingProduksiView orders={ordersTampil} setOrders={updateOrders} authUser={authUser} showToast={showToast} templates={templates} setTemplates={updateTemplates} employees={employees} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} bolehKelola={hasFinishingKelola(findAccountOfUser(accounts, authUser))} onBukaProses={canOpen('produksi') ? (orderId, stageId) => { setProduksiBukaReq({ orderId, stageId, t: Date.now() }); setActiveTab('produksi'); } : null} /></div>}
-                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
+                                {tabMounted('finishing_saya', canOpen('finishing_saya')) && <div hidden={!tabVisible('finishing_saya')}><FinishingSayaView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} harian={finishingHarian} setHarian={updateFinishingHarian} /></div>}
+                                {tabMounted('finishing_produksi', canOpen('finishing_produksi')) && <div hidden={!tabVisible('finishing_produksi')}><FinishingProduksiView orders={ordersTampil} setOrders={updateOrders} authUser={authUser} showToast={showToast} templates={templates} setTemplates={updateTemplates} employees={employees} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} bolehKelola={hasFinishingKelola(findAccountOfUser(accounts, authUser))} harian={finishingHarian} setHarian={updateFinishingHarian} bolehSetujui={hasFinishingSetujui(findAccountOfUser(accounts, authUser))} onBukaProses={canOpen('produksi') ? (orderId, stageId) => { setProduksiBukaReq({ orderId, stageId, t: Date.now() }); setActiveTab('produksi'); } : null} /></div>}
+                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} finishingHarian={finishingHarian} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView isAdmin={authUser?.role === 'Admin'} templates={templates} setTemplates={updateTemplates} showToast={showToast} izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
