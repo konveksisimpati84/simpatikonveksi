@@ -614,6 +614,20 @@ Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC serv
   - **✏️ Tulis sendiri** di setiap saran: nama, kode, warna bisa diketik (dropdown dari database), dengan status "sudah ada · digabung" / "kombinasi baru" dan peringatan kode berisi warna. Tulisan yang sama dengan penulisan lama ditolak.
   - Data order, nota & stok asli tidak pernah diubah.
 
+## Finishing Produksi (borongan per tahap) — Bagian 1
+
+Menu **Finishing Produksi** (papan admin). Menggantikan tahap lama *Pasang Kancing* & *Finishing* dengan **5 tahap borongan berurutan**: Lobang Kancing → Pasang Kancing → Bersih Benang → Setrika → Packing. Upah = pcs disetor × harga tahap di order (tanpa target).
+
+- **Aktifkan sekarang** (Admin, sekali): order yang jahitnya belum ada setoran pindah ke cara baru (centang tahap mengikuti centang lama: Pasang Kancing → Lobang & Pasang; Finishing → Bersih, Setrika, Packing; harga dari template). Order yang sudah berjalan tetap tahap lama sampai selesai. Order baru dari Input Order otomatis cara baru.
+- **Input Order / Edit Order**: bagian "🧵 Finishing Produksi · harga borongan per pcs" (centang tahap + harga). Harga terisi dari **template per jenis barang** (Pengaturan; jenis order yang mengandung nama template, mis. "Kemeja PDH" → Kemeja). Tahap yang sudah ada catatan tidak bisa dimatikan.
+- **Proses Produksi**: order cara baru menampilkan tahap produksi + grup "🧵 Finishing Produksi" (5 tab) dengan penjelasan tahap & harga. Barang tiap tahap diambil dari setoran tahap tepat sebelumnya (tidak melompat). Order lama tetap tab Pasang Kancing/Finishing.
+- **Papan**: per tahap *Bisa diambil · Dipegang · Selesai hari ini · Total selesai*, daftar order cara baru, tombol **Catat ambil/setor ›** (membuka Proses Produksi di tahap yang ada barang).
+- **Catat selesai tanpa upah** (Admin, alasan wajib): pcs dianggap selesai di tahap itu, tidak masuk gaji siapa pun (`empId: '__tanpa_upah__'`, `isReported: true`), ada riwayat & bisa dibatalkan. **Lewati tahap** per order (bila belum ada catatan), **Kembalikan ke cara lama** (bila tahap finishing belum ada catatan), **Pindahkan** order lama yang masih memenuhi syarat.
+- **Gaji**: setoran tahap finishing masuk daftar rekap borongan di Laporan Kinerja seperti tahap lain (harga `productionPrices.f_*`). **Pengiriman**: pcs siap kirim = setor tahap terakhir (Packing).
+- **Nonaktifkan** kapan saja: order baru kembali memakai tahap lama; order cara baru yang berjalan tetap lanjut; tidak ada data diubah.
+- Data: `templates.finishingBorongan {aktif, aktifSejak, riwayat, hargaTemplate, penjelasan}`, order `finishingBaru`, `finishingFlow`, `progress.f_lobang … f_packing`, `finishingCatatan`.
+- Hak akses: centang "Finishing Produksi (papan admin)" di Master Akun (Admin selalu). Akun Karyawan belum memakai menu ini — HP karyawan, absen & jam kerja, Ikut Harian, paket setelan menyusul di Bagian 2–5.
+
 ## Komisi berubah sesudah rekap: koreksi lewat Input Kinerja
 
 - **Rekap yang sudah dibuat tidak diubah lagi** (angka, status bayar, slip). Tombol lama "Terapkan perubahan komisi" (yang mengubah rekap lama → Dibayar Sebagian / Lebih Bayar → kasbon) **dihapus**.
@@ -784,7 +798,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
 - **Helper membantu pekerjaan borongan** (potong fee borongan senilai harian helper) — `docs/rencana-helper-borongan.md` (preview: `docs/rencana-helper-borongan.html`). Kata kunci: **"lanjutkan rencana helper borongan"**.
-- **Finishing Produksi** (menu baru karyawan harian: Kancing, Bersih Benang, Setrika, Packing → Pengiriman; target harian poin, ambil/setor dari HP) — `docs/rencana-finishing-produksi.md` (gambaran layar: `docs/rencana-finishing-produksi-alur.html`). Kata kunci: **"lanjutkan rencana finishing produksi"**.
+- **Finishing Produksi versi target harian** — digantikan versi borongan (Bagian 1 selesai, lihat bagian "Finishing Produksi (borongan per tahap)"). Bagian 2–5 (HP karyawan & anti-dobel, absen & jam kerja, Ikut Harian, paket setelan) dikerjakan setelah disetujui.
 
 ## Nomor Versi
 
@@ -794,6 +808,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Finishing Produksi Bagian 1: 5 tahap borongan (Lobang Kancing, Pasang Kancing, Bersih Benang, Setrika, Packing), harga per order + template per jenis, tombol Aktifkan/Nonaktifkan, papan admin, catat tanpa upah, lewati tahap, gaji & pengiriman dari tahap finishing
 - ✅ Komisi berubah sesudah rekap: rekap lama tidak diubah; selisih masuk Input Kinerja (＋ Tambahan / − Potongan komisi, berketerangan) dan ikut rekap berikutnya; alat pindah penyesuaian komisi lama
 - ✅ Input bahan sederhana: pilih dari database (label + Ganti), kolom Nama/Kode/Warna hanya untuk ＋ Bahan baru; Rapikan data lama: ✏️ Tulis sendiri + saran "warna di kolom kode"
 - ✅ Bahan: 1 kartu = Nama · Kode · Warna di Database Bahan (+ tampilan Per jenis kain), kotak Pilih bahan di Order/Nota/Daftar Belanja/Database Bahan, tombol Pindahkan warna/kode dari nama, label satu bahan di Daftar Belanja, 🧹 Rapikan data lama (Admin)

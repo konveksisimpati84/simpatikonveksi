@@ -86,6 +86,7 @@
             { id: 'antrean', label: 'Monitor Antrean' },
             { id: 'pembelian_bahan', label: 'Pembelian Bahan (+ tab Vendor)' },
             { id: 'produksi', label: 'Proses Produksi' },
+            { id: 'finishing_produksi', label: 'Finishing Produksi (papan admin)' },
             { id: 'pengiriman', label: 'Pengiriman' },
             { id: 'biaya', label: 'Biaya' },
             { id: 'invoice', label: 'Invoice' },
@@ -138,7 +139,7 @@
         const MENU_PINDAH_KE_DATA_MASTER = ['karyawan', 'klien_instansi'];
         // Menu yang tampil di sidebar / menu HP untuk akun ini (dipakai navigasi & pengaman pindah menu)
         const getAccountNavAccess = (account) => {
-            const access = getAccountMenuAccess(account);
+            const access = getAccountMenuAccess(account).filter(id => !(id === 'finishing_produksi' && account?.role === 'Karyawan'));
             const nav = access.filter(id => !MENU_PINDAH_KE_DATA_MASTER.includes(id));
             return access.some(id => DATA_MASTER_IZIN.includes(id)) ? [...nav, 'data_master'] : nav;
         };
@@ -168,10 +169,109 @@
         const getDefaultProductionPrices = () => productionStageOptions.reduce((acc, stage) => ({ ...acc, [stage.id]: '' }), {});
 
         const getOrderProcessFlow = (order) => ({ ...getDefaultOrderProcessFlow(), ...(order?.processFlow || {}) });
+        // ===== Finishing Produksi (borongan per tahap) =====
+        // Order "cara baru" (order.finishingBaru): Proses Produksi sampai Jahit, lalu 5 tahap finishing di bawah ini
+        // (menggantikan tahap lama Pasang Kancing & Finishing). Order lama tetap memakai tahap lama.
+        const finishingStageOptions = [
+            { id: 'f_lobang', label: 'Lobang Kancing', ikon: '🔘', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
+            { id: 'f_pasang', label: 'Pasang Kancing', ikon: '🪡', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
+            { id: 'f_bersih', label: 'Bersih Benang', ikon: '✂️', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
+            { id: 'f_setrika', label: 'Setrika', ikon: '👔', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
+            { id: 'f_packing', label: 'Packing', ikon: '📦', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
+        ];
+        const FINISHING_IDS = finishingStageOptions.map(s => s.id);
+        const isTahapFinishing = (id) => FINISHING_IDS.includes(id);
+        const semuaTahapOptions = [...productionStageOptions, ...finishingStageOptions];
+        const labelTahapProduksi = (id) => semuaTahapOptions.find(s => s.id === id)?.label || id;
+        // Setoran "tanpa upah" (bypass admin): dianggap selesai untuk tahap berikutnya, tidak masuk gaji siapa pun
+        const EMP_TANPA_UPAH = '__tanpa_upah__';
+        const isLogTanpaUpah = (log) => !!log && String(log.empId) === EMP_TANPA_UPAH;
+        const isFinishingBaru = (order) => !!order?.finishingBaru;
+        const getDefaultFinishingFlow = () => FINISHING_IDS.reduce((acc, id) => ({ ...acc, [id]: true }), {});
+        const getFinishingFlow = (order) => ({ ...getDefaultFinishingFlow(), ...(order?.finishingFlow || {}) });
+        const FINISHING_TEMPLATE_BAWAAN = [
+            { jenis: 'Kemeja', f_lobang: 400, f_pasang: 600, f_bersih: 500, f_setrika: 1000, f_packing: 500 },
+            { jenis: 'Kaos', f_lobang: '', f_pasang: '', f_bersih: 500, f_setrika: '', f_packing: 500 },
+            { jenis: 'Jaket', f_lobang: 500, f_pasang: 800, f_bersih: 700, f_setrika: 1500, f_packing: 700 },
+        ];
+        const FINISHING_PENJELASAN_BAWAAN = {
+            f_lobang: 'Tandai posisi sesuai pola → lubangi dengan mesin → cek lubang tidak miring & benang rapi.',
+            f_pasang: 'Pasang kancing sesuai posisi lubang → jumlah kancing sesuai model → tarik, pastikan kuat.',
+            f_bersih: 'Potong sisa benang luar & dalam → cek jahitan lepas → pisahkan yang perlu diperbaiki.',
+            f_setrika: 'Setrika kerah → manset → badan → lipat sesuai contoh.',
+            f_packing: 'Lipat → masukkan plastik → label ukuran → ikat per 10 / masuk dus → hitung ulang.',
+        };
+        const getFinishingSetting = (templates) => {
+            const s = templates && typeof templates.finishingBorongan === 'object' && templates.finishingBorongan ? templates.finishingBorongan : {};
+            return {
+                aktif: !!s.aktif,
+                aktifSejak: s.aktifSejak || '',
+                riwayat: Array.isArray(s.riwayat) ? s.riwayat : [],
+                hargaTemplate: Array.isArray(s.hargaTemplate) ? s.hargaTemplate : FINISHING_TEMPLATE_BAWAAN,
+                penjelasan: { ...FINISHING_PENJELASAN_BAWAAN, ...(s.penjelasan && typeof s.penjelasan === 'object' ? s.penjelasan : {}) },
+            };
+        };
+        // Template harga untuk jenis barang: nama jenis terpanjang yang terkandung di jenis order ("Kemeja PDH" → "Kemeja")
+        const cariTemplateFinishing = (templates, jenisOrder) => {
+            const t = String(jenisOrder || '').toLowerCase().replace(/\s+/g, ' ').trim();
+            if (!t) return null;
+            return getFinishingSetting(templates).hargaTemplate
+                .filter(r => r && String(r.jenis || '').trim() && t.includes(String(r.jenis).toLowerCase().replace(/\s+/g, ' ').trim()))
+                .sort((a, b) => String(b.jenis).length - String(a.jenis).length)[0] || null;
+        };
+        // Centang tahap + harga finishing dari template (tahap tanpa harga di template = tidak dicentang)
+        const finishingDariTemplate = (templates, jenisOrder) => {
+            const r = cariTemplateFinishing(templates, jenisOrder);
+            const flow = {}, prices = {};
+            FINISHING_IDS.forEach(id => {
+                const v = r ? r[id] : '';
+                flow[id] = r ? (v !== '' && v != null) : true;
+                prices[id] = r && v !== '' && v != null ? String(v) : '';
+            });
+            return { flow, prices, template: r ? r.jenis : '' };
+        };
         const getActiveProductionStages = (order) => {
             const flow = getOrderProcessFlow(order);
+            if (isFinishingBaru(order)) {
+                const ff = getFinishingFlow(order);
+                return [
+                    ...productionStageOptions.filter(stage => stage.id !== 'kancing' && stage.id !== 'finishing' && flow[stage.id] !== false),
+                    ...finishingStageOptions.filter(stage => ff[stage.id] !== false),
+                ];
+            }
             return productionStageOptions.filter(stage => flow[stage.id] !== false);
         };
+        // Siapkan order menjadi "cara baru" (dipakai saat Aktifkan, Pindahkan, dan order baru): progres tahap finishing + harga dari template
+        const jadikanOrderFinishingBaru = (order, templates) => {
+            const tpl = finishingDariTemplate(templates, order?.type);
+            const progress = { ...(order?.progress || {}) };
+            FINISHING_IDS.forEach(id => { if (!progress[id] || typeof progress[id] !== 'object') progress[id] = { status: 'Belum', employees: [], workLogs: [] }; });
+            const harga = { ...(order?.productionPrices || {}) };
+            // Hanya mengisi harga yang belum pernah ada (order lama yang dipindah); harga kosong dari Input Order dibiarkan
+            FINISHING_IDS.forEach(id => { if (harga[id] === undefined || harga[id] === null) harga[id] = tpl.prices[id]; });
+            return { ...order, finishingBaru: true, finishingFlow: order?.finishingFlow ? getFinishingFlow(order) : tpl.flow, productionPrices: harga, progress };
+        };
+        // Order yang sudah ada dipindah ke cara baru: tahap finishing mengikuti centang lama (Pasang Kancing → Lobang & Pasang; Finishing → Bersih, Setrika, Packing)
+        const pindahkanOrderKeFinishingBaru = (order, templates) => {
+            if (order?.finishingFlow) return recalculateOrderStatuses(jadikanOrderFinishingBaru(order, templates));
+            const pf = getOrderProcessFlow(order);
+            const tpl = finishingDariTemplate(templates, order?.type);
+            const flow = {};
+            FINISHING_IDS.forEach(id => {
+                const lama = (id === 'f_lobang' || id === 'f_pasang') ? pf.kancing : pf.finishing;
+                flow[id] = lama !== false && tpl.flow[id] !== false;
+            });
+            return recalculateOrderStatuses(jadikanOrderFinishingBaru({ ...order, finishingFlow: flow }, templates));
+        };
+        // Order boleh dipindah ke cara baru: belum ada setoran jahit & belum ada catatan sama sekali di tahap lama Pasang Kancing/Finishing
+        const bisaPindahFinishingBaru = (order) => {
+            if (!order || isFinishingBaru(order) || order.isDeleted || order.status === 'Terkirim') return false;
+            const ada = (id, cek) => safeArray(order.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && cek(l));
+            if (ada('jahit', l => l.checkAfter && getWorkLogSubmittedQty(l) > 0)) return false;
+            return !ada('kancing', l => l.checkBefore || l.checkAfter) && !ada('finishing', l => l.checkBefore || l.checkAfter);
+        };
+        // Order cara baru boleh dikembalikan ke cara lama bila belum ada catatan apa pun di tahap finishing
+        const bisaKembaliCaraLama = (order) => isFinishingBaru(order) && !FINISHING_IDS.some(id => safeArray(order.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter)));
         const getActiveProductionStageIds = (order) => getActiveProductionStages(order).map(stage => stage.id);
         const orderNeedsMaterials = (order) => getOrderProcessFlow(order).materials !== false;
         const getProductionUnitPrice = (order, stageId) => safeMoney(order?.productionPrices?.[stageId]);
@@ -373,6 +473,7 @@
         const IconUsers = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>;
         const IconPlusCircle = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>;
         // Gunting (dulu gambarnya rusak berupa garis zig-zag)
+        const IconKemeja = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 3l3 3 3-3 5 3-2 4-2-1v12H8V9l-2 1-2-4 5-3z"/><circle cx="12" cy="11" r="0.9" fill="currentColor"/><circle cx="12" cy="15" r="0.9" fill="currentColor"/></svg>;
         const IconScissors = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="6" cy="6.5" r="2.8" strokeWidth="2"/><circle cx="6" cy="17.5" r="2.8" strokeWidth="2"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.4 8L20 18.5M8.4 16L20 5.5"/></svg>;
         const IconSkuter = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="6" cy="17" r="2.5" strokeWidth="2"></circle><circle cx="18" cy="17" r="2.5" strokeWidth="2"></circle><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.5 17h7M15 6h2l1.5 8.5M14 6h-2M6 14.5l2.5-4h5l1.5 4"></path></svg>;
         // Truk pengiriman (dulu gambar gedung)
@@ -1372,7 +1473,7 @@
             let overallStatus = 'Pending';
             if (isFullyShipped) overallStatus = 'Terkirim';
             else {
-                const stageLabel = (stageId) => productionStageOptions.find(stage => stage.id === stageId)?.label || stageId;
+                const stageLabel = (stageId) => semuaTahapOptions.find(stage => stage.id === stageId)?.label || stageId;
                 for (let i = stagesOrder.length - 1; i >= 0; i--) {
                     const stageId = stagesOrder[i];
                     const status = newProgress[stageId]?.status;
@@ -1409,6 +1510,8 @@
             const stagesOrder = getActiveProductionStageIds(order);
             const currentIndex = stagesOrder.indexOf(stageId);
             if (currentIndex <= 0) return currentIndex === 0 ? null : '';
+            // Finishing cara baru berurutan per pcs: barang selalu dari tahap aktif tepat sebelumnya (tidak melompati tahap)
+            if (isFinishingBaru(order) && isTahapFinishing(stageId)) return stagesOrder[currentIndex - 1];
             for (let i = currentIndex - 1; i >= 0; i--) {
                 const prevStageData = order.progress?.[stagesOrder[i]] || {};
                 const hasOutput = Object.values(hitungTotalTahapPerUkuran(prevStageData, 'completed')).some(v => parseInt(v) > 0);
@@ -1445,7 +1548,7 @@
                     const batasSesudah = sumber === null ? (parseInt(safeObject(sesudah.sizes)[size]) || 0)
                         : sumber ? (hitungTotalTahapPerUkuran(sesudah.progress?.[sumber], 'completed')[size] || 0) : 0;
                     if (ambil > batasSesudah && batasSesudah < batasAmbilTahap(sebelum, ids[i], size)) {
-                        return { stageId: ids[i], label: productionStageOptions.find(st => st.id === ids[i])?.label || ids[i], size, ambil, batas: batasSesudah };
+                        return { stageId: ids[i], label: semuaTahapOptions.find(st => st.id === ids[i])?.label || ids[i], size, ambil, batas: batasSesudah };
                     }
                 }
             }
@@ -7295,8 +7398,9 @@ ${totalHtml}
                 if (st === 'Terkirim') return 'terkirim';
                 if (st === 'Siap Kirim') return 'siap';
                 if (!st || st === 'Pending' || st === 'Pending / Belum Dikerjakan') return 'belum';
-                const stage = productionStageOptions.find(sg => st === `Proses ${sg.label}`);
-                return stage ? stage.id : 'lainnya';
+                const stage = semuaTahapOptions.find(sg => st === `Proses ${sg.label}`);
+                // Tahap Finishing Produksi (cara baru) masuk kelompok "Finishing"
+                return stage ? (isTahapFinishing(stage.id) ? 'finishing' : stage.id) : 'lainnya';
             };
             const dashDeadlineGroup = (o) => {
                 if (!o?.deadline) return 'tanpa';
@@ -7500,6 +7604,14 @@ ${totalHtml}
                 });
             };
 
+            const toggleEditFinishing = (stageId) => {
+                setEditOrder(prev => {
+                    if (!prev) return prev;
+                    const ff = getFinishingFlow(prev);
+                    return { ...prev, finishingFlow: { ...ff, [stageId]: ff[stageId] === false } };
+                });
+            };
+
             const updateEditProductionPrice = (stageId, value) => {
                 setEditOrder(prev => {
                     if (!prev) return prev;
@@ -7537,7 +7649,7 @@ ${totalHtml}
                 // Jumlah per ukuran tidak boleh DIKURANGI di bawah yang sudah dikerjakan / dikirim (data lama yang sudah selisih tetap bisa diedit)
                 const terpakai = {};
                 Object.entries(safeObject(original?.progress)).forEach(([stId, st]) => {
-                    const namaTahap = productionStageOptions.find(x => x.id === stId)?.label || stId;
+                    const namaTahap = semuaTahapOptions.find(x => x.id === stId)?.label || stId;
                     Object.entries(hitungTotalTahapPerUkuran(st, 'taken')).forEach(([sz, q]) => { if (q > (terpakai[sz]?.qty || 0)) terpakai[sz] = { qty: q, ket: `sudah dikerjakan ${q} pcs di ${namaTahap}` }; });
                 });
                 Object.entries(safeObject(original?.shipped)).forEach(([sz, q]) => { const n = parseInt(q) || 0; if (n > (terpakai[sz]?.qty || 0)) terpakai[sz] = { qty: n, ket: `sudah dikirim ${n} pcs` }; });
@@ -7552,9 +7664,20 @@ ${totalHtml}
                 const disabledStages = productionStageOptions.filter(st => nextFlow[st.id] === false && getOrderProcessFlow(original)[st.id] !== false).map(st => st.id);
                 const blockedStages = disabledStages.filter(stId => getUnreportedWorkLogs(original, [stId]).length > 0);
                 if (blockedStages.length > 0) {
-                    const names = blockedStages.map(stId => productionStageOptions.find(st => st.id === stId)?.label || stId).join(', ');
+                    const names = blockedStages.map(stId => semuaTahapOptions.find(st => st.id === stId)?.label || stId).join(', ');
                     showToast(`Tahap ${names} masih punya setoran yang upahnya belum direkap. Rekap gaji dulu sebelum mematikan tahap ini.`, "error");
                     return;
+                }
+                // Finishing cara baru: tahap yang sudah punya catatan ambil/setor tidak boleh dimatikan
+                const editFinBaru = isFinishingBaru(original);
+                const nextFinFlow = editFinBaru ? getFinishingFlow(editOrder) : null;
+                if (editFinBaru) {
+                    const finTerkunci = FINISHING_IDS.filter(id => nextFinFlow[id] === false && getFinishingFlow(original)[id] !== false && safeArray(original?.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter)));
+                    if (finTerkunci.length > 0) { showToast(`Tahap ${finTerkunci.map(labelTahapProduksi).join(', ')} sudah ada yang mengambil/menyetor, tidak bisa dimatikan.`, "error"); return; }
+                    const adaLogFin = (id) => safeArray(original?.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
+                    const finDinyalakan = FINISHING_IDS.filter(id => nextFinFlow[id] !== false && getFinishingFlow(original)[id] === false && FINISHING_IDS.slice(FINISHING_IDS.indexOf(id) + 1).some(adaLogFin));
+                    if (finDinyalakan.length > 0) { showToast(`Tahap ${finDinyalakan.map(labelTahapProduksi).join(', ')} tidak bisa dipakai lagi karena tahap sesudahnya sudah berjalan.`, "error"); return; }
+                    if (!FINISHING_IDS.some(id => nextFinFlow[id] !== false) && !productionStageOptions.some(st => st.id !== 'kancing' && st.id !== 'finishing' && nextFlow[st.id] !== false)) { showToast("Minimal pilih satu proses produksi atau tahap finishing.", "error"); return; }
                 }
                 const editNow = new Date().toISOString();
                 const renameSize = (sz) => sizeRenames[sz] || sz;
@@ -7585,6 +7708,7 @@ ${totalHtml}
                             designImage2: editOrder.designImage2,
                             marketing: editOrder.marketing,
                             processFlow: nextFlow,
+                            ...(editFinBaru ? { finishingFlow: nextFinFlow } : {}),
                             productionPrices: { ...getDefaultProductionPrices(), ...(editOrder.productionPrices || {}) },
                             materialStatus: editOrder.materialStatus || ((editOrder.processFlow || {}).materials === false ? 'Tidak Perlu' : o.materialStatus),
                             revisiItems: editOrder.revisiItems || [],
@@ -8042,7 +8166,7 @@ ${totalHtml}
                                     <div className="p-4 bg-blue-50 rounded-lg border border-blue-100">
                                         <label className="block text-sm font-semibold text-blue-900 mb-3">Alur Proses Order</label>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                                            {orderProcessOptions.map(process => {
+                                            {orderProcessOptions.filter(process => !(isFinishingBaru(editOrder) && (process.id === 'kancing' || process.id === 'finishing'))).map(process => {
                                                 const checked = getOrderProcessFlow(editOrder)[process.id] !== false;
                                                 return (
                                                     <label key={process.id} className={`flex items-center gap-2 text-sm border rounded-lg p-3 cursor-pointer ${checked ? 'bg-white border-blue-300 text-blue-900' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
@@ -8057,7 +8181,7 @@ ${totalHtml}
                                     <div className="p-4 bg-green-50 rounded-lg border border-green-100">
                                         <label className="block text-sm font-semibold text-green-900 mb-3">Harga Produksi per Pcs</label>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                            {productionStageOptions.filter(stage => getOrderProcessFlow(editOrder)[stage.id] !== false).map(stage => (
+                                            {productionStageOptions.filter(stage => getOrderProcessFlow(editOrder)[stage.id] !== false && !(isFinishingBaru(editOrder) && (stage.id === 'kancing' || stage.id === 'finishing'))).map(stage => (
                                                 <div key={stage.id}>
                                                     <label className="block text-xs font-bold text-green-800 mb-1">{stage.label}</label>
                                                     <input type="number" min="0" className="w-full p-2 border border-green-200 rounded-lg focus:ring-green-500 bg-white" placeholder="Rp / pcs" value={(editOrder.productionPrices || {})[stage.id] || ''} onChange={e => updateEditProductionPrice(stage.id, e.target.value)} />
@@ -8068,6 +8192,27 @@ ${totalHtml}
                                             )}
                                         </div>
                                     </div>
+
+                                    {isFinishingBaru(editOrder) && (
+                                        <div data-eo-finishing className="p-4 bg-teal-50 rounded-lg border border-teal-200">
+                                            <label className="block text-sm font-semibold text-teal-900 mb-3">🧵 Finishing Produksi · harga borongan per pcs</label>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                                                {finishingStageOptions.map(st => {
+                                                    const on = getFinishingFlow(editOrder)[st.id] !== false;
+                                                    return (
+                                                        <div key={st.id} data-eo-fin-tahap={st.id} className={`rounded-lg border p-2 ${on ? 'bg-white border-teal-300' : 'bg-gray-50 border-gray-200'}`}>
+                                                            <label className="flex items-center gap-2 text-xs font-bold text-teal-900 mb-1 cursor-pointer">
+                                                                <input type="checkbox" checked={on} onChange={() => toggleEditFinishing(st.id)} />
+                                                                {st.ikon} {st.label}
+                                                            </label>
+                                                            <input type="number" min="0" disabled={!on} className="w-full p-2 border border-teal-200 rounded-lg bg-white disabled:bg-gray-100" placeholder="Rp / pcs" value={on ? ((editOrder.productionPrices || {})[st.id] ?? '') : ''} onChange={e => updateEditProductionPrice(st.id, e.target.value)} />
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                            <div className="mt-2 text-xs text-teal-800">Harga baru berlaku untuk setoran yang belum direkap. Tahap yang sudah ada catatan ambil/setor tidak bisa dimatikan.</div>
+                                        </div>
+                                    )}
 
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <KotakGambarDesain kecil sisi="depan" label="Desain Depan" src={editOrder.designImage1} labelUnggah="Unggah Desain 1" onUpload={(e) => handleImageUploadEdit(e, 'designImage1')} onHapus={() => setEditOrder(prev => ({ ...prev, designImage1: '' }))} onLihat={() => bukaDesainOrder(editOrder, editOrder.designImage1)} />
@@ -9788,11 +9933,20 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             );
         };
 
-        const InputOrderView = ({ orders, setOrders, setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [] }) => {
+        const InputOrderView = ({ orders, setOrders, setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [], templates = null }) => {
             const allOrders = orders || [];
             const safeOrders = allOrders.filter(isVisibleOrder);
             const [newOrder, setNewOrder] = useState({ client: '', type: '', date: toLocalDateStr(), deadline: '', notes: '', designImage1: '', designImage2: '', marketing: '', processFlow: getDefaultOrderProcessFlow(), productionPrices: getDefaultProductionPrices() });
             const [sizeInputs, setSizeInputs] = useState([{ id: 1, label: 'S', qty: '' }, { id: 2, label: 'M', qty: '' }, { id: 3, label: 'L', qty: '' }, { id: 4, label: 'XL', qty: '' }]);
+            // Finishing Produksi aktif: order baru memakai 5 tahap finishing (harga dari template jenis barang, bisa diubah)
+            const finAktif = getFinishingSetting(templates).aktif;
+            const finKosong = () => ({ flow: getDefaultFinishingFlow(), prices: {}, diubah: false, template: '' });
+            const [finState, setFinState] = useState(finKosong);
+            React.useEffect(() => {
+                if (!finAktif) return;
+                setFinState(prev => { if (prev.diubah) return prev; const t = finishingDariTemplate(templates, newOrder.type); return { flow: t.flow, prices: t.prices, diubah: false, template: t.template }; });
+            }, [newOrder.type, finAktif, templates]);
+            const finTotal = FINISHING_IDS.filter(id => finState.flow[id] !== false).reduce((t, id) => t + safeMoney(finState.prices[id]), 0);
             // Ambil dan urutkan daftar instansi yang sudah pernah diinput sebelumnya
             const uniqueClients = [...new Set(safeOrders.map(o => o.client).filter(Boolean))].sort();
             
@@ -9884,6 +10038,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                     newOrderId = `ORD-${String(nextNum).padStart(3, '0')}`;
                 }
 
+                if (finAktif && !FINISHING_IDS.some(id => finState.flow[id] !== false) && !productionStageOptions.some(st => st.id !== 'kancing' && st.id !== 'finishing' && getOrderProcessFlow(newOrder)[st.id] !== false)) { showToast("Minimal pilih satu proses produksi atau tahap finishing.", "error"); return; }
                 const rencanaBahanBaru = cleanRencanaBahan(newOrder.rencanaBahan);
                 // tahapDari: sisa draft lama (kolom Tahap Pesanan sudah dihapus) — tidak disimpan
                 const { rencanaBahan: _rbDraft, tahapDari: _tahapDraftLama, ...newOrderTanpaRencana } = newOrder;
@@ -9906,7 +10061,11 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                     }
                 };
                 
-                setOrders(prev => [orderToAdd, ...(prev||[])], { segera: true });
+                const orderSimpan = finAktif
+                    ? jadikanOrderFinishingBaru({ ...orderToAdd, finishingFlow: { ...getDefaultFinishingFlow(), ...finState.flow }, productionPrices: { ...orderToAdd.productionPrices, ...FINISHING_IDS.reduce((acc, id) => ({ ...acc, [id]: finState.flow[id] !== false ? String(finState.prices[id] ?? '') : '' }), {}) } }, templates)
+                    : orderToAdd;
+                setOrders(prev => [orderSimpan, ...(prev||[])], { segera: true });
+                setFinState(finKosong());
                 const selectedProcessLabels = orderProcessOptions.filter(opt => orderToAdd.processFlow[opt.id] !== false).map(opt => opt.label).join(', ');
                 showToast("Order ditambahkan ke antrean!", "success");
                 setNewOrder({ client: '', type: '', date: toLocalDateStr(), deadline: '', notes: '', designImage1: '', designImage2: '', marketing: '', processFlow: getDefaultOrderProcessFlow(), productionPrices: getDefaultProductionPrices() });
@@ -9973,7 +10132,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                             <div className="p-4 bg-blue-50 rounded-lg border border-blue-100">
                                 <label className="block text-sm font-semibold text-blue-900 mb-3">Alur Proses Order</label>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                                    {orderProcessOptions.map(process => {
+                                    {orderProcessOptions.filter(process => !(finAktif && (process.id === 'kancing' || process.id === 'finishing'))).map(process => {
                                         const checked = getOrderProcessFlow(newOrder)[process.id] !== false;
                                         return (
                                             <label key={process.id} className={`flex items-center gap-2 text-sm border rounded-lg p-3 cursor-pointer ${checked ? 'bg-white border-blue-300 text-blue-900' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
@@ -9988,7 +10147,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                             <div className="p-4 bg-green-50 rounded-lg border border-green-100">
                                 <label className="block text-sm font-semibold text-green-900 mb-3">Harga Produksi per Pcs</label>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                    {productionStageOptions.filter(stage => getOrderProcessFlow(newOrder)[stage.id] !== false).map(stage => (
+                                    {productionStageOptions.filter(stage => getOrderProcessFlow(newOrder)[stage.id] !== false && !(finAktif && (stage.id === 'kancing' || stage.id === 'finishing'))).map(stage => (
                                         <div key={stage.id}>
                                             <label className="block text-xs font-bold text-green-800 mb-1">{stage.label}</label>
                                             <input type="number" min="0" className="w-full p-2 border border-green-200 rounded-lg focus:ring-green-500 bg-white" placeholder="Rp / pcs" value={(newOrder.productionPrices || {})[stage.id] || ''} onChange={e => updateProductionPrice(stage.id, e.target.value)} />
@@ -9996,6 +10155,30 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     ))}
                                 </div>
                             </div>
+
+                            {finAktif && (
+                                <div data-io-finishing className="p-4 bg-teal-50 rounded-lg border border-teal-200">
+                                    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                                        <label className="block text-sm font-semibold text-teal-900">🧵 Finishing Produksi · harga borongan per pcs</label>
+                                        <span data-io-finishing-template className="text-xs text-teal-700">{finState.template ? `terisi dari template "${finState.template}"` : 'tidak ada template untuk jenis ini, isi sendiri'}</span>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                                        {finishingStageOptions.map(st => {
+                                            const on = finState.flow[st.id] !== false;
+                                            return (
+                                                <div key={st.id} data-io-fin-tahap={st.id} className={`rounded-lg border p-2 ${on ? 'bg-white border-teal-300' : 'bg-gray-50 border-gray-200'}`}>
+                                                    <label className="flex items-center gap-2 text-xs font-bold text-teal-900 mb-1 cursor-pointer">
+                                                        <input type="checkbox" checked={on} onChange={() => setFinState(prev => ({ ...prev, diubah: true, flow: { ...prev.flow, [st.id]: !on } }))} />
+                                                        {st.ikon} {st.label}
+                                                    </label>
+                                                    <input type="number" min="0" disabled={!on} className="w-full p-2 border border-teal-200 rounded-lg bg-white disabled:bg-gray-100" placeholder="Rp / pcs" value={on ? (finState.prices[st.id] ?? '') : ''} onChange={e => { const v = e.target.value; setFinState(prev => ({ ...prev, diubah: true, prices: { ...prev.prices, [st.id]: v } })); }} />
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    <div className="mt-2 text-xs text-teal-800">Total finishing: <b data-io-fin-total>{formatRupiah(finTotal)}</b> / pcs · tahap yang tidak dicentang dilewati</div>
+                                </div>
+                            )}
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <KotakGambarDesain sisi="depan" label="Gambar Desain Depan (Opsional)" src={newOrder.designImage1} labelUnggah="Unggah Desain 1" onUpload={(e) => handleImageUpload(e, 'designImage1')} onHapus={() => setNewOrder(prev => ({ ...prev, designImage1: '' }))} onLihat={() => bukaDesainOrder({ ...newOrder, id: '' }, newOrder.designImage1)} />
@@ -10322,9 +10505,459 @@ window.addEventListener('load',function(){
                 printWindow.focus();
         };
 
-        const ProduksiView = ({ orders, setOrders, employees, authUser, showToast, templates }) => {
+        // ===== Menu Finishing Produksi (papan admin): borongan per tahap, catat lewat Proses Produksi =====
+        const FinishingProduksiView = ({ orders, setOrders, authUser, showToast, templates, setTemplates, onBukaProses = null }) => {
+            const isAdmin = authUser?.role === 'Admin';
+            const namaUser = authUser?.name || authUser?.username || 'Admin';
+            const setting = getFinishingSetting(templates);
+            const hariIni = toLocalDateStr();
+            const [konfirmasi, setKonfirmasi] = useState(''); // 'aktif' | 'nonaktif'
+            const [bypassForm, setBypassForm] = useState(null); // { orderId, stageId, qty: {size: n}, alasan }
+            const [lewatiOrderId, setLewatiOrderId] = useState(null);
+            const [batalBypass, setBatalBypass] = useState(null); // { orderId, stageId, logId }
+            const [tampilPengaturan, setTampilPengaturan] = useState(false);
+            const [draft, setDraft] = useState(null);
+
+            const semuaOrder = safeArray(orders).filter(o => o && !o.isDeleted);
+            const orderBaru = semuaOrder.filter(o => isFinishingBaru(o) && o.status !== 'Terkirim');
+            const calonPindah = semuaOrder.filter(bisaPindahFinishingBaru);
+            const lamaBerjalan = semuaOrder.filter(o => !isFinishingBaru(o) && o.status !== 'Terkirim' && !bisaPindahFinishingBaru(o));
+
+            const adaLog = (o, id) => safeArray(o.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
+            const tahapFinOrder = (o) => getActiveProductionStages(o).filter(st => isTahapFinishing(st.id));
+            const infoTahap = (o, id) => {
+                const data = o.progress?.[id] || {};
+                const ukuran = sortSizeKeys(Object.keys(safeObject(o.sizes)));
+                const diambil = hitungTotalTahapPerUkuran(data, 'taken');
+                const selesai = hitungTotalTahapPerUkuran(data, 'completed');
+                const tersedia = {};
+                ukuran.forEach(z => { tersedia[z] = Math.max(0, batasAmbilTahap(o, id, z) - (diambil[z] || 0)); });
+                let dipegang = 0, hariIniSelesai = 0;
+                safeArray(data.workLogs).forEach(l => {
+                    if (!l || l.isDeleted) return;
+                    if (l.checkBefore && !l.checkAfter) dipegang += getWorkLogTakenQty(l);
+                    if (l.checkAfter && toLocalDateStr(l.submittedAt || l.checkAfterChangedAt || '') === hariIni) hariIniSelesai += getWorkLogSubmittedQty(l);
+                });
+                return {
+                    ukuran, tersedia,
+                    bisaDiambil: ukuran.reduce((t, z) => t + tersedia[z], 0),
+                    dipegang, hariIniSelesai,
+                    totalSelesai: ukuran.reduce((t, z) => t + (selesai[z] || 0), 0),
+                };
+            };
+
+            const ringkasTahap = finishingStageOptions.map(st => {
+                const r = { ...st, bisaDiambil: 0, dipegang: 0, hariIniSelesai: 0, totalSelesai: 0 };
+                orderBaru.forEach(o => {
+                    if (!tahapFinOrder(o).some(x => x.id === st.id)) return;
+                    const i = infoTahap(o, st.id);
+                    r.bisaDiambil += i.bisaDiambil; r.dipegang += i.dipegang; r.hariIniSelesai += i.hariIniSelesai; r.totalSelesai += i.totalSelesai;
+                });
+                return r;
+            });
+
+            const catatRiwayat = (aksi, extra = {}) => ({ aksi, by: namaUser, at: new Date().toISOString(), ...extra });
+
+            const aktifkan = () => {
+                const ids = new Set(calonPindah.map(o => String(o.id)));
+                const now = new Date().toISOString();
+                if (ids.size > 0) setOrders(prev => prev.map(o => ids.has(String(o.id)) && bisaPindahFinishingBaru(o) ? { ...pindahkanOrderKeFinishingBaru(o, templates), finishingSejak: now } : o), { segera: true });
+                setTemplates(prev => {
+                    const lama = safeObject(prev?.finishingBorongan);
+                    return { ...prev, finishingBorongan: { ...lama, aktif: true, aktifSejak: now, riwayat: [...safeArray(lama.riwayat), catatRiwayat('aktif', { jumlahOrder: ids.size })].slice(-50) } };
+                });
+                setKonfirmasi('');
+                showToast(`Finishing Produksi aktif. ${ids.size} order pindah ke cara baru.`, 'success');
+            };
+            const nonaktifkan = () => {
+                setTemplates(prev => {
+                    const lama = safeObject(prev?.finishingBorongan);
+                    return { ...prev, finishingBorongan: { ...lama, aktif: false, riwayat: [...safeArray(lama.riwayat), catatRiwayat('nonaktif')].slice(-50) } };
+                });
+                setKonfirmasi('');
+                showToast('Finishing Produksi dinonaktifkan. Order baru kembali memakai tahap lama.', 'success');
+            };
+
+            const ubahOrder = (orderId, fn) => setOrders(prev => prev.map(o => String(o.id) === String(orderId) ? fn(o) : o), { segera: true });
+
+            const pindahkanSatu = (order) => {
+                if (!bisaPindahFinishingBaru(order)) { showToast('Order ini sudah berjalan di tahap lama, tidak bisa dipindah.', 'error'); return; }
+                ubahOrder(order.id, o => bisaPindahFinishingBaru(o) ? { ...pindahkanOrderKeFinishingBaru(o, templates), finishingSejak: new Date().toISOString() } : o);
+                showToast(`${order.client} · ${order.type} pindah ke cara baru.`, 'success');
+            };
+            const kembalikanLama = (order) => {
+                if (!bisaKembaliCaraLama(order)) { showToast('Tahap finishing order ini sudah ada catatan, tidak bisa dikembalikan.', 'error'); return; }
+                ubahOrder(order.id, o => bisaKembaliCaraLama(o) ? recalculateOrderStatuses({ ...o, finishingBaru: false, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('kembali_lama')] }) : o);
+                showToast(`${order.client} · ${order.type} kembali ke tahap lama.`, 'success');
+            };
+            const setLewati = (order, stageId, lewati) => {
+                const ff = getFinishingFlow(order);
+                if (lewati && adaLog(order, stageId)) { showToast('Tahap ini sudah ada catatan ambil/setor, tidak bisa dilewati.', 'error'); return; }
+                if (!lewati && FINISHING_IDS.slice(FINISHING_IDS.indexOf(stageId) + 1).some(id => adaLog(order, id))) { showToast('Tahap sesudahnya sudah berjalan, tahap ini tidak bisa dipakai lagi.', 'error'); return; }
+                if (lewati && !getActiveProductionStages({ ...order, finishingFlow: { ...ff, [stageId]: false } }).length) { showToast('Minimal harus ada satu tahap.', 'error'); return; }
+                ubahOrder(order.id, o => recalculateOrderStatuses({ ...o, finishingFlow: { ...getFinishingFlow(o), [stageId]: !lewati }, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat(lewati ? 'lewati' : 'pakai_lagi', { tahap: stageId })] }));
+                showToast(lewati ? `${labelTahapProduksi(stageId)} dilewati untuk order ini.` : `${labelTahapProduksi(stageId)} dipakai lagi.`, 'success');
+            };
+
+            const bukaBypass = (order) => {
+                const tahap = tahapFinOrder(order).find(st => infoTahap(order, st.id).bisaDiambil > 0) || tahapFinOrder(order)[0];
+                if (!tahap) return;
+                setBypassForm({ orderId: order.id, stageId: tahap.id, qty: {}, alasan: '' });
+            };
+            const simpanBypass = () => {
+                const order = semuaOrder.find(o => String(o.id) === String(bypassForm?.orderId));
+                if (!order) { setBypassForm(null); return; }
+                const alasan = String(bypassForm.alasan || '').trim();
+                if (alasan.length < 3) { showToast('Alasan wajib diisi.', 'error'); return; }
+                const info = infoTahap(order, bypassForm.stageId);
+                const isi = info.ukuran.map(z => ({ size: z, qty: parseInt(bypassForm.qty[z]) || 0 })).filter(x => x.qty > 0);
+                if (!isi.length) { showToast('Isi jumlah pcs minimal satu ukuran.', 'error'); return; }
+                const lebih = isi.find(x => x.qty > info.tersedia[x.size]);
+                if (lebih) { showToast(`Ukuran ${lebih.size} maksimal ${info.tersedia[lebih.size]} pcs.`, 'error'); return; }
+                const stageId = bypassForm.stageId;
+                ubahOrder(order.id, o => {
+                    const now = new Date().toISOString();
+                    const i2 = infoTahap(o, stageId);
+                    const x = isi.find(y => y.qty > (i2.tersedia[y.size] || 0));
+                    if (x) { showToast(`Jumlah ukuran ${x.size} sudah berubah (maks ${i2.tersedia[x.size] || 0}), catatan tidak disimpan.`, 'error'); return o; }
+                    const stage = o.progress?.[stageId] || { status: 'Belum', employees: [], workLogs: [] };
+                    const baru = isi.map(y => ({
+                        id: genId('BYP-'), empId: EMP_TANPA_UPAH, size: y.size, qty: y.qty, submittedQty: y.qty,
+                        checkBefore: true, checkAfter: true, takenAt: now, submittedAt: now, checkBeforeChangedAt: now, checkAfterChangedAt: now,
+                        isReported: true, isReportedChangedAt: now, createdAt: now, _syncUpdatedAt: now,
+                        bypass: { alasan, by: namaUser, at: now },
+                    }));
+                    return recalculateOrderStatuses({ ...o, progress: { ...o.progress, [stageId]: { ...stage, workLogs: [...safeArray(stage.workLogs), ...baru] } } });
+                });
+                setBypassForm(null);
+                showToast(`${isi.reduce((t, x) => t + x.qty, 0)} pcs dicatat selesai tanpa upah di ${labelTahapProduksi(stageId)}.`, 'success');
+            };
+            const batalkanLogBypass = (o, stageId, logId, oleh) => {
+                const stage = o.progress?.[stageId];
+                if (!stage) return { hasil: o, masalah: null };
+                const now = new Date().toISOString();
+                const logs = safeArray(stage.workLogs).map(l => String(l.id) === String(logId) ? { ...l, isDeleted: true, deletedAt: now, _syncUpdatedAt: now, bypass: { ...safeObject(l.bypass), dibatalkanOleh: oleh, dibatalkanAt: now } } : l);
+                const hasil = recalculateOrderStatuses({ ...o, progress: { ...o.progress, [stageId]: { ...stage, workLogs: logs } } });
+                return { hasil, masalah: cekPemakaianTahapBerikut(o, hasil, stageId) };
+            };
+            const jalankanBatalBypass = () => {
+                const { orderId, stageId, logId } = batalBypass || {};
+                setBatalBypass(null);
+                const order = semuaOrder.find(o => String(o.id) === String(orderId));
+                if (!order) return;
+                const cek = batalkanLogBypass(order, stageId, logId, namaUser);
+                if (cek.masalah) { showToast(`Tidak bisa dibatalkan: ukuran ${cek.masalah.size} sudah diambil ${cek.masalah.ambil} pcs di ${cek.masalah.label}.`, 'error'); return; }
+                ubahOrder(orderId, o => {
+                    const r = batalkanLogBypass(o, stageId, logId, namaUser);
+                    if (r.masalah) { showToast(`Tidak bisa dibatalkan: ukuran ${r.masalah.size} sudah diambil ${r.masalah.ambil} pcs di ${r.masalah.label}.`, 'error'); return o; }
+                    return r.hasil;
+                });
+                showToast('Catatan tanpa upah dibatalkan.', 'success');
+            };
+
+            const riwayatBypass = [];
+            semuaOrder.filter(isFinishingBaru).forEach(o => FINISHING_IDS.forEach(id => safeArray(o.progress?.[id]?.workLogs).forEach(l => {
+                if (isLogTanpaUpah(l)) riwayatBypass.push({ order: o, stageId: id, log: l });
+            })));
+            riwayatBypass.sort((a, b) => String(b.log.createdAt || '').localeCompare(String(a.log.createdAt || '')));
+
+            const bukaPengaturan = () => {
+                setDraft({ harga: setting.hargaTemplate.map(r => ({ ...r })), penjelasan: { ...setting.penjelasan } });
+                setTampilPengaturan(true);
+            };
+            const simpanPengaturan = () => {
+                const harga = safeArray(draft?.harga).map(r => {
+                    const row = { jenis: String(r.jenis || '').trim() };
+                    FINISHING_IDS.forEach(id => { const v = String(r[id] ?? '').trim(); row[id] = v === '' ? '' : safeMoney(v); });
+                    return row;
+                }).filter(r => r.jenis);
+                const dobel = harga.map(r => r.jenis.toLowerCase()).find((j, i, arr) => arr.indexOf(j) !== i);
+                if (dobel) { showToast(`Jenis "${dobel}" tertulis dua kali.`, 'error'); return; }
+                const penjelasan = {};
+                FINISHING_IDS.forEach(id => { penjelasan[id] = String(draft?.penjelasan?.[id] || '').trim(); });
+                setTemplates(prev => {
+                    const lama = safeObject(prev?.finishingBorongan);
+                    return { ...prev, finishingBorongan: { ...lama, hargaTemplate: harga, penjelasan, riwayat: [...safeArray(lama.riwayat), catatRiwayat('pengaturan')].slice(-50) } };
+                });
+                setTampilPengaturan(false);
+                showToast('Pengaturan Finishing Produksi disimpan. Berlaku untuk order baru.', 'success');
+            };
+
+            const fmtWaktu = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) || !iso ? '-' : d.toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+            const orderBypass = bypassForm ? semuaOrder.find(o => String(o.id) === String(bypassForm.orderId)) : null;
+            const orderLewati = lewatiOrderId ? semuaOrder.find(o => String(o.id) === String(lewatiOrderId)) : null;
+
+            return (
+                <div data-fin-view className="space-y-4">
+                    <Card className="p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <h2 className="text-xl font-black text-gray-900">🧵 Finishing Produksi</h2>
+                                <p className="text-sm text-gray-600 mt-1">Borongan per tahap: Lobang Kancing → Pasang Kancing → Bersih Benang → Setrika → Packing. Upah = pcs disetor × harga tahap di order.</p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span data-fin-status={setting.aktif ? 'aktif' : 'nonaktif'} className={`text-xs font-bold px-3 py-1 rounded-full border ${setting.aktif ? 'bg-teal-50 text-teal-800 border-teal-300' : 'bg-gray-100 text-gray-600 border-gray-300'}`}>
+                                    {setting.aktif ? `● Aktif sejak ${fmtWaktu(setting.aktifSejak)}` : '○ Belum aktif'}
+                                </span>
+                                {isAdmin && (setting.aktif
+                                    ? <button data-fin-nonaktif onClick={() => setKonfirmasi('nonaktif')} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-red-300 text-red-700 hover:bg-red-50">Nonaktifkan</button>
+                                    : <button data-fin-aktifkan onClick={() => setKonfirmasi('aktif')} className="text-sm font-bold px-3 py-1.5 rounded-lg bg-teal-600 text-white hover:bg-teal-700">Aktifkan sekarang</button>)}
+                                {isAdmin && <button data-fin-pengaturan onClick={bukaPengaturan} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">⚙ Pengaturan</button>}
+                            </div>
+                        </div>
+                        {konfirmasi === 'aktif' && (
+                            <div data-fin-konfirmasi className="mt-3 rounded-lg border border-teal-300 bg-teal-50 p-3 text-sm text-teal-900 space-y-2">
+                                <div className="font-bold">Aktifkan Finishing Produksi?</div>
+                                <ul className="list-disc pl-5 space-y-1">
+                                    <li><b>{calonPindah.length} order</b> yang jahitnya belum ada setoran pindah ke cara baru (5 tahap finishing, harga dari template).</li>
+                                    <li><b>{lamaBerjalan.length} order</b> yang sudah berjalan tetap memakai tahap lama sampai selesai.</li>
+                                    <li>Order baru di Input Order otomatis memakai cara baru. Bisa dinonaktifkan kapan saja, data tidak diubah.</li>
+                                    <li>Mohon semua perangkat di-refresh sesudah ini.</li>
+                                </ul>
+                                <div className="flex gap-2">
+                                    <button data-fin-ya-aktif onClick={aktifkan} className="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-bold">Ya, aktifkan</button>
+                                    <button onClick={() => setKonfirmasi('')} className="px-3 py-1.5 rounded-lg border border-gray-300 font-bold bg-white">Batal</button>
+                                </div>
+                            </div>
+                        )}
+                        {konfirmasi === 'nonaktif' && (
+                            <div data-fin-konfirmasi className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900 space-y-2">
+                                <div className="font-bold">Nonaktifkan Finishing Produksi?</div>
+                                <p>Order baru kembali memakai tahap lama (Pasang Kancing & Finishing). {orderBaru.length} order cara baru yang sedang berjalan tetap lanjut di cara baru sampai selesai. Tidak ada data yang dihapus.</p>
+                                <div className="flex gap-2">
+                                    <button data-fin-ya-nonaktif onClick={nonaktifkan} className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold">Ya, nonaktifkan</button>
+                                    <button onClick={() => setKonfirmasi('')} className="px-3 py-1.5 rounded-lg border border-gray-300 font-bold bg-white">Batal</button>
+                                </div>
+                            </div>
+                        )}
+                    </Card>
+
+                    {tampilPengaturan && draft && (
+                        <Card className="p-4">
+                            <div data-fin-pengaturan-panel className="space-y-4">
+                                <div className="flex items-center justify-between gap-2">
+                                    <h3 className="font-black text-gray-900">⚙ Pengaturan Finishing Produksi</h3>
+                                    <button onClick={() => setTampilPengaturan(false)} className="text-gray-500 text-sm font-bold">✕ Tutup</button>
+                                </div>
+                                <div>
+                                    <div className="text-sm font-bold text-gray-800 mb-1">Template harga per jenis barang (Rp / pcs)</div>
+                                    <p className="text-xs text-gray-500 mb-2">Mengisi otomatis harga di Input Order bila jenis order mengandung nama ini (mis. "Kemeja PDH" → Kemeja). Kosong = tahap tidak dicentang. Harga tetap bisa diubah per order.</p>
+                                    <div className="overflow-x-auto">
+                                        <table className="min-w-[640px] w-full text-sm">
+                                            <thead><tr className="text-left text-xs text-gray-500"><th className="p-1">Jenis</th>{finishingStageOptions.map(st => <th key={st.id} className="p-1">{st.label}</th>)}<th></th></tr></thead>
+                                            <tbody>
+                                                {draft.harga.map((r, i) => (
+                                                    <tr key={i} data-fin-tpl-baris={i}>
+                                                        <td className="p-1"><input value={r.jenis || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, harga: d.harga.map((x, j) => j === i ? { ...x, jenis: v } : x) })); }} className="w-28 p-1.5 border rounded" placeholder="Jenis" /></td>
+                                                        {finishingStageOptions.map(st => (
+                                                            <td key={st.id} className="p-1"><input type="number" min="0" data-fin-tpl-harga={st.id} value={r[st.id] ?? ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, harga: d.harga.map((x, j) => j === i ? { ...x, [st.id]: v } : x) })); }} className="w-24 p-1.5 border rounded" placeholder="-" /></td>
+                                                        ))}
+                                                        <td className="p-1"><button onClick={() => setDraft(d => ({ ...d, harga: d.harga.filter((_, j) => j !== i) }))} className="text-red-600 text-xs font-bold">Hapus</button></td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <button data-fin-tpl-tambah onClick={() => setDraft(d => ({ ...d, harga: [...d.harga, { jenis: '', ...FINISHING_IDS.reduce((a, id) => ({ ...a, [id]: '' }), {}) }] }))} className="mt-2 text-sm font-bold text-teal-700">+ Tambah jenis</button>
+                                </div>
+                                <div>
+                                    <div className="text-sm font-bold text-gray-800 mb-1">Penjelasan tiap tahap (tampil di Proses Produksi & HP karyawan)</div>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                        {finishingStageOptions.map(st => (
+                                            <label key={st.id} className="block text-xs font-bold text-gray-700">{st.ikon} {st.label}
+                                                <textarea data-fin-penjelasan={st.id} rows={2} value={draft.penjelasan[st.id] || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, penjelasan: { ...d.penjelasan, [st.id]: v } })); }} className="mt-1 w-full p-2 border rounded text-sm font-normal" />
+                                            </label>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div className="flex gap-2">
+                                    <button data-fin-simpan-pengaturan onClick={simpanPengaturan} className="px-4 py-2 rounded-lg bg-teal-600 text-white font-bold">Simpan pengaturan</button>
+                                    <button onClick={() => setTampilPengaturan(false)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
+                                </div>
+                                {setting.riwayat.length > 0 && (
+                                    <div className="text-xs text-gray-500">
+                                        <div className="font-bold text-gray-700 mb-1">Riwayat</div>
+                                        {setting.riwayat.slice(-8).reverse().map((r, i) => <div key={i}>{fmtWaktu(r.at)} · {r.by} · {r.aksi === 'aktif' ? `Aktifkan (${r.jumlahOrder || 0} order dipindah)` : r.aksi === 'nonaktif' ? 'Nonaktifkan' : 'Ubah pengaturan'}</div>)}
+                                    </div>
+                                )}
+                            </div>
+                        </Card>
+                    )}
+
+                    <div data-fin-ringkas className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                        {ringkasTahap.map(r => (
+                            <div key={r.id} data-fin-kolom={r.id} className="rounded-xl border border-teal-200 bg-white p-3">
+                                <div className="text-sm font-black text-teal-900">{r.ikon} {r.label}</div>
+                                <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 text-xs text-gray-600">
+                                    <span>Bisa diambil</span><b data-fin-bisa className="text-right text-gray-900 tabular-nums">{r.bisaDiambil}</b>
+                                    <span>Dipegang</span><b data-fin-dipegang className="text-right text-amber-700 tabular-nums">{r.dipegang}</b>
+                                    <span>Selesai hari ini</span><b data-fin-hariini className="text-right text-teal-700 tabular-nums">{r.hariIniSelesai}</b>
+                                    <span>Total selesai</span><b data-fin-total className="text-right text-gray-900 tabular-nums">{r.totalSelesai}</b>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    <Card className="p-4">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                            <h3 className="font-black text-gray-900">Order cara baru ({orderBaru.length})</h3>
+                            <span className="text-xs text-gray-500">Ambil & setor dicatat di Proses Produksi (grup "🧵 Finishing Produksi"). HP karyawan menyusul di Bagian 2.</span>
+                        </div>
+                        {orderBaru.length === 0 && <div className="text-sm text-gray-500 py-4 text-center">{setting.aktif ? 'Belum ada order cara baru.' : 'Belum aktif. Tekan "Aktifkan sekarang" untuk mulai.'}</div>}
+                        <div className="space-y-3">
+                            {orderBaru.map(o => {
+                                const tahap = tahapFinOrder(o);
+                                const dilewati = finishingStageOptions.filter(st => getFinishingFlow(o)[st.id] === false);
+                                const total = parseInt(o.total) || 0;
+                                const tujuanCatat = tahap.find(st => infoTahap(o, st.id).bisaDiambil > 0) || tahap.find(st => infoTahap(o, st.id).dipegang > 0) || tahap[0];
+                                return (
+                                    <div key={o.id} data-fin-order={o.id} className="rounded-xl border border-gray-200 p-3">
+                                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <div className="font-bold text-gray-900">{o.client} · {o.type}</div>
+                                                <div className="text-xs text-gray-500">{total} pcs · {o.status}{o.deadline ? ` · deadline ${String(o.deadline).slice(0, 10)}` : ''}</div>
+                                            </div>
+                                        </div>
+                                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                                            {tahap.map(st => {
+                                                const i = infoTahap(o, st.id);
+                                                const persen = total > 0 ? Math.min(100, Math.round(i.totalSelesai / total * 100)) : 0;
+                                                return (
+                                                    <div key={st.id} data-fin-order-tahap={st.id} className="rounded-lg bg-gray-50 border border-gray-100 p-2 text-xs">
+                                                        <div className="flex justify-between gap-1 font-bold text-gray-800"><span>{st.ikon} {st.label}</span><span data-fin-selesai className="tabular-nums">{i.totalSelesai}/{total}</span></div>
+                                                        <div className="h-1.5 rounded-full bg-gray-200 mt-1 overflow-hidden"><div className="h-full bg-teal-500" style={{ width: `${persen}%` }}></div></div>
+                                                        <div className="mt-1 text-gray-500">bisa ambil <b className="text-gray-800">{i.bisaDiambil}</b> · dipegang <b className="text-amber-700">{i.dipegang}</b> · Rp {safeMoney(o.productionPrices?.[st.id]).toLocaleString('id-ID')}/pcs</div>
+                                                    </div>
+                                                );
+                                            })}
+                                            {tahap.length === 0 && <div className="text-xs text-gray-500">Semua tahap finishing dilewati.</div>}
+                                        </div>
+                                        {dilewati.length > 0 && <div className="mt-1 text-[11px] text-gray-500">Dilewati: {dilewati.map(st => st.label).join(', ')}</div>}
+                                        <div className="mt-2 flex flex-wrap gap-2">
+                                            {onBukaProses && tujuanCatat && <button data-fin-catat onClick={() => onBukaProses(o.id, tujuanCatat.id)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-blue-600 text-white">Catat ambil/setor ›</button>}
+                                            {isAdmin && tahap.length > 0 && <button data-fin-bypass onClick={() => bukaBypass(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-amber-300 text-amber-800 bg-amber-50">Catat selesai tanpa upah</button>}
+                                            {isAdmin && <button data-fin-lewati onClick={() => setLewatiOrderId(o.id)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700">Lewati tahap…</button>}
+                                            {isAdmin && bisaKembaliCaraLama(o) && <button data-fin-kembali onClick={() => kembalikanLama(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700">Kembalikan ke cara lama</button>}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </Card>
+
+                    {isAdmin && calonPindah.length > 0 && (
+                        <Card className="p-4">
+                            <h3 className="font-black text-gray-900 mb-1">Order cara lama yang masih bisa dipindah ({calonPindah.length})</h3>
+                            <p className="text-xs text-gray-500 mb-2">Jahit belum ada setoran & tahap Pasang Kancing/Finishing lama belum ada catatan.</p>
+                            <div className="divide-y">
+                                {calonPindah.slice(0, 30).map(o => (
+                                    <div key={o.id} data-fin-calon={o.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                                        <span className="min-w-0">{o.client} · {o.type} <span className="text-xs text-gray-500">({parseInt(o.total) || 0} pcs · {o.status})</span></span>
+                                        <button data-fin-pindahkan onClick={() => pindahkanSatu(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-teal-300 text-teal-800 bg-teal-50">Pindahkan ke cara baru</button>
+                                    </div>
+                                ))}
+                            </div>
+                        </Card>
+                    )}
+                    {lamaBerjalan.length > 0 && <div data-fin-lama-info className="text-xs text-gray-500 px-1">{lamaBerjalan.length} order lain masih memakai tahap lama (Pasang Kancing/Finishing) sampai selesai — dicatat di Proses Produksi seperti biasa.</div>}
+
+                    {riwayatBypass.length > 0 && (
+                        <Card className="p-4">
+                            <h3 className="font-black text-gray-900 mb-2">Riwayat catat selesai tanpa upah</h3>
+                            <div className="divide-y text-sm">
+                                {riwayatBypass.slice(0, 40).map(({ order: o, stageId, log: l }) => (
+                                    <div key={l.id} data-fin-riwayat-bypass={l.id} className={`py-2 flex flex-wrap items-start justify-between gap-2 ${l.isDeleted ? 'opacity-60' : ''}`}>
+                                        <div className="min-w-0">
+                                            <div><b>{labelTahapProduksi(stageId)}</b> · {o.client} · {o.type} · {l.size} <b>{getWorkLogSubmittedQty(l)} pcs</b></div>
+                                            <div className="text-xs text-gray-500">"{l.bypass?.alasan || '-'}" · {l.bypass?.by || '-'} · {fmtWaktu(l.bypass?.at || l.createdAt)}{l.isDeleted ? ` · dibatalkan ${l.bypass?.dibatalkanOleh || ''} ${fmtWaktu(l.bypass?.dibatalkanAt || l.deletedAt)}` : ''}</div>
+                                        </div>
+                                        {isAdmin && !l.isDeleted && <button data-fin-batal-bypass onClick={() => setBatalBypass({ orderId: o.id, stageId, logId: l.id })} className="text-xs font-bold text-red-700">Batalkan</button>}
+                                    </div>
+                                ))}
+                            </div>
+                        </Card>
+                    )}
+
+                    {bypassForm && orderBypass && (() => {
+                        const info = infoTahap(orderBypass, bypassForm.stageId);
+                        return (
+                            <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setBypassForm(null)}>
+                                <div data-fin-bypass-modal className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                                    <h3 className="font-black text-gray-900">Catat selesai tanpa upah</h3>
+                                    <p className="text-xs text-gray-600 mt-1">{orderBypass.client} · {orderBypass.type}. Pcs ini dianggap selesai di tahap ini (lanjut ke tahap berikutnya) tapi <b>tidak masuk gaji siapa pun</b>. Contoh: dikerjakan pihak lain / sudah jadi dari vendor.</p>
+                                    <label className="block text-xs font-bold text-gray-700 mt-3">Tahap
+                                        <select data-fin-bypass-tahap value={bypassForm.stageId} onChange={e => setBypassForm(f => ({ ...f, stageId: e.target.value, qty: {} }))} className="mt-1 w-full p-2 border rounded">
+                                            {tahapFinOrder(orderBypass).map(st => <option key={st.id} value={st.id}>{st.label} (bisa {infoTahap(orderBypass, st.id).bisaDiambil} pcs)</option>)}
+                                        </select>
+                                    </label>
+                                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-3">
+                                        {info.ukuran.map(z => (
+                                            <label key={z} className="text-xs font-bold text-gray-700">{z} <span className="font-normal text-gray-400">maks {info.tersedia[z]}</span>
+                                                <input type="number" min="0" max={info.tersedia[z]} disabled={info.tersedia[z] <= 0} data-fin-bypass-qty={z} value={bypassForm.qty[z] ?? ''} onChange={e => { const v = e.target.value; setBypassForm(f => ({ ...f, qty: { ...f.qty, [z]: v } })); }} className="mt-1 w-full p-2 border rounded disabled:bg-gray-100" />
+                                            </label>
+                                        ))}
+                                    </div>
+                                    <label className="block text-xs font-bold text-gray-700 mt-3">Alasan (wajib)
+                                        <input data-fin-bypass-alasan value={bypassForm.alasan} onChange={e => { const v = e.target.value; setBypassForm(f => ({ ...f, alasan: v })); }} className="mt-1 w-full p-2 border rounded" placeholder="mis. dikerjakan vendor / sisa data lama" />
+                                    </label>
+                                    <div className="flex gap-2 mt-4">
+                                        <button data-fin-bypass-simpan onClick={simpanBypass} className="flex-1 px-4 py-2 rounded-lg bg-amber-600 text-white font-bold">Simpan</button>
+                                        <button onClick={() => setBypassForm(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
+
+                    {orderLewati && (
+                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setLewatiOrderId(null)}>
+                            <div data-fin-lewati-modal className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4" onClick={e => e.stopPropagation()}>
+                                <h3 className="font-black text-gray-900">Lewati tahap · {orderLewati.client}</h3>
+                                <p className="text-xs text-gray-600 mt-1">Tahap yang dilewati tidak dikerjakan untuk order ini (mis. kaos tanpa kancing). Tahap yang sudah ada catatan tidak bisa dilewati.</p>
+                                <div className="mt-3 space-y-2">
+                                    {finishingStageOptions.map(st => {
+                                        const aktif = getFinishingFlow(orderLewati)[st.id] !== false;
+                                        return (
+                                            <div key={st.id} data-fin-lewati-tahap={st.id} className="flex items-center justify-between gap-2 text-sm border rounded-lg p-2">
+                                                <span className={aktif ? 'font-bold text-gray-900' : 'text-gray-400 line-through'}>{st.ikon} {st.label}</span>
+                                                {aktif
+                                                    ? <button data-fin-lewati-ya onClick={() => setLewati(orderLewati, st.id, true)} disabled={adaLog(orderLewati, st.id)} className="text-xs font-bold px-3 py-1 rounded border border-gray-300 disabled:opacity-40">{adaLog(orderLewati, st.id) ? 'Sudah berjalan' : 'Lewati'}</button>
+                                                    : <button data-fin-pakai-lagi onClick={() => setLewati(orderLewati, st.id, false)} className="text-xs font-bold px-3 py-1 rounded border border-teal-300 text-teal-800">Pakai lagi</button>}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                <button onClick={() => setLewatiOrderId(null)} className="mt-4 w-full px-4 py-2 rounded-lg border border-gray-300 font-bold">Selesai</button>
+                            </div>
+                        </div>
+                    )}
+
+                    {batalBypass && (
+                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setBatalBypass(null)}>
+                            <div data-fin-batal-modal className="bg-white w-full max-w-sm rounded-2xl p-4" onClick={e => e.stopPropagation()}>
+                                <h3 className="font-black text-gray-900">Batalkan catatan tanpa upah?</h3>
+                                <p className="text-sm text-gray-600 mt-1">Pcs kembali ke "bisa diambil" di tahap ini. Tidak bisa bila tahap berikutnya sudah mengambil pcs tersebut.</p>
+                                <div className="flex gap-2 mt-4">
+                                    <button data-fin-batal-ya onClick={jalankanBatalBypass} className="flex-1 px-4 py-2 rounded-lg bg-red-600 text-white font-bold">Ya, batalkan</button>
+                                    <button onClick={() => setBatalBypass(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Tidak</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const ProduksiView = ({ orders, setOrders, employees, authUser, showToast, templates, bukaReq = null }) => {
             const [selectedOrder, setSelectedOrder] = useState(null);
             const [activeStage, setActiveStage] = useState('cutting');
+            // Dibuka dari menu Finishing Produksi: langsung ke order & tahapnya
+            React.useEffect(() => {
+                if (!bukaReq || !bukaReq.orderId) return;
+                setActiveProductionTab('proses');
+                setSelectedOrder(bukaReq.orderId);
+                if (bukaReq.stageId) setActiveStage(bukaReq.stageId);
+            }, [bukaReq && bukaReq.t]);
             const [searchTerm, setSearchTerm] = useState('');
             const [pendingWorkConfirm, setPendingWorkConfirm] = useState(null);
             const [pendingEmployeeConfirm, setPendingEmployeeConfirm] = useState(null);
@@ -10679,7 +11312,27 @@ window.addEventListener('load',function(){
                         </div>
                     );
                 }
-                const activeStages = stages.filter(stage => getOrderProcessFlow(order)[stage.id] !== false);
+                const orderBaru = isFinishingBaru(order);
+                // Order cara baru: tahap mengikuti getActiveProductionStages (sampai Jahit + 5 tahap Finishing Produksi)
+                const activeStages = orderBaru
+                    ? getActiveProductionStages(order).map((stage, index) => ({ ...stage, label: `${index + 1}. ${isTahapFinishing(stage.id) ? '🧵 ' : ''}${stage.label}` }))
+                    : stages.filter(stage => getOrderProcessFlow(order)[stage.id] !== false);
+                if (isKaryawanMode && myStageData && orderBaru && (myStageData.id === 'kancing' || myStageData.id === 'finishing')) {
+                    return (
+                        <div className="space-y-4">
+                            <button onClick={() => setSelectedOrder(null)} className="text-blue-600 font-bold mb-4 flex items-center gap-1">&larr; Kembali ke Daftar Produksi</button>
+                            <Card className="border-teal-200 bg-teal-50">
+                                <div data-prod-finishing-karyawan className="flex items-start gap-3 text-teal-900">
+                                    <IconAlertCircle />
+                                    <div>
+                                        <h3 className="font-black text-lg">Finishing order ini lewat Finishing Produksi</h3>
+                                        <p className="text-sm mt-1">Order {order.id} memakai sistem Finishing Produksi (borongan per tahap). Untuk sementara setoran finishing dicatat oleh admin.</p>
+                                    </div>
+                                </div>
+                            </Card>
+                        </div>
+                    );
+                }
                 if (isKaryawanMode && myStageData && !activeStages.some(stage => stage.id === myStageData.id)) {
                     return (
                         <div className="space-y-4">
@@ -10702,7 +11355,8 @@ window.addEventListener('load',function(){
                 const effectiveActiveStage = activeStages.some(stage => stage.id === activeStage) ? activeStage : (activeStages[0]?.id || activeStage);
                 const currentStageData = order.progress?.[effectiveActiveStage] || { status: 'Belum', employees: [], workLogs: [] };
                 const activeStageInfo = activeStages.find(s => s.id === effectiveActiveStage) || stages.find(s => s.id === effectiveActiveStage);
-                const stageEmployees = visibleEmployees.filter(e => getEmployeeDivisions(e).some(d => normalizeText(d) === normalizeText(activeStageInfo?.div)) && normalizeText(e.status) !== 'nonaktif');
+                const divTahap = Array.isArray(activeStageInfo?.divs) && activeStageInfo.divs.length ? activeStageInfo.divs : [activeStageInfo?.div];
+                const stageEmployees = visibleEmployees.filter(e => getEmployeeDivisions(e).some(d => divTahap.some(dv => normalizeText(d) === normalizeText(dv))) && normalizeText(e.status) !== 'nonaktif');
                 const currentTotals = getStageSizeTotals(currentStageData);
 
                 const roleLabels = {
@@ -10751,10 +11405,13 @@ window.addEventListener('load',function(){
                                                 Tugas Anda: {myStageData?.label || 'Divisi Tidak Ditemukan'}
                                             </div>
                                         ) : (
-                                            activeStages.map(s => (
-                                                <button key={s.id} onClick={() => setActiveStage(s.id)} className={`w-full text-left px-4 py-2 rounded text-sm font-medium ${activeStage === s.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-white hover:bg-gray-100 border border-gray-200'}`}>
-                                                    {s.label} <span className="float-right text-xs mt-0.5"><Badge status={order.progress?.[s.id]?.status || 'Belum'} /></span>
-                                                </button>
+                                            activeStages.map((s, si) => (
+                                                <React.Fragment key={s.id}>
+                                                    {isTahapFinishing(s.id) && !isTahapFinishing(activeStages[si - 1]?.id) && <div data-prod-grup-finishing className="pt-2 text-[11px] font-black uppercase tracking-wide text-teal-700">🧵 Finishing Produksi</div>}
+                                                    <button data-prod-tahap={s.id} onClick={() => setActiveStage(s.id)} className={`w-full text-left px-4 py-2 rounded text-sm font-medium ${activeStage === s.id ? 'bg-blue-600 text-white shadow-sm' : isTahapFinishing(s.id) ? 'bg-teal-50 hover:bg-teal-100 border border-teal-200' : 'bg-white hover:bg-gray-100 border border-gray-200'}`}>
+                                                        {s.label} <span className="float-right text-xs mt-0.5"><Badge status={order.progress?.[s.id]?.status || 'Belum'} /></span>
+                                                    </button>
+                                                </React.Fragment>
                                             ))
                                         )}
                                     </div>
@@ -10764,6 +11421,16 @@ window.addEventListener('load',function(){
                             <div className="col-span-1 lg:col-span-2">
                                 <Card>
                                     <h3 className="text-xl font-bold border-b pb-2 mb-4">Proses {activeStageInfo?.label || effectiveActiveStage}</h3>
+                                    {isTahapFinishing(effectiveActiveStage) && (() => {
+                                        const tanpaUpah = safeArray(currentStageData.workLogs).filter(l => !l.isDeleted && isLogTanpaUpah(l) && l.checkAfter);
+                                        const jmlTanpaUpah = tanpaUpah.reduce((t, l) => t + getWorkLogSubmittedQty(l), 0);
+                                        return (
+                                            <div className="mb-4 space-y-2">
+                                                <div data-prod-penjelasan className="text-xs bg-teal-50 border border-teal-200 text-teal-900 rounded-lg px-3 py-2">📋 <b>Yang dikerjakan:</b> {getFinishingSetting(templates).penjelasan[effectiveActiveStage]} <span className="text-teal-700">· Harga {formatRupiah(getProductionUnitPrice(order, effectiveActiveStage))}/pcs</span></div>
+                                                {jmlTanpaUpah > 0 && <div data-prod-tanpa-upah={jmlTanpaUpah} className="text-xs bg-gray-50 border border-gray-200 text-gray-700 rounded-lg px-3 py-2">✓ <b>{jmlTanpaUpah} pcs</b> dicatat selesai <b>tanpa upah</b> oleh admin ({[...new Set(tanpaUpah.map(l => l.bypass?.alasan).filter(Boolean))].join('; ') || '-'}). Tidak masuk gaji siapa pun.</div>}
+                                            </div>
+                                        );
+                                    })()}
                                     <div className="space-y-4">
                                         <div>
                                             <label className="block text-sm font-medium mb-2">Status Saat Ini</label>
@@ -11210,7 +11877,7 @@ window.addEventListener('load',function(){
                                             const over = getActiveProductionStageIds(order).flatMap(stageId => {
                                                 const taken = getStageSizeTotals(order.progress?.[stageId], 'taken');
                                                 return Object.keys(order.sizes || {}).filter(size => (taken[size] || 0) > getMaxAllowed(order, stageId, size))
-                                                    .map(size => `${productionStageOptions.find(st => st.id === stageId)?.label || stageId} ${size}`);
+                                                    .map(size => `${semuaTahapOptions.find(st => st.id === stageId)?.label || stageId} ${size}`);
                                             });
                                             return over.length > 0 ? (
                                                 <div className="mb-2 ml-1 text-[11px] font-bold text-white bg-red-600 rounded px-2 py-1" title="Jumlah ambil melebihi jumlah yang tersedia. Biasanya karena dua orang mengambil bersamaan dari perangkat berbeda.">⚠ Lebih ambil: {over.join(', ')}</div>
@@ -12151,7 +12818,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 
                             const newProgress = { ...order.progress };
                             const activeStages = getActiveProductionStageIds(order);
-                            const stageLabel = (stageId) => productionStageOptions.find(stage => stage.id === stageId)?.label || stageId;
+                            const stageLabel = (stageId) => semuaTahapOptions.find(stage => stage.id === stageId)?.label || stageId;
                             let overallStatus = 'Siap Kirim';
                             if (isFullyShipped) overallStatus = 'Terkirim';
                             else if (activeStages.length > 0) {
@@ -20280,7 +20947,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         });
                         if (logs.length === 0) return;
                         const qty = logs.reduce((sum, log) => sum + getWorkLogSubmittedQty(log), 0);
-                        const stageLabel = safeArray(productionStageOptions).find(opt => opt.id === stage)?.label || stage;
+                        const stageLabel = semuaTahapOptions.find(opt => opt.id === stage)?.label || stage;
                         let unitPrice = 0;
                         try { unitPrice = safeNumber(getProductionUnitPrice(order, stage)); } catch (error) { unitPrice = 0; }
                         const refDate = logs[0]?.submittedAt || logs[0]?.takenAt;
@@ -25998,7 +26665,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         const stageTotalQty = empLogs.reduce((sum, l) => sum + getWorkLogSubmittedQty(l), 0);
                         const unitPrice = getProductionUnitPrice(order, stage);
                         const wageTotal = stageTotalQty * unitPrice;
-                        const stageLabel = productionStageOptions.find(opt => opt.id === stage)?.label || stage;
+                        const stageLabel = semuaTahapOptions.find(opt => opt.id === stage)?.label || stage;
                         unsettledItems.push({
                             orderId: order.id, client: order.client, type: order.type,
                             stage: stage, stageLabel, sizes: sizesInfo, qty: stageTotalQty, unitPrice, wageTotal,
@@ -28995,7 +29662,7 @@ ${getRekapShareLink(rekap)}
                                             const stageTotalQty = empLogs.reduce((sum, l) => sum + getWorkLogSubmittedQty(l), 0);
                                             const unitPrice = getProductionUnitPrice(order, stage);
                                             const wageTotal = stageTotalQty * unitPrice;
-                                            const stageLabel = productionStageOptions.find(opt => opt.id === stage)?.label || stage;
+                                            const stageLabel = semuaTahapOptions.find(opt => opt.id === stage)?.label || stage;
                                             dUnsettledItems.push({ orderId: order.id, client: order.client, type: order.type, stage, stageLabel, sizes: sizesInfo, qty: stageTotalQty, unitPrice, wageTotal, logIds: empLogs.map(l => ({ stageId: stage, logId: l.id })) });
                                             dTotalUnsettledWage += wageTotal;
                                         }
@@ -29931,7 +30598,10 @@ ${getRekapShareLink(rekap)}
 
         // Ringkasan satu order dari catatan kerja: progres per tahap, rekap per karyawan, barang dibawa & kejanggalan.
         // Rumus sama dengan Proses Produksi (hitungTotalTahapPerUkuran / batasAmbilTahap) dan Tracking customer (persenProgresOrder).
-        const ringkasOrderProduksi = (order, namaEmp, empAda, hariIni) => {
+        const ringkasOrderProduksi = (order, namaEmpAsli, empAdaAsli, hariIni) => {
+            // Setoran "tanpa upah" (bypass admin) bukan milik karyawan mana pun
+            const namaEmp = (id) => String(id) === EMP_TANPA_UPAH ? 'Tanpa upah (dicatat admin)' : namaEmpAsli(id);
+            const empAda = (id) => String(id) === EMP_TANPA_UPAH || empAdaAsli(id);
             const stages = getActiveProductionStages(order);
             const sizesOrder = safeObject(order.sizes);
             const ukuranOrder = sortSizeKeys(Object.keys(sizesOrder));
@@ -29981,7 +30651,7 @@ ${getRekapShareLink(rekap)}
                     if (sizesOrder[z] === undefined) { if (!ukuranAsing.has(z)) { ukuranAsing.add(z); cek.push(`Ukuran ${z} ada catatan kerja (${t.label} ${q} pcs) tapi tidak ada di daftar ukuran order`); } return; }
                     const batas = batasAmbilTahap(order, t.id, z);
                     if (q <= batas) return;
-                    const namaSumber = productionStageOptions.find(x => x.id === sumber)?.label || sumber;
+                    const namaSumber = semuaTahapOptions.find(x => x.id === sumber)?.label || sumber;
                     if (sumber === null) cek.push(`Ukuran ${z}: ${t.label} sudah ${q} pcs, melebihi jumlah order ${batas} pcs (jumlah order dikurangi?)`);
                     else if (sumber) cek.push(`Ukuran ${z}: ${t.label} sudah ${q} pcs, lebih banyak dari setor ${namaSumber} yang baru ${batas} pcs (ada setor yang dibatalkan/dihapus?)`);
                     else cek.push(`Ukuran ${z}: ${t.label} sudah ${q} pcs, padahal tahap sebelumnya belum ada setoran`);
@@ -29998,7 +30668,7 @@ ${getRekapShareLink(rekap)}
             return {
                 order, tahap, rekap, logs, dibawaList, cek, ukuranOrder, total,
                 totalDibawa: dibawaList.reduce((s, x) => s + x.qty, 0),
-                karyawanTerlibat: new Set(logs.map(x => String(x.l.empId))).size,
+                karyawanTerlibat: new Set(logs.filter(x => !isLogTanpaUpah(x.l)).map(x => String(x.l.empId))).size,
                 persen: persenProgresOrder(order),
                 deadline, sisaHari, terkirim,
                 terlambat: !!deadline && !terkirim && sisaHari !== null && sisaHari < 0,
@@ -41243,6 +41913,7 @@ ${getRekapShareLink(rekap)}
             // Data Master → Vendor → "Lihat nota vendor ini": buka Pembelian Bahan dengan pencarian nama vendor
             const [notaVendorReq, setNotaVendorReq] = React.useState(null);
             // Dana Operasional → "Lihat ›": buka catatan pemakaian dana di menu asalnya, lalu tombol "← Kembali ke Dana Operasional"
+            const [produksiBukaReq, setProduksiBukaReq] = React.useState(null); // { orderId, stageId, t }
             const [danaBukaReq, setDanaBukaReq] = React.useState(null); // { jenis, id, empName, t }
             const [danaKembali, setDanaKembali] = React.useState(null); // { empId, empName }
             const [danaPilihReq, setDanaPilihReq] = React.useState(null); // { empId, t }
@@ -41536,7 +42207,7 @@ ${getRekapShareLink(rekap)}
                     updatedO.productionPrices = { ...getDefaultProductionPrices(), ...(updatedO.productionPrices || {}) };
                     if (updatedO.processFlow.materials === false && updatedO.materialStatus === 'Belum') updatedO.materialStatus = 'Tidak Perlu';
                     
-                    const stagesOrder = ['cutting', 'sablon', 'jahit', 'kancing', 'finishing'];
+                    const stagesOrder = ['cutting', 'sablon', 'jahit', 'kancing', 'finishing', ...(updatedO.finishingBaru ? FINISHING_IDS : [])];
                     stagesOrder.forEach(stage => {
                         if (!updatedO.progress[stage] || typeof updatedO.progress[stage] !== 'object') {
                             updatedO.progress[stage] = { status: 'Belum', employees: [], workLogs: [] };
@@ -45209,6 +45880,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
                 { id: 'input_order', label: 'Input Order', icon: <IconPlusCircle /> },
                 { id: 'produksi', label: authUser?.role === 'Karyawan' ? 'Pekerjaan Saya' : 'Proses Produksi', icon: <IconScissors /> },
+                { id: 'finishing_produksi', label: 'Finishing Produksi', icon: <IconKemeja /> },
                 { id: 'antrean', label: 'Monitor Antrean', icon: <IconMonitor /> },
                 { id: 'pembelian_bahan', label: 'Pembelian Bahan', icon: <IconShoppingCart /> },
                 { id: 'pengiriman', label: 'Pengiriman', icon: <IconTruck /> },
@@ -45413,9 +46085,10 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
-                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} /></div>}
+                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
-                                {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
+                                {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} bukaReq={produksiBukaReq} /></div>}
+                                {tabMounted('finishing_produksi', canOpen('finishing_produksi')) && <div hidden={!tabVisible('finishing_produksi')}><FinishingProduksiView orders={ordersTampil} setOrders={updateOrders} authUser={authUser} showToast={showToast} templates={templates} setTemplates={updateTemplates} onBukaProses={canOpen('produksi') ? (orderId, stageId) => { setProduksiBukaReq({ orderId, stageId, t: Date.now() }); setActiveTab('produksi'); } : null} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
