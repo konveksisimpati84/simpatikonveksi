@@ -788,6 +788,17 @@ Menu **Finishing Produksi** (papan admin). Menggantikan tahap lama *Pasang Kanci
 - **Input Order**: bagian Finishing menampilkan **Template: … ▾** (otomatis, dengan keterangan kata yang cocok). Bisa dipilih sendiri (jenis lain / *Tanpa template — isi sendiri*); pilihan sendiri tidak berubah walau Jenis Produksi diganti. Bila tidak ada yang cocok muncul peringatan kuning. Mengganti template saat harga sudah diubah tangan meminta konfirmasi.
 - **Edit Order**: **Pakai template** mengganti centang & harga finishing order itu; tahap yang sudah ada catatan ambil/setor tetap dicentang (harga lamanya dipertahankan bila template tidak punya harga tahap itu) dan Packing order paket tidak diubah.
 
+### Finishing v-11: pengaman paket, riwayat dilipat, izin pagi/lembur, peringatan harga kosong
+
+- **Order dalam paket**: Duplikat & Hapus order yang masih ikut paket (utama atau pasangan) ditolak dengan pesan *"… Lepas paket dulu di menu Finishing (kartu … → 📦 Lepas paket)"* (`pesanOrderDalamPaket`). Duplikat order biasa tidak lagi membawa data paket.
+- **Packing pasangan**: Packing order pasangan tidak lagi ikut dihitung/diambil di HP kecuali sudah terlanjur ada catatannya (`packingPasanganDipakai`). **Lewati tahap** di order pasangan boleh sampai 0 tahap (Packing ditangani order utama); Edit Order pasangan tidak meminta "minimal satu proses".
+- **Riwayat "tanpa upah"** & **🕘 Order cara lama**: dilipat (tekan untuk membuka), 10 per halaman. Riwayat dikelompokkan per order + tahap (*Setrika 5 pcs · 2 ukuran (A 3 · B 2)*) dengan tombol **Batalkan semua**.
+- **Batalkan catatan tanpa upah** sekarang mengecek Packing paket: bila pcs tahap itu sudah diambil di Packing paket utama, pembatalan ditolak (*"… sudah diambil di Packing paket … Batalkan/kembalikan ambilan Packing itu dulu"*), data tidak berubah.
+- **Label tahap**: chip tahap diberi tanda *· 🆓 tanpa upah* (atau *· 🆓 N tanpa upah*). Tanda **⚠ Harga belum diisi** tidak muncul untuk tahap yang seluruhnya dicatat tanpa upah, dan berubah merah bila sudah ada setoran karyawan (*"upah Rp 0 bila direkap"*).
+- **Izin tanpa absen**: pilihan **Pagi saja** (bawaan) / **Lembur saja** / **Pagi & lembur** (`berlaku`). Izin lama tanpa pilihan dianggap pagi & lembur. HP lembur menulis *"Dibuka tanpa scan lembur: izin admin"* bila dibuka oleh izin.
+- **Laporan Kinerja**: setoran yang harganya belum diisi ditandai merah *"⚠ belum diisi"* di jendela rekap & di kartu karyawan (*"⚠ N pcs belum ada harganya (Rp 0)"*); menekan Rekap meminta konfirmasi dulu karena setelah direkap upahnya terkunci Rp 0.
+- Semua dihitung dari data yang sudah ada di perangkat → tidak ada unduhan/penyimpanan Supabase tambahan.
+
 ### 📊 Kemampuan karyawan finishing
 
 - Tombol **📊 Kemampuan** di papan Finishing (Admin & akun **Kelola Finishing**) membuka jendela 3 tab. Semua dihitung **di perangkat admin hanya saat jendela dibuka**, dari setoran yang sudah ada di data order (±100 hari terakhir) → tidak ada unduhan/penyimpanan baru, HP karyawan tidak terpengaruh (`FinKemampuanModal`).
@@ -994,6 +1005,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Finishing v-11: duplikat/hapus order paket wajib lepas paket dulu, packing pasangan tidak dobel, lewati tahap pasangan sampai 0, riwayat tanpa upah & order cara lama dilipat + halaman, label tanpa upah, batal tanpa upah cek Packing paket, izin pagi/lembur, peringatan harga kosong di Laporan Kinerja
 - ✅ 📊 Kemampuan karyawan finishing: per hari (rincian per order), rincian karyawan (grafik 14 hari, per jenis barang), rata-rata 7/30/90 hari — dihitung saat dibuka, tanpa biaya Supabase tambahan
 - ✅ Finishing v-9: paket dengan pasangan tanpa tahap (topi makloon) bisa di-packing & dikirim, siap per barang di kartu paket, HP ringkas (5 teratas, riwayat & laporan dilipat, kotak menunggu pasangan), papan 10 order per halaman + bagian atas jadi tombol, Pengaturan bertab, jam 24 jam, keterangan gaji harian setara per jam
 - ✅ Papan Finishing rapi: kartu ringkas (3 tombol), ubah harga langsung + tanda harga belum diisi, cari & saring, hapus "kembali ke cara lama", order cara lama tampil & bisa dipindah ke 5 tahap
