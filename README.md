@@ -788,6 +788,16 @@ Menu **Finishing Produksi** (papan admin). Menggantikan tahap lama *Pasang Kanci
 - **Input Order**: bagian Finishing menampilkan **Template: … ▾** (otomatis, dengan keterangan kata yang cocok). Bisa dipilih sendiri (jenis lain / *Tanpa template — isi sendiri*); pilihan sendiri tidak berubah walau Jenis Produksi diganti. Bila tidak ada yang cocok muncul peringatan kuning. Mengganti template saat harga sudah diubah tangan meminta konfirmasi.
 - **Edit Order**: **Pakai template** mengganti centang & harga finishing order itu; tahap yang sudah ada catatan ambil/setor tetap dicentang (harga lamanya dipertahankan bila template tidak punya harga tahap itu) dan Packing order paket tidak diubah.
 
+### Finishing v-9: paket tanpa tahap, tampilan lebih ringkas, jam 24 jam
+
+- **Paket: pasangan tanpa tahap** (mis. Topi Toga makloon yang hanya dicentang Packing): saat digabung paket, Packing-nya pindah ke order utama sehingga order itu tidak punya tahap. Sekarang order seperti ini **dianggap siap penuh** (sama seperti tahap pertama yang langsung boleh diambil sejumlah order), jadi Packing paket muncul di HP; di Pengiriman ikut terkirim sesuai jumlah order (`pasanganTanpaTahap`, `totalPcsOrder`).
+- Kartu paket di papan: baris **Siap per barang** (mis. *Baju Toga 55 · Kalung Toga 55 · Topi Toga 55 (tanpa tahap, dianggap siap)*).
+- **HP karyawan**: "Sedang saya pegang" di atas; "Bisa diambil" tampil 5 teratas + **Lihat semua**; Packing paket yang pasangannya belum lengkap tampil sebagai kotak kuning *"⏳ belum bisa · Menunggu pasangan: … siap 0 dari 4"*; **Riwayat hari ini** dan **Laporan saya** dilipat (tanda merah "baru" bila laporan sudah dijawab admin, disimpan per HP). Baris bawah Lapor · Pulang · Cara pakai tetap.
+- **Papan**: daftar order cara baru **10 per halaman** (cari & saringan tetap ke semua order); bagian atas (Jam & absen, Ikut Harian, Pembantu, Laporan, Dipegang) jadi **satu baris tombol** — tekan untuk membuka; yang perlu tindakan berwarna merah + angka; permintaan Ikut Harian baru membuka tombolnya otomatis.
+- **Pengaturan** = jendela sendiri dengan tab (Jam kerja · Template harga · Penjelasan tahap · Pendapatan HP · Riwayat), tombol Simpan selalu terlihat.
+- **Jam 24 jam** (Pengaturan, Buka darurat, Mulai bantu): kotak jam sendiri, tidak ikut AM/PM HP/PC; "1715", "17.15", "17:15" dirapikan jadi 17.15 (tersimpan `HH:MM`). Jam masuk ditampilkan dari Absensi Finger (hanya baca). Keterangan: jam istirahat tidak dihitung untuk Ikut Harian & tidak dipotong untuk pembantu.
+- **Setara per jam**: Data Karyawan (gaji harian) dan form Tambah pembantu menampilkan *"Rp 56.000 = Rp 6.588/jam (jam kerja efektif 8 jam 30 menit)"* + contoh potongan; gaji harian sangat kecil (< Rp 10.000, mis. penjahit borongan) diberi keterangan *"potongan ≈ 0, dibayar borongan"*. Rumus potongan tidak berubah.
+
 ### Papan Finishing rapi
 
 - **Kartu order ringkas**: tahap tampil sebagai label kecil satu baris (mis. *✂️ Bersih Benang 4/10*); tahap yang dilewati dicoret. Hanya 3 tombol: **Catat ambil/setor ›**, **💰 Harga**, **⋯ Lainnya** (isi: Catat selesai tanpa upah, Lewati tahap…, Packing bersama order lain…).
@@ -976,6 +986,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Finishing v-9: paket dengan pasangan tanpa tahap (topi makloon) bisa di-packing & dikirim, siap per barang di kartu paket, HP ringkas (5 teratas, riwayat & laporan dilipat, kotak menunggu pasangan), papan 10 order per halaman + bagian atas jadi tombol, Pengaturan bertab, jam 24 jam, keterangan gaji harian setara per jam
 - ✅ Papan Finishing rapi: kartu ringkas (3 tombol), ubah harga langsung + tanda harga belum diisi, cari & saring, hapus "kembali ke cara lama", order cara lama tampil & bisa dipindah ke 5 tahap
 - ✅ Template harga finishing: kata kunci lain per jenis + pilihan template di Input Order & Edit Order
 - ✅ Bagian 5B + revisi: paket setelan/toga (Packing bersama, batas paket lengkap, packing tanpa pasangan, Pengiriman & Surat Jalan per paket + lampiran ukuran), pendapatan HP total + tulisan kecil, tampilan HP finishing lebih rapi, edit penulisan & stiker stok di Database Bahan, Stock Barang disembunyikan, Monitor Antrean satu layar semua tahap

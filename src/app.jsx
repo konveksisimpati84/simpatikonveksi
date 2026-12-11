@@ -225,6 +225,22 @@
         const FIN_TARGET_ORANG_BAWAAN = 100000;
         // ===== Jam kerja HP finishing (Bagian 3): wajib absen, tutup pagi, lembur, buka darurat =====
         const jamKeMenit = (t) => { const m = String(t || '').match(/^(\d{1,2})[:.](\d{2})/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null; };
+        // Jam 24 jam: terima "17.30", "17:30", "1730", "7" → "17:30" ('' bila kosong, null bila salah)
+        const normJam24 = (v) => {
+            const t = String(v ?? '').trim().replace(/[.,]/g, ':');
+            if (!t) return '';
+            const m = t.match(/^(\d{1,2})(?::(\d{1,2}))?$/) || t.match(/^(\d{2})(\d{2})$/);
+            if (!m) return null;
+            const h = parseInt(m[1], 10), mi = parseInt(m[2] || '0', 10);
+            if (h > 23 || mi > 59) return null;
+            return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+        };
+        // Kotak jam yang selalu 24 jam (tidak ikut AM/PM setelan HP/PC). Disimpan "HH:MM", tampil "HH.MM".
+        const InputJam24 = ({ value, onChange, className = '', ...rest }) => (
+            <input type="text" inputMode="decimal" autoComplete="off" maxLength={5} placeholder="mis. 17.30" value={String(value ?? '').replace(':', '.')}
+                onChange={e => onChange(e.target.value)} onBlur={e => { const n = normJam24(e.target.value); if (n) onChange(n); }}
+                className={`tabular-nums font-bold ${className}`} {...rest} />
+        );
         const menitKeJam = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}.${String(Math.round(m) % 60).padStart(2, '0')}`;
         const FIN_SETOR_SETELAH_PULANG_MENIT = 30;
         const berlakuUntukEmp = (x, empId) => !!x && !x.batal && (x.semua === true || safeArray(x.empIds).map(String).includes(String(empId)));
@@ -262,6 +278,13 @@
             const im = jamKeMenit(setting?.jam?.istirahatMulai), is = jamKeMenit(setting?.jam?.istirahatSelesai);
             if (im != null && is != null && is > im) m -= Math.max(0, Math.min(sh.pulang, is) - Math.max(sh.masuk, im));
             return Math.max(0, m);
+        };
+        // Gaji harian "setara per jam" (jam kerja efektif = shift Absensi Finger dikurangi istirahat finishing) — untuk keterangan potongan pembantu
+        const infoSetaraJam = (emp, tpl) => {
+            const kerja = menitKerjaShift(emp, tpl, getFinishingSetting(tpl));
+            const gaji = safeMoney(emp?.dailySalary);
+            const sh = jamShiftKaryawan(emp, tpl);
+            return { kerja, gaji, perJam: kerja > 0 ? Math.round(gaji / kerja * 60) : 0, kecil: gaji > 0 && gaji < 10000, masuk: sh.masuk, pulang: sh.pulang };
         };
         const feeIkutHarian = (menit, tarif) => Math.round((safeMoney(menit) * safeMoney(tarif)) / 60);
         const fmtMenit = (m) => { const h = Math.floor(m / 60), mm = Math.round(m % 60); return h > 0 ? `${h} jam ${String(mm).padStart(2, '0')} menit` : `${mm} menit`; };
@@ -1751,7 +1774,12 @@
         const paketRegistry = { orders: new Map() };
         const setPaketRegistry = (orders) => { const m = new Map(); safeArray(orders).forEach(o => { if (o && !o.isDeleted && o.id != null) m.set(String(o.id), o); }); paketRegistry.orders = m; };
         const cariOrderPaket = (id) => paketRegistry.orders.get(String(id)) || null;
+        // Pasangan paket yang tidak punya tahap sama sekali (mis. topi/aksesoris makloon yang hanya dicentang Packing):
+        // barangnya dianggap siap penuh sejak awal, sama seperti tahap pertama yang langsung boleh diambil sejumlah order
+        const pasanganTanpaTahap = (o) => !!(o && o.ikutPaket) && getActiveProductionStageIds(o).length === 0;
+        const totalPcsOrder = (o) => Object.values(safeObject(o && o.sizes)).reduce((t, v) => t + (parseInt(v) || 0), 0);
         const totalSelesaiTerakhir = (o) => {
+            if (pasanganTanpaTahap(o)) return totalPcsOrder(o);
             const ids = getActiveProductionStageIds(o); const last = ids[ids.length - 1]; if (!last) return 0;
             const sel = hitungTotalTahapPerUkuran(o.progress?.[last], 'completed');
             return Object.keys(safeObject(o.sizes)).reduce((t, z) => t + (sel[z] || 0), 0);
@@ -1766,7 +1794,7 @@
                 const o = i === 0 || String(x.orderId) === String(main.id) ? main : cariOrderPaket(x.orderId);
                 const jumlah = Math.max(1, parseInt(x.jumlah) || 1);
                 const siap = !o ? 0 : (o === main ? ukuran.reduce((t, z) => t + batasAmbilTahap(main, 'f_packing', z), 0) : totalSelesaiTerakhir(o));
-                return { orderId: String(x.orderId), order: o, jumlah, siap, type: o ? o.type : '(order tidak ada)' };
+                return { orderId: String(x.orderId), order: o, jumlah, siap, tanpaTahap: !!o && o !== main && pasanganTanpaTahap(o), type: o ? o.type : '(order tidak ada)' };
             });
             const paketSiap = Math.min(...anggota.map(a => Math.floor(a.siap / a.jumlah)));
             const jm = anggota[0].jumlah;
@@ -10279,7 +10307,9 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     <fieldset disabled={(() => { const asli = safeEmployees.find(x => String(x.id) === String(editEmp.id)) || editEmp; return gajiTerkunci(asli); })()} className="space-y-4 min-w-0 border-0 p-0 m-0">
                                     {(() => { const asli = safeEmployees.find(x => String(x.id) === String(editEmp.id)) || editEmp; return gajiTerkunci(asli); })() && <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">🔒 Hanya bisa dilihat. Pengaturan gaji Direksi &amp; Marketing hanya bisa diubah oleh akun dengan akses Edit.</div>}
                                     <div><label className="block text-sm mb-1 font-semibold">Tipe Gaji</label><div className="flex flex-wrap gap-2 mb-2">{(editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)).map(type => (<span key={type} className="inline-flex items-center gap-1 bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1.5 rounded-full">{type}{(editEmp.salaryTypes||[]).length > 1 && <button type="button" onClick={() => setEditEmp({...editEmp, salaryTypes: (editEmp.salaryTypes||[]).filter(t => t !== type)})} className="ml-1 text-blue-400 hover:text-red-500 font-black">✕</button>}</span>))}</div>{['Produksi','Harian','Marketing'].filter(t => !(editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)).includes(t)).length > 0 && <select className="p-2 border rounded text-sm text-gray-500 bg-gray-50" value="" onChange={e => { if(e.target.value) setEditEmp({...editEmp, salaryTypes: [...(editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)), e.target.value]}); }}><option value="">+ Tambah Tipe Gaji</option>{['Produksi','Harian','Marketing'].filter(t => !(editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)).includes(t)).map(t => <option key={t} value={t}>{t}</option>)}</select>}</div>
-                                    <div><label className="block text-sm mb-1 font-semibold">Nominal Gaji Harian</label><input type="number" min="0" className="w-full p-2 border rounded" value={editEmp.dailySalary || ''} onChange={e => setEditEmp({...editEmp, dailySalary: e.target.value})} /></div>
+                                    <div><label className="block text-sm mb-1 font-semibold">Nominal Gaji Harian</label><input type="number" min="0" className="w-full p-2 border rounded" value={editEmp.dailySalary || ''} onChange={e => setEditEmp({...editEmp, dailySalary: e.target.value})} />
+                                        {safeMoney(editEmp.dailySalary) > 0 && (() => { const sj = infoSetaraJam(editEmp, templates); return sj.kerja > 0 && <p data-emp-setara-jam className="text-[11px] text-gray-500 mt-1">{sj.kecil ? `Gaji harian kecil: bila membantu Finishing potongan ≈ 0 (dibayar borongan).` : `= ${formatRupiah(sj.perJam)}/jam · jam kerja efektif ${fmtMenit(sj.kerja)} (shift ${menitKeJam(sj.masuk)}–${menitKeJam(sj.pulang)}, dikurangi istirahat). Dipakai untuk potongan saat membantu Finishing.`}</p>; })()}
+                                    </div>
                                     <div><label className="block text-sm mb-1 font-semibold">Tarif Lembur/jam</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder="Nominal lembur per jam" value={editEmp.overtimeRate || ''} onChange={e => setEditEmp({...editEmp, overtimeRate: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Potongan Kurang Jam (Rp/jam)</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder="0 = tidak ada potongan" value={editEmp.rateKurang || ''} onChange={e => setEditEmp({...editEmp, rateKurang: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Tambahan Lebih Jam (Rp/jam)</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder="0 = tidak ada tambahan" value={editEmp.rateLebih || ''} onChange={e => setEditEmp({...editEmp, rateLebih: e.target.value})} /></div>
@@ -11060,6 +11090,11 @@ window.addEventListener('load',function(){
             const [sibuk, setSibuk] = useState(false);
             const [panduan, setPanduan] = useState(false);
             const [lapSemua, setLapSemua] = useState(false);
+            // HP ringkas: "Bisa diambil" 5 teratas, Riwayat & Laporan saya dilipat
+            const [fsSemua, setFsSemua] = useState(false);
+            const [bukaRiwayat, setBukaRiwayat] = useState(false);
+            const [bukaLapSaya, setBukaLapSaya] = useState(false);
+            const [lapDilihat, setLapDilihat] = useState(() => { try { return localStorage.getItem('simpati-fs-lap-dilihat') || ''; } catch (e) { return ''; } });
             // Tinggi menu bawah (HP) agar baris tombol menempel tepat di atasnya (ikut menyesuaikan area aman HP)
             const [navBawahH, setNavBawahH] = useState(null);
             useEffect(() => {
@@ -11191,6 +11226,17 @@ window.addEventListener('load',function(){
                 });
             });
             tersedia.sort((a, b) => FINISHING_IDS.indexOf(b.stageId) - FINISHING_IDS.indexOf(a.stageId) || String(a.order.deadline || '9').localeCompare(String(b.order.deadline || '9')));
+            // Packing paket yang barangnya sudah ada tapi pasangannya belum lengkap → tetap tampil dengan alasannya
+            const menungguPaket = [];
+            orderAktif.forEach(o => {
+                if (!o.paket || !boleh('f_packing') || !tahapPackingAktif(o) || tersedia.some(t => t.order === o && t.stageId === 'f_packing')) return;
+                const info = infoPaketOrder(o); if (!info) return;
+                const diambilP = hitungTotalTahapPerUkuran(o.progress?.f_packing, 'taken');
+                const normal = Object.keys(safeObject(o.sizes)).reduce((t, z) => t + Math.max(0, batasAmbilTahap(o, 'f_packing', z) - (diambilP[z] || 0)), 0);
+                if (normal <= 0 || info.sisaBolehAmbil > 0) return;
+                const kurang = info.anggota.filter(a => a.order !== o && Math.floor(a.siap / a.jumlah) <= info.paketSiap);
+                if (kurang.length) menungguPaket.push({ order: o, kurang });
+            });
 
             const ubahOrder = (orderId, fn) => setOrders(prev => prev.map(o => String(o.id) === String(orderId) ? fn(o) : o), { segera: true });
             const penjelasan = (id) => setting.penjelasan[id] || '';
@@ -11474,8 +11520,8 @@ window.addEventListener('load',function(){
                         <div className="font-black text-gray-900 mb-2 text-sm">Bisa diambil {pegangLama.length > 0 && <span data-fs-terkunci className="text-sm font-bold text-red-700">· 🔒 terkunci</span>}</div>
                         {tersedia.length === 0 && <div data-fs-tidak-ada className="text-sm text-gray-500 bg-white border border-dashed rounded-xl p-4 text-center">Belum ada pekerjaan yang bisa diambil{keahlian.length ? ' untuk tahap Anda' : ''}.</div>}
                         <div className="space-y-2">
-                            {tersedia.map(t => (
-                                <div key={`${t.order.id}|${t.stageId}`} role="button" tabIndex={0} data-fs-tersedia={`${t.order.id}|${t.stageId}`} onClick={() => bukaAmbil(t)} className={`w-full text-left rounded-xl bg-white border border-teal-200 p-3 cursor-pointer hover:bg-teal-50 ${pegangLama.length ? 'opacity-50' : ''}`}>
+                            {tersedia.map((t, iT) => (
+                                <div key={`${t.order.id}|${t.stageId}`} hidden={!fsSemua && iT >= 5} role="button" tabIndex={0} data-fs-tersedia={`${t.order.id}|${t.stageId}`} onClick={() => bukaAmbil(t)} className={`w-full text-left rounded-xl bg-white border border-teal-200 p-3 cursor-pointer hover:bg-teal-50 ${pegangLama.length ? 'opacity-50' : ''}`}>
                                     <div className="flex items-start gap-3">
                                         <FinThumb order={t.order} />
                                         <div className="min-w-0 flex-1">
@@ -11489,12 +11535,21 @@ window.addEventListener('load',function(){
                                 </div>
                             ))}
                         </div>
+                        {tersedia.length > 5 && <button type="button" data-fs-tersedia-semua onClick={() => setFsSemua(v => !v)} className="mt-2 w-full py-2 text-sm font-bold text-teal-700">{fsSemua ? 'Ringkas ▴' : `Lihat semua (${tersedia.length}) ▾`}</button>}
+                        {menungguPaket.map(m => (
+                            <div key={m.order.id} data-fs-paket-menunggu={m.order.id} className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-900">
+                                <div className="font-black text-sm">📦 Packing {m.order.paket.nama} · {m.order.client} <span className="font-bold">⏳ belum bisa</span></div>
+                                <div className="text-xs mt-0.5">Menunggu pasangan: {m.kurang.map(a => `${a.type} siap ${a.siap} dari ${a.order ? totalPcsOrder(a.order) : '-'}`).join(' · ')}</div>
+                            </div>
+                        ))}
                     </div>}
 
                     {riwayat.length > 0 && (
                         <div>
-                            <div className="font-black text-gray-900 mb-2">Riwayat hari ini</div>
-                            <div className="rounded-xl bg-white border border-gray-200 divide-y">
+                            <button type="button" data-fs-riwayat-buka aria-expanded={bukaRiwayat} onClick={() => setBukaRiwayat(v => !v)} className="w-full flex items-center justify-between rounded-xl bg-white border border-gray-200 px-3 py-2.5 font-black text-gray-900 text-sm">
+                                <span>🕘 Riwayat hari ini</span><span className="font-normal text-gray-500">{riwayat.length} {bukaRiwayat ? '▾' : '▸'}</span>
+                            </button>
+                            <div hidden={!bukaRiwayat} className="mt-1 rounded-xl bg-white border border-gray-200 divide-y">
                                 {riwayat.slice(0, 20).map(x => (
                                     <div key={x.log.id} data-fs-riwayat={x.log.id} className="p-3 flex items-center justify-between gap-2 text-sm">
                                         <div className="min-w-0">
@@ -11510,14 +11565,26 @@ window.addEventListener('load',function(){
 
                     </>)}
 
-                    {laporanSaya.length > 0 && (
+                    {laporanSaya.length > 0 && (() => {
+                        const lapBaru = laporanSaya.filter(r => r.status === 'selesai' && String(r.selesaiAt || '') > lapDilihat).length;
+                        const bukaTutupLap = () => {
+                            if (!bukaLapSaya) { const t = new Date().toISOString(); setLapDilihat(t); try { localStorage.setItem('simpati-fs-lap-dilihat', t); } catch (e) {} }
+                            setBukaLapSaya(v => !v);
+                        };
+                        return (
                         <div>
-                            <div className="flex items-center justify-between mb-1.5"><div className="font-black text-gray-900 text-sm">Laporan saya</div>{laporanSaya.length > 1 && <button type="button" data-fs-laporan-semua onClick={() => setLapSemua(v => !v)} className="text-xs font-bold text-teal-700">{lapSemua ? 'Ringkas' : `Lihat semua (${laporanSaya.length})`}</button>}</div>
+                            <button type="button" data-fs-laporan-buka aria-expanded={bukaLapSaya} onClick={bukaTutupLap} className="w-full flex items-center justify-between rounded-xl bg-white border border-gray-200 px-3 py-2.5 font-black text-gray-900 text-sm">
+                                <span>📣 Laporan saya {lapBaru > 0 && <span data-fs-laporan-baru={lapBaru} className="ml-1 rounded-full bg-red-600 text-white text-[11px] px-2 py-0.5">{lapBaru} baru</span>}</span><span className="font-normal text-gray-500">{laporanSaya.length} {bukaLapSaya ? '▾' : '▸'}</span>
+                            </button>
+                            <div hidden={!bukaLapSaya} className="mt-1 space-y-1">
+                            {laporanSaya.length > 1 && <div className="text-right"><button type="button" data-fs-laporan-semua onClick={() => setLapSemua(v => !v)} className="text-xs font-bold text-teal-700">{lapSemua ? 'Ringkas' : `Lihat semua (${laporanSaya.length})`}</button></div>}
                             <div className="rounded-xl bg-white border border-gray-200 divide-y text-sm">
                                 {(lapSemua ? laporanSaya : laporanSaya.slice(0, 1)).map(r => <div key={r.id} data-fs-laporan-saya={r.id} className="p-3"><b>{r.jenisLabel}</b>{r.pesan ? ` — ${r.pesan}` : ''}<div className="text-xs text-gray-500">{jam(r.at)} · {r.status === 'selesai' ? `✓ ditangani ${r.selesaiOleh || 'admin'}` : 'menunggu admin'}</div></div>)}
                             </div>
+                            </div>
                         </div>
-                    )}
+                        );
+                    })()}
 
                     {/* Tombol yang jarang dipakai: satu baris tetap yang MENEMPEL di atas menu bawah (warna gelap sama),
                         daftar order berhenti di atasnya sehingga tidak pernah tertutup. Di layar lebar: baris biasa di bawah daftar. */}
@@ -11638,6 +11705,8 @@ window.addEventListener('load',function(){
             const [lewatiOrderId, setLewatiOrderId] = useState(null);
             const [batalBypass, setBatalBypass] = useState(null); // { orderId, stageId, logId }
             const [tampilPengaturan, setTampilPengaturan] = useState(false);
+            const [tabSet, setTabSet] = useState('jam');
+            const [bagianAtas, setBagianAtas] = useState(''); // tombol bagian atas papan: jam | harian | bantu | laporan | pegang
             const [draft, setDraft] = useState(null);
 
             const semuaOrder = safeArray(orders).filter(o => o && !o.isDeleted);
@@ -11852,7 +11921,13 @@ window.addEventListener('load',function(){
             const adaKerjaOrder = (o) => tahapFinOrder(o).some(st => { const i = infoTahap(o, st.id); return i.bisaDiambil > 0 || i.dipegang > 0; });
             const cocokCari = (o) => { const q = normalizeText(finCari || '').trim(); return !q || normalizeText(`${o.id} ${o.client} ${o.type}`).includes(q); };
             const hitungSaring = { semua: orderBaru.length, harga: orderBaru.filter(o => hargaKosong(o).length > 0).length, kerja: orderBaru.filter(adaKerjaOrder).length, paket: orderBaru.filter(o => o.paket || o.ikutPaket).length };
+            const [finHal, setFinHal] = useState(1);
+            useEffect(() => { setFinHal(1); }, [finCari, finSaring]);
             const orderTampil = orderBaru.filter(cocokCari).filter(o => finSaring === 'harga' ? hargaKosong(o).length > 0 : finSaring === 'kerja' ? adaKerjaOrder(o) : finSaring === 'paket' ? !!(o.paket || o.ikutPaket) : true);
+            const FIN_PER_HAL = 10;
+            const jmlHal = Math.max(1, Math.ceil(orderTampil.length / FIN_PER_HAL));
+            const halAktif = Math.min(Math.max(1, finHal), jmlHal);
+            const orderHalaman = orderTampil.slice((halAktif - 1) * FIN_PER_HAL, halAktif * FIN_PER_HAL);
             const lamaSemua = semuaOrder.filter(o => !isFinishingBaru(o) && o.status !== 'Terkirim' && !o.isArchived);
             const lamaBisaPindah = lamaSemua.filter(bisaPindahManualFinishing);
             const kembalikanLama = (order) => {
@@ -11934,6 +12009,7 @@ window.addEventListener('load',function(){
 
             const bukaPengaturan = () => {
                 setDraft({ harga: setting.hargaTemplate.map(r => ({ ...r })), penjelasan: { ...setting.penjelasan }, jam: { ...setting.jam }, targetPerOrang: String(setting.targetPerOrang), catatanPendapatan: setting.catatanPendapatan });
+                setTabSet('jam');
                 setTampilPengaturan(true);
             };
             const simpanPengaturan = () => {
@@ -11946,7 +12022,15 @@ window.addEventListener('load',function(){
                 if (dobel) { showToast(`Jenis "${dobel}" tertulis dua kali.`, 'error'); return; }
                 const penjelasan = {};
                 FINISHING_IDS.forEach(id => { penjelasan[id] = String(draft?.penjelasan?.[id] || '').trim(); });
-                const jam = { ...FIN_JAM_BAWAAN, ...safeObject(draft?.jam) };
+                const jamMentah = { ...FIN_JAM_BAWAAN, ...safeObject(draft?.jam) };
+                const jam = {};
+                for (const k of Object.keys(jamMentah)) {
+                    const n = normJam24(jamMentah[k]);
+                    if (n === null) { showToast(`Jam "${String(jamMentah[k])}" tidak valid. Tulis format 24 jam, mis. 17.30.`, 'error'); return; }
+                    jam[k] = n;
+                }
+                const mI = { m: jamKeMenit(jam.istirahatMulai), s: jamKeMenit(jam.istirahatSelesai) };
+                if ((mI.m == null) !== (mI.s == null) || (mI.m != null && !(mI.s > mI.m))) { showToast('Jam istirahat: isi mulai & selesai (selesai sesudah mulai), atau kosongkan keduanya.', 'error'); return; }
                 const mJ = { pt: jamKeMenit(jam.pagiTutup), lb: jamKeMenit(jam.lemburBuka), lt: jamKeMenit(jam.lemburTutup) };
                 if (mJ.pt == null || mJ.lb == null || mJ.lt == null || !(mJ.pt <= mJ.lb && mJ.lb < mJ.lt)) { showToast('Jam kerja tidak urut: tutup pagi ≤ buka lembur < tutup lembur.', 'error'); return; }
                 const targetPerOrang = safeMoney(draft?.targetPerOrang);
@@ -12015,11 +12099,12 @@ window.addEventListener('load',function(){
                 const now = new Date();
                 const jamSekarang = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
                 const batas = setting.jam.lemburTutup || '22:00';
+                const sampai = normJam24(f.sampai) || '';
                 if (f.jenis === 'darurat') {
-                    const m = jamKeMenit(f.sampai);
+                    const m = jamKeMenit(sampai);
                     if (m == null || m <= jamKeMenit(jamSekarang) || m > (jamKeMenit(batas) ?? 1320)) { showToast(`Jam "sampai" harus sesudah sekarang dan paling lambat ${batas}.`, 'error'); return; }
                 }
-                const rec = { id: genId(f.jenis === 'darurat' ? 'BUKA-' : 'IZIN-'), tanggal: hariIni, semua: !!f.semua, empIds: f.semua ? [] : safeArray(f.empIds).map(String), alasan, by: namaUser, at: now.toISOString(), ...(f.jenis === 'darurat' ? { dari: jamSekarang, sampai: f.sampai } : {}) };
+                const rec = { id: genId(f.jenis === 'darurat' ? 'BUKA-' : 'IZIN-'), tanggal: hariIni, semua: !!f.semua, empIds: f.semua ? [] : safeArray(f.empIds).map(String), alasan, by: namaUser, at: now.toISOString(), ...(f.jenis === 'darurat' ? { dari: jamSekarang, sampai } : {}) };
                 const kunci = f.jenis === 'darurat' ? 'bukaDarurat' : 'izinTanpaAbsen';
                 setTemplates(prev => {
                     const lama = safeObject(prev?.finishingBorongan);
@@ -12043,6 +12128,14 @@ window.addEventListener('load',function(){
             const empOf = (id) => safeArray(employees).find(e => String(e.id) === String(id));
             const harianHariIni = safeArray(harian).filter(r => r && !r.isDeleted && r.tanggal === hariIni);
             const mintaHarian = harianHariIni.filter(r => r.jenis === 'harian' && r.status === 'menunggu').sort((a, b) => String(a.diajukanAt || '').localeCompare(String(b.diajukanAt || '')));
+            // Permintaan Ikut Harian baru (perlu keputusan cepat) → tombol "Ikut Harian" otomatis terbuka sekali
+            const mintaDilihat = React.useRef(new Set());
+            const mintaKunci = mintaHarian.map(r => r.id).join(',');
+            useEffect(() => {
+                const baru = mintaHarian.some(r => !mintaDilihat.current.has(r.id));
+                mintaHarian.forEach(r => mintaDilihat.current.add(r.id));
+                if (baru) setBagianAtas('harian');
+            }, [mintaKunci]);
             const berjalanHarian = safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && r.status === 'berjalan');
             const selesaiHarian = harianHariIni.filter(r => r.jenis === 'harian' && (r.status === 'selesai' || r.status === 'ditolak' || r.status === 'batal')).sort((a, b) => String(b.diajukanAt || '').localeCompare(String(a.diajukanAt || '')));
             const pembantuList = harianHariIni.filter(r => r.jenis === 'bantu' && r.status !== 'batal');
@@ -12075,7 +12168,7 @@ window.addEventListener('load',function(){
                 const f = formBantu || {};
                 const emp = empOf(f.empId);
                 if (!emp) { showToast('Pilih karyawan.', 'error'); return; }
-                const mulaiM = jamKeMenit(f.mulai);
+                const mulaiM = jamKeMenit(normJam24(f.mulai) || '');
                 if (mulaiM == null) { showToast('Isi jam mulai bantu.', 'error'); return; }
                 const now = new Date();
                 const mulaiAt = new Date(`${hariIni}T${String(Math.floor(mulaiM / 60)).padStart(2, '0')}:${String(mulaiM % 60).padStart(2, '0')}:00`).toISOString();
@@ -12139,6 +12232,44 @@ window.addEventListener('load',function(){
                         )}
                     </Card>
 
+                    {dipegangLama.length > 0 && (
+                        <div data-fin-dipegang-lama={dipegangLama.length} className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm text-red-900">
+                            🔔 <b>{dipegangLama.length} ambilan belum disetor 2 hari atau lebih</b> ({[...new Set(dipegangLama.map(x => namaKaryawan(x.log.empId)))].join(', ')}). {kelola ? 'Lepaskan atau Pindahkan ke orang lain di daftar "Sedang dipegang".' : 'Hubungi admin.'}
+                        </div>
+                    )}
+                    {isAdmin && serverOk === false && (
+                        <div data-fin-sql-belum className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                            ⚠ <b>Fungsi server belum dipasang.</b> HP karyawan tetap bisa mengambil (dicek di HP saja) dan absen belum bisa dicek (pekerjaan tampil tanpa wajib absen), serta dua orang yang menekan Ambil bersamaan bisa mendapat barang yang sama. Tempel SQL "Finishing Produksi" (bagian 5 README) di Supabase → SQL Editor → Run.{tanpaCekServer > 0 ? ` ${tanpaCekServer} ambilan dicatat tanpa cek server.` : ''}
+                        </div>
+                    )}
+
+                    {(() => {
+                        const pcsPegang = semuaDipegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0);
+                        const orangPegang = new Set(semuaDipegang.map(x => String(x.log.empId))).size;
+                        const aturAktif = aktifHariIni(setting.bukaDarurat).length + aktifHariIni(setting.izinTanpaAbsen).length;
+                        const daftar = [
+                            isAdmin && { k: 'jam', ikon: '⏰', judul: 'Jam & absen', ket: `tutup ${String(setting.jam.pagiTutup).replace(':', '.')} · lembur ${String(setting.jam.lemburBuka).replace(':', '.')}–${String(setting.jam.lemburTutup).replace(':', '.')}${aturAktif ? ` · ${aturAktif} izin/buka aktif` : ''}`, tanda: jamAbsensiBeda ? 'kuning' : '', angka: aturAktif },
+                            (mintaHarian.length > 0 || berjalanHarian.length > 0 || selesaiHarian.length > 0) && { k: 'harian', ikon: '⏱', judul: 'Ikut Harian', ket: mintaHarian.length ? `${mintaHarian.length} menunggu persetujuan` : berjalanHarian.length ? `${berjalanHarian.length} sedang berjalan` : `${selesaiHarian.length} riwayat hari ini`, tanda: mintaHarian.length ? 'merah' : '', angka: mintaHarian.length || berjalanHarian.length },
+                            (kelola || pembantuList.length > 0) && { k: 'bantu', ikon: '👷', judul: 'Pembantu', ket: pembantuList.length ? `${pembantuList.length} orang hari ini` : 'belum ada hari ini', tanda: '', angka: pembantuList.length },
+                            laporanAktif.length > 0 && { k: 'laporan', ikon: '📣', judul: 'Laporan', ket: laporanBaru.length ? `${laporanBaru.length} laporan baru` : 'semua sudah ditandai', tanda: laporanBaru.length ? 'merah' : '', angka: laporanBaru.length },
+                            semuaDipegang.length > 0 && { k: 'pegang', ikon: '🙋', judul: 'Dipegang', ket: `${pcsPegang} pcs · ${orangPegang} orang${dipegangLama.length ? ` · ${dipegangLama.length} ≥2 hari` : ''}`, tanda: dipegangLama.length ? 'merah' : '', angka: 0, pcs: pcsPegang },
+                        ].filter(Boolean);
+                        if (!daftar.length) return null;
+                        return (
+                            <div data-fin-tombol-wadah className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                                {daftar.map(t => (
+                                    <button key={t.k} type="button" data-fin-tombol={t.k} aria-pressed={bagianAtas === t.k} onClick={() => setBagianAtas(v => v === t.k ? '' : t.k)}
+                                        className={`relative text-left rounded-xl border p-3 transition ${bagianAtas === t.k ? 'ring-2 ring-teal-500 border-teal-500 bg-white' : t.tanda === 'merah' ? 'border-red-300 bg-red-50' : t.tanda === 'kuning' ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}>
+                                        {t.tanda === 'merah' && t.angka > 0 && <span className="absolute top-2 right-2 min-w-[1.4rem] text-center text-[11px] font-black rounded-full bg-red-600 text-white px-1.5">{t.angka}</span>}
+                                        {t.pcs > 0 && <span className={`absolute top-2 right-2 text-[11px] font-black rounded-full px-1.5 ${t.tanda === 'merah' ? 'bg-red-600 text-white' : 'bg-amber-500 text-white'}`}>{t.pcs} pcs</span>}
+                                        <div className="font-black text-gray-900 text-sm pr-10">{t.ikon} {t.judul}</div>
+                                        <div className="text-[11px] text-gray-600 leading-snug mt-0.5">{t.ket}</div>
+                                    </button>
+                                ))}
+                            </div>
+                        );
+                    })()}
+                    <div data-fin-bagian="jam" hidden={bagianAtas !== 'jam'}>
                     {isAdmin && (
                         <div data-fin-jamkerja className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900 space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -12157,17 +12288,8 @@ window.addEventListener('load',function(){
                             ))}
                         </div>
                     )}
-                    {dipegangLama.length > 0 && (
-                        <div data-fin-dipegang-lama={dipegangLama.length} className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm text-red-900">
-                            🔔 <b>{dipegangLama.length} ambilan belum disetor 2 hari atau lebih</b> ({[...new Set(dipegangLama.map(x => namaKaryawan(x.log.empId)))].join(', ')}). {kelola ? 'Lepaskan atau Pindahkan ke orang lain di daftar "Sedang dipegang".' : 'Hubungi admin.'}
-                        </div>
-                    )}
-                    {isAdmin && serverOk === false && (
-                        <div data-fin-sql-belum className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                            ⚠ <b>Fungsi server belum dipasang.</b> HP karyawan tetap bisa mengambil (dicek di HP saja) dan absen belum bisa dicek (pekerjaan tampil tanpa wajib absen), serta dua orang yang menekan Ambil bersamaan bisa mendapat barang yang sama. Tempel SQL "Finishing Produksi" (bagian 5 README) di Supabase → SQL Editor → Run.{tanpaCekServer > 0 ? ` ${tanpaCekServer} ambilan dicatat tanpa cek server.` : ''}
-                        </div>
-                    )}
-
+                    </div>
+                    <div data-fin-bagian="harian" hidden={bagianAtas !== 'harian'}>
                     {(mintaHarian.length > 0 || berjalanHarian.length > 0 || selesaiHarian.length > 0) && (
                         <Card className="p-4">
                             <h3 className="font-black text-gray-900 mb-2">⏱ Ikut Harian {mintaHarian.length > 0 && <span data-fin-minta-harian={mintaHarian.length} className="ml-1 text-xs font-bold bg-violet-600 text-white rounded-full px-2 py-0.5">{mintaHarian.length} menunggu</span>}</h3>
@@ -12208,6 +12330,8 @@ window.addEventListener('load',function(){
                         </Card>
                     )}
 
+                    </div>
+                    <div data-fin-bagian="bantu" hidden={bagianAtas !== 'bantu'}>
                     {(kelola || pembantuList.length > 0) && (
                         <Card className="p-4">
                             <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
@@ -12224,7 +12348,7 @@ window.addEventListener('load',function(){
                                         <div key={r.id} data-fin-pembantu={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
                                             <div className="min-w-0">
                                                 <b>{r.empName}</b> ({getEmployeeDivisions(emp || {}).join(', ') || '-'}) · {jamIso(r.mulaiAt)}–{r.status === 'aktif' ? 'sekarang' : jamIso(r.selesaiAt)} · {fmtMenit(menit)}
-                                                <div className="text-xs text-gray-500">{safeArray(r.tahap).length ? `Tahap: ${r.tahap.map(labelTahapProduksi).join(', ')}` : 'Semua tahap'} · {pot > 0 ? `potongan harian ±${formatRupiah(pot)}` : 'gaji bukan harian / tanpa potongan'} · oleh {r.dibuatOleh}</div>
+                                                <div className="text-xs text-gray-500">{safeArray(r.tahap).length ? `Tahap: ${r.tahap.map(labelTahapProduksi).join(', ')}` : 'Semua tahap'} · {getEmployeeSalaryTypes(emp || {}).includes('Harian') && infoSetaraJam(emp, templates).kecil ? `potongan ≈ ${formatRupiah(pot)} (gaji harian kecil, dibayar borongan)` : pot > 0 ? `potongan harian ±${formatRupiah(pot)}` : 'gaji bukan harian / tanpa potongan'} · oleh {r.dibuatOleh}</div>
                                             </div>
                                             {kelola && r.status === 'aktif' && <button data-fin-selesai-bantu onClick={() => selesaiBantu(r)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300">Selesai bantu</button>}
                                         </div>
@@ -12234,6 +12358,7 @@ window.addEventListener('load',function(){
                         </Card>
                     )}
 
+                    </div>
                     {tolakSesi && (
                         <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setTolakSesi(null)}>
                             <div data-fin-tolak-modal className="bg-white w-full max-w-sm rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
@@ -12258,12 +12383,25 @@ window.addEventListener('load',function(){
                                         {calonPembantu.map(e => <option key={e.id} value={e.id}>{e.name} · {getEmployeeDivisions(e).join(', ')}</option>)}
                                     </select>
                                 </label>
+                                {(() => {
+                                    const e = calonPembantu.find(x => String(x.id) === String(formBantu.empId));
+                                    if (!e) return null;
+                                    const harian = getEmployeeSalaryTypes(e).includes('Harian');
+                                    const sj = infoSetaraJam(e, templates);
+                                    return (
+                                        <div data-fin-bantu-setara className={`rounded-lg border px-3 py-2 text-xs ${harian && sj.kecil ? 'bg-gray-50 border-gray-200 text-gray-700' : 'bg-sky-50 border-sky-200 text-sky-900'}`}>
+                                            {!harian || sj.gaji <= 0 ? 'Gaji bukan harian: tidak ada potongan, cukup dibayar borongan per pcs.'
+                                                : sj.kecil ? <>Gaji harian {formatRupiah(sj.gaji)} (kecil) → potongan saat membantu ≈ 0. Dibayar borongan per pcs.</>
+                                                : <>Gaji harian {formatRupiah(sj.gaji)} = <b>{formatRupiah(sj.perJam)}/jam</b> (jam kerja efektif {fmtMenit(sj.kerja)}). Contoh membantu 3 jam → potongan ≈ <b>{formatRupiah(Math.round(sj.perJam * 3))}</b>, diganti upah borongan.</>}
+                                        </div>
+                                    );
+                                })()}
                                 <div className="text-xs font-bold text-gray-700">Tahap yang boleh (kosong = semua)</div>
                                 <div className="flex flex-wrap gap-2">
                                     {finishingStageOptions.map(st => <label key={st.id} className="flex items-center gap-1 text-xs border rounded-lg px-2 py-1"><input type="checkbox" data-fin-bantu-tahap={st.id} checked={safeArray(formBantu.tahap).includes(st.id)} onChange={() => setFormBantu(f => ({ ...f, tahap: safeArray(f.tahap).includes(st.id) ? f.tahap.filter(x => x !== st.id) : FINISHING_IDS.filter(x => x === st.id || safeArray(f.tahap).includes(x)) }))} />{st.label}</label>)}
                                 </div>
                                 <label className="block text-xs font-bold text-gray-700">Mulai bantu
-                                    <input type="time" data-fin-bantu-mulai value={formBantu.mulai} onChange={e => { const v = e.target.value; setFormBantu(f => ({ ...f, mulai: v })); }} className="mt-1 w-full p-2 border rounded-lg" />
+                                    <InputJam24 data-fin-bantu-mulai value={formBantu.mulai} onChange={v => setFormBantu(f => ({ ...f, mulai: v }))} className="mt-1 w-full p-2 border rounded-lg" />
                                 </label>
                                 <div className="flex gap-2">
                                     <button data-fin-bantu-simpan onClick={simpanPembantu} className="flex-1 px-4 py-2 rounded-lg bg-sky-700 text-white font-bold">Simpan</button>
@@ -12273,6 +12411,7 @@ window.addEventListener('load',function(){
                         </div>
                     )}
 
+                    <div data-fin-bagian="laporan" hidden={bagianAtas !== 'laporan'}>
                     {laporanAktif.length > 0 && (
                         <Card className="p-4">
                             <h3 className="font-black text-gray-900 mb-2">📣 Laporan dari karyawan {laporanBaru.length > 0 && <span data-fin-laporan-baru={laporanBaru.length} className="ml-1 text-xs font-bold bg-red-600 text-white rounded-full px-2 py-0.5">{laporanBaru.length} baru</span>}</h3>
@@ -12291,6 +12430,8 @@ window.addEventListener('load',function(){
                         </Card>
                     )}
 
+                    </div>
+                    <div data-fin-bagian="pegang" hidden={bagianAtas !== 'pegang'}>
                     {semuaDipegang.length > 0 && (
                         <Card className="p-4">
                             <h3 className="font-black text-gray-900 mb-2">🙋 Sedang dipegang karyawan ({semuaDipegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0)} pcs)</h3>
@@ -12311,6 +12452,7 @@ window.addEventListener('load',function(){
                         </Card>
                     )}
 
+                    </div>
                     {lepasLog && (
                         <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setLepasLog(null)}>
                             <div data-fin-lepas-modal className="bg-white w-full max-w-sm rounded-2xl p-4" onClick={e => e.stopPropagation()}>
@@ -12353,7 +12495,7 @@ window.addEventListener('load',function(){
                                 )}
                                 {aturJam.jenis === 'darurat' && (
                                     <label className="block text-xs font-bold text-gray-700">Sampai jam
-                                        <input type="time" data-fin-aturjam-sampai value={aturJam.sampai || ''} onChange={e => { const v = e.target.value; setAturJam(f => ({ ...f, sampai: v })); }} className="mt-1 w-full p-2 border rounded-lg" />
+                                        <InputJam24 data-fin-aturjam-sampai value={aturJam.sampai || ''} onChange={v => setAturJam(f => ({ ...f, sampai: v }))} className="mt-1 w-full p-2 border rounded-lg" />
                                     </label>
                                 )}
                                 <label className="block text-xs font-bold text-gray-700">Alasan (wajib)
@@ -12368,23 +12510,40 @@ window.addEventListener('load',function(){
                     )}
 
                     {tampilPengaturan && draft && (
-                        <Card className="p-4">
-                            <div data-fin-pengaturan-panel className="space-y-4">
-                                <div className="flex items-center justify-between gap-2">
-                                    <h3 className="font-black text-gray-900">⚙ Pengaturan Finishing Produksi</h3>
-                                    <button onClick={() => setTampilPengaturan(false)} className="text-gray-500 text-sm font-bold">✕ Tutup</button>
+                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setTampilPengaturan(false)}>
+                            <div data-fin-pengaturan-panel className="bg-white w-full sm:max-w-4xl rounded-t-2xl sm:rounded-2xl flex flex-col max-h-[92vh] overflow-hidden" onClick={e => e.stopPropagation()}>
+                                <div className="flex items-center justify-between gap-2 bg-slate-800 text-white px-4 py-3">
+                                    <h3 className="font-black">⚙ Pengaturan Finishing</h3>
+                                    <button type="button" onClick={() => setTampilPengaturan(false)} className="text-sm font-bold text-slate-200">✕ Tutup</button>
                                 </div>
-                                <div>
-                                    <div className="text-sm font-bold text-gray-800 mb-1">Jam kerja HP karyawan</div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                        {[['pagiTutup', 'Pagi tutup otomatis'], ['lemburBuka', 'Lembur buka (setelah scan lembur)'], ['lemburTutup', 'Lembur tutup'], ['istirahatMulai', 'Istirahat mulai (Ikut Harian & pembantu)'], ['istirahatSelesai', 'Istirahat selesai']].map(([k, l]) => (
+                                <div data-fin-set-tabs className="flex gap-1 overflow-x-auto border-b border-gray-200 px-3 py-2">
+                                <button type="button" data-fin-set-tab="jam" onClick={() => setTabSet('jam')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'jam' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>⏰ Jam kerja</button>
+                                <button type="button" data-fin-set-tab="harga" onClick={() => setTabSet('harga')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'harga' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>💰 Template harga</button>
+                                <button type="button" data-fin-set-tab="penjelasan" onClick={() => setTabSet('penjelasan')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'penjelasan' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>📘 Penjelasan tahap</button>
+                                <button type="button" data-fin-set-tab="pendapatan" onClick={() => setTabSet('pendapatan')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'pendapatan' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>📱 Pendapatan HP</button>
+                                <button type="button" data-fin-set-tab="riwayat" onClick={() => setTabSet('riwayat')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'riwayat' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>🕘 Riwayat</button>
+                                </div>
+                                <div className="flex-1 overflow-y-auto p-4">
+                                <div data-fin-set-tab-isi="jam" hidden={tabSet !== 'jam'} className="space-y-3">
+                                <div className="space-y-3">
+                                    <div className="text-sm font-bold text-gray-800">Jam kerja HP karyawan <span className="font-normal text-gray-500">(format 24 jam, mis. 17.30)</span></div>
+                                    <div data-fin-jam-masuk className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-700">
+                                        <b>Jam masuk</b> mengikuti shift tiap karyawan di <b>Absensi Finger</b> (bawaan {String(templates?.absensiJamMasuk || '07:00').replace(':', '.')}–{String(templates?.absensiJamPulang || '16:30').replace(':', '.')}{safeArray(templates?.absensiShifts).filter(x => x && x.id !== 'shift3' && x.jamMasuk).length ? `; shift: ${safeArray(templates?.absensiShifts).filter(x => x && x.id !== 'shift3' && x.jamMasuk).map(x => `${x.nama || x.name || x.id} ${String(x.jamMasuk).replace(':', '.')}–${String(x.jamPulang || '').replace(':', '.')}`).join(', ')}` : ''}). HP dibuka setelah karyawan scan masuk. Ubah jam masuk di menu Absensi Finger.
+                                    </div>
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                        {[['pagiTutup', 'Pagi tutup otomatis'], ['istirahatMulai', 'Istirahat mulai'], ['istirahatSelesai', 'Istirahat selesai'], ['lemburBuka', 'Lembur buka (setelah scan lembur)'], ['lemburTutup', 'Lembur tutup']].map(([k, l]) => (
                                             <label key={k} className="block text-xs font-bold text-gray-700">{l}
-                                                <input type="time" data-fin-jam={k} value={draft.jam?.[k] || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, jam: { ...d.jam, [k]: v } })); }} className="mt-1 w-full p-1.5 border rounded" />
+                                                <InputJam24 data-fin-jam={k} value={draft.jam?.[k] || ''} onChange={v => setDraft(d => ({ ...d, jam: { ...d.jam, [k]: v } }))} className="mt-1 w-full p-2 border rounded-lg text-base" />
                                             </label>
                                         ))}
                                     </div>
-                                    <p className="text-xs text-gray-500 mt-1">Pagi dibuka setelah scan masuk. Uang lembur tetap dihitung dari Absensi Finger (sekarang {templates?.absensiLemburMulai || '18:00'}–{templates?.absensiLemburSelesai || '21:00'}).</p>
+                                    <div data-fin-jam-istirahat-info className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-900">
+                                        <b>Jam istirahat tidak dihitung</b> untuk Ikut Harian dan tidak dipotong untuk pembantu. Contoh: Ikut Harian 10.00–15.00 dengan istirahat 12.00–13.00 = dibayar 4 jam. Upah borongan per pcs tidak terpengaruh.
+                                    </div>
+                                    <p className="text-xs text-gray-500">Uang lembur tetap dihitung dari Absensi Finger (sekarang {String(templates?.absensiLemburMulai || '18:00').replace(':', '.')}–{String(templates?.absensiLemburSelesai || '21:00').replace(':', '.')}).</p>
                                 </div>
+                                </div>
+                                <div data-fin-set-tab-isi="harga" hidden={tabSet !== 'harga'} className="space-y-3">
                                 <div>
                                     <div className="text-sm font-bold text-gray-800 mb-1">Template harga per jenis barang (Rp / pcs)</div>
                                     <p className="text-xs text-gray-500 mb-2">Mengisi otomatis harga di Input Order bila jenis order mengandung nama jenis atau salah satu kata kunci (mis. "Kemeja PDH" → Kemeja; "Seragam PDH" → Kemeja bila "PDH" kata kuncinya). Kosong = tahap tidak dicentang. Di Input/Edit Order template tetap bisa dipilih sendiri & harga diubah per order.</p>
@@ -12407,6 +12566,8 @@ window.addEventListener('load',function(){
                                     </div>
                                     <button data-fin-tpl-tambah onClick={() => setDraft(d => ({ ...d, harga: [...d.harga, { jenis: '', kataKunci: '', ...FINISHING_IDS.reduce((a, id) => ({ ...a, [id]: '' }), {}) }] }))} className="mt-2 text-sm font-bold text-teal-700">+ Tambah jenis</button>
                                 </div>
+                                </div>
+                                <div data-fin-set-tab-isi="penjelasan" hidden={tabSet !== 'penjelasan'} className="space-y-3">
                                 <div>
                                     <div className="text-sm font-bold text-gray-800 mb-1">Penjelasan tiap tahap (tampil di Proses Produksi & HP karyawan)</div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -12417,6 +12578,8 @@ window.addEventListener('load',function(){
                                         ))}
                                     </div>
                                 </div>
+                                </div>
+                                <div data-fin-set-tab-isi="pendapatan" hidden={tabSet !== 'pendapatan'} className="space-y-3">
                                 <label className="block text-sm font-bold text-gray-800">Tulisan kecil di bawah "Pendapatan hari ini" di HP karyawan (opsional)
                                     <input type="text" maxLength={120} data-fin-set-catatan-pendapatan value={draft.catatanPendapatan ?? ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, catatanPendapatan: v })); }} className="mt-1 block w-full max-w-xl p-2 border rounded-lg" placeholder="mis. Semangat! Rincian bisa ditanyakan ke admin." />
                                     <span className="block text-xs font-normal text-gray-500 mt-1">Kosongkan bila tidak ingin ada tulisan.</span>
@@ -12425,18 +12588,22 @@ window.addEventListener('load',function(){
                                     <input type="number" min="0" data-fin-set-target value={draft.targetPerOrang ?? ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, targetPerOrang: v })); }} className="mt-1 block w-48 p-2 border rounded-lg" placeholder="100000" />
                                     <span className="block text-xs font-normal text-gray-500 mt-1">Jumlah orang dibutuhkan = nilai borongan yang tersedia ÷ angka ini.</span>
                                 </label>
-                                <div className="flex gap-2">
-                                    <button data-fin-simpan-pengaturan onClick={simpanPengaturan} className="px-4 py-2 rounded-lg bg-teal-600 text-white font-bold">Simpan pengaturan</button>
-                                    <button onClick={() => setTampilPengaturan(false)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
                                 </div>
-                                {setting.riwayat.length > 0 && (
+                                <div data-fin-set-tab-isi="riwayat" hidden={tabSet !== 'riwayat'} className="space-y-3">
+                                {setting.riwayat.length === 0 ? <div className="text-sm text-gray-500">Belum ada riwayat.</div> : (
                                     <div className="text-xs text-gray-500">
                                         <div className="font-bold text-gray-700 mb-1">Riwayat</div>
                                         {setting.riwayat.slice(-8).reverse().map((r, i) => <div key={i}>{fmtWaktu(r.at)} · {r.by} · {r.aksi === 'aktif' ? `Aktifkan (${r.jumlahOrder || 0} order dipindah)` : r.aksi === 'nonaktif' ? 'Nonaktifkan' : 'Ubah pengaturan'}</div>)}
                                     </div>
                                 )}
+                                </div>
+                                </div>
+                                <div className="flex justify-end gap-2 border-t border-gray-200 px-4 py-3 bg-white">
+                                    <button type="button" onClick={() => setTampilPengaturan(false)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
+                                    <button data-fin-simpan-pengaturan onClick={simpanPengaturan} className="px-4 py-2 rounded-lg bg-teal-600 text-white font-bold">Simpan pengaturan</button>
+                                </div>
                             </div>
-                        </Card>
+                        </div>
                     )}
 
                     <div data-fin-ringkas className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -12498,7 +12665,7 @@ window.addEventListener('load',function(){
                         {orderBaru.length > 0 && orderTampil.length === 0 && <div data-fin-saring-kosong className="text-sm text-gray-500 py-4 text-center">Tidak ada order yang cocok.</div>}
                         {orderBaru.length === 0 && <div className="text-sm text-gray-500 py-4 text-center">{setting.aktif ? 'Belum ada order cara baru.' : 'Belum aktif. Tekan "Aktifkan sekarang" untuk mulai.'}</div>}
                         <div className="space-y-3">
-                            {orderTampil.map(o => {
+                            {orderHalaman.map(o => {
                                 const tahap = tahapFinOrder(o);
                                 const dilewati = finishingStageOptions.filter(st => getFinishingFlow(o)[st.id] === false);
                                 const total = parseInt(o.total) || 0;
@@ -12535,6 +12702,7 @@ window.addEventListener('load',function(){
                                                 <div data-fin-paket={o.paket.id} className="mt-2 rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 text-xs text-violet-900 space-y-1">
                                                     <div className="font-bold">📦 {o.paket.nama} <span className="font-normal">· isi: {labelIsiPaket(o)}</span></div>
                                                     {ip && <div data-fin-paket-info={`${ip.paketSiap}|${ip.batasPcs}|${ip.diambil}`}>Paket lengkap siap di-packing: <b>{ip.paketSiap}</b> · sudah diambil Packing: <b>{ip.diambil}</b>{ip.tanpaPasangan > 0 ? <> · izin tanpa pasangan: <b>{ip.tanpaPasangan}</b> pcs</> : null}</div>}
+                                                    {ip && <div data-fin-paket-anggota className="text-violet-800">Siap per barang: {ip.anggota.map((a, i) => <span key={a.orderId}>{i > 0 ? ' · ' : ''}{a.type} <b className="tabular-nums">{a.siap}</b>{a.jumlah > 1 ? ` (×${a.jumlah}/paket)` : ''}{a.tanpaTahap ? <span className="text-gray-500"> (tanpa tahap, dianggap siap)</span> : null}</span>)}</div>}
                                                     {ip && ip.anggota.filter(a => a.lebih > 0).length > 0 && <div data-fin-paket-lebih className="text-amber-800">Belum ada pasangan: {ip.anggota.filter(a => a.lebih > 0).map(a => `${a.type} ${a.lebih} pcs`).join(' · ')}</div>}
                                                     {kelola && <div className="flex flex-wrap gap-1.5 pt-0.5">
                                                         {!kunci && <button data-fin-paket-ubah onClick={() => bukaPaket(o)} className="px-2 py-1 rounded-md bg-white border border-violet-300 font-bold">Ubah</button>}
@@ -12599,6 +12767,19 @@ window.addEventListener('load',function(){
                                 );
                             })}
                         </div>
+                        {jmlHal > 1 && (
+                            <div data-fin-halaman className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-sm">
+                                <button type="button" data-fin-hal-sebelum disabled={halAktif <= 1} onClick={() => setFinHal(halAktif - 1)} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">‹ Sebelumnya</button>
+                                {Array.from({ length: jmlHal }, (_, i) => i + 1).filter(n => jmlHal <= 7 || n === 1 || n === jmlHal || Math.abs(n - halAktif) <= 1).map((n, i, arr) => (
+                                    <React.Fragment key={n}>
+                                        {i > 0 && n - arr[i - 1] > 1 && <span className="px-1 text-gray-400">…</span>}
+                                        <button type="button" data-fin-hal={n} onClick={() => setFinHal(n)} className={`min-w-[2.25rem] px-2 py-1.5 rounded-lg border font-bold ${n === halAktif ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-gray-300 text-gray-700'}`}>{n}</button>
+                                    </React.Fragment>
+                                ))}
+                                <button type="button" data-fin-hal-berikut disabled={halAktif >= jmlHal} onClick={() => setFinHal(halAktif + 1)} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">Berikutnya ›</button>
+                                <span data-fin-hal-info className="w-full text-center text-xs text-gray-500">Order {(halAktif - 1) * FIN_PER_HAL + 1}–{Math.min(halAktif * FIN_PER_HAL, orderTampil.length)} dari {orderTampil.length}</span>
+                            </div>
+                        )}
                     </Card>
 
                     {paketForm && (() => {
@@ -13775,6 +13956,7 @@ window.addEventListener('load',function(){
             };
 
             const getAvailableToShip = (order, size) => {
+                if (pasanganTanpaTahap(order)) return Math.max(0, (parseInt(order.sizes?.[size]) || 0) - ((order.shipped && order.shipped[size]) || 0));
                 const activeStages = getActiveProductionStageIds(order);
                 const lastStage = activeStages[activeStages.length - 1] || 'finishing';
                 const stageData = order.progress?.[lastStage] || {};
@@ -13787,6 +13969,7 @@ window.addEventListener('load',function(){
             };
 
             const getFinishingSetorTotal = (order) => {
+                if (pasanganTanpaTahap(order)) return totalPcsOrder(order);
                 const activeStages = getActiveProductionStageIds(order);
                 const lastStage = activeStages[activeStages.length - 1] || 'finishing';
                 const stageData = order.progress?.[lastStage] || {};
