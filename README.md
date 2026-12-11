@@ -788,6 +788,14 @@ Menu **Finishing Produksi** (papan admin). Menggantikan tahap lama *Pasang Kanci
 - **Input Order**: bagian Finishing menampilkan **Template: … ▾** (otomatis, dengan keterangan kata yang cocok). Bisa dipilih sendiri (jenis lain / *Tanpa template — isi sendiri*); pilihan sendiri tidak berubah walau Jenis Produksi diganti. Bila tidak ada yang cocok muncul peringatan kuning. Mengganti template saat harga sudah diubah tangan meminta konfirmasi.
 - **Edit Order**: **Pakai template** mengganti centang & harga finishing order itu; tahap yang sudah ada catatan ambil/setor tetap dicentang (harga lamanya dipertahankan bila template tidak punya harga tahap itu) dan Packing order paket tidak diubah.
 
+### Papan Finishing rapi
+
+- **Kartu order ringkas**: tahap tampil sebagai label kecil satu baris (mis. *✂️ Bersih Benang 4/10*); tahap yang dilewati dicoret. Hanya 3 tombol: **Catat ambil/setor ›**, **💰 Harga**, **⋯ Lainnya** (isi: Catat selesai tanpa upah, Lewati tahap…, Packing bersama order lain…).
+- **Harga langsung di papan**: tombol 💰 Harga membuka isian harga per pcs untuk tahap yang aktif; bisa *Isi dari template…* (hanya tahap yang ada harganya di template). Tersimpan ke `productionPrices` dan tercatat di `finishingCatatan` (*ubah harga*). Order yang harganya masih kosong diberi tanda **⚠ Harga belum diisi: …** dan tombolnya kuning (*Isi harga*). Hak: Admin & akun **Kelola Finishing**.
+- **Cari & saring**: kotak cari (klien/jenis/no. order) + saringan *Semua · ⚠ Harga belum diisi · Ada pekerjaan · 📦 Paket*.
+- Tombol **Kembalikan ke cara lama** dihapus.
+- **🕘 Order cara lama yang masih berjalan**: semua order tahap lama yang belum terkirim tampil di papan. Order yang tahap Pasang Kancing/Finishing lamanya belum ada catatan (walau jahit sudah setor) bisa **➜ Pindahkan ke 5 tahap** satu per satu atau **Pindahkan semua yang bisa** (Admin) — catatan potong/jahit tetap, hasil jahit langsung bisa diambil di tahap finishing pertama, harga diisi dari template. Order yang tahap lamanya sudah berjalan diberi tombol **Catat di Potong & Jahit (tahap lama) ›**.
+
 ## Komisi berubah sesudah rekap: koreksi lewat Input Kinerja
 
 - **Rekap yang sudah dibuat tidak diubah lagi** (angka, status bayar, slip). Tombol lama "Terapkan perubahan komisi" (yang mengubah rekap lama → Dibayar Sebagian / Lebih Bayar → kasbon) **dihapus**.
@@ -968,6 +976,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Papan Finishing rapi: kartu ringkas (3 tombol), ubah harga langsung + tanda harga belum diisi, cari & saring, hapus "kembali ke cara lama", order cara lama tampil & bisa dipindah ke 5 tahap
 - ✅ Template harga finishing: kata kunci lain per jenis + pilihan template di Input Order & Edit Order
 - ✅ Bagian 5B + revisi: paket setelan/toga (Packing bersama, batas paket lengkap, packing tanpa pasangan, Pengiriman & Surat Jalan per paket + lampiran ukuran), pendapatan HP total + tulisan kecil, tampilan HP finishing lebih rapi, edit penulisan & stiker stok di Database Bahan, Stock Barang disembunyikan, Monitor Antrean satu layar semua tahap
 - ✅ Bagian 5A: grup menu PRODUKSI (Potong & Jahit, Finishing), Pendapatan hari ini (perkiraan) di HP finishing, notifikasi popup + notifikasi HP/PC untuk Lapor & Ikut Harian (Setujui/Tolak dari popup, hemat kuota), rekomendasi jumlah orang, biaya finishing per order, progres finishing di Monitor/TV, cek absen HP tiap 5 menit

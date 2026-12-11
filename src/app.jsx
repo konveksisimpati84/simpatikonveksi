@@ -467,6 +467,12 @@
             if (ada('jahit', l => l.checkAfter && getWorkLogSubmittedQty(l) > 0)) return false;
             return !ada('kancing', l => l.checkBefore || l.checkAfter) && !ada('finishing', l => l.checkBefore || l.checkAfter);
         };
+        // Pindah manual dari papan: boleh walau jahit sudah ada setoran, asal tahap lama Pasang Kancing & Finishing belum ada catatan
+        const bisaPindahManualFinishing = (order) => {
+            if (!order || isFinishingBaru(order) || order.isDeleted || order.status === 'Terkirim') return false;
+            const ada = (id) => safeArray(order.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
+            return !ada('kancing') && !ada('finishing');
+        };
         // Order cara baru boleh dikembalikan ke cara lama bila belum ada catatan apa pun di tahap finishing
         const bisaKembaliCaraLama = (order) => isFinishingBaru(order) && !FINISHING_IDS.some(id => safeArray(order.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter)));
         const getActiveProductionStageIds = (order) => getActiveProductionStages(order).map(stage => stage.id);
@@ -11800,10 +11806,55 @@ window.addEventListener('load',function(){
             const ubahOrder = (orderId, fn) => setOrders(prev => prev.map(o => String(o.id) === String(orderId) ? fn(o) : o), { segera: true });
 
             const pindahkanSatu = (order) => {
-                if (!bisaPindahFinishingBaru(order)) { showToast('Order ini sudah berjalan di tahap lama, tidak bisa dipindah.', 'error'); return; }
-                ubahOrder(order.id, o => bisaPindahFinishingBaru(o) ? { ...pindahkanOrderKeFinishingBaru(o, templates), finishingSejak: new Date().toISOString() } : o);
-                showToast(`${order.client} · ${order.type} pindah ke cara baru.`, 'success');
+                if (!bisaPindahManualFinishing(order)) { showToast('Tahap lama (Pasang Kancing/Finishing) order ini sudah ada catatan, tidak bisa dipindah.', 'error'); return; }
+                ubahOrder(order.id, o => bisaPindahManualFinishing(o) ? { ...pindahkanOrderKeFinishingBaru(o, templates), finishingSejak: new Date().toISOString(), finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('pindah ke 5 tahap')] } : o);
+                showToast(`${order.client} · ${order.type} pindah ke 5 tahap finishing.`, 'success');
             };
+            const pindahkanSemua = (list) => {
+                const ids = new Set(list.filter(bisaPindahManualFinishing).map(o => String(o.id)));
+                if (!ids.size) return;
+                const now = new Date().toISOString();
+                setOrders(prev => prev.map(o => ids.has(String(o.id)) && bisaPindahManualFinishing(o) ? { ...pindahkanOrderKeFinishingBaru(o, templates), finishingSejak: now, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('pindah ke 5 tahap')] } : o), { segera: true });
+                showToast(`${ids.size} order pindah ke 5 tahap finishing.`, 'success');
+            };
+            // ===== Harga borongan langsung di papan + saringan daftar =====
+            const [hargaForm, setHargaForm] = useState(null); // { orderId, harga: { stageId: '...' } }
+            const [menuOrder, setMenuOrder] = useState('');
+            useEffect(() => {
+                if (!menuOrder) return;
+                const tutup = (e) => { if (!(e.target && e.target.closest && e.target.closest('[data-fin-lainnya-wadah]'))) setMenuOrder(''); };
+                document.addEventListener('mousedown', tutup); document.addEventListener('touchstart', tutup);
+                return () => { document.removeEventListener('mousedown', tutup); document.removeEventListener('touchstart', tutup); };
+            }, [menuOrder]);
+            const [finCari, setFinCari] = useState('');
+            const [finSaring, setFinSaring] = useState('semua');
+            const hargaKosong = (o) => tahapFinOrder(o).filter(st => !(safeMoney(o.productionPrices?.[st.id]) > 0));
+            const bukaHarga = (o) => {
+                const harga = {};
+                tahapFinOrder(o).forEach(st => { const v = o.productionPrices?.[st.id]; harga[st.id] = v === undefined || v === null ? '' : String(v); });
+                setMenuOrder(''); setHargaForm({ orderId: String(o.id), harga });
+            };
+            const pakaiTemplateHarga = (o, pilihan) => {
+                const t = finishingDariTemplate(templates, o.type, pilihan);
+                if (!t.template) { showToast('Tidak ada template yang cocok. Pilih salah satu jenis.', 'error'); return; }
+                setHargaForm(f => { if (!f) return f; const harga = { ...f.harga }; Object.keys(harga).forEach(id => { if (t.prices[id] !== '') harga[id] = t.prices[id]; }); return { ...f, harga }; });
+                showToast(`Harga diisi dari template "${t.template}". Periksa lalu Simpan harga.`, 'success');
+            };
+            const simpanHarga = () => {
+                const f = hargaForm; if (!f) return;
+                const salah = Object.entries(f.harga).find(([, v]) => String(v).trim() !== '' && !(Number(v) >= 0));
+                if (salah) { showToast('Harga harus angka 0 atau lebih.', 'error'); return; }
+                const bersih = {}; Object.entries(f.harga).forEach(([id, v]) => { bersih[id] = String(v).trim() === '' ? '' : String(Math.round(Number(v))); });
+                ubahOrder(f.orderId, o => ({ ...o, productionPrices: { ...(o.productionPrices || {}), ...bersih }, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('ubah harga', { harga: bersih })] }));
+                setHargaForm(null);
+                showToast('Harga borongan disimpan.', 'success');
+            };
+            const adaKerjaOrder = (o) => tahapFinOrder(o).some(st => { const i = infoTahap(o, st.id); return i.bisaDiambil > 0 || i.dipegang > 0; });
+            const cocokCari = (o) => { const q = normalizeText(finCari || '').trim(); return !q || normalizeText(`${o.id} ${o.client} ${o.type}`).includes(q); };
+            const hitungSaring = { semua: orderBaru.length, harga: orderBaru.filter(o => hargaKosong(o).length > 0).length, kerja: orderBaru.filter(adaKerjaOrder).length, paket: orderBaru.filter(o => o.paket || o.ikutPaket).length };
+            const orderTampil = orderBaru.filter(cocokCari).filter(o => finSaring === 'harga' ? hargaKosong(o).length > 0 : finSaring === 'kerja' ? adaKerjaOrder(o) : finSaring === 'paket' ? !!(o.paket || o.ikutPaket) : true);
+            const lamaSemua = semuaOrder.filter(o => !isFinishingBaru(o) && o.status !== 'Terkirim' && !o.isArchived);
+            const lamaBisaPindah = lamaSemua.filter(bisaPindahManualFinishing);
             const kembalikanLama = (order) => {
                 if (!bisaKembaliCaraLama(order)) { showToast('Tahap finishing order ini sudah ada catatan, tidak bisa dikembalikan.', 'error'); return; }
                 ubahOrder(order.id, o => bisaKembaliCaraLama(o) ? recalculateOrderStatuses({ ...o, finishingBaru: false, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('kembali_lama')] }) : o);
@@ -12436,9 +12487,18 @@ window.addEventListener('load',function(){
                             <h3 className="font-black text-gray-900">Order cara baru ({orderBaru.length})</h3>
                             <span className="text-xs text-gray-500">Karyawan ambil & setor dari HP (menu Finishing Saya), atau dicatat admin di menu Potong & Jahit (grup "🧵 Finishing Produksi").</span>
                         </div>
+                        {orderBaru.length > 0 && (
+                            <div data-fin-saring-wadah className="flex flex-wrap items-center gap-2 mb-3">
+                                <input data-fin-cari value={finCari} onChange={e => setFinCari(e.target.value)} placeholder="🔍 Cari klien / jenis / ID order…" className="flex-1 min-w-[200px] p-2 border border-gray-300 rounded-lg text-sm" />
+                                {[['semua', 'Semua'], ['harga', '⚠ Harga belum diisi'], ['kerja', 'Ada pekerjaan'], ['paket', '📦 Paket']].filter(([k]) => k === 'semua' || hitungSaring[k] > 0 || finSaring === k).map(([k, l]) => (
+                                    <button key={k} type="button" data-fin-saring={k} onClick={() => setFinSaring(k)} className={`px-3 py-1 rounded-full text-sm font-bold border ${finSaring === k ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-gray-300 text-gray-700'}`}>{l} ({hitungSaring[k]})</button>
+                                ))}
+                            </div>
+                        )}
+                        {orderBaru.length > 0 && orderTampil.length === 0 && <div data-fin-saring-kosong className="text-sm text-gray-500 py-4 text-center">Tidak ada order yang cocok.</div>}
                         {orderBaru.length === 0 && <div className="text-sm text-gray-500 py-4 text-center">{setting.aktif ? 'Belum ada order cara baru.' : 'Belum aktif. Tekan "Aktifkan sekarang" untuk mulai.'}</div>}
                         <div className="space-y-3">
-                            {orderBaru.map(o => {
+                            {orderTampil.map(o => {
                                 const tahap = tahapFinOrder(o);
                                 const dilewati = finishingStageOptions.filter(st => getFinishingFlow(o)[st.id] === false);
                                 const total = parseInt(o.total) || 0;
@@ -12452,21 +12512,21 @@ window.addEventListener('load',function(){
                                                 <div className="text-xs text-gray-500">{total} pcs · {o.status}{o.deadline ? ` · deadline ${String(o.deadline).slice(0, 10)}` : ''}</div>
                                             </div>
                                         </div>
-                                        <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
-                                            {tahap.map(st => {
+                                        <div className="mt-2 flex flex-wrap gap-1.5">
+                                            {finishingStageOptions.map(st => {
+                                                const aktifTahap = tahap.some(x => x.id === st.id);
+                                                if (!aktifTahap) return o.ikutPaket && st.id === 'f_packing' ? null : <span key={st.id} data-fin-order-tahap-lewat={st.id} className="px-2 py-0.5 rounded-full text-[11px] border border-gray-200 text-gray-400 line-through">{st.label}</span>;
                                                 const i = infoTahap(o, st.id);
-                                                const persen = total > 0 ? Math.min(100, Math.round(i.totalSelesai / total * 100)) : 0;
+                                                const penuh = total > 0 && i.totalSelesai >= total;
                                                 return (
-                                                    <div key={st.id} data-fin-order-tahap={st.id} className="rounded-lg bg-gray-50 border border-gray-100 p-2 text-xs">
-                                                        <div className="flex justify-between gap-1 font-bold text-gray-800"><span>{st.ikon} {st.label}</span><span data-fin-selesai className="tabular-nums">{i.totalSelesai}/{total}</span></div>
-                                                        <div className="h-1.5 rounded-full bg-gray-200 mt-1 overflow-hidden"><div className="h-full bg-teal-500" style={{ width: `${persen}%` }}></div></div>
-                                                        <div className="mt-1 text-gray-500">bisa ambil <b className="text-gray-800">{i.bisaDiambil}</b> · dipegang <b className="text-amber-700">{i.dipegang}</b> · Rp {safeMoney(o.productionPrices?.[st.id]).toLocaleString('id-ID')}/pcs</div>
-                                                    </div>
+                                                    <span key={st.id} data-fin-order-tahap={st.id} title={`bisa ambil ${i.bisaDiambil} · dipegang ${i.dipegang} · Rp ${safeMoney(o.productionPrices?.[st.id]).toLocaleString('id-ID')}/pcs`} className={`px-2 py-0.5 rounded-full text-xs border ${penuh ? 'bg-green-50 border-green-300 text-green-800' : i.totalSelesai > 0 || i.dipegang > 0 ? 'bg-teal-50 border-teal-300 text-teal-900' : 'bg-gray-50 border-gray-200 text-gray-700'}`}>
+                                                        {st.ikon} {st.label} <b data-fin-selesai className="tabular-nums">{i.totalSelesai}/{total}</b>{i.dipegang > 0 ? <span className="text-amber-700"> · dipegang {i.dipegang}</span> : null}
+                                                    </span>
                                                 );
                                             })}
-                                            {tahap.length === 0 && <div className="text-xs text-gray-500">Semua tahap finishing dilewati.</div>}
+                                            {tahap.length === 0 && <span className="text-xs text-gray-500">Semua tahap finishing dilewati.</span>}
                                         </div>
-                                        {dilewati.length > 0 && !o.ikutPaket && <div className="mt-1 text-[11px] text-gray-500">Dilewati: {dilewati.map(st => st.label).join(', ')}</div>}
+                                        {(() => { const kosong = hargaKosong(o); return kosong.length > 0 && <div data-fin-harga-kosong={kosong.map(st => st.id).join(',')} className="mt-2 inline-block rounded-full bg-amber-50 border border-amber-300 text-amber-900 px-2.5 py-0.5 text-xs font-bold">⚠ Harga belum diisi: {kosong.map(st => st.label).join(', ')}</div>; })()}
                                         {o.ikutPaket && <div data-fin-ikut-paket={o.ikutPaket.utamaId} className="mt-2 rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 text-xs text-violet-900">📦 Ikut paket <b>{o.ikutPaket.nama}</b> — Packing dikerjakan bersama order <b>{o.ikutPaket.utamaId}</b>{(() => { const m = semuaOrder.find(x => String(x.id) === String(o.ikutPaket.utamaId)); return m ? ` (${m.type})` : ' (order utama tidak ditemukan)'; })()}.</div>}
                                         {o.paket && (() => {
                                             const ip = infoPaketOrder(o);
@@ -12493,12 +12553,47 @@ window.addEventListener('load',function(){
                                                 </div>
                                             );
                                         })()}
-                                        <div className="mt-2 flex flex-wrap gap-2">
+                                        {hargaForm && hargaForm.orderId === String(o.id) && (() => {
+                                            const daftarTpl = setting.hargaTemplate.filter(r => r && String(r.jenis || '').trim());
+                                            const auto = finishingDariTemplate(templates, o.type);
+                                            return (
+                                                <div data-fin-harga-form className="mt-3 rounded-xl bg-teal-50 border border-teal-200 p-3 space-y-2">
+                                                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                                                        <b className="text-teal-900">💰 Harga borongan per pcs</b>
+                                                        <select data-fin-harga-template value="" onChange={e => { const v = e.target.value; if (v) pakaiTemplateHarga(o, v === '__auto__' ? '' : v); }} className="p-1 border-2 border-teal-500 rounded-lg font-bold bg-white text-teal-900 text-xs">
+                                                            <option value="">Isi dari template…</option>
+                                                            {auto.template && <option value="__auto__">{auto.template} (cocok dengan jenis)</option>}
+                                                            {daftarTpl.map(r => <option key={r.jenis} value={r.jenis}>{r.jenis}</option>)}
+                                                        </select>
+                                                    </div>
+                                                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                                                        {tahap.map(st => (
+                                                            <label key={st.id} className="text-xs font-bold text-teal-900">{st.ikon} {st.label}
+                                                                <input type="number" min="0" data-fin-harga-input={st.id} value={hargaForm.harga[st.id] ?? ''} onChange={e => { const v = e.target.value; setHargaForm(f => ({ ...f, harga: { ...f.harga, [st.id]: v } })); }} className={`mt-0.5 block w-full p-1.5 border rounded-lg bg-white ${safeMoney(hargaForm.harga[st.id]) > 0 ? 'border-teal-300' : 'border-amber-400'}`} placeholder="Rp / pcs" />
+                                                            </label>
+                                                        ))}
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <button data-fin-harga-simpan onClick={simpanHarga} className="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-sm font-bold">Simpan harga</button>
+                                                        <button onClick={() => setHargaForm(null)} className="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-sm font-bold">Batal</button>
+                                                        <span className="text-[11px] text-gray-500">Berlaku untuk setoran yang belum direkap (sama dengan Edit Order).</span>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
+                                        <div className="mt-2 flex flex-wrap items-start gap-2">
                                             {onBukaProses && tujuanCatat && <button data-fin-catat onClick={() => onBukaProses(o.id, tujuanCatat.id)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-blue-600 text-white">Catat ambil/setor ›</button>}
-                                            {kelola && tahap.length > 0 && <button data-fin-bypass onClick={() => bukaBypass(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-amber-300 text-amber-800 bg-amber-50">Catat selesai tanpa upah</button>}
-                                            {kelola && <button data-fin-lewati onClick={() => setLewatiOrderId(o.id)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700">Lewati tahap…</button>}
-                                            {kelola && !o.paket && !o.ikutPaket && tahapPackingAktif(o) && <button data-fin-paket-buka onClick={() => bukaPaket(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 text-violet-800 bg-violet-50">📦 Packing bersama order lain…</button>}
-                                            {isAdmin && bisaKembaliCaraLama(o) && <button data-fin-kembali onClick={() => kembalikanLama(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700">Kembalikan ke cara lama</button>}
+                                            {kelola && tahap.length > 0 && <button data-fin-harga-buka onClick={() => bukaHarga(o)} className={`text-xs font-bold px-3 py-1.5 rounded-lg border ${hargaKosong(o).length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-gray-300 bg-white text-gray-700'}`}>💰 {hargaKosong(o).length ? 'Isi harga' : 'Harga'}</button>}
+                                            {kelola && (
+                                                <div data-fin-lainnya-wadah className="relative">
+                                                    <button data-fin-lainnya onClick={() => setMenuOrder(m => m === String(o.id) ? '' : String(o.id))} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700">⋯ Lainnya</button>
+                                                    <div data-fin-lainnya-menu hidden={menuOrder !== String(o.id)} className="absolute z-20 left-0 sm:left-auto sm:right-0 mt-1 w-60 rounded-xl bg-white border border-gray-200 shadow-xl p-1 text-sm">
+                                                        {tahap.length > 0 && <button data-fin-bypass onClick={() => { setMenuOrder(''); bukaBypass(o); }} className="block w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50">🆓 Catat selesai tanpa upah</button>}
+                                                        <button data-fin-lewati onClick={() => { setMenuOrder(''); setLewatiOrderId(o.id); }} className="block w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50">⏭ Lewati tahap…</button>
+                                                        {!o.paket && !o.ikutPaket && tahapPackingAktif(o) && <button data-fin-paket-buka onClick={() => { setMenuOrder(''); bukaPaket(o); }} className="block w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50">📦 Packing bersama order lain…</button>}
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 );
@@ -12550,21 +12645,33 @@ window.addEventListener('load',function(){
                         );
                     })()}
 
-                    {isAdmin && calonPindah.length > 0 && (
-                        <Card className="p-4">
-                            <h3 className="font-black text-gray-900 mb-1">Order cara lama yang masih bisa dipindah ({calonPindah.length})</h3>
-                            <p className="text-xs text-gray-500 mb-2">Jahit belum ada setoran & tahap Pasang Kancing/Finishing lama belum ada catatan.</p>
+                    {kelola && setting.aktif && lamaSemua.length > 0 && (
+                        <Card className="p-4 bg-orange-50/40">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
+                                <h3 className="font-black text-gray-900">🕘 Order cara lama yang masih berjalan ({lamaSemua.length})</h3>
+                                {isAdmin && lamaBisaPindah.length > 1 && <button data-fin-pindah-semua onClick={() => pindahkanSemua(lamaBisaPindah)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-teal-300 text-teal-800 bg-white">Pindahkan semua yang bisa ({lamaBisaPindah.length})</button>}
+                            </div>
+                            <p data-fin-lama-info className="text-xs text-gray-600 mb-2">{lamaBisaPindah.length} order bisa dipindah ke 5 tahap (Pasang Kancing/Finishing lama belum ada catatan; barang yang sudah dijahit langsung bisa diambil di tahap finishing pertama). {lamaSemua.length - lamaBisaPindah.length > 0 ? `${lamaSemua.length - lamaBisaPindah.length} order tahap lamanya sudah berjalan — selesaikan dengan cara lama di Potong & Jahit.` : ''}</p>
                             <div className="divide-y">
-                                {calonPindah.slice(0, 30).map(o => (
-                                    <div key={o.id} data-fin-calon={o.id} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                                        <span className="min-w-0">{o.client} · {o.type} <span className="text-xs text-gray-500">({parseInt(o.total) || 0} pcs · {o.status})</span></span>
-                                        <button data-fin-pindahkan onClick={() => pindahkanSatu(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-teal-300 text-teal-800 bg-teal-50">Pindahkan ke cara baru</button>
-                                    </div>
-                                ))}
+                                {lamaSemua.slice(0, 60).map(o => {
+                                    const bisa = bisaPindahManualFinishing(o);
+                                    const tahapLama = getActiveProductionStages(o).filter(st => st.id === 'kancing' || st.id === 'finishing');
+                                    const ringkas = getActiveProductionStages(o).map(st => { const sel = hitungTotalTahapPerUkuran(o.progress?.[st.id], 'completed'); const n = Object.keys(safeObject(o.sizes)).reduce((t, z) => t + (sel[z] || 0), 0); return `${st.id === 'cutting' ? 'Potong' : st.label} ${n}/${parseInt(o.total) || 0}`; }).join(' · ');
+                                    return (
+                                        <div key={o.id} data-fin-lama={o.id} {...(bisa ? { 'data-fin-calon': o.id } : {})} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                                            <div className="min-w-0">
+                                                <div className="font-bold text-gray-900">{o.client} · {o.type} <span className="text-xs font-normal text-gray-500">({parseInt(o.total) || 0} pcs · {o.status})</span></div>
+                                                <div className="text-xs text-gray-500">{ringkas}</div>
+                                            </div>
+                                            {bisa
+                                                ? (isAdmin && <button data-fin-pindahkan onClick={() => pindahkanSatu(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-teal-700 text-white">➜ Pindahkan ke 5 tahap</button>)
+                                                : (onBukaProses && tahapLama.length > 0 && <button data-fin-lama-catat onClick={() => onBukaProses(o.id, tahapLama[0].id)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700">Catat di Potong & Jahit (tahap lama) ›</button>)}
+                                        </div>
+                                    );
+                                })}
                             </div>
                         </Card>
                     )}
-                    {lamaBerjalan.length > 0 && <div data-fin-lama-info className="text-xs text-gray-500 px-1">{lamaBerjalan.length} order lain masih memakai tahap lama (Pasang Kancing/Finishing) sampai selesai — dicatat di Proses Produksi seperti biasa.</div>}
 
                     {riwayatBypass.length > 0 && (
                         <Card className="p-4">
