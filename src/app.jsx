@@ -85,8 +85,8 @@
             { id: 'input_order', label: 'Input Order' },
             { id: 'antrean', label: 'Monitor Antrean' },
             { id: 'pembelian_bahan', label: 'Pembelian Bahan (+ tab Vendor)' },
-            { id: 'produksi', label: 'Proses Produksi' },
-            { id: 'finishing_produksi', label: 'Finishing Produksi (papan admin)' },
+            { id: 'produksi', label: 'Produksi: Potong & Jahit' },
+            { id: 'finishing_produksi', label: 'Produksi: Finishing (papan admin)' },
             { id: 'finishing_saya', label: 'Finishing Saya (HP karyawan finishing)' },
             { id: 'pengiriman', label: 'Pengiriman' },
             { id: 'biaya', label: 'Biaya' },
@@ -215,8 +215,11 @@
                 jam: { ...FIN_JAM_BAWAAN, ...(s.jam && typeof s.jam === 'object' ? s.jam : {}) },
                 bukaDarurat: Array.isArray(s.bukaDarurat) ? s.bukaDarurat : [],
                 izinTanpaAbsen: Array.isArray(s.izinTanpaAbsen) ? s.izinTanpaAbsen : [],
+                // Pendapatan wajar 1 orang per hari (untuk rekomendasi jumlah orang di papan)
+                targetPerOrang: safeMoney(s.targetPerOrang) > 0 ? safeMoney(s.targetPerOrang) : FIN_TARGET_ORANG_BAWAAN,
             };
         };
+        const FIN_TARGET_ORANG_BAWAAN = 100000;
         // ===== Jam kerja HP finishing (Bagian 3): wajib absen, tutup pagi, lembur, buka darurat =====
         const jamKeMenit = (t) => { const m = String(t || '').match(/^(\d{1,2})[:.](\d{2})/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null; };
         const menitKeJam = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}.${String(Math.round(m) % 60).padStart(2, '0')}`;
@@ -262,7 +265,100 @@
         const FIN_ALASAN_HARIAN = ['Pekerjaan saya habis', 'Diminta membantu bagian lain'];
         // Pembantu dari bagian lain yang aktif hari ini untuk karyawan ini (menu Finishing Saya muncul hari itu)
         const pembantuHariIni = (list, empId, tanggal) => safeArray(list).find(r => r && !r.isDeleted && r.jenis === 'bantu' && r.tanggal === tanggal && r.status === 'aktif' && String(r.empId) === String(empId)) || null;
-        const statusJamFinishing = ({ nowMenit, scans, setting, tpl, empId, tanggal }) => {
+        // Pendapatan hari ini (perkiraan, untuk HP karyawan): gaji harian ± lebih/kurang jam, lembur, borongan disetor, Ikut Harian.
+        // Rumus mengikuti rekap gaji (Laporan Kinerja). Tidak termasuk kasbon/bonus. Tidak mengunduh data tambahan apa pun.
+        // scans: jam scan hari ini ('HH:MM') atau null bila absen belum bisa dibaca.
+        const hitungPendapatanHariIni = ({ emp, scans, tpl, setting, orders, harian, tanggal, nowMenit, nowIso }) => {
+            const rinci = []; let total = 0; const catatan = [];
+            const tambah = (kunci, label, nilai, ket = '') => { const v = Math.round(Number(nilai) || 0); if (!v && kunci !== 'harian') return; rinci.push({ kunci, label, nilai: v, ket }); total += v; };
+            if (!emp) return { total: 0, rinci, catatan };
+            const ttm = (t) => jamKeMenit(t);
+            // 1) Gaji harian & lembur dari scan finger hari ini
+            const pin = String(emp.fingerPin || '').trim();
+            const isHarian = getEmployeeSalaryTypes(emp).includes('Harian') && safeMoney(emp.dailySalary) > 0;
+            const asg = pin ? safeArray(tpl?.absensiShiftAssignments).find(a => String(a.pin) === pin) : null;
+            const primId = asg ? safeArray(asg.shifts).find(id => id !== 'shift3') : null;
+            const punyaShift3 = asg ? safeArray(asg.shifts).includes('shift3') : false;
+            const primShift = primId ? safeArray(tpl?.absensiShifts).find(s => s.id === primId) : null;
+            const shift3 = punyaShift3 ? safeArray(tpl?.absensiShifts).find(s => s.id === 'shift3') : null;
+            const adaShift = !!(asg && safeArray(asg.shifts).length > 0);
+            const jm = primShift?.jamMasuk || tpl?.absensiJamMasuk || '07:00', jp = primShift?.jamPulang || tpl?.absensiJamPulang || '16:30';
+            const mMasukCfg = ttm(jm), mPulangCfg = ttm(jp);
+            const mLM = ttm(tpl?.absensiLemburMulai || '18:00'), mLS = ttm(tpl?.absensiLemburSelesai || '21:00');
+            const mMid = getTitikTengahMenit(primShift, tpl?.absensiTitikTengah, jm, jp);
+            const tanpaLembur = adaShift && !punyaShift3;
+            const lantaiLembur = shift3 && ttm(shift3.jamMasuk) != null ? ttm(shift3.jamMasuk) : mLM;
+            const batasAktif = tanpaLembur ? 1440 : (mPulangCfg != null ? Math.max(lantaiLembur, mPulangCfg) : lantaiLembur);
+            const sm = scans == null ? null : safeArray(scans).map(ttm).filter(x => x != null).sort((a, b) => a - b);
+            if (sm == null) {
+                if (isHarian || safeMoney(emp.overtimeRate) > 0) catatan.push('Absen belum terbaca: gaji harian & lembur belum ikut dihitung.');
+            } else {
+                const aktif = sm.filter(m => m < batasAktif);
+                let masukZ = mMid != null ? aktif.filter(m => m <= mMid) : aktif;
+                let pulangZ = mMid != null ? aktif.filter(m => m > mMid) : [];
+                if (masukZ.length === 0 && pulangZ.length > 0) { masukZ = [pulangZ[0]]; pulangZ = pulangZ.slice(1); }
+                const lemAll = sm.filter(m => m >= batasAktif);
+                const shift3LewatMalam = shift3 != null && ttm(shift3.jamPulang) != null && ttm(shift3.jamPulang) < batasAktif;
+                const lateAsPulang = (masukZ.length > 0 && pulangZ.length === 0 && lemAll.length === 1 && !shift3LewatMalam) ? lemAll[0] : null;
+                const clamp = (m) => { if (m == null) return null; const a = ttm(primShift?.scanMulai), b = ttm(primShift?.scanSelesai); if (a != null && m < a) return a; if (b != null && m > b) return b; return m; };
+                const masuk = clamp(masukZ.length ? masukZ[0] : null);
+                const pulang = clamp(pulangZ.length ? pulangZ[pulangZ.length - 1] : lateAsPulang);
+                if (isHarian && masuk != null) {
+                    tambah('harian', 'Gaji harian', safeMoney(emp.dailySalary), pulang == null ? 'masuk ' + menitKeJam(masuk) : `${menitKeJam(masuk)}–${menitKeJam(pulang)}`);
+                    const std = (mMasukCfg != null && mPulangCfg != null) ? mPulangCfg - mMasukCfg : 0;
+                    const rKurang = safeMoney(emp.rateKurang), rLebih = safeMoney(emp.rateLebih), tol = getAbsensiToleransiMenit(tpl);
+                    if (std > 0 && (rKurang > 0 || rLebih > 0)) {
+                        if (pulang != null) {
+                            const sel = hitungLebihKurangMenit((pulang - masuk) - std, tol);
+                            if (sel > 0) tambah('lebih', 'Lebih jam', Math.round(sel / 60 * rLebih), `+${sel} menit`);
+                            else if (sel < 0) tambah('kurang', 'Kurang jam / telat', -Math.round(Math.abs(sel) / 60 * rKurang), `${sel} menit`);
+                        } else if (mMasukCfg != null) {
+                            // Belum scan pulang: hanya telat yang sudah pasti (bisa impas bila pulang lebih lama)
+                            const sel = hitungLebihKurangMenit(mMasukCfg - masuk, tol);
+                            if (sel < 0) tambah('kurang', 'Telat', -Math.round(Math.abs(sel) / 60 * rKurang), `${Math.abs(sel)} menit · bisa impas bila pulang lebih lama`);
+                        }
+                    }
+                    const menitBantu = safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'bantu' && r.status !== 'batal' && String(r.empId) === String(emp.id) && r.tanggal === tanggal)
+                        .reduce((t, r) => t + menitDalamShift(r.mulaiAt, r.selesaiAt || nowIso, tanggal, emp, tpl, setting), 0);
+                    if (menitBantu > 0) { const kerja = menitKerjaShift(emp, tpl, setting); if (kerja > 0) tambah('bantu', 'Jam bantu finishing (dibayar borongan)', -Math.round(menitBantu / kerja * safeMoney(emp.dailySalary)), fmtMenit(menitBantu)); }
+                } else if (isHarian && masuk == null && sm.length === 0) catatan.push('Belum scan masuk hari ini.');
+                // Lembur (≥ 60 menit, sama dengan rekap)
+                const hitungLembur = shift3 != null ? true : !adaShift;
+                if (hitungLembur) {
+                    const lem = lemAll.filter(m => m !== lateAsPulang);
+                    const refSelesai = shift3 && ttm(shift3.jamPulang) != null ? ttm(shift3.jamPulang) : mLS;
+                    const midL = tpl?.absensiTitikTengahLembur ? ttm(tpl.absensiTitikTengahLembur) : (refSelesai != null ? (batasAktif + refSelesai) / 2 : null);
+                    const lm = midL != null ? lem.filter(m => m <= midL) : lem, lp = midL != null ? lem.filter(m => m > midL) : [];
+                    const a = lm.length ? lm[0] : null; let b = lp.length ? lp[lp.length - 1] : null;
+                    if (b != null && shift3 != null) b = Math.min(b, 1440);
+                    const menitL = a != null && b != null && b > a ? b - a : 0;
+                    if (menitL >= 60 && safeMoney(emp.overtimeRate) > 0) tambah('lembur', 'Lembur', Math.round(menitL / 60 * 10) / 10 * safeMoney(emp.overtimeRate), `${menitKeJam(a)}–${menitKeJam(b)}`);
+                    else if (a != null && b == null) catatan.push(`Lembur sejak ${menitKeJam(a)}: dihitung setelah scan pulang lembur.`);
+                }
+            }
+            // 2) Borongan yang disetor hari ini (harga tahap order × jumlah)
+            const perTahap = new Map();
+            safeArray(orders).forEach(o => {
+                if (!o || o.isDeleted) return;
+                Object.keys(safeObject(o.progress)).forEach(sid => safeArray(o.progress?.[sid]?.workLogs).forEach(l => {
+                    if (!l || l.isDeleted || !l.checkAfter || String(l.empId) !== String(emp.id) || toLocalDateStr(l.submittedAt || '') !== tanggal) return;
+                    const q = getWorkLogSubmittedQty(l); if (!(q > 0)) return;
+                    const harga = getProductionUnitPrice(o, sid);
+                    const k = sid; const cur = perTahap.get(k) || { qty: 0, nilai: 0 };
+                    cur.qty += q; cur.nilai += q * harga; perTahap.set(k, cur);
+                }));
+            });
+            perTahap.forEach((v, sid) => { const lab = (finishingStageOptions.find(s => s.id === sid) || semuaTahapOptions.find(s => s.id === sid) || { label: sid }).label; tambah('borongan', `Borongan ${lab}`, v.nilai, `${v.qty} pcs`); });
+            // 3) Ikut Harian hari ini (yang sedang berjalan dihitung sampai sekarang)
+            const tarif = tarifIkutHarian(emp);
+            safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && String(r.empId) === String(emp.id) && r.tanggal === tanggal && (r.status === 'selesai' || r.status === 'berjalan') && !r.tanpaUpah).forEach(r => {
+                const menit = menitDalamShift(r.mulaiAt, r.status === 'selesai' ? r.selesaiAt : nowIso, tanggal, emp, tpl, setting);
+                const fee = r.status === 'selesai' && r.dicatatAt && Number.isFinite(Number(r.fee)) ? Number(r.fee) : feeIkutHarian(menit, tarif);
+                tambah('ikut_harian', r.status === 'berjalan' ? 'Ikut Harian (berjalan)' : 'Ikut Harian', fee, fmtMenit(menit));
+            });
+            return { total, rinci, catatan };
+        };
+        const statusJamFinishing =({ nowMenit, scans, setting, tpl, empId, tanggal }) => {
             const J = setting.jam || FIN_JAM_BAWAAN;
             const pagiTutup = jamKeMenit(J.pagiTutup) ?? 1050, lemBuka = jamKeMenit(J.lemburBuka) ?? 1140, lemTutup = jamKeMenit(J.lemburTutup) ?? 1320;
             const izin = safeArray(setting.izinTanpaAbsen).some(x => x.tanggal === tanggal && berlakuUntukEmp(x, empId));
@@ -8468,6 +8564,28 @@ ${totalHtml}
                 return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
             }, [isTVMode, setIsTVMode]);
 
+            // Finishing (order cara baru): progres 5 tahap per order + ringkasan "siap diambil" per tahap untuk layar TV
+            const progresFin = (order) => getActiveProductionStages(order).filter(st => isTahapFinishing(st.id)).map(st => {
+                const ukuran = sortSizeKeys(Object.keys(safeObject(order.sizes)));
+                const selesai = hitungTotalTahapPerUkuran(order.progress?.[st.id], 'completed');
+                const diambil = hitungTotalTahapPerUkuran(order.progress?.[st.id], 'taken');
+                const info = finishingStageOptions.find(x => x.id === st.id) || { label: st.label, ikon: '' };
+                return { id: st.id, label: info.label, ikon: info.ikon, selesai: ukuran.reduce((t, z) => t + (selesai[z] || 0), 0), total: ukuran.reduce((t, z) => t + (parseInt(order.sizes[z]) || 0), 0),
+                    siap: ukuran.reduce((t, z) => t + Math.max(0, batasAmbilTahap(order, st.id, z) - (diambil[z] || 0)), 0) };
+            });
+            const siapFinishing = finishingStageOptions.map(st => ({ ...st, siap: 0 }));
+            sortedOrders.forEach(o => { if (isFinishingBaru(o)) progresFin(o).forEach(p => { const r = siapFinishing.find(x => x.id === p.id); if (r) r.siap += p.siap; }); });
+            const adaFinishing = sortedOrders.some(isFinishingBaru);
+            const renderSiapFinishing = (isDark) => adaFinishing && (
+                <div data-antre-fin-siap className={`grid grid-cols-2 sm:grid-cols-5 gap-2 ${isDark ? 'mb-6' : 'mb-4'}`}>
+                    {siapFinishing.map(r => (
+                        <div key={r.id} data-antre-fin-siap-tahap={r.id} className={`rounded-xl px-3 py-2 border ${isDark ? 'bg-teal-950/60 border-teal-800 text-teal-100' : 'bg-teal-50 border-teal-200 text-teal-900'}`}>
+                            <div className={`font-bold ${isDark ? 'text-base' : 'text-xs'}`}>{r.ikon} {r.label}</div>
+                            <div className={`font-black tabular-nums ${isDark ? 'text-3xl' : 'text-xl'}`}>{r.siap} <span className="text-sm font-bold opacity-80">pcs siap</span></div>
+                        </div>
+                    ))}
+                </div>
+            );
             const renderCards = (isDark = false, list = sortedOrders, offset = 0) => {
                 return list.map((order, listIdx) => {
                     const index = listIdx + offset; // nomor antrean tetap berurutan di halaman berikutnya
@@ -8523,6 +8641,13 @@ ${totalHtml}
                                     <div className={`mt-2 border-l-2 pl-2 py-0.5 ${isDark ? 'border-slate-500 text-slate-400' : 'border-gray-300 text-gray-500'}`}>
                                         {order.notes.split('\n').map(l => l.trim()).filter(Boolean).map((line, i) => (
                                             <div key={i} className="text-xs italic">- {line.replace(/^[-•]\s*/,'')}</div>
+                                        ))}
+                                    </div>
+                                )}
+                                {isFinishingBaru(order) && (
+                                    <div data-antre-fin={order.id} className="mt-2 flex flex-wrap gap-1.5">
+                                        {progresFin(order).map(p => (
+                                            <span key={p.id} data-antre-fin-tahap={p.id} className={`px-2 py-0.5 rounded-full text-xs font-bold border ${p.total > 0 && p.selesai >= p.total ? (isDark ? 'bg-green-900/50 border-green-700 text-green-200' : 'bg-green-50 border-green-300 text-green-800') : p.selesai > 0 ? (isDark ? 'bg-teal-900/50 border-teal-700 text-teal-100' : 'bg-teal-50 border-teal-300 text-teal-900') : (isDark ? 'bg-slate-800 border-slate-600 text-slate-300' : 'bg-gray-50 border-gray-200 text-gray-500')}`}>{p.ikon} {p.label} {p.selesai}/{p.total}</span>
                                         ))}
                                     </div>
                                 )}
@@ -8603,6 +8728,7 @@ ${totalHtml}
                                 <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full bg-green-500"></span> Siap Kirim</div>
                             </div>
 
+                            {renderSiapFinishing(true)}
                             {sortedOrders.length > 0 ? (
                                 <div className="flex flex-col gap-4 pb-20">
                                     {renderCards(true)}
@@ -8636,6 +8762,7 @@ ${totalHtml}
                         <div className="mb-4">
                             <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari ID order, instansi, barang, status, deadline..." />
                         </div>
+                        {renderSiapFinishing(false)}
                         {sortedOrders.length > 0 ? (
                             <div className="flex flex-col gap-4">
                                 {renderCards(false, pagedQueueOrders, (queuePage - 1) * QUEUE_PAGE_SIZE)}
@@ -10704,6 +10831,7 @@ window.addEventListener('load',function(){
             const [sheet, setSheet] = useState(null); // { jenis: 'ambil'|'setor'|'kembali'|'lapor', ... }
             const [sibuk, setSibuk] = useState(false);
             const [panduan, setPanduan] = useState(false);
+            const [lihatPendapatan, setLihatPendapatan] = useState(false);
             const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
             const [, setDetik] = useState(0);
             useEffect(() => {
@@ -10721,7 +10849,7 @@ window.addEventListener('load',function(){
             const boleh = (id) => keahlian.length === 0 || keahlian.includes(id);
             const orderAktif = safeArray(orders).filter(o => o && !o.isDeleted && isFinishingBaru(o) && o.status !== 'Terkirim');
             const stInfo = (id) => finishingStageOptions.find(s => s.id === id) || { label: id, ikon: '' };
-            // Absen hari ini (dicek ringan ke server tiap 3 menit / saat HP dibuka lagi / tombol Cek lagi)
+            // Absen hari ini (dicek ringan ke server tiap 5 menit / saat HP dibuka lagi / tombol Cek lagi)
             const pin = String(emp?.fingerPin || '').trim();
             const [absen, setAbsen] = useState({ status: 'muat', scans: null, at: 0 });
             const cekAbsen = React.useCallback(async () => {
@@ -10734,7 +10862,7 @@ window.addEventListener('load',function(){
             }, [pin]);
             useEffect(() => {
                 cekAbsen();
-                const t = setInterval(() => { if (!document.hidden) cekAbsen(); }, 180000);
+                const t = setInterval(() => { if (!document.hidden) cekAbsen(); }, 300000); // 5 menit (sejalan dengan unggahan mesin absen) — hemat server
                 const vis = () => { if (!document.hidden) cekAbsen(); };
                 document.addEventListener('visibilitychange', vis);
                 return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
@@ -10759,6 +10887,8 @@ window.addEventListener('load',function(){
             // Jam kerja & absen → boleh ambil/setor?
             const sekarang = new Date();
             const nowMenit = sekarang.getHours() * 60 + sekarang.getMinutes();
+            // Pendapatan hari ini (perkiraan) — dihitung dari data yang sudah ada di HP, tanpa unduhan tambahan
+            const pendapatan = hitungPendapatanHariIni({ emp, scans: absen.status === 'ok' || absen.status === 'tanpaPin' ? absen.scans : null, tpl: templates, setting, orders, harian, tanggal: hariIni, nowMenit, nowIso: sekarang.toISOString() });
             const st = absen.status === 'muat' ? { buka: false, bolehAmbil: false, bolehSetor: false, mode: 'muat', judul: '⏳ Mengecek absen…', pesan: '' }
                 : absen.status === 'gagal' ? { buka: false, bolehAmbil: false, bolehSetor: false, mode: 'gagal', judul: '📵 Tidak bisa mengecek absen', pesan: 'Periksa internet, lalu tekan Cek lagi.' }
                 : statusJamFinishing({ nowMenit, scans: absen.status === 'tanpaServer' ? null : absen.scans, setting, tpl: templates, empId: emp.id, tanggal: hariIni });
@@ -11003,6 +11133,26 @@ window.addEventListener('load',function(){
                             <div className="rounded-xl bg-white/15 p-2"><div className="text-xs opacity-90">Disetor hari ini</div><div data-fs-setor-hariini className="text-2xl font-black tabular-nums">{setorHariIni} <span className="text-sm font-bold">pcs</span></div></div>
                             <div className="rounded-xl bg-white/15 p-2"><div className="text-xs opacity-90">Dipegang</div><div data-fs-dipegang-total className="text-2xl font-black tabular-nums">{totalDipegang} <span className="text-sm font-bold">pcs</span></div></div>
                         </div>
+                        <button type="button" data-fs-pendapatan={pendapatan.total} onClick={() => setLihatPendapatan(v => !v)} className="mt-2 w-full text-left rounded-xl bg-white/20 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="text-xs opacity-90">💰 Pendapatan hari ini <span className="opacity-75">(perkiraan)</span></div>
+                                <div className="text-[11px] opacity-90">{lihatPendapatan ? 'Tutup ▲' : 'Rincian ▼'}</div>
+                            </div>
+                            <div data-fs-pendapatan-total className="text-3xl font-black tabular-nums">{formatRupiah(pendapatan.total)}</div>
+                        </button>
+                        {lihatPendapatan && (
+                            <div data-fs-pendapatan-rinci className="mt-2 rounded-xl bg-white text-gray-800 p-3 text-sm space-y-1.5">
+                                {pendapatan.rinci.length === 0 && <div className="text-gray-500">Belum ada pendapatan tercatat hari ini.</div>}
+                                {pendapatan.rinci.map((r, i) => (
+                                    <div key={i} data-fs-pendapatan-baris={r.kunci} className="flex items-start justify-between gap-3">
+                                        <div className="min-w-0"><div className="font-semibold">{r.label}</div>{r.ket && <div className="text-xs text-gray-500">{r.ket}</div>}</div>
+                                        <div className={`shrink-0 font-bold tabular-nums ${r.nilai < 0 ? 'text-red-600' : 'text-gray-900'}`}>{r.nilai < 0 ? '− ' + formatRupiah(-r.nilai) : formatRupiah(r.nilai)}</div>
+                                    </div>
+                                ))}
+                                {pendapatan.catatan.map((c, i) => <div key={'c' + i} data-fs-pendapatan-catatan className="text-xs text-amber-700">ⓘ {c}</div>)}
+                                <div className="pt-1.5 border-t border-gray-100 text-[11px] text-gray-500">Perkiraan dari absen & setoran hari ini. Belum termasuk kasbon/bonus. Angka resmi tetap di rekap gaji.</div>
+                            </div>
+                        )}
                     </div>
                     {!online && <div data-fs-offline className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm p-3">📵 Tidak ada internet. <b>Ambil</b> butuh internet; setor tetap tersimpan di HP dan terkirim saat online.</div>}
                     {(!st.buka || st.mode !== 'pagi') && (
@@ -11242,7 +11392,7 @@ window.addEventListener('load',function(){
         };
 
         // ===== Menu Finishing Produksi (papan admin): borongan per tahap, catat lewat Proses Produksi =====
-        const FinishingProduksiView = ({ orders, setOrders, authUser, showToast, templates, setTemplates, onBukaProses = null, employees = [], laporan = [], setLaporan = null, bolehKelola = false, harian = [], setHarian = null, bolehSetujui = false }) => {
+        const FinishingProduksiView = ({ orders, setOrders, authUser, showToast, templates, setTemplates, onBukaProses = null, employees = [], laporan = [], setLaporan = null, bolehKelola = false, harian = [], setHarian = null, bolehSetujui = false, notifPerangkat = null }) => {
             const isAdmin = authUser?.role === 'Admin';
             const kelola = isAdmin || bolehKelola;
             const [serverOk, setServerOk] = useState(null);
@@ -11295,6 +11445,49 @@ window.addEventListener('load',function(){
                 });
                 return r;
             });
+
+            // ===== Rekomendasi jumlah orang hari ini =====
+            // Nilai pekerjaan tersedia = pcs yang sudah masuk finishing (lolos tahap sebelum finishing) tapi belum selesai di tiap tahap × harga tahap
+            const rekom = (() => {
+                let nilai = 0, pcs = 0;
+                orderBaru.forEach(o => {
+                    const tahap = tahapFinOrder(o); if (!tahap.length) return;
+                    const ukuran = sortSizeKeys(Object.keys(safeObject(o.sizes)));
+                    const masuk = ukuran.reduce((t, z) => t + batasAmbilTahap(o, tahap[0].id, z), 0);
+                    tahap.forEach(st => {
+                        const selesai = hitungTotalTahapPerUkuran(o.progress?.[st.id], 'completed');
+                        const sisa = Math.max(0, masuk - ukuran.reduce((t, z) => t + (selesai[z] || 0), 0));
+                        pcs += sisa; nilai += sisa * getProductionUnitPrice(o, st.id);
+                    });
+                });
+                const pekerja = safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif' && getEmployeeDivisions(e).some(d => d === 'Finishing' || d === 'Pasang Kancing'));
+                const aktifHariIni = new Set();
+                orderBaru.forEach(o => tahapFinOrder(o).forEach(st => safeArray(o.progress?.[st.id]?.workLogs).forEach(l => {
+                    if (!l || l.isDeleted || l.empId === EMP_TANPA_UPAH) return;
+                    if ((l.checkBefore && !l.checkAfter) || toLocalDateStr(l.takenAt || '') === hariIni || toLocalDateStr(l.submittedAt || '') === hariIni) aktifHariIni.add(String(l.empId));
+                })));
+                safeArray(harian).forEach(r => { if (r && !r.isDeleted && r.tanggal === hariIni && r.status !== 'batal' && r.status !== 'ditolak') aktifHariIni.add(String(r.empId)); });
+                const target = setting.targetPerOrang;
+                const dibutuhkan = nilai > 0 ? Math.ceil(nilai / target) : 0;
+                return { nilai, pcs, pekerja, aktifHariIni, target, dibutuhkan };
+            })();
+            const [hadirCek, setHadirCek] = useState(null); // { at, hadir: [empId], tanpaPin: [nama], tanpaServer }
+            const [cekHadirJalan, setCekHadirJalan] = useState(false);
+            const cekHadir = async () => {
+                if (cekHadirJalan) return;
+                setCekHadirJalan(true);
+                try {
+                    const hadir = [], tanpaPin = []; let tanpaServer = false;
+                    for (const e of rekom.pekerja) {
+                        const pin = String(e.fingerPin || '').trim();
+                        if (!pin) { tanpaPin.push(e.name || e.id); continue; }
+                        const r = await absenScanHariIni(pin, hariIni);
+                        if (r.tanpaServer) { tanpaServer = true; break; }
+                        if (r.ok && safeArray(r.scans).length > 0) hadir.push(String(e.id));
+                    }
+                    setHadirCek({ at: Date.now(), hadir, tanpaPin, tanpaServer });
+                } finally { setCekHadirJalan(false); }
+            };
 
             const catatRiwayat = (aksi, extra = {}) => ({ aksi, by: namaUser, at: new Date().toISOString(), ...extra });
 
@@ -11402,7 +11595,7 @@ window.addEventListener('load',function(){
             riwayatBypass.sort((a, b) => String(b.log.createdAt || '').localeCompare(String(a.log.createdAt || '')));
 
             const bukaPengaturan = () => {
-                setDraft({ harga: setting.hargaTemplate.map(r => ({ ...r })), penjelasan: { ...setting.penjelasan }, jam: { ...setting.jam } });
+                setDraft({ harga: setting.hargaTemplate.map(r => ({ ...r })), penjelasan: { ...setting.penjelasan }, jam: { ...setting.jam }, targetPerOrang: String(setting.targetPerOrang) });
                 setTampilPengaturan(true);
             };
             const simpanPengaturan = () => {
@@ -11418,9 +11611,11 @@ window.addEventListener('load',function(){
                 const jam = { ...FIN_JAM_BAWAAN, ...safeObject(draft?.jam) };
                 const mJ = { pt: jamKeMenit(jam.pagiTutup), lb: jamKeMenit(jam.lemburBuka), lt: jamKeMenit(jam.lemburTutup) };
                 if (mJ.pt == null || mJ.lb == null || mJ.lt == null || !(mJ.pt <= mJ.lb && mJ.lb < mJ.lt)) { showToast('Jam kerja tidak urut: tutup pagi ≤ buka lembur < tutup lembur.', 'error'); return; }
+                const targetPerOrang = safeMoney(draft?.targetPerOrang);
+                if (!(targetPerOrang >= 10000)) { showToast('Isi pendapatan wajar per orang per hari (min. Rp 10.000).', 'error'); return; }
                 setTemplates(prev => {
                     const lama = safeObject(prev?.finishingBorongan);
-                    return { ...prev, finishingBorongan: { ...lama, hargaTemplate: harga, penjelasan, jam, riwayat: [...safeArray(lama.riwayat), catatRiwayat('pengaturan')].slice(-50) } };
+                    return { ...prev, finishingBorongan: { ...lama, hargaTemplate: harga, penjelasan, jam, targetPerOrang, riwayat: [...safeArray(lama.riwayat), catatRiwayat('pengaturan')].slice(-50) } };
                 });
                 setTampilPengaturan(false);
                 const beda = (templates?.absensiLemburMulai || '18:00') !== jam.lemburBuka || (templates?.absensiLemburSelesai || '21:00') !== jam.lemburTutup;
@@ -11563,7 +11758,7 @@ window.addEventListener('load',function(){
                     <Card className="p-4">
                         <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="min-w-0">
-                                <h2 className="text-xl font-black text-gray-900">🧵 Finishing Produksi</h2>
+                                <h2 className="text-xl font-black text-gray-900">🧵 Finishing</h2>
                                 <p className="text-sm text-gray-600 mt-1">Borongan per tahap: Lobang Kancing → Pasang Kancing → Bersih Benang → Setrika → Packing. Upah = pcs disetor × harga tahap di order.</p>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -11574,6 +11769,9 @@ window.addEventListener('load',function(){
                                     ? <button data-fin-nonaktif onClick={() => setKonfirmasi('nonaktif')} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-red-300 text-red-700 hover:bg-red-50">Nonaktifkan</button>
                                     : <button data-fin-aktifkan onClick={() => setKonfirmasi('aktif')} className="text-sm font-bold px-3 py-1.5 rounded-lg bg-teal-600 text-white hover:bg-teal-700">Aktifkan sekarang</button>)}
                                 {isAdmin && <button data-fin-pengaturan onClick={bukaPengaturan} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">⚙ Pengaturan</button>}
+                                {notifPerangkat && notifPerangkat.izin !== 'tidak_didukung' && (notifPerangkat.aktif && notifPerangkat.izin === 'granted'
+                                    ? <button data-fin-notif-sistem="aktif" onClick={() => notifPerangkat.atur(false)} title="Notifikasi HP/PC di perangkat ini" className="text-sm font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-violet-50 text-violet-800">🔔 Notifikasi HP/PC: Aktif</button>
+                                    : <button data-fin-notif-sistem="mati" onClick={() => notifPerangkat.atur(true)} title="Notifikasi HP/PC di perangkat ini" className="text-sm font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">🔕 Notifikasi HP/PC: Mati</button>)}
                             </div>
                         </div>
                         {konfirmasi === 'aktif' && (
@@ -11880,6 +12078,10 @@ window.addEventListener('load',function(){
                                         ))}
                                     </div>
                                 </div>
+                                <label className="block text-sm font-bold text-gray-800">Pendapatan wajar 1 orang per hari (untuk rekomendasi jumlah orang)
+                                    <input type="number" min="0" data-fin-set-target value={draft.targetPerOrang ?? ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, targetPerOrang: v })); }} className="mt-1 block w-48 p-2 border rounded-lg" placeholder="100000" />
+                                    <span className="block text-xs font-normal text-gray-500 mt-1">Jumlah orang dibutuhkan = nilai borongan yang tersedia ÷ angka ini.</span>
+                                </label>
                                 <div className="flex gap-2">
                                     <button data-fin-simpan-pengaturan onClick={simpanPengaturan} className="px-4 py-2 rounded-lg bg-teal-600 text-white font-bold">Simpan pengaturan</button>
                                     <button onClick={() => setTampilPengaturan(false)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
@@ -11908,10 +12110,39 @@ window.addEventListener('load',function(){
                         ))}
                     </div>
 
+                    {setting.aktif && (() => {
+                        const pakaiAbsen = hadirCek && !hadirCek.tanpaServer;
+                        const hadir = pakaiAbsen ? hadirCek.hadir.length : rekom.aktifHariIni.size;
+                        const selisih = hadir - rekom.dibutuhkan;
+                        return (
+                            <Card className="p-4">
+                                <div data-fin-rekom className="space-y-3">
+                                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                        <h3 className="font-black text-gray-900">👥 Rekomendasi jumlah orang hari ini</h3>
+                                        <button type="button" data-fin-rekom-cek onClick={cekHadir} disabled={cekHadirJalan} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50">{cekHadirJalan ? 'Mengecek absen…' : '🔎 Cek absen'}</button>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        <div className="rounded-xl bg-teal-50 border border-teal-200 p-3"><div className="text-xs text-teal-800">Nilai pekerjaan tersedia</div><div data-fin-rekom-nilai={rekom.nilai} className="text-xl font-black text-teal-900 tabular-nums">{formatRupiah(rekom.nilai)}</div><div className="text-[11px] text-teal-700">pekerjaan yang sudah masuk finishing tapi belum selesai (semua tahap)</div></div>
+                                        <div className="rounded-xl bg-white border border-gray-200 p-3"><div className="text-xs text-gray-600">{pakaiAbsen ? 'Hadir (scan absen)' : 'Bekerja hari ini'}</div><div data-fin-rekom-hadir={hadir} className="text-xl font-black text-gray-900 tabular-nums">{hadir} <span className="text-sm font-bold">orang</span></div><div className="text-[11px] text-gray-500">{pakaiAbsen ? `dari ${rekom.pekerja.length} karyawan finishing` : 'yang ambil/setor/ikut harian hari ini · tekan Cek absen'}</div></div>
+                                        <div className="rounded-xl bg-white border border-gray-200 p-3"><div className="text-xs text-gray-600">Dibutuhkan</div><div data-fin-rekom-butuh={rekom.dibutuhkan} className="text-xl font-black text-gray-900 tabular-nums">{rekom.dibutuhkan} <span className="text-sm font-bold">orang</span></div><div className="text-[11px] text-gray-500">nilai dibagi {formatRupiah(rekom.target)} per orang per hari</div></div>
+                                    </div>
+                                    <div data-fin-rekom-saran={rekom.nilai <= 0 ? 'kosong' : selisih > 0 ? 'lebih' : selisih < 0 ? 'kurang' : 'pas'} className={`rounded-lg px-3 py-2 text-sm ${rekom.nilai <= 0 ? 'bg-gray-50 text-gray-700' : selisih > 0 ? 'bg-amber-50 text-amber-900' : selisih < 0 ? 'bg-blue-50 text-blue-900' : 'bg-emerald-50 text-emerald-900'}`}>
+                                        {rekom.nilai <= 0 ? 'Belum ada pekerjaan finishing yang masuk. Karyawan bisa Ikut Harian / membantu bagian lain.'
+                                            : selisih > 0 ? `Kelebihan ±${selisih} orang: pendapatan per orang bisa di bawah ${formatRupiah(rekom.target)}. Tawarkan Ikut Harian atau bantu bagian lain.`
+                                            : selisih < 0 ? `Kurang ±${-selisih} orang: pekerjaan berlebih. Pertimbangkan lembur atau tambah pembantu dari bagian lain.`
+                                            : 'Jumlah orang sudah pas dengan pekerjaan yang tersedia.'}
+                                    </div>
+                                    {hadirCek && hadirCek.tanpaServer && <div className="text-xs text-amber-700">Fungsi server cek absen belum dipasang — memakai jumlah yang bekerja hari ini.</div>}
+                                    {pakaiAbsen && hadirCek.tanpaPin.length > 0 && <div className="text-xs text-gray-500">Tanpa PIN finger (tidak dihitung): {hadirCek.tanpaPin.join(', ')}</div>}
+                                </div>
+                            </Card>
+                        );
+                    })()}
+
                     <Card className="p-4">
                         <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
                             <h3 className="font-black text-gray-900">Order cara baru ({orderBaru.length})</h3>
-                            <span className="text-xs text-gray-500">Karyawan ambil & setor dari HP (menu Finishing Saya), atau dicatat admin di Proses Produksi (grup "🧵 Finishing Produksi").</span>
+                            <span className="text-xs text-gray-500">Karyawan ambil & setor dari HP (menu Finishing Saya), atau dicatat admin di menu Potong & Jahit (grup "🧵 Finishing Produksi").</span>
                         </div>
                         {orderBaru.length === 0 && <div className="text-sm text-gray-500 py-4 text-center">{setting.aktif ? 'Belum ada order cara baru.' : 'Belum aktif. Tekan "Aktifkan sekarang" untuk mulai.'}</div>}
                         <div className="space-y-3">
@@ -12392,7 +12623,7 @@ window.addEventListener('load',function(){
                 return (
                     <div className="space-y-6">
                         <div>
-                            <h2 className="text-2xl font-bold text-gray-800">Proses Produksi</h2>
+                            <h2 className="text-2xl font-bold text-gray-800">Potong & Jahit</h2>
                             <p className="text-sm text-gray-500 mt-1">Proses aktif dan riwayat produksi dalam satu menu.</p>
                         </div>
                         <div className="flex gap-4 border-b border-gray-200 pb-2">
@@ -12436,7 +12667,7 @@ window.addEventListener('load',function(){
                                 <div data-prod-finishing-karyawan className="flex items-start gap-3 text-teal-900">
                                     <IconAlertCircle />
                                     <div>
-                                        <h3 className="font-black text-lg">Finishing order ini lewat Finishing Produksi</h3>
+                                        <h3 className="font-black text-lg">Finishing order ini lewat menu Finishing</h3>
                                         <p className="text-sm mt-1">Order {order.id} memakai sistem Finishing Produksi (borongan per tahap). Ambil & setor lewat menu <b>Finishing Saya</b> (bila belum ada, minta admin mencentangnya di Master Akun) atau dicatat oleh admin.</p>
                                     </div>
                                 </div>
@@ -31785,8 +32016,25 @@ ${getRekapShareLink(rekap)}
             const deadline = String(order.deadline || '').slice(0, 10);
             const sisaHari = deadline ? Math.round((new Date(`${deadline}T00:00:00`) - new Date(`${hariIni}T00:00:00`)) / 864e5) : null;
             const terkirim = order.status === 'Terkirim';
+            // Biaya finishing (borongan per tahap): pcs disetor × harga tahap; setoran "tanpa upah" = Rp 0
+            const biayaFinishing = isFinishingBaru(order) ? (() => {
+                const baris = stages.filter(st => isTahapFinishing(st.id)).map(st => {
+                    const harga = getProductionUnitPrice(order, st.id);
+                    let pcs = 0, pcsTanpaUpah = 0;
+                    safeArray(order.progress?.[st.id]?.workLogs).forEach(l => {
+                        if (!l || l.isDeleted || !l.checkAfter) return;
+                        const q = getWorkLogSubmittedQty(l);
+                        if (isLogTanpaUpah(l)) pcsTanpaUpah += q; else pcs += q;
+                    });
+                    return { id: st.id, label: st.label, harga, pcs, pcsTanpaUpah, biaya: pcs * harga };
+                });
+                const totalBiaya = baris.reduce((t, b) => t + b.biaya, 0);
+                const pcsPacking = (baris.find(b => b.id === 'f_packing') || baris[baris.length - 1] || { pcs: 0, pcsTanpaUpah: 0 });
+                const jadi = pcsPacking.pcs + pcsPacking.pcsTanpaUpah;
+                return { baris, total: totalBiaya, perPcs: total > 0 ? Math.round(baris.reduce((t, b) => t + b.harga, 0)) : 0, jadi };
+            })() : null;
             return {
-                order, tahap, rekap, logs, dibawaList, cek, ukuranOrder, total,
+                order, tahap, rekap, logs, dibawaList, cek, ukuranOrder, total, biayaFinishing,
                 totalDibawa: dibawaList.reduce((s, x) => s + x.qty, 0),
                 karyawanTerlibat: new Set(logs.filter(x => !isLogTanpaUpah(x.l)).map(x => String(x.l.empId))).size,
                 persen: persenProgresOrder(order),
@@ -32100,6 +32348,28 @@ ${getRekapShareLink(rekap)}
                                             </div>
                                         )}
                                     </div>
+                                    {sm.biayaFinishing && (
+                                        <div data-lpo-biaya-finishing={sm.biayaFinishing.total}>
+                                            <div className="text-xs font-black text-slate-700 uppercase tracking-wide mb-2">🧵 Biaya finishing (borongan)</div>
+                                            <div className="overflow-x-auto rounded-xl border border-teal-200">
+                                                <table className="w-full text-sm min-w-[420px]">
+                                                    <thead className="bg-teal-50 text-teal-900 text-xs"><tr><th className="text-left px-3 py-2">Tahap</th><th className="text-right px-3 py-2">Pcs disetor</th><th className="text-right px-3 py-2">Harga/pcs</th><th className="text-right px-3 py-2">Biaya</th></tr></thead>
+                                                    <tbody>
+                                                        {sm.biayaFinishing.baris.map(b => (
+                                                            <tr key={b.id} data-lpo-bf-tahap={b.id} className="border-t border-gray-100">
+                                                                <td className="px-3 py-1.5">{b.label}{b.pcsTanpaUpah > 0 && <span className="block text-[11px] text-gray-500">+{b.pcsTanpaUpah} pcs tanpa upah (Rp 0)</span>}</td>
+                                                                <td className="px-3 py-1.5 text-right tabular-nums">{b.pcs}</td>
+                                                                <td className="px-3 py-1.5 text-right tabular-nums">{formatRupiah(b.harga)}</td>
+                                                                <td className="px-3 py-1.5 text-right tabular-nums font-bold">{formatRupiah(b.biaya)}</td>
+                                                            </tr>
+                                                        ))}
+                                                        <tr className="border-t-2 border-teal-300 bg-teal-50 font-black"><td className="px-3 py-2" colSpan={3}>Total biaya finishing</td><td data-lpo-bf-total className="px-3 py-2 text-right tabular-nums">{formatRupiah(sm.biayaFinishing.total)}</td></tr>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                            <p className="text-[11px] text-gray-500 mt-1">Harga borongan seluruh tahap {formatRupiah(sm.biayaFinishing.perPcs)}/pcs. Ikut Harian dibayar per jam dan tidak terikat order, jadi tidak masuk di sini (lihat Laporan Kinerja).</p>
+                                        </div>
+                                    )}
                                     <div>
                                         <button type="button" onClick={() => setRincianBuka(v => !v)} className="text-sm font-bold text-blue-600" data-lpo-rincian-btn>📄 Rincian lengkap (semua catatan ambil/setor) {rincianBuka ? '▴' : '▾'}</button>
                                         {rincianBuka && (
@@ -45071,8 +45341,8 @@ ${getRekapShareLink(rekap)}
                     refresh();
                 };
                 // Perubahan pertama (setelah tenang) diproses cepat (±0,8 detik); perubahan beruntun sesudahnya digabung tiap 5 detik
-                const adaPerubahan = () => {
-                    if (document.hidden) { tertunda = true; return; }
+                const adaPerubahan = (payload) => {
+                    if (document.hidden) { tertunda = true; try { cekNotifLatarRef.current && cekNotifLatarRef.current(payload); } catch (e) {} return; }
                     if (timerGabung) return;
                     timerGabung = setTimeout(jalankanGabungan, Date.now() - terakhirGabung >= JEDA_GABUNG_MS ? JEDA_PERTAMA_MS : JEDA_GABUNG_MS);
                 };
@@ -45080,8 +45350,8 @@ ${getRekapShareLink(rekap)}
                 // Realtime: sync saat _timestamps berubah (ada data baru dari PC lain)
                 const channel = supabaseClient
                     .channel('app-timestamps-sync')
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'app_data', filter: "id=eq._timestamps" }, () => {
-                        adaPerubahan();
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'app_data', filter: "id=eq._timestamps" }, (payload) => {
+                        adaPerubahan(payload);
                     })
                     .subscribe();
 
@@ -45098,8 +45368,12 @@ ${getRekapShareLink(rekap)}
 
                 window.addEventListener('focus', handleFocus);
                 document.addEventListener('visibilitychange', handleVisibility);
+                // Uji otomatis: tiruan pesan realtime (server tiruan tidak punya realtime)
+                const ujiRealtime = (e) => adaPerubahan(e && e.detail);
+                window.addEventListener('simpati-uji-realtime', ujiRealtime);
 
                 return () => {
+                    window.removeEventListener('simpati-uji-realtime', ujiRealtime);
                     supabaseClient.removeChannel(channel);
                     clearInterval(intervalId);
                     if (timerGabung) clearTimeout(timerGabung);
@@ -46094,16 +46368,134 @@ ${getRekapShareLink(rekap)}
                 return () => clearInterval(t);
             }, [isReady]);
             useEffect(() => { try { prosesHarianRef.current && prosesHarianRef.current(); } catch (e) { console.error(e); } }, [finishingHarian, authUser?.role]);
-            // Notifikasi permintaan Ikut Harian untuk akun yang boleh menyetujui (lonceng + bunyi pendek)
+            // Notifikasi permintaan Ikut Harian untuk akun yang boleh menyetujui (lonceng)
             const jumlahMintaHarian = safeArray(finishingHarian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && r.status === 'menunggu' && r.tanggal === toLocalDateStr()).length;
-            const mintaSebelumRef = useRef(0);
+            // ===== Notifikasi Finishing =====
+            // Tingkat 1: popup + bunyi di menu mana pun (Lapor ke admin & minta Ikut Harian), bisa Setujui/Tolak langsung.
+            // Tingkat 2: notifikasi sistem HP/PC saat aplikasi terbuka di latar (perlu "Izinkan" sekali per perangkat).
+            // Hemat kuota: memakai data yang memang sudah diunduh. Saat aplikasi di latar, hanya catatan kecil
+            // finishingHarian / finishingLaporan yang diambil — dan hanya di perangkat yang mengaktifkan notifikasi sistem.
+            const akunNotif = authUser ? findAccountOfUser(accounts, authUser) : null;
+            const notifBolehHarian = !!authUser && authUser.role !== 'Karyawan' && hasFinishingSetujui(akunNotif);
+            const notifBolehLapor = !!authUser && authUser.role !== 'Karyawan' && hasFinishingKelola(akunNotif);
+            const hariIniNotif = toLocalDateStr();
+            const notifDaftar = useMemo(() => {
+                const out = [];
+                if (notifBolehHarian) safeArray(finishingHarian).forEach(r => { if (r && !r.isDeleted && r.jenis === 'harian' && r.status === 'menunggu' && r.tanggal === hariIniNotif) out.push({ id: 'IH:' + r.id, jenis: 'harian', rec: r, at: r.diajukanAt || r.createdAt || '' }); });
+                if (notifBolehLapor) safeArray(finishingLaporan).forEach(r => { if (r && !r.isDeleted && r.status !== 'selesai' && toLocalDateStr(r.at || '') === hariIniNotif) out.push({ id: 'LAP:' + r.id, jenis: 'lapor', rec: r, at: r.at || '' }); });
+                return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+            }, [finishingHarian, finishingLaporan, notifBolehHarian, notifBolehLapor, hariIniNotif]);
+            const NOTIF_TUTUP_KEY = 'simpati_notif_finishing_tutup';
+            const NOTIF_BUNYI_KEY = 'simpati_notif_finishing_bunyi';
+            const bacaSetNotif = (k) => { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return new Set(Array.isArray(v) ? v : []); } catch (e) { return new Set(); } };
+            const simpanSetNotif = (k, set) => { try { localStorage.setItem(k, JSON.stringify([...set].slice(-300))); } catch (e) {} };
+            const [notifTutup, setNotifTutup] = useState(() => bacaSetNotif(NOTIF_TUTUP_KEY));
+            const notifBunyiRef = useRef(null);
+            const [notifTolak, setNotifTolak] = useState(null); // { id, alasan }
+            const notifSistemKey = authUser ? `simpati_notif_sistem::${authUser.username || authUser.name || ''}` : '';
+            const izinNotif = () => { try { return typeof Notification !== 'undefined' ? Notification.permission : 'tidak_didukung'; } catch (e) { return 'tidak_didukung'; } };
+            const [notifSistem, setNotifSistem] = useState(() => ({ izin: izinNotif(), aktif: false }));
             useEffect(() => {
-                const boleh = authUser && hasFinishingSetujui(findAccountOfUser(accounts, authUser));
-                if (boleh && jumlahMintaHarian > mintaSebelumRef.current) {
-                    try { const Ctx = window.AudioContext || window.webkitAudioContext; if (Ctx) { const c = new Ctx(); const o = c.createOscillator(); const g = c.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(c.destination); o.start(); setTimeout(() => { try { o.stop(); c.close(); } catch (e) {} }, 250); } } catch (e) {}
-                }
-                mintaSebelumRef.current = jumlahMintaHarian;
-            }, [jumlahMintaHarian]);
+                let aktif = false; try { aktif = !!notifSistemKey && localStorage.getItem(notifSistemKey) === 'on'; } catch (e) {}
+                setNotifSistem({ izin: izinNotif(), aktif });
+            }, [notifSistemKey]);
+            const notifSistemJalan = notifSistem.aktif && notifSistem.izin === 'granted' && (notifBolehHarian || notifBolehLapor);
+            const aturNotifSistem = async (nyalakan) => {
+                if (!notifSistemKey) return;
+                if (!nyalakan) { try { localStorage.setItem(notifSistemKey, 'off'); } catch (e) {} setNotifSistem({ izin: izinNotif(), aktif: false }); showToast('Notifikasi HP/PC dimatikan di perangkat ini.', 'success'); return; }
+                if (izinNotif() === 'tidak_didukung') { showToast('Browser ini tidak mendukung notifikasi. Popup di aplikasi tetap tampil.', 'error'); return; }
+                let izin = izinNotif();
+                try { if (izin === 'default') izin = await Notification.requestPermission(); } catch (e) {}
+                if (izin !== 'granted') { setNotifSistem({ izin, aktif: false }); showToast('Notifikasi diblokir browser. Buka pengaturan situs (ikon gembok di alamat) → Notifikasi → Izinkan.', 'error'); return; }
+                try { localStorage.setItem(notifSistemKey, 'on'); } catch (e) {}
+                setNotifSistem({ izin, aktif: true });
+                showToast('Notifikasi HP/PC aktif di perangkat ini.', 'success');
+            };
+            const bunyiNotif = () => {
+                try { const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return; const c = new Ctx(); const g = c.createGain(); g.gain.value = 0.09; g.connect(c.destination);
+                    [[880, 0], [1175, 0.18]].forEach(([f, t]) => { const o = c.createOscillator(); o.frequency.value = f; o.connect(g); o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.14); });
+                    setTimeout(() => { try { c.close(); } catch (e) {} }, 600); } catch (e) {}
+            };
+            const teksNotif = (n) => {
+                const r = n.rec || {};
+                if (n.jenis === 'harian') return { judul: `🙋 ${r.empName || 'Karyawan'} minta Ikut Harian`, isi: `Alasan: ${r.alasan || '-'}` };
+                return { judul: `📣 Laporan dari ${r.empName || 'karyawan'}`, isi: [r.jenisLabel || r.jenis || '', r.pesan || '', r.orderId ? `${r.orderId}${r.client ? ' · ' + r.client : ''}${r.ukuran ? ' · ' + r.ukuran : ''}` : '', r.qty ? `${r.qty} pcs` : ''].filter(Boolean).join(' — ') };
+            };
+            const tampilNotifSistem = (list) => {
+                list.slice(-3).forEach(n => {
+                    const { judul, isi } = teksNotif(n);
+                    const opsi = { body: isi, tag: n.id, icon: '/icon-192.png', badge: '/favicon-32.png', data: { tab: 'finishing_produksi' } };
+                    const biasa = () => { try { const x = new Notification(judul, opsi); x.onclick = () => { try { window.focus(); } catch (e) {} setActiveTab('finishing_produksi'); x.close(); }; } catch (e) {} };
+                    try {
+                        if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) navigator.serviceWorker.getRegistration().then(reg => { if (reg && reg.showNotification) reg.showNotification(judul, opsi).catch(biasa); else biasa(); }).catch(biasa);
+                        else biasa();
+                    } catch (e) { biasa(); }
+                });
+            };
+            useEffect(() => {
+                if (notifBunyiRef.current == null) notifBunyiRef.current = bacaSetNotif(NOTIF_BUNYI_KEY);
+                const baru = notifDaftar.filter(n => !notifBunyiRef.current.has(n.id));
+                if (!baru.length) return;
+                baru.forEach(n => notifBunyiRef.current.add(n.id));
+                simpanSetNotif(NOTIF_BUNYI_KEY, notifBunyiRef.current);
+                bunyiNotif();
+                let latar = false; try { latar = document.hidden || !document.hasFocus(); } catch (e) {}
+                if (latar && notifSistemJalan) tampilNotifSistem(baru);
+            }, [notifDaftar]);
+            // Klik notifikasi sistem (dari service worker) → buka papan Finishing
+            useEffect(() => {
+                if (!navigator.serviceWorker) return;
+                const h = (e) => { if (e && e.data && e.data.type === 'simpati-buka-tab' && e.data.tab) setActiveTab(e.data.tab); };
+                navigator.serviceWorker.addEventListener('message', h);
+                return () => navigator.serviceWorker.removeEventListener('message', h);
+            }, []);
+            // Aplikasi di latar + notifikasi sistem aktif: ambil HANYA catatan kecil yang berubah (bukan semua data)
+            const notifLatarRef = useRef({ ts: null, jalan: false });
+            const cekNotifLatar = async (payload) => {
+                if (!notifSistemJalan || !supabaseClient || cloudHealth.isBlocked()) return;
+                const st = notifLatarRef.current; if (st.jalan) return;
+                st.jalan = true;
+                try {
+                    let ts = payload && payload.new && payload.new.data;
+                    if (!ts || typeof ts !== 'object') {
+                        const { data } = await supabaseClient.from('app_data').select('h:data->>finishingHarian, l:data->>finishingLaporan').eq('id', '_timestamps').maybeSingle();
+                        ts = { finishingHarian: data && data.h, finishingLaporan: data && data.l };
+                    }
+                    if (!st.ts) st.ts = { finishingHarian: getTsCache().finishingHarian || '', finishingLaporan: getTsCache().finishingLaporan || '' };
+                    const kunci = [];
+                    if (notifBolehHarian && ts.finishingHarian && ts.finishingHarian !== st.ts.finishingHarian) kunci.push('finishingHarian');
+                    if (notifBolehLapor && ts.finishingLaporan && ts.finishingLaporan !== st.ts.finishingLaporan) kunci.push('finishingLaporan');
+                    for (const k of kunci) {
+                        const { data, error } = await supabaseClient.from('app_data').select('data').eq('id', k).maybeSingle();
+                        if (error || !data || !Array.isArray(data.data)) continue;
+                        st.ts[k] = ts[k];
+                        if (k === 'finishingHarian') setFinishingHarian(prev => mergeRecordLists(prev || [], data.data));
+                        else setFinishingLaporan(prev => mergeRecordLists(prev || [], data.data));
+                    }
+                } catch (e) { console.error('Notifikasi latar:', e); }
+                finally { st.jalan = false; }
+            };
+            const cekNotifLatarRef = useRef(cekNotifLatar);
+            cekNotifLatarRef.current = cekNotifLatar;
+            const tutupNotif = (id) => setNotifTutup(prev => { const n = new Set(prev); n.add(id); simpanSetNotif(NOTIF_TUTUP_KEY, n); return n; });
+            const namaPemutus = authUser?.name || authUser?.username || '-';
+            const putuskanHarianNotif = (rec, setuju, alasanTolak = '') => {
+                const cur = safeArray(finishingHarian).find(x => x && String(x.id) === String(rec.id));
+                if (!cur || cur.status !== 'menunggu') { showToast('Pengajuan ini sudah diputuskan / dibatalkan.', 'error'); return; }
+                if (!setuju && String(alasanTolak).trim().length < 3) { showToast('Tulis alasan penolakan (min. 3 huruf).', 'error'); return; }
+                const now = new Date().toISOString();
+                const emp = safeArray(employees).find(e => e && String(e.id) === String(rec.empId));
+                updateFinishingHarian(prev => safeArray(prev).map(r => r && String(r.id) === String(rec.id) ? { ...r, ...(setuju
+                    ? { status: 'berjalan', mulaiAt: now, disetujuiOleh: namaPemutus, diputusOleh: namaPemutus, diputusAt: now, tarif: tarifIkutHarian(emp) }
+                    : { status: 'ditolak', diputusOleh: namaPemutus, diputusAt: now, alasanTolak: String(alasanTolak).trim() }) } : r));
+                setNotifTolak(null);
+                showToast(setuju ? `Ikut Harian ${rec.empName || ''} disetujui mulai ${menitKeJam(new Date(now).getHours() * 60 + new Date(now).getMinutes())}.` : `Ikut Harian ${rec.empName || ''} ditolak.`, 'success');
+            };
+            const selesaikanLaporNotif = (rec) => {
+                const now = new Date().toISOString();
+                updateFinishingLaporan(prev => safeArray(prev).map(x => x && String(x.id) === String(rec.id) ? { ...x, status: 'selesai', selesaiOleh: namaPemutus, selesaiAt: now } : x));
+                showToast('Laporan ditandai selesai.', 'success');
+            };
 
             const updateStokBahan = (updater) => {
                 setStokBahan(prev => {
@@ -47216,9 +47608,9 @@ ${getRekapShareLink(rekap)}
             const allNavItems = [
                 { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
                 { id: 'input_order', label: 'Input Order', icon: <IconPlusCircle /> },
-                { id: 'produksi', label: authUser?.role === 'Karyawan' ? 'Pekerjaan Saya' : 'Proses Produksi', icon: <IconScissors /> },
+                { id: 'produksi', label: authUser?.role === 'Karyawan' ? 'Pekerjaan Saya' : 'Potong & Jahit', grup: authUser?.role === 'Karyawan' ? '' : 'PRODUKSI', icon: <IconScissors /> },
                 { id: 'finishing_saya', label: 'Finishing Saya', icon: <IconKemeja /> },
-                { id: 'finishing_produksi', label: 'Finishing Produksi', icon: <IconKemeja /> },
+                { id: 'finishing_produksi', label: 'Finishing', grup: 'PRODUKSI', icon: <IconKemeja /> },
                 { id: 'antrean', label: 'Monitor Antrean', icon: <IconMonitor /> },
                 { id: 'pembelian_bahan', label: 'Pembelian Bahan', icon: <IconShoppingCart /> },
                 { id: 'pengiriman', label: 'Pengiriman', icon: <IconTruck /> },
@@ -47284,12 +47676,15 @@ ${getRekapShareLink(rekap)}
                         </div>
                         <nav className="flex-1 overflow-y-auto py-2">
                             <ul className={`space-y-1 ${sidebarCollapsed ? 'px-1' : 'px-3'}`}>
-                                {navItems.map(item => (
+                                {navItems.map((item, ni) => (
                                     <li key={item.id}>
+                                        {item.grup && navItems[ni - 1]?.grup !== item.grup && (sidebarCollapsed
+                                            ? <div className="mx-2 my-1 border-t border-slate-700" />
+                                            : <div data-nav-grup={item.grup} className="px-4 pt-2 pb-1 text-[10px] font-black tracking-widest text-slate-500">{item.grup}</div>)}
                                         <button
                                             onClick={() => setActiveTab(item.id)}
                                             title={sidebarCollapsed ? item.label : ''}
-                                            className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-2 py-3' : 'space-x-3 px-4 py-3'} rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:bg-slate-800 hover:text-white'}`}
+                                            className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-2 py-3' : `space-x-3 ${item.grup ? 'pl-7 pr-4' : 'px-4'} py-3`} rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:bg-slate-800 hover:text-white'}`}
                                         >
                                             {item.icon}
                                             {!sidebarCollapsed && <span>{item.label}</span>}
@@ -47337,12 +47732,15 @@ ${getRekapShareLink(rekap)}
                                         <button onClick={() => setShowMobileNav(false)} className="text-slate-400 p-1">✕</button>
                                     </div>
                                     <div className="overflow-y-auto max-h-[60vh] md:grid md:grid-cols-2" style={{ WebkitOverflowScrolling: 'touch' }}>
-                                        {navItems.map(item => (
-                                            <button key={item.id} onClick={() => { setActiveTab(item.id); setShowMobileNav(false); }}
-                                                className={`w-full text-left flex items-center gap-3 px-5 py-3 text-sm transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>
+                                        {navItems.map((item, ni) => (
+                                            <React.Fragment key={item.id}>
+                                            {item.grup && navItems[ni - 1]?.grup !== item.grup && <div data-nav-grup-hp={item.grup} className="px-5 pt-3 pb-1 text-[10px] font-black tracking-widest text-slate-500 md:col-span-2">{item.grup}</div>}
+                                            <button onClick={() => { setActiveTab(item.id); setShowMobileNav(false); }}
+                                                className={`w-full text-left flex items-center gap-3 ${item.grup ? 'pl-9 pr-5' : 'px-5'} py-3 text-sm transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>
                                                 <span className="shrink-0">{item.icon}</span>
                                                 <span>{item.label}</span>
                                             </button>
+                                            </React.Fragment>
                                         ))}
                                     </div>
                                     {APP_VERSI && <div data-versi-menu-hp className="border-t border-slate-700 px-4 py-2 text-center text-[11px] text-slate-500">Simpati Konveksi · {APP_VERSI}</div>}
@@ -47415,6 +47813,57 @@ ${getRekapShareLink(rekap)}
                         {jumlahMintaHarian > 0 && activeTab !== 'finishing_produksi' && canOpen('finishing_produksi') && hasFinishingSetujui(findAccountOfUser(accounts, authUser)) && (
                             <button type="button" data-notif-ikut-harian={jumlahMintaHarian} onClick={() => setActiveTab('finishing_produksi')} className="fixed z-[96] right-3 top-16 lg:top-4 lg:right-48 bg-violet-700 text-white text-sm font-bold rounded-full shadow-xl px-4 py-2 print:hidden">🔔 {jumlahMintaHarian} minta Ikut Harian</button>
                         )}
+                        {(() => {
+                            // Di papan Finishing permintaan sudah tampil lengkap → popup tidak perlu menutupi papan
+                            const tampil = activeTab === 'finishing_produksi' ? [] : notifDaftar.filter(n => !notifTutup.has(n.id));
+                            if (!tampil.length) return null;
+                            const lihat = tampil.slice(-3).reverse();
+                            const sisa = tampil.length - lihat.length;
+                            const tanyaSistem = notifSistem.izin !== 'tidak_didukung' && notifSistem.izin !== 'denied' && !notifSistem.aktif;
+                            const jamDari = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) ? '' : menitKeJam(d.getHours() * 60 + d.getMinutes()); };
+                            return (
+                                <div data-notif-popup-wadah className="fixed z-[97] right-3 left-3 sm:left-auto top-28 lg:top-16 sm:w-[360px] space-y-2 print:hidden">
+                                    {lihat.map(n => {
+                                        const { judul, isi } = teksNotif(n);
+                                        const r = n.rec;
+                                        const tolakIni = notifTolak && notifTolak.id === n.id;
+                                        return (
+                                            <div key={n.id} data-notif-popup={n.jenis} data-notif-id={r.id} className={`rounded-2xl shadow-2xl border-2 bg-white p-3 ${n.jenis === 'harian' ? 'border-violet-400' : 'border-amber-400'}`}>
+                                                <div className="flex items-start gap-2">
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="font-black text-gray-900 text-sm leading-snug">{judul}</div>
+                                                        <div className="text-sm text-gray-700 mt-0.5 break-words">{isi}</div>
+                                                        <div className="text-[11px] text-gray-400 mt-0.5">{jamDari(n.at)}</div>
+                                                    </div>
+                                                    <button type="button" data-notif-tutup onClick={() => tutupNotif(n.id)} className="shrink-0 w-7 h-7 rounded-full text-gray-400 hover:bg-gray-100" aria-label="Tutup">✕</button>
+                                                </div>
+                                                {tolakIni ? (
+                                                    <div className="mt-2 flex gap-2">
+                                                        <input data-notif-tolak-alasan autoFocus value={notifTolak.alasan} onChange={e => setNotifTolak({ id: n.id, alasan: e.target.value })} placeholder="Alasan ditolak…" className="min-w-0 flex-1 border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
+                                                        <button type="button" data-notif-tolak-kirim onClick={() => putuskanHarianNotif(r, false, notifTolak.alasan)} className="shrink-0 px-3 py-1.5 rounded-lg bg-red-600 text-white text-sm font-bold">Tolak</button>
+                                                        <button type="button" onClick={() => setNotifTolak(null)} className="shrink-0 px-2 py-1.5 rounded-lg border border-gray-300 text-sm">Batal</button>
+                                                    </div>
+                                                ) : (
+                                                    <div className="mt-2 flex flex-wrap gap-2">
+                                                        {n.jenis === 'harian' && <button type="button" data-notif-setujui onClick={() => putuskanHarianNotif(r, true)} className="px-3 py-1.5 rounded-lg bg-violet-700 text-white text-sm font-bold">Setujui</button>}
+                                                        {n.jenis === 'harian' && <button type="button" data-notif-tolak onClick={() => setNotifTolak({ id: n.id, alasan: '' })} className="px-3 py-1.5 rounded-lg border border-red-300 text-red-700 text-sm font-bold">Tolak</button>}
+                                                        {n.jenis === 'lapor' && <button type="button" data-notif-selesai onClick={() => selesaikanLaporNotif(r)} className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-sm font-bold">Tandai selesai</button>}
+                                                        {canOpen('finishing_produksi') && <button type="button" data-notif-lihat onClick={() => { setActiveTab('finishing_produksi'); tutupNotif(n.id); }} className="px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 text-sm font-bold">Lihat</button>}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                    {sisa > 0 && <button type="button" data-notif-sisa={sisa} onClick={() => canOpen('finishing_produksi') && setActiveTab('finishing_produksi')} className="w-full rounded-xl bg-slate-800 text-white text-sm font-bold py-2 shadow-xl">+{sisa} notifikasi lain · buka papan Finishing</button>}
+                                    {tanyaSistem && (
+                                        <div data-notif-tanya-sistem className="rounded-xl bg-slate-800 text-white text-xs p-2.5 shadow-xl flex items-center gap-2">
+                                            <span className="min-w-0 flex-1">Tampilkan juga di notifikasi HP/PC saat aplikasi di latar?</span>
+                                            <button type="button" data-notif-izinkan onClick={() => aturNotifSistem(true)} className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-300 text-amber-950 font-black">Izinkan</button>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })()}
                         {danaKembali && activeTab !== 'dana_operasional' && canOpen('dana_operasional') && (
                             <div data-dana-kembali className="fixed z-[95] left-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] lg:left-auto lg:right-6 lg:bottom-24 flex items-center gap-0.5 bg-slate-800 text-white rounded-full shadow-xl p-1 print:hidden">
                                 <button type="button" data-dana-kembali-btn onClick={() => { setDanaPilihReq({ empId: danaKembali.empId, t: Date.now() }); setActiveTab('dana_operasional'); }} className="px-3 py-1.5 text-sm font-bold rounded-full hover:bg-slate-700">← Kembali ke Dana Operasional ({danaKembali.empName})</button>
@@ -47431,7 +47880,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} bukaReq={produksiBukaReq} /></div>}
                                 {tabMounted('finishing_saya', canOpen('finishing_saya')) && <div hidden={!tabVisible('finishing_saya')}><FinishingSayaView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} harian={finishingHarian} setHarian={updateFinishingHarian} /></div>}
-                                {tabMounted('finishing_produksi', canOpen('finishing_produksi')) && <div hidden={!tabVisible('finishing_produksi')}><FinishingProduksiView orders={ordersTampil} setOrders={updateOrders} authUser={authUser} showToast={showToast} templates={templates} setTemplates={updateTemplates} employees={employees} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} bolehKelola={hasFinishingKelola(findAccountOfUser(accounts, authUser))} harian={finishingHarian} setHarian={updateFinishingHarian} bolehSetujui={hasFinishingSetujui(findAccountOfUser(accounts, authUser))} onBukaProses={canOpen('produksi') ? (orderId, stageId) => { setProduksiBukaReq({ orderId, stageId, t: Date.now() }); setActiveTab('produksi'); } : null} /></div>}
+                                {tabMounted('finishing_produksi', canOpen('finishing_produksi')) && <div hidden={!tabVisible('finishing_produksi')}><FinishingProduksiView orders={ordersTampil} setOrders={updateOrders} authUser={authUser} showToast={showToast} templates={templates} setTemplates={updateTemplates} employees={employees} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} bolehKelola={hasFinishingKelola(findAccountOfUser(accounts, authUser))} harian={finishingHarian} setHarian={updateFinishingHarian} bolehSetujui={hasFinishingSetujui(findAccountOfUser(accounts, authUser))} notifPerangkat={(notifBolehHarian || notifBolehLapor) ? { ...notifSistem, atur: aturNotifSistem } : null} onBukaProses={canOpen('produksi') ? (orderId, stageId) => { setProduksiBukaReq({ orderId, stageId, t: Date.now() }); setActiveTab('produksi'); } : null} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} finishingHarian={finishingHarian} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}

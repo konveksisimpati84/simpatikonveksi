@@ -33,3 +33,19 @@ self.addEventListener('fetch', (event) => {
         }
     })());
 });
+
+// Klik notifikasi (Lapor ke admin / minta Ikut Harian): buka aplikasi yang sudah terbuka, lalu pindah ke papan Finishing
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const tab = (event.notification.data && event.notification.data.tab) || '';
+    event.waitUntil((async () => {
+        const daftar = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const ada = daftar.find((c) => new URL(c.url).origin === self.location.origin);
+        if (ada) {
+            try { await ada.focus(); } catch (e) {}
+            if (tab) ada.postMessage({ type: 'simpati-buka-tab', tab });
+            return;
+        }
+        if (self.clients.openWindow) await self.clients.openWindow('/');
+    })());
+});
