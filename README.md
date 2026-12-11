@@ -788,6 +788,14 @@ Menu **Finishing Produksi** (papan admin). Menggantikan tahap lama *Pasang Kanci
 - **Input Order**: bagian Finishing menampilkan **Template: … ▾** (otomatis, dengan keterangan kata yang cocok). Bisa dipilih sendiri (jenis lain / *Tanpa template — isi sendiri*); pilihan sendiri tidak berubah walau Jenis Produksi diganti. Bila tidak ada yang cocok muncul peringatan kuning. Mengganti template saat harga sudah diubah tangan meminta konfirmasi.
 - **Edit Order**: **Pakai template** mengganti centang & harga finishing order itu; tahap yang sudah ada catatan ambil/setor tetap dicentang (harga lamanya dipertahankan bila template tidak punya harga tahap itu) dan Packing order paket tidak diubah.
 
+### 📊 Kemampuan karyawan finishing
+
+- Tombol **📊 Kemampuan** di papan Finishing (Admin & akun **Kelola Finishing**) membuka jendela 3 tab. Semua dihitung **di perangkat admin hanya saat jendela dibuka**, dari setoran yang sudah ada di data order (±100 hari terakhir) → tidak ada unduhan/penyimpanan baru, HP karyawan tidak terpengaruh (`FinKemampuanModal`).
+- **📅 Per hari** (terbuka pertama, hari ini; ‹ › / pilih tanggal): ringkasan (pcs disetor, orang bekerja, upah borongan, tahap terbanyak) dan tabel karyawan × tahap (pcs disetor pada tanggal itu, jumlah order, total, jam kerja, ±pcs/jam; hijau = terbanyak di tahap itu). Tekan nama → **rincian per order** (jenis · klien · pcs · jam ambil–setor; "diambil sebelumnya" bila diambil hari lain), upah hari itu, laporan.
+- **👤 Rincian karyawan** (7/30 hari): rata-rata pcs per hari kerja, hari terbaik, jumlah hari kerja, rata-rata upah; grafik 14 hari (tekan batang → hari itu); kemampuan **per tahap & jenis barang** (jenis dari template harga: Kemeja, Kaos, …; tanpa template = "Lainnya"); tabel per tanggal.
+- **📈 Rata-rata** (7/30/90 hari, saring jenis): karyawan × tahap = rata-rata pcs per hari (hanya hari yang ada setoran tahap itu) dan ±pcs/jam; "⚠ data sedikit" bila < 3 hari.
+- Aturan: yang dihitung hanya setoran borongan (bukan "Catat tanpa upah", bukan Ikut Harian). Jam kerja = rentang ambil→setor digabung (bersamaan dihitung sekali), barang yang diambil hari sebelumnya dihitung mulai jam masuk shift, dikurangi jam istirahat finishing & Ikut Harian. Pcs/jam hanya perkiraan.
+
 ### Finishing v-9: paket tanpa tahap, tampilan lebih ringkas, jam 24 jam
 
 - **Paket: pasangan tanpa tahap** (mis. Topi Toga makloon yang hanya dicentang Packing): saat digabung paket, Packing-nya pindah ke order utama sehingga order itu tidak punya tahap. Sekarang order seperti ini **dianggap siap penuh** (sama seperti tahap pertama yang langsung boleh diambil sejumlah order), jadi Packing paket muncul di HP; di Pengiriman ikut terkirim sesuai jumlah order (`pasanganTanpaTahap`, `totalPcsOrder`).
@@ -986,6 +994,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ 📊 Kemampuan karyawan finishing: per hari (rincian per order), rincian karyawan (grafik 14 hari, per jenis barang), rata-rata 7/30/90 hari — dihitung saat dibuka, tanpa biaya Supabase tambahan
 - ✅ Finishing v-9: paket dengan pasangan tanpa tahap (topi makloon) bisa di-packing & dikirim, siap per barang di kartu paket, HP ringkas (5 teratas, riwayat & laporan dilipat, kotak menunggu pasangan), papan 10 order per halaman + bagian atas jadi tombol, Pengaturan bertab, jam 24 jam, keterangan gaji harian setara per jam
 - ✅ Papan Finishing rapi: kartu ringkas (3 tombol), ubah harga langsung + tanda harga belum diisi, cari & saring, hapus "kembali ke cara lama", order cara lama tampil & bisa dipindah ke 5 tahap
 - ✅ Template harga finishing: kata kunci lain per jenis + pilihan template di Input Order & Edit Order

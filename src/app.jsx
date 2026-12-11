@@ -11691,6 +11691,245 @@ window.addEventListener('load',function(){
         };
 
         // ===== Menu Finishing Produksi (papan admin): borongan per tahap, catat lewat Proses Produksi =====
+        // ===== 📊 Kemampuan karyawan finishing: dihitung di perangkat admin hanya saat jendela dibuka, dari data order yang sudah ada (tanpa unduhan tambahan) =====
+        const KMP_HARI_DATA = 100; // setoran yang dibaca: ±100 hari terakhir
+        const kmpGeserTgl = (tgl, n) => { const d = new Date(`${tgl}T12:00:00`); d.setDate(d.getDate() + n); return toLocalDateStr(d); };
+        const kmpLabelTgl = (tgl, panjang = false) => { const d = new Date(`${tgl}T12:00:00`); return isNaN(d.getTime()) ? tgl : d.toLocaleDateString('id-ID', panjang ? { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' } : { weekday: 'short', day: 'numeric', month: 'short' }); };
+        const kmpJam = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}.${String(d.getMinutes()).padStart(2, '0')}`; };
+        const kmpGabung = (iv) => { const s = iv.filter(x => x[1] > x[0]).sort((a, b) => a[0] - b[0]); const out = []; s.forEach(x => { const t = out[out.length - 1]; if (t && x[0] <= t[1]) t[1] = Math.max(t[1], x[1]); else out.push([x[0], x[1]]); }); return out; };
+        const kmpIrisan = (a, b) => { let t = 0; a.forEach(x => b.forEach(y => { t += Math.max(0, Math.min(x[1], y[1]) - Math.max(x[0], y[0])); })); return t; };
+        const FinKemampuanModal = ({ orders, employees, templates, harian, laporan, onClose }) => {
+            const hariIni = toLocalDateStr();
+            const setting = getFinishingSetting(templates);
+            const [tab, setTab] = useState('hari');
+            const [tgl, setTgl] = useState(hariIni);
+            const [buka, setBuka] = useState('');
+            const [orang, setOrang] = useState('');
+            const [periodeOrang, setPeriodeOrang] = useState(30);
+            const [periodeRata, setPeriodeRata] = useState(30);
+            const [jenisRata, setJenisRata] = useState('');
+            const empById = React.useMemo(() => { const m = new Map(); safeArray(employees).forEach(e => { if (e && e.id != null) m.set(String(e.id), e); }); return m; }, [employees]);
+            const nama = (id) => (empById.get(String(id)) || {}).name || `ID ${id}`;
+            // Semua setoran borongan finishing (tanpa "tanpa upah") ±100 hari terakhir
+            const recs = React.useMemo(() => {
+                const batas = kmpGeserTgl(hariIni, -KMP_HARI_DATA);
+                const out = [];
+                safeArray(orders).forEach(o => {
+                    if (!o || o.isDeleted || !isFinishingBaru(o)) return;
+                    const tp = cariTemplateFinishing(templates, o.type);
+                    const jenis = tp ? tp.jenis : 'Lainnya';
+                    FINISHING_IDS.forEach(sid => safeArray(o.progress?.[sid]?.workLogs).forEach(l => {
+                        if (!l || l.isDeleted || !l.checkAfter || isLogTanpaUpah(l) || l.empId == null || !l.submittedAt) return;
+                        const t = toLocalDateStr(l.submittedAt); if (!t || t < batas) return;
+                        const q = getWorkLogSubmittedQty(l); if (!(q > 0)) return;
+                        const tS = new Date(l.submittedAt).getTime(); let tA = l.takenAt ? new Date(l.takenAt).getTime() : tS;
+                        if (!(tA <= tS)) tA = tS;
+                        out.push({ emp: String(l.empId), sid, tgl: t, q, tA, tS, ambilTgl: l.takenAt ? toLocalDateStr(l.takenAt) : t, o, jenis, upah: q * getProductionUnitPrice(o, sid) });
+                    }));
+                });
+                return out;
+            }, [orders, templates]);
+            // Menit kerja: rentang ambil→setor digabung (tumpang tindih dihitung sekali), mulai paling awal jam masuk shift, dikurangi istirahat & Ikut Harian
+            const menitKerja = (list, emp, t) => {
+                if (!list.length) return { menit: 0, mulai: null, selesai: null };
+                const e = empById.get(String(emp));
+                const awalHari = new Date(`${t}T00:00:00`).getTime();
+                const masuk = awalHari + jamShiftKaryawan(e, templates).masuk * 60000;
+                const iv = kmpGabung(list.map(r => [r.ambilTgl === t ? Math.max(r.tA, awalHari) : Math.min(masuk, r.tS), r.tS]));
+                const ex = [];
+                const im = jamKeMenit(setting.jam?.istirahatMulai), is = jamKeMenit(setting.jam?.istirahatSelesai);
+                if (im != null && is != null && is > im) ex.push([awalHari + im * 60000, awalHari + is * 60000]);
+                safeArray(harian).forEach(r => { if (r && !r.isDeleted && r.jenis === 'harian' && String(r.empId) === String(emp) && r.tanggal === t && r.mulaiAt && (r.status === 'selesai' || r.status === 'berjalan')) ex.push([new Date(r.mulaiAt).getTime(), r.selesaiAt ? new Date(r.selesaiAt).getTime() : Date.now()]); });
+                const ms = iv.reduce((s, x) => s + x[1] - x[0], 0) - kmpIrisan(iv, kmpGabung(ex));
+                return { menit: Math.max(0, Math.round(ms / 60000)), mulai: iv.length ? iv[0][0] : null, selesai: iv.length ? iv[iv.length - 1][1] : null };
+            };
+            const perJam = (q, menit) => menit >= 20 ? Math.round(q / (menit / 60)) : null;
+            const tahapLabel = (sid) => { const s = finishingStageOptions.find(x => x.id === sid) || { label: sid, ikon: '' }; return `${s.ikon} ${s.label}`; };
+            const jamTxt = (m) => m > 0 ? `${Math.floor(m / 60)} j ${String(m % 60).padStart(2, '0')} m` : '-';
+
+            // ---- Tab 1: per hari ----
+            const hari = React.useMemo(() => {
+                const list = recs.filter(r => r.tgl === tgl);
+                const perEmp = new Map();
+                list.forEach(r => { if (!perEmp.has(r.emp)) perEmp.set(r.emp, []); perEmp.get(r.emp).push(r); });
+                const baris = [...perEmp.entries()].map(([emp, rs]) => {
+                    const tahap = {}; FINISHING_IDS.forEach(sid => { const x = rs.filter(r => r.sid === sid); if (x.length) tahap[sid] = { q: x.reduce((s, r) => s + r.q, 0), order: new Set(x.map(r => String(r.o.id))).size, recs: x }; });
+                    const total = rs.reduce((s, r) => s + r.q, 0);
+                    const mk = menitKerja(rs, emp, tgl);
+                    const ih = safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && String(r.empId) === emp && r.tanggal === tgl && r.mulaiAt && (r.status === 'selesai' || r.status === 'berjalan'));
+                    const lap = safeArray(laporan).filter(r => r && !r.isDeleted && String(r.empId) === emp && toLocalDateStr(r.at || '') === tgl);
+                    return { emp, tahap, total, upah: rs.reduce((s, r) => s + r.upah, 0), ...mk, ih, lap };
+                }).sort((a, b) => b.total - a.total);
+                const totTahap = {}; FINISHING_IDS.forEach(sid => { totTahap[sid] = baris.reduce((s, b) => s + (b.tahap[sid]?.q || 0), 0); });
+                const terbaik = {}; FINISHING_IDS.forEach(sid => { const m = Math.max(0, ...baris.map(b => b.tahap[sid]?.q || 0)); if (m > 0) terbaik[sid] = m; });
+                const tahapTop = FINISHING_IDS.reduce((a, sid) => totTahap[sid] > (totTahap[a] || 0) ? sid : a, '');
+                return { baris, totTahap, terbaik, tahapTop, total: baris.reduce((s, b) => s + b.total, 0), upah: baris.reduce((s, b) => s + b.upah, 0) };
+            }, [recs, tgl, harian, laporan]);
+
+            // ---- Tab 2: rincian karyawan ----
+            const daftarOrang = React.useMemo(() => [...new Set(recs.map(r => r.emp))].sort((a, b) => nama(a).localeCompare(nama(b))), [recs, empById]);
+            const orangAktif = orang && daftarOrang.includes(orang) ? orang : (daftarOrang[0] || '');
+            const rinciOrang = React.useMemo(() => {
+                if (!orangAktif) return null;
+                const mulai = kmpGeserTgl(hariIni, -(periodeOrang - 1));
+                const rs = recs.filter(r => r.emp === orangAktif && r.tgl >= mulai && r.tgl <= hariIni);
+                const perTgl = new Map(); rs.forEach(r => { if (!perTgl.has(r.tgl)) perTgl.set(r.tgl, []); perTgl.get(r.tgl).push(r); });
+                const hariList = [...perTgl.entries()].map(([t, x]) => { const tahap = {}; x.forEach(r => { tahap[r.sid] = (tahap[r.sid] || 0) + r.q; }); return { tgl: t, tahap, total: x.reduce((s, r) => s + r.q, 0), upah: x.reduce((s, r) => s + r.upah, 0), menit: menitKerja(x, orangAktif, t).menit }; }).sort((a, b) => b.tgl.localeCompare(a.tgl));
+                const nHari = hariList.length;
+                const terbaik = hariList.reduce((a, h) => !a || h.total > a.total ? h : a, null);
+                const tahapDipakai = FINISHING_IDS.filter(sid => rs.some(r => r.sid === sid));
+                const perJenis = tahapDipakai.map(sid => {
+                    const g = new Map(); rs.filter(r => r.sid === sid).forEach(r => { if (!g.has(r.jenis)) g.set(r.jenis, { q: 0, hari: new Set() }); const v = g.get(r.jenis); v.q += r.q; v.hari.add(r.tgl); });
+                    return { sid, jenis: [...g.entries()].map(([j, v]) => ({ jenis: j, rata: Math.round(v.q / v.hari.size), hari: v.hari.size })).sort((a, b) => b.rata - a.rata) };
+                });
+                const spark = Array.from({ length: 14 }, (_, i) => { const t = kmpGeserTgl(hariIni, i - 13); const x = recs.filter(r => r.emp === orangAktif && r.tgl === t); return { tgl: t, total: x.reduce((s, r) => s + r.q, 0) }; });
+                return { hariList, nHari, terbaik, tahapDipakai, perJenis, spark, rata: nHari ? Math.round(hariList.reduce((s, h) => s + h.total, 0) / nHari) : 0, rataUpah: nHari ? Math.round(hariList.reduce((s, h) => s + h.upah, 0) / nHari) : 0 };
+            }, [recs, orangAktif, periodeOrang, harian]);
+
+            // ---- Tab 3: rata-rata ----
+            const daftarJenis = React.useMemo(() => [...new Set(recs.map(r => r.jenis))].sort(), [recs]);
+            const rata = React.useMemo(() => {
+                const mulai = kmpGeserTgl(hariIni, -(periodeRata - 1));
+                const rs = recs.filter(r => r.tgl >= mulai && r.tgl <= hariIni && (!jenisRata || r.jenis === jenisRata));
+                const perEmp = new Map(); rs.forEach(r => { if (!perEmp.has(r.emp)) perEmp.set(r.emp, []); perEmp.get(r.emp).push(r); });
+                const baris = [...perEmp.entries()].map(([emp, x]) => {
+                    const sel = {};
+                    FINISHING_IDS.forEach(sid => {
+                        const y = x.filter(r => r.sid === sid); if (!y.length) return;
+                        const hariSet = [...new Set(y.map(r => r.tgl))];
+                        const q = y.reduce((s, r) => s + r.q, 0);
+                        const menit = hariSet.reduce((s, t) => s + menitKerja(y.filter(r => r.tgl === t), emp, t).menit, 0);
+                        sel[sid] = { rata: Math.round(q / hariSet.length), hari: hariSet.length, perJam: perJam(q, menit) };
+                    });
+                    return { emp, sel, hari: new Set(x.map(r => r.tgl)).size };
+                }).sort((a, b) => nama(a.emp).localeCompare(nama(b.emp)));
+                const terbaik = {}; FINISHING_IDS.forEach(sid => { const m = Math.max(0, ...baris.map(b => b.sel[sid]?.rata || 0)); if (m > 0) terbaik[sid] = m; });
+                return { baris, terbaik };
+            }, [recs, periodeRata, jenisRata, harian]);
+
+            const keOrang = (emp) => { setOrang(emp); setTab('orang'); };
+            const pil = (on) => `px-3 py-1 rounded-full text-sm font-bold border ${on ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-gray-300 text-gray-700'}`;
+            const kpi = (k, nilai, ket) => <div data-kmp-kpi={k} className="rounded-xl border border-gray-200 bg-white px-3 py-2"><div className="text-xl font-black text-gray-900 tabular-nums">{nilai}</div><div className="text-[11px] text-gray-500">{ket}</div></div>;
+            const tabs = [['hari', '📅 Per hari'], ['orang', '👤 Rincian karyawan'], ['rata', '📈 Rata-rata']];
+            return (
+                <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+                    <div data-kmp-modal className="bg-white w-full sm:max-w-5xl rounded-t-2xl sm:rounded-2xl flex flex-col max-h-[94vh] overflow-hidden" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between gap-2 bg-slate-800 text-white px-4 py-3">
+                            <h3 className="font-black">📊 Kemampuan karyawan finishing</h3>
+                            <button type="button" data-kmp-tutup onClick={onClose} className="text-sm font-bold text-slate-200">✕ Tutup</button>
+                        </div>
+                        <div className="flex gap-1 overflow-x-auto border-b border-gray-200 px-3 py-2">
+                            {tabs.map(([k, l]) => <button key={k} type="button" data-kmp-tab={k} onClick={() => setTab(k)} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tab === k ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>{l}</button>)}
+                        </div>
+                        <div className="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
+                            {tab === 'hari' && (<div data-kmp-isi="hari" className="space-y-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button type="button" data-kmp-prev onClick={() => { setTgl(t => kmpGeserTgl(t, -1)); setBuka(''); }} className="px-3 py-1 rounded-lg border border-gray-300 font-black">‹</button>
+                                    <span data-kmp-tgl={tgl} className="font-black text-base text-gray-900">{kmpLabelTgl(tgl, true)}</span>
+                                    <button type="button" data-kmp-next disabled={tgl >= hariIni} onClick={() => { setTgl(t => kmpGeserTgl(t, 1)); setBuka(''); }} className="px-3 py-1 rounded-lg border border-gray-300 font-black disabled:opacity-40">›</button>
+                                    <button type="button" data-kmp-hariini onClick={() => { setTgl(hariIni); setBuka(''); }} className={pil(tgl === hariIni)}>Hari ini</button>
+                                    <input type="date" data-kmp-tanggal value={tgl} max={hariIni} min={kmpGeserTgl(hariIni, -KMP_HARI_DATA)} onChange={e => { if (e.target.value) { setTgl(e.target.value); setBuka(''); } }} className="p-1 border rounded-lg text-sm" />
+                                    <span className="text-xs text-gray-500">pcs yang disetor pada tanggal ini</span>
+                                </div>
+                                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                                    {kpi('total', hari.total, 'pcs disetor (semua tahap)')}
+                                    {kpi('orang', hari.baris.length, 'orang bekerja')}
+                                    {kpi('upah', formatRupiah(hari.upah), 'upah borongan')}
+                                    {kpi('tahap', hari.tahapTop ? (finishingStageOptions.find(s => s.id === hari.tahapTop) || {}).label : '-', hari.tahapTop ? `tahap terbanyak (${hari.totTahap[hari.tahapTop]} pcs)` : 'belum ada setoran')}
+                                </div>
+                                {hari.baris.length === 0 ? <div data-kmp-kosong className="text-center text-gray-500 py-6 border border-dashed rounded-xl">Belum ada setoran borongan pada tanggal ini.</div> : (
+                                    <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-sm tabular-nums">
+                                        <thead><tr className="text-left text-[11px] uppercase text-gray-500"><th className="p-2">Karyawan</th>{finishingStageOptions.map(s => <th key={s.id} className="p-2 text-right whitespace-nowrap">{s.ikon} {s.label.split(' ')[0]}</th>)}<th className="p-2 text-right">Total</th><th className="p-2 text-right">Jam kerja</th></tr></thead>
+                                        <tbody>
+                                            {hari.baris.map(b => (
+                                                <React.Fragment key={b.emp}>
+                                                    <tr data-kmp-baris={b.emp} onClick={() => setBuka(v => v === b.emp ? '' : b.emp)} className="border-t border-gray-100 cursor-pointer hover:bg-teal-50 align-top">
+                                                        <td className="p-2"><b className="text-gray-900">{nama(b.emp)}</b> {buka === b.emp ? '▾' : '▸'}<div className="text-[11px] text-gray-500">{b.mulai ? `${kmpJam(b.mulai)}–${kmpJam(b.selesai)}` : ''}{b.ih.length ? ` · Ikut Harian ${b.ih.map(r => `${kmpJam(new Date(r.mulaiAt).getTime())}–${r.selesaiAt ? kmpJam(new Date(r.selesaiAt).getTime()) : 'sekarang'}`).join(', ')}` : ''}</div></td>
+                                                        {FINISHING_IDS.map(sid => { const v = b.tahap[sid]; return <td key={sid} data-kmp-sel={`${b.emp}|${sid}`} className={`p-2 text-right ${v && hari.terbaik[sid] === v.q ? 'bg-teal-50' : ''}`}>{v ? <><b className="block text-base text-gray-900">{v.q}</b><span className="text-[11px] text-gray-500">{v.order} order</span></> : <span className="text-gray-300">—</span>}</td>; })}
+                                                        <td data-kmp-total={b.emp} className="p-2 text-right font-black text-gray-900">{b.total}</td>
+                                                        <td className="p-2 text-right whitespace-nowrap">{jamTxt(b.menit)}{perJam(b.total, b.menit) != null && <div className="text-[11px] text-gray-500">±{perJam(b.total, b.menit)} pcs/jam</div>}</td>
+                                                    </tr>
+                                                    {buka === b.emp && (
+                                                        <tr><td colSpan={FINISHING_IDS.length + 3} className="p-0"><div data-kmp-rinci={b.emp} className="sticky left-0 bg-violet-50 border-y border-violet-200 px-3 py-2 space-y-1 text-[13px]" style={{ maxWidth: 'calc(100vw - 2rem)' }}>
+                                                            {FINISHING_IDS.filter(sid => b.tahap[sid]).map(sid => {
+                                                                const g = new Map(); b.tahap[sid].recs.forEach(r => { const k = String(r.o.id); if (!g.has(k)) g.set(k, { o: r.o, q: 0, a: Infinity, s: 0, kemarin: false }); const v = g.get(k); v.q += r.q; v.a = Math.min(v.a, r.tA); v.s = Math.max(v.s, r.tS); if (r.ambilTgl < tgl) v.kemarin = true; });
+                                                                return <div key={sid}><b className="text-violet-800">{tahapLabel(sid)} {b.tahap[sid].q}</b> = {[...g.values()].map((v, i) => <span key={v.o.id}>{i > 0 ? ' + ' : ''}{v.o.type} · {v.o.client} <b>{v.q}</b> <span className="text-gray-500">({v.kemarin ? `diambil sebelumnya, setor ${kmpJam(v.s)}` : `${kmpJam(v.a)}–${kmpJam(v.s)}`})</span></span>)}</div>;
+                                                            })}
+                                                            <div className="text-xs text-gray-600">Upah borongan {formatRupiah(b.upah)}{b.lap.length ? ` · ${b.lap.length} laporan (${b.lap.map(r => r.jenisLabel || r.jenis).join(', ')})` : ''} · <button type="button" data-kmp-ke-orang={b.emp} onClick={() => keOrang(b.emp)} className="font-bold text-teal-700 underline">lihat rincian {nama(b.emp)} ›</button></div>
+                                                        </div></td></tr>
+                                                    )}
+                                                </React.Fragment>
+                                            ))}
+                                            <tr className="border-t-2 border-gray-800 font-black"><td className="p-2">Total</td>{FINISHING_IDS.map(sid => <td key={sid} data-kmp-total-tahap={sid} className="p-2 text-right">{hari.totTahap[sid] || 0}</td>)}<td className="p-2 text-right">{hari.total}</td><td></td></tr>
+                                        </tbody>
+                                    </table></div>
+                                )}
+                                <div className="text-[11px] text-gray-500">Hijau = terbanyak di tahap itu. Tekan nama untuk rincian per order. Jam kerja = ambil pertama → setor terakhir (dihitung sekali bila bersamaan), dikurangi istirahat &amp; Ikut Harian.</div>
+                            </div>)}
+
+                            {tab === 'orang' && (<div data-kmp-isi="orang" className="space-y-3">
+                                {!rinciOrang ? <div className="text-center text-gray-500 py-6 border border-dashed rounded-xl">Belum ada setoran borongan.</div> : (<>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-xs text-gray-500">Karyawan:</span>
+                                        {daftarOrang.map(e => <button key={e} type="button" data-kmp-orang-pil={e} onClick={() => setOrang(e)} className={pil(e === orangAktif)}>{nama(e)}</button>)}
+                                        <span className="text-xs text-gray-500 sm:ml-auto">Periode:</span>
+                                        {[7, 30].map(p => <button key={p} type="button" data-kmp-periode={p} onClick={() => setPeriodeOrang(p)} className={pil(periodeOrang === p)}>{p} hari</button>)}
+                                    </div>
+                                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                                        {kpi('rata', rinciOrang.rata, 'rata-rata pcs / hari kerja')}
+                                        {kpi('terbaik', rinciOrang.terbaik ? rinciOrang.terbaik.total : 0, rinciOrang.terbaik ? `hari terbaik (${kmpLabelTgl(rinciOrang.terbaik.tgl)})` : 'hari terbaik')}
+                                        {kpi('hari', rinciOrang.nHari, `hari kerja (${periodeOrang} hari)`)}
+                                        {kpi('upah', formatRupiah(rinciOrang.rataUpah), 'rata-rata upah borongan / hari')}
+                                    </div>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        <div className="rounded-xl border border-gray-200 p-3">
+                                            <div className="font-black text-gray-900 mb-2">Total pcs per hari · 14 hari</div>
+                                            {(() => { const maks = Math.max(1, ...rinciOrang.spark.map(s => s.total)); return (<>
+                                                <div className="flex items-end gap-1 h-20">{rinciOrang.spark.map(s => <button key={s.tgl} type="button" data-kmp-spark-hari={s.tgl} title={`${kmpLabelTgl(s.tgl)}: ${s.total} pcs`} onClick={() => { setTgl(s.tgl); setBuka(orangAktif); setTab('hari'); }} className={`flex-1 min-w-0 rounded-t ${s.total > 0 ? 'bg-teal-600' : 'bg-gray-200'}`} style={{ height: `${s.total > 0 ? Math.max(6, Math.round(s.total / maks * 100)) : 5}%` }} />)}</div>
+                                                <div className="flex gap-1 text-[10px] text-gray-500">{rinciOrang.spark.map(s => <span key={s.tgl} className="flex-1 min-w-0 text-center">{Number(s.tgl.slice(8))}</span>)}</div>
+                                            </>); })()}
+                                            <div className="text-[11px] text-gray-500 mt-1">Abu = libur / tidak ada setoran. Tekan batang untuk membuka hari itu.</div>
+                                        </div>
+                                        <div className="rounded-xl border border-gray-200 p-3 space-y-2">
+                                            <div className="font-black text-gray-900">Per tahap &amp; jenis barang (rata-rata / hari)</div>
+                                            {rinciOrang.perJenis.map(pj => { const maks = Math.max(1, ...pj.jenis.map(j => j.rata)); return (
+                                                <div key={pj.sid} data-kmp-jenis={pj.sid} className="space-y-1">
+                                                    <div className="text-xs font-bold text-gray-700">{tahapLabel(pj.sid)}</div>
+                                                    {pj.jenis.map(j => <div key={j.jenis} data-kmp-jenis-bar={`${pj.sid}|${j.jenis}`} className="grid grid-cols-[6rem_1fr_3.5rem] items-center gap-2 text-xs"><span className="truncate">{j.jenis}</span><div className="h-3 rounded bg-gray-200 overflow-hidden"><div className="h-full bg-teal-600 rounded" style={{ width: `${Math.round(j.rata / maks * 100)}%` }} /></div><b className="text-right tabular-nums">{j.rata}</b></div>)}
+                                                </div>
+                                            ); })}
+                                        </div>
+                                    </div>
+                                    <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-sm tabular-nums">
+                                        <thead><tr className="text-left text-[11px] uppercase text-gray-500"><th className="p-2">Tanggal</th>{rinciOrang.tahapDipakai.map(sid => <th key={sid} className="p-2 text-right">{tahapLabel(sid)}</th>)}<th className="p-2 text-right">Total</th><th className="p-2 text-right">Jam kerja</th><th className="p-2 text-right">Upah</th></tr></thead>
+                                        <tbody>{rinciOrang.hariList.map(h => <tr key={h.tgl} data-kmp-hari-baris={h.tgl} className="border-t border-gray-100"><td className="p-2 whitespace-nowrap">{kmpLabelTgl(h.tgl)}</td>{rinciOrang.tahapDipakai.map(sid => <td key={sid} className="p-2 text-right">{h.tahap[sid] || <span className="text-gray-300">—</span>}</td>)}<td className="p-2 text-right font-black">{h.total}</td><td className="p-2 text-right whitespace-nowrap">{jamTxt(h.menit)}</td><td className="p-2 text-right whitespace-nowrap">{formatRupiah(h.upah)}</td></tr>)}</tbody>
+                                    </table></div>
+                                </>)}
+                            </div>)}
+
+                            {tab === 'rata' && (<div data-kmp-isi="rata" className="space-y-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs text-gray-500">Periode:</span>
+                                    {[7, 30, 90].map(p => <button key={p} type="button" data-kmp-rata-periode={p} onClick={() => setPeriodeRata(p)} className={pil(periodeRata === p)}>{p} hari</button>)}
+                                    <span className="text-xs text-gray-500 sm:ml-3">Jenis:</span>
+                                    {['', ...daftarJenis].map(j => <button key={j || 'semua'} type="button" data-kmp-rata-jenis={j || 'semua'} onClick={() => setJenisRata(j)} className={pil(jenisRata === j)}>{j || 'Semua'}</button>)}
+                                </div>
+                                {rata.baris.length === 0 ? <div className="text-center text-gray-500 py-6 border border-dashed rounded-xl">Belum ada setoran pada periode ini.</div> : (
+                                    <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-sm tabular-nums">
+                                        <thead><tr className="text-left text-[11px] uppercase text-gray-500"><th className="p-2">Karyawan</th>{finishingStageOptions.map(s => <th key={s.id} className="p-2 text-right whitespace-nowrap">{s.ikon} {s.label.split(' ')[0]}</th>)}<th className="p-2 text-right">Hari kerja</th></tr></thead>
+                                        <tbody>{rata.baris.map(b => <tr key={b.emp} className="border-t border-gray-100 align-top"><td className="p-2"><button type="button" onClick={() => keOrang(b.emp)} className="font-bold text-gray-900 hover:underline">{nama(b.emp)}</button></td>
+                                            {FINISHING_IDS.map(sid => { const v = b.sel[sid]; return <td key={sid} data-kmp-rata-sel={`${b.emp}|${sid}`} className={`p-2 text-right ${v && rata.terbaik[sid] === v.rata ? 'bg-teal-50' : ''}`}>{v ? <><b className="block text-base text-gray-900">{v.rata}</b><span className="text-[11px] text-gray-500">{v.perJam != null ? `±${v.perJam}/jam` : ''}{v.hari < 3 ? `${v.perJam != null ? ' · ' : ''}⚠ data sedikit` : ''}</span></> : <span className="text-gray-300">—</span>}</td>; })}
+                                            <td className="p-2 text-right">{b.hari}</td></tr>)}</tbody>
+                                    </table></div>
+                                )}
+                                <div className="text-[11px] text-gray-500">Angka besar = rata-rata pcs per hari (hanya hari yang ada setoran tahap itu). "⚠ data sedikit" = kurang dari 3 hari. Pcs/jam hanya perkiraan.</div>
+                            </div>)}
+                            <div className="text-[11px] text-gray-500 border-t pt-2">Dihitung dari setoran borongan yang tercatat (±{KMP_HARI_DATA} hari terakhir); "Catat tanpa upah" &amp; Ikut Harian tidak dihitung sebagai pcs.</div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
         const FinishingProduksiView = ({ orders, setOrders, authUser, showToast, templates, setTemplates, onBukaProses = null, employees = [], laporan = [], setLaporan = null, bolehKelola = false, harian = [], setHarian = null, bolehSetujui = false, notifPerangkat = null }) => {
             const isAdmin = authUser?.role === 'Admin';
             const kelola = isAdmin || bolehKelola;
@@ -11706,7 +11945,8 @@ window.addEventListener('load',function(){
             const [batalBypass, setBatalBypass] = useState(null); // { orderId, stageId, logId }
             const [tampilPengaturan, setTampilPengaturan] = useState(false);
             const [tabSet, setTabSet] = useState('jam');
-            const [bagianAtas, setBagianAtas] = useState(''); // tombol bagian atas papan: jam | harian | bantu | laporan | pegang
+            const [bagianAtas, setBagianAtas] = useState('');
+            const [bukaKemampuan, setBukaKemampuan] = useState(false); // tombol bagian atas papan: jam | harian | bantu | laporan | pegang
             const [draft, setDraft] = useState(null);
 
             const semuaOrder = safeArray(orders).filter(o => o && !o.isDeleted);
@@ -12199,6 +12439,7 @@ window.addEventListener('load',function(){
                                 {isAdmin && (setting.aktif
                                     ? <button data-fin-nonaktif onClick={() => setKonfirmasi('nonaktif')} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-red-300 text-red-700 hover:bg-red-50">Nonaktifkan</button>
                                     : <button data-fin-aktifkan onClick={() => setKonfirmasi('aktif')} className="text-sm font-bold px-3 py-1.5 rounded-lg bg-teal-600 text-white hover:bg-teal-700">Aktifkan sekarang</button>)}
+                                {kelola && <button data-fin-kemampuan onClick={() => setBukaKemampuan(true)} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100">📊 Kemampuan</button>}
                                 {isAdmin && <button data-fin-pengaturan onClick={bukaPengaturan} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">⚙ Pengaturan</button>}
                                 {notifPerangkat && notifPerangkat.izin !== 'tidak_didukung' && (notifPerangkat.aktif && notifPerangkat.izin === 'granted'
                                     ? <button data-fin-notif-sistem="aktif" onClick={() => notifPerangkat.atur(false)} title="Notifikasi HP/PC di perangkat ini" className="text-sm font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-violet-50 text-violet-800">🔔 Notifikasi HP/PC: Aktif</button>
@@ -12509,6 +12750,7 @@ window.addEventListener('load',function(){
                         </div>
                     )}
 
+                    {bukaKemampuan && kelola && <FinKemampuanModal orders={semuaOrder} employees={employees} templates={templates} harian={harian} laporan={laporan} onClose={() => setBukaKemampuan(false)} />}
                     {tampilPengaturan && draft && (
                         <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setTampilPengaturan(false)}>
                             <div data-fin-pengaturan-panel className="bg-white w-full sm:max-w-4xl rounded-t-2xl sm:rounded-2xl flex flex-col max-h-[92vh] overflow-hidden" onClick={e => e.stopPropagation()}>
