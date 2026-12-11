@@ -781,6 +781,13 @@ Menu **Finishing Produksi** (papan admin). Menggantikan tahap lama *Pasang Kanci
 - **Database Bahan**: tombol **✏ Edit penulisan** di tiap kartu (Admin) — disimpan sebagai aturan nama seperti "Samakan nama" (nota/stok asli tidak diubah, bisa dibatalkan). **🏷 Cetak stiker** per stok + **Cetak semua stiker stok**: 60 × 40 mm, format sama dengan stiker Stock Barang (logo Pengaturan Cetak, label STOK BAHAN, nama, kode · warna, jumlah + satuan, asal/catatan, nomor stok, tanggal masuk & cetak).
 - **Menu Stock Barang disembunyikan** (data tetap tersimpan; untuk memunculkan lagi hapus `stock_barang` dari `disabledMenuIds`). **Monitor Antrean** satu layar untuk semua tahap: tiap kartu menampilkan Potong, Sablon, Jahit, lalu tahap finishing/lama; ringkasan "pcs siap" per tahap.
 
+### Template harga finishing: kata kunci & pilihan template
+
+- **Pengaturan Finishing → Template harga**: tiap jenis (Kemeja, Kaos, Jaket, …) punya kolom **Kata kunci lain** (pisahkan koma), mis. Kemeja: *PDH, seragam*; Kaos: *polo, jersey*. Disimpan sebagai `hargaTemplate[i].kataKunci`.
+- **Pencocokan otomatis**: template dipilih bila nama jenis atau salah satu kata kunci tertulis di Jenis Produksi order (huruf besar/kecil diabaikan); bila beberapa cocok, kata yang paling panjang yang dipakai.
+- **Input Order**: bagian Finishing menampilkan **Template: … ▾** (otomatis, dengan keterangan kata yang cocok). Bisa dipilih sendiri (jenis lain / *Tanpa template — isi sendiri*); pilihan sendiri tidak berubah walau Jenis Produksi diganti. Bila tidak ada yang cocok muncul peringatan kuning. Mengganti template saat harga sudah diubah tangan meminta konfirmasi.
+- **Edit Order**: **Pakai template** mengganti centang & harga finishing order itu; tahap yang sudah ada catatan ambil/setor tetap dicentang (harga lamanya dipertahankan bila template tidak punya harga tahap itu) dan Packing order paket tidak diubah.
+
 ## Komisi berubah sesudah rekap: koreksi lewat Input Kinerja
 
 - **Rekap yang sudah dibuat tidak diubah lagi** (angka, status bayar, slip). Tombol lama "Terapkan perubahan komisi" (yang mengubah rekap lama → Dibayar Sebagian / Lebih Bayar → kasbon) **dihapus**.
@@ -961,6 +968,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Template harga finishing: kata kunci lain per jenis + pilihan template di Input Order & Edit Order
 - ✅ Bagian 5B + revisi: paket setelan/toga (Packing bersama, batas paket lengkap, packing tanpa pasangan, Pengiriman & Surat Jalan per paket + lampiran ukuran), pendapatan HP total + tulisan kecil, tampilan HP finishing lebih rapi, edit penulisan & stiker stok di Database Bahan, Stock Barang disembunyikan, Monitor Antrean satu layar semua tahap
 - ✅ Bagian 5A: grup menu PRODUKSI (Potong & Jahit, Finishing), Pendapatan hari ini (perkiraan) di HP finishing, notifikasi popup + notifikasi HP/PC untuk Lapor & Ikut Harian (Setujui/Tolak dari popup, hemat kuota), rekomendasi jumlah orang, biaya finishing per order, progres finishing di Monitor/TV, cek absen HP tiap 5 menit
 - ✅ Finishing Produksi Bagian 4: Ikut Harian dari HP (setujui/tolak + lonceng, per menit dalam shift tanpa istirahat, tutup otomatis jam pulang, otomatis masuk gaji sebagai produksi manual), Tarif Ikut Harian di Data Karyawan, pembantu dari bagian lain hari ini (menu muncul hari itu, potongan harian)

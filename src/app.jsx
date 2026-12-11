@@ -399,24 +399,33 @@
             }
             return tutup('tutup', '🌙 Tutup', 'Aplikasi buka lagi besok setelah absen masuk.');
         };
-        // Template harga untuk jenis barang: nama jenis terpanjang yang terkandung di jenis order ("Kemeja PDH" → "Kemeja")
+        // Template harga untuk jenis barang: dicari dari nama jenis + "kata kunci lain" (Pengaturan Finishing) yang tertulis di jenis order
+        // ("Kemeja PDH" → Kemeja; "Seragam PDH" → Kemeja bila "PDH" kata kunci Kemeja). Kata yang paling panjang menang.
+        const normJenisTpl = (v) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        const kataKunciTemplate = (r) => [r && r.jenis, ...String((r && r.kataKunci) || '').split(',')].map(normJenisTpl).filter(Boolean);
         const cariTemplateFinishing = (templates, jenisOrder) => {
-            const t = String(jenisOrder || '').toLowerCase().replace(/\s+/g, ' ').trim();
+            const t = normJenisTpl(jenisOrder);
             if (!t) return null;
-            return getFinishingSetting(templates).hargaTemplate
-                .filter(r => r && String(r.jenis || '').trim() && t.includes(String(r.jenis).toLowerCase().replace(/\s+/g, ' ').trim()))
-                .sort((a, b) => String(b.jenis).length - String(a.jenis).length)[0] || null;
+            let pilih = null;
+            getFinishingSetting(templates).hargaTemplate.forEach(r => {
+                if (!r || !normJenisTpl(r.jenis)) return;
+                kataKunciTemplate(r).forEach(k => { if (t.includes(k) && (!pilih || k.length > pilih.kata.length)) pilih = { r, kata: k }; });
+            });
+            return pilih ? { ...pilih.r, _kata: pilih.kata } : null;
         };
-        // Centang tahap + harga finishing dari template (tahap tanpa harga di template = tidak dicentang)
-        const finishingDariTemplate = (templates, jenisOrder) => {
-            const r = cariTemplateFinishing(templates, jenisOrder);
+        const FIN_TANPA_TEMPLATE = '__tanpa__';
+        // pilihan: '' = otomatis dari jenis order, nama jenis = template itu, FIN_TANPA_TEMPLATE = isi sendiri
+        const finishingDariTemplate = (templates, jenisOrder, pilihan = '') => {
+            const r = pilihan === FIN_TANPA_TEMPLATE ? null
+                : pilihan ? (getFinishingSetting(templates).hargaTemplate.find(x => x && normJenisTpl(x.jenis) === normJenisTpl(pilihan)) || null)
+                : cariTemplateFinishing(templates, jenisOrder);
             const flow = {}, prices = {};
             FINISHING_IDS.forEach(id => {
                 const v = r ? r[id] : '';
                 flow[id] = r ? (v !== '' && v != null) : true;
                 prices[id] = r && v !== '' && v != null ? String(v) : '';
             });
-            return { flow, prices, template: r ? r.jenis : '' };
+            return { flow, prices, template: r ? r.jenis : '', kata: r && r._kata ? r._kata : '' };
         };
         const getActiveProductionStages = (order) => {
             const flow = getOrderProcessFlow(order);
@@ -7964,6 +7973,27 @@ ${totalHtml}
                 });
             };
 
+            // Edit Order: pakai template harga finishing. Tahap yang sudah ada catatan ambil/setor tetap dicentang (harganya diganti bila template punya harga);
+            // Packing order paket tidak diubah centangnya.
+            const terapkanTemplateEdit = (pilihan) => {
+                if (!editOrder) return;
+                const t = finishingDariTemplate(templates, editOrder.type, pilihan);
+                if (!t.template) { showToast('Tidak ada template yang cocok untuk jenis ini. Pilih salah satu jenis.', 'error'); return; }
+                if (!window.confirm(`Ganti centang & harga finishing order ini dengan template "${t.template}"?`)) return;
+                setEditOrder(prev => {
+                    if (!prev) return prev;
+                    const ff = getFinishingFlow(prev);
+                    const flow = { ...ff }; const harga = { ...(prev.productionPrices || {}) };
+                    FINISHING_IDS.forEach(id => {
+                        const adaLog = safeArray(prev.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
+                        const kunciPaket = id === 'f_packing' && (prev.paket || prev.ikutPaket);
+                        if (!kunciPaket) flow[id] = adaLog ? true : t.flow[id];
+                        if (t.prices[id] !== '') harga[id] = t.prices[id];
+                    });
+                    return { ...prev, finishingFlow: flow, productionPrices: harga };
+                });
+                showToast(`Template "${t.template}" diterapkan. Periksa lalu simpan.`, 'success');
+            };
             const updateEditProductionPrice = (stageId, value) => {
                 setEditOrder(prev => {
                     if (!prev) return prev;
@@ -8547,7 +8577,22 @@ ${totalHtml}
 
                                     {isFinishingBaru(editOrder) && (
                                         <div data-eo-finishing className="p-4 bg-teal-50 rounded-lg border border-teal-200">
-                                            <label className="block text-sm font-semibold text-teal-900 mb-3">🧵 Finishing Produksi · harga borongan per pcs</label>
+                                            <label className="block text-sm font-semibold text-teal-900 mb-2">🧵 Finishing Produksi · harga borongan per pcs</label>
+                                            {(() => {
+                                                const auto = finishingDariTemplate(templates, editOrder.type);
+                                                const daftar = getFinishingSetting(templates).hargaTemplate.filter(r => r && String(r.jenis || '').trim());
+                                                return (
+                                                    <div className="flex flex-wrap items-center gap-2 mb-3 text-sm">
+                                                        <span className="font-semibold text-teal-900">Pakai template:</span>
+                                                        <select data-eo-fin-template value="" onChange={e => { const v = e.target.value; if (v !== '') terapkanTemplateEdit(v === '__auto__' ? '' : v); }} className="p-1.5 border-2 border-teal-500 rounded-lg font-bold bg-white text-teal-900">
+                                                            <option value="">— pilih untuk mengganti harga —</option>
+                                                            {auto.template && <option value="__auto__">{auto.template} (cocok dengan jenis pesanan)</option>}
+                                                            {daftar.map(r => <option key={r.jenis} value={r.jenis}>{r.jenis}</option>)}
+                                                        </select>
+                                                        <span className="text-xs text-teal-700">{auto.template ? `jenis pesanan cocok dengan "${auto.template}"${auto.kata ? ` (kata "${auto.kata}")` : ''}` : 'tidak ada template yang cocok dengan jenis pesanan'}</span>
+                                                    </div>
+                                                );
+                                            })()}
                                             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                                                 {finishingStageOptions.map(st => {
                                                     const on = getFinishingFlow(editOrder)[st.id] !== false;
@@ -10346,13 +10391,20 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             const [sizeInputs, setSizeInputs] = useState([{ id: 1, label: 'S', qty: '' }, { id: 2, label: 'M', qty: '' }, { id: 3, label: 'L', qty: '' }, { id: 4, label: 'XL', qty: '' }]);
             // Finishing Produksi aktif: order baru memakai 5 tahap finishing (harga dari template jenis barang, bisa diubah)
             const finAktif = getFinishingSetting(templates).aktif;
-            const finKosong = () => ({ flow: getDefaultFinishingFlow(), prices: {}, diubah: false, template: '' });
+            const finKosong = () => ({ flow: getDefaultFinishingFlow(), prices: {}, diubah: false, template: '', kata: '', pilihan: '' });
             const [finState, setFinState] = useState(finKosong);
             React.useEffect(() => {
                 if (!finAktif) return;
-                setFinState(prev => { if (prev.diubah) return prev; const t = finishingDariTemplate(templates, newOrder.type); return { flow: t.flow, prices: t.prices, diubah: false, template: t.template }; });
+                setFinState(prev => { if (prev.diubah || prev.pilihan) return prev; const t = finishingDariTemplate(templates, newOrder.type); return { flow: t.flow, prices: t.prices, diubah: false, template: t.template, kata: t.kata, pilihan: '' }; });
             }, [newOrder.type, finAktif, templates]);
             const finTotal = FINISHING_IDS.filter(id => finState.flow[id] !== false).reduce((t, id) => t + safeMoney(finState.prices[id]), 0);
+            // Ganti template di Input Order: '' = otomatis dari jenis pesanan, nama jenis, atau FIN_TANPA_TEMPLATE (isi sendiri)
+            const gantiTemplateFin = (pilihan) => {
+                if (finState.diubah && !window.confirm('Harga/centang finishing yang sudah diubah akan diganti dengan template. Lanjut?')) return;
+                const t = finishingDariTemplate(templates, newOrder.type, pilihan);
+                setFinState({ flow: t.flow, prices: t.prices, diubah: false, template: t.template, kata: t.kata, pilihan });
+            };
+            const daftarTemplateFin = getFinishingSetting(templates).hargaTemplate.filter(r => r && String(r.jenis || '').trim());
             // Ambil dan urutkan daftar instansi yang sudah pernah diinput sebelumnya
             const uniqueClients = [...new Set(safeOrders.map(o => o.client).filter(Boolean))].sort();
             
@@ -10567,6 +10619,16 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
                                         <label className="block text-sm font-semibold text-teal-900">🧵 Finishing Produksi · harga borongan per pcs</label>
                                         <span data-io-finishing-template className="text-xs text-teal-700">{finState.template ? `terisi dari template "${finState.template}"` : 'tidak ada template untuk jenis ini, isi sendiri'}</span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2 mb-3 text-sm">
+                                        <span className="font-semibold text-teal-900">Template:</span>
+                                        <select data-io-fin-template value={finState.pilihan || ''} onChange={e => gantiTemplateFin(e.target.value)} className={`p-1.5 border-2 rounded-lg font-bold bg-white ${finState.template || finState.pilihan === FIN_TANPA_TEMPLATE ? 'border-teal-500 text-teal-900' : 'border-amber-500 text-amber-900'}`}>
+                                            <option value="">{finState.pilihan ? 'Otomatis dari jenis pesanan' : finState.template ? `${finState.template} (otomatis)` : '— pilih (otomatis tidak ketemu) —'}</option>
+                                            {daftarTemplateFin.map(r => <option key={r.jenis} value={r.jenis}>{r.jenis}</option>)}
+                                            <option value={FIN_TANPA_TEMPLATE}>Tanpa template (isi sendiri)</option>
+                                        </select>
+                                        {!finState.pilihan && finState.template && finState.kata && <span data-io-fin-kata className="text-xs text-teal-700">otomatis dari kata "{finState.kata}"</span>}
+                                        {!finState.pilihan && !finState.template && String(newOrder.type || '').trim() && <span data-io-fin-tidak-cocok className="text-xs font-bold text-amber-800">⚠ tidak ada template yang cocok — pilih jenis yang paling mirip, atau isi harga sendiri.</span>}
                                     </div>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                                         {finishingStageOptions.map(st => {
@@ -11825,7 +11887,7 @@ window.addEventListener('load',function(){
             };
             const simpanPengaturan = () => {
                 const harga = safeArray(draft?.harga).map(r => {
-                    const row = { jenis: String(r.jenis || '').trim() };
+                    const row = { jenis: String(r.jenis || '').trim(), kataKunci: String(r.kataKunci || '').split(',').map(x => x.trim()).filter(Boolean).join(', ') };
                     FINISHING_IDS.forEach(id => { const v = String(r[id] ?? '').trim(); row[id] = v === '' ? '' : safeMoney(v); });
                     return row;
                 }).filter(r => r.jenis);
@@ -12274,14 +12336,15 @@ window.addEventListener('load',function(){
                                 </div>
                                 <div>
                                     <div className="text-sm font-bold text-gray-800 mb-1">Template harga per jenis barang (Rp / pcs)</div>
-                                    <p className="text-xs text-gray-500 mb-2">Mengisi otomatis harga di Input Order bila jenis order mengandung nama ini (mis. "Kemeja PDH" → Kemeja). Kosong = tahap tidak dicentang. Harga tetap bisa diubah per order.</p>
+                                    <p className="text-xs text-gray-500 mb-2">Mengisi otomatis harga di Input Order bila jenis order mengandung nama jenis atau salah satu kata kunci (mis. "Kemeja PDH" → Kemeja; "Seragam PDH" → Kemeja bila "PDH" kata kuncinya). Kosong = tahap tidak dicentang. Di Input/Edit Order template tetap bisa dipilih sendiri & harga diubah per order.</p>
                                     <div className="overflow-x-auto">
-                                        <table className="min-w-[640px] w-full text-sm">
-                                            <thead><tr className="text-left text-xs text-gray-500"><th className="p-1">Jenis</th>{finishingStageOptions.map(st => <th key={st.id} className="p-1">{st.label}</th>)}<th></th></tr></thead>
+                                        <table className="min-w-[860px] w-full text-sm">
+                                            <thead><tr className="text-left text-xs text-gray-500"><th className="p-1">Jenis</th><th className="p-1">Kata kunci lain <span className="font-normal">(pisahkan koma)</span></th>{finishingStageOptions.map(st => <th key={st.id} className="p-1">{st.label}</th>)}<th></th></tr></thead>
                                             <tbody>
                                                 {draft.harga.map((r, i) => (
                                                     <tr key={i} data-fin-tpl-baris={i}>
                                                         <td className="p-1"><input value={r.jenis || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, harga: d.harga.map((x, j) => j === i ? { ...x, jenis: v } : x) })); }} className="w-28 p-1.5 border rounded" placeholder="Jenis" /></td>
+                                                        <td className="p-1"><input data-fin-tpl-kata={i} value={r.kataKunci || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, harga: d.harga.map((x, k) => k === i ? { ...x, kataKunci: v } : x) })); }} className="w-48 p-1.5 border rounded" placeholder="mis. PDH, seragam" /></td>
                                                         {finishingStageOptions.map(st => (
                                                             <td key={st.id} className="p-1"><input type="number" min="0" data-fin-tpl-harga={st.id} value={r[st.id] ?? ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, harga: d.harga.map((x, j) => j === i ? { ...x, [st.id]: v } : x) })); }} className="w-24 p-1.5 border rounded" placeholder="-" /></td>
                                                         ))}
@@ -12291,7 +12354,7 @@ window.addEventListener('load',function(){
                                             </tbody>
                                         </table>
                                     </div>
-                                    <button data-fin-tpl-tambah onClick={() => setDraft(d => ({ ...d, harga: [...d.harga, { jenis: '', ...FINISHING_IDS.reduce((a, id) => ({ ...a, [id]: '' }), {}) }] }))} className="mt-2 text-sm font-bold text-teal-700">+ Tambah jenis</button>
+                                    <button data-fin-tpl-tambah onClick={() => setDraft(d => ({ ...d, harga: [...d.harga, { jenis: '', kataKunci: '', ...FINISHING_IDS.reduce((a, id) => ({ ...a, [id]: '' }), {}) }] }))} className="mt-2 text-sm font-bold text-teal-700">+ Tambah jenis</button>
                                 </div>
                                 <div>
                                     <div className="text-sm font-bold text-gray-800 mb-1">Penjelasan tiap tahap (tampil di Proses Produksi & HP karyawan)</div>
