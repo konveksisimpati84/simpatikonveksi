@@ -10992,6 +10992,18 @@ window.addEventListener('load',function(){
             const [sibuk, setSibuk] = useState(false);
             const [panduan, setPanduan] = useState(false);
             const [lapSemua, setLapSemua] = useState(false);
+            // Tinggi menu bawah (HP) agar baris tombol menempel tepat di atasnya (ikut menyesuaikan area aman HP)
+            const [navBawahH, setNavBawahH] = useState(null);
+            useEffect(() => {
+                const el = document.querySelector('.app-bottom-nav');
+                if (!el) { setNavBawahH(0); return; }
+                const ukur = () => setNavBawahH(Math.round(el.getBoundingClientRect().height));
+                ukur();
+                let ro = null;
+                try { ro = new ResizeObserver(ukur); ro.observe(el); } catch (e) {}
+                window.addEventListener('resize', ukur);
+                return () => { if (ro) ro.disconnect(); window.removeEventListener('resize', ukur); };
+            }, []);
             const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
             const [, setDetik] = useState(0);
             useEffect(() => {
@@ -11439,13 +11451,15 @@ window.addEventListener('load',function(){
                         </div>
                     )}
 
-                    {/* Tombol yang jarang dipakai: satu baris di bawah layar (menempel di atas menu bawah) */}
-                    <div data-fs-bar className="sticky z-[60] bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-2 pt-1">
-                        <div className="flex rounded-2xl bg-white/95 backdrop-blur border border-gray-200 shadow-lg overflow-hidden divide-x divide-gray-100">
-                            <button data-fs-lapor onClick={() => setSheet({ jenis: 'lapor', lapJenis: '', pesan: '', terkait: dipegang[0]?.log.id || '', lapQty: '' })} className="flex-1 min-w-0 py-2 text-[11px] font-bold text-amber-800 active:bg-amber-50"><span className="block text-lg leading-none mb-0.5">📣</span>Lapor</button>
-                            {bolehAjukanHarian && <button data-fs-ikut-harian onClick={() => dipegang.length ? showToast('Setor atau kembalikan dulu pekerjaan yang dipegang sebelum Ikut Harian.', 'error') : setSheet({ jenis: 'harian', alasanHarian: '', alasanLain: '' })} className="flex-1 min-w-0 py-2 text-[11px] font-bold text-violet-800 active:bg-violet-50"><span className="block text-lg leading-none mb-0.5">⏱️</span>Ikut Harian</button>}
-                            {st.buka && st.mode === 'pagi' && <button data-fs-pulang onClick={() => setSheet({ jenis: 'pulang' })} className="flex-1 min-w-0 py-2 text-[11px] font-bold text-gray-800 active:bg-gray-50"><span className="block text-lg leading-none mb-0.5">🏠</span>Pulang</button>}
-                            <button data-fs-panduan onClick={() => setPanduan(v => !v)} className={`flex-1 min-w-0 py-2 text-[11px] font-bold active:bg-gray-50 ${panduan ? 'text-teal-700' : 'text-gray-800'}`}><span className="block text-lg leading-none mb-0.5">📖</span>Cara pakai</button>
+                    {/* Tombol yang jarang dipakai: satu baris tetap yang MENEMPEL di atas menu bawah (warna gelap sama),
+                        daftar order berhenti di atasnya sehingga tidak pernah tertutup. Di layar lebar: baris biasa di bawah daftar. */}
+                    <div aria-hidden="true" className="lg:hidden" style={{ height: 64 }} />
+                    <div data-fs-bar className="fixed left-0 right-0 z-[140] lg:static lg:z-auto print:hidden" style={{ bottom: navBawahH != null ? navBawahH : 'calc(3.5rem + env(safe-area-inset-bottom, 0px))' }}>
+                        <div className="flex bg-slate-800 border-t border-slate-700 divide-x divide-slate-700 lg:rounded-2xl lg:border lg:overflow-hidden">
+                            <button data-fs-lapor onClick={() => setSheet({ jenis: 'lapor', lapJenis: '', pesan: '', terkait: dipegang[0]?.log.id || '', lapQty: '' })} className="flex-1 min-w-0 py-2 text-[11px] font-bold text-amber-200 active:bg-slate-700"><span className="block text-lg leading-none mb-0.5">📣</span>Lapor</button>
+                            {bolehAjukanHarian && <button data-fs-ikut-harian onClick={() => dipegang.length ? showToast('Setor atau kembalikan dulu pekerjaan yang dipegang sebelum Ikut Harian.', 'error') : setSheet({ jenis: 'harian', alasanHarian: '', alasanLain: '' })} className="flex-1 min-w-0 py-2 text-[11px] font-bold text-violet-200 active:bg-slate-700"><span className="block text-lg leading-none mb-0.5">⏱️</span>Ikut Harian</button>}
+                            {st.buka && st.mode === 'pagi' && <button data-fs-pulang onClick={() => setSheet({ jenis: 'pulang' })} className="flex-1 min-w-0 py-2 text-[11px] font-bold text-slate-100 active:bg-slate-700"><span className="block text-lg leading-none mb-0.5">🏠</span>Pulang</button>}
+                            <button data-fs-panduan onClick={() => setPanduan(v => !v)} className={`flex-1 min-w-0 py-2 text-[11px] font-bold active:bg-slate-700 ${panduan ? 'text-teal-300' : 'text-slate-100'}`}><span className="block text-lg leading-none mb-0.5">📖</span>Cara pakai</button>
                         </div>
                     </div>
 
