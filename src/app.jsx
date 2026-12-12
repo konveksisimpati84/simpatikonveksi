@@ -10602,7 +10602,7 @@ h1{margin:0;font-size:17px;letter-spacing:.04em}.abu{color:#6b7280}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #9ca3af;padding:6px;text-align:left;vertical-align:top}th{background:#f3f4f6;font-size:10.5px;text-transform:uppercase;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;height:14px;border:1.5px solid #111827;border-radius:2px}
 .wr{color:#b45309}.ok{color:#166534}tr{page-break-inside:avoid}
-.ttd{display:flex;justify-content:space-between;margin-top:22px}.ttd div{width:40%;text-align:center}.ttd .g{border-top:1px solid #111827;margin-top:42px;padding-top:2px}
+.ttd{display:flex;justify-content:space-between;margin-top:22px}.ttd div{width:40%;text-align:center}.ttd .g{margin-top:46px}
 </style></head><body>
 <div class="kop"><div><h1>DAFTAR KERJA FINISHING</h1><div class="abu">${nama}</div></div><div class="abu" style="text-align:right">Dicetak: ${esc(sekarang.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }))}, ${esc(sekarang.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }))}${namaPencetak ? `<br>oleh ${esc(namaPencetak)}` : ''}</div></div>
 <div class="target">🎯 Target selesai &amp; siap kirim: ${esc(teksTanggalPanjang(target))}</div>
