@@ -143,34 +143,73 @@
             return access.some(id => DATA_MASTER_IZIN.includes(id)) ? [...nav, 'data_master'] : nav;
         };
 
+        // Urutan = urutan pengerjaan. Sablon & Bordir terpisah (order lama: tahap 'sablon' = "Sablon / Bordir").
+        // Pasang Kancing disembunyikan dari order baru; order lama yang memakainya tetap tampil.
         const productionStageOptions = [
             { id: 'cutting', label: 'Cutting', div: 'Cutting', roleLabel: 'Cutter' },
-            { id: 'sablon', label: 'Sablon / Bordir', div: 'Sablon/Bordir', roleLabel: 'Penyablon/Pembordir' },
+            { id: 'sablon', label: 'Sablon', div: 'Sablon', divLain: ['Sablon/Bordir'], roleLabel: 'Penyablon', labelLama: 'Sablon / Bordir', roleLabelLama: 'Penyablon/Pembordir', titik: true },
+            { id: 'bordir', label: 'Bordir', div: 'Bordir', divLain: ['Sablon/Bordir'], roleLabel: 'Pembordir', titik: true },
             { id: 'jahit', label: 'Jahit', div: 'Jahit', roleLabel: 'Penjahit' },
-            { id: 'kancing', label: 'Pasang Kancing', div: 'Pasang Kancing', roleLabel: 'Pengancing' },
+            { id: 'kancing', label: 'Pasang Kancing', div: 'Pasang Kancing', roleLabel: 'Pengancing', sembunyi: true },
             { id: 'finishing', label: 'Finishing', div: 'Finishing', roleLabel: 'Finisher' }
         ];
+        const PRODUCTION_STAGE_IDS = productionStageOptions.map(s => s.id);
 
         const orderProcessOptions = [
             { id: 'materials', label: 'Pembelian Bahan' },
             ...productionStageOptions.map(stage => ({ id: stage.id, label: stage.label }))
         ];
 
+        // Bawaan untuk order BARU (Bordir ikut dicentang, Pasang Kancing tidak)
         const getDefaultOrderProcessFlow = () => ({
             materials: true,
             cutting: true,
             sablon: true,
+            bordir: true,
             jahit: true,
-            kancing: true,
+            kancing: false,
             finishing: true
         });
 
         const getDefaultProductionPrices = () => productionStageOptions.reduce((acc, stage) => ({ ...acc, [stage.id]: '' }), {});
 
-        const getOrderProcessFlow = (order) => ({ ...getDefaultOrderProcessFlow(), ...(order?.processFlow || {}) });
+        // Order lama tanpa kunci 'bordir' = tanpa tahap Bordir; tanpa kunci 'kancing' = Pasang Kancing aktif (aturan lama)
+        const getOrderProcessFlow = (order) => {
+            const pf = (order && order.processFlow && typeof order.processFlow === 'object') ? order.processFlow : {};
+            return { ...getDefaultOrderProcessFlow(), bordir: false, kancing: true, ...pf };
+        };
+        // Order lama (Sablon & Bordir belum dipisah): tahap 'sablon' tampil "Sablon / Bordir"
+        const orderTahapGabungan = (order) => !!order && !order.tahapPisah && getOrderProcessFlow(order).bordir === false;
+        const stageUntukOrder = (stage, order) => (stage && stage.id === 'sablon' && orderTahapGabungan(order)) ? { ...stage, label: stage.labelLama, roleLabel: stage.roleLabelLama } : stage;
+        const labelTahap = (stageId, order) => { const st = productionStageOptions.find(s => s.id === stageId); return st ? stageUntukOrder(st, order).label : stageId; };
+        // Divisi karyawan cocok dengan tahap (karyawan lama "Sablon/Bordir" bisa di Sablon & Bordir)
+        const divisiCocokTahap = (divisions, stage) => {
+            const st = typeof stage === 'string' ? productionStageOptions.find(s => s.id === stage) : stage;
+            if (!st) return false;
+            const norm = (v) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
+            const boleh = [st.div, ...(st.divLain || [])].map(norm);
+            return (Array.isArray(divisions) ? divisions : []).some(d => boleh.includes(norm(d)));
+        };
+        // Rincian titik sablon/bordir: order.titikProduksi = { sablon: [{letak, ukuran, harga}], bordir: [...] }
+        const titikTahap = (order, stageId) => (order && order.titikProduksi && Array.isArray(order.titikProduksi[stageId])) ? order.titikProduksi[stageId].filter(t => t && typeof t === 'object') : [];
+        // Simpan hanya tahap bertitik yang punya isi (kosong = cara biasa)
+        const bersihkanTitikProduksi = (tp) => {
+            const out = {};
+            Object.entries(tp && typeof tp === 'object' ? tp : {}).forEach(([k, v]) => { if (PRODUCTION_STAGE_IDS.includes(k) && Array.isArray(v) && v.length) out[k] = v; });
+            return out;
+        };
+        const totalTitik = (list) => (Array.isArray(list) ? list : []).reduce((s, t) => s + safeMoney(t && t.harga), 0);
+        const TARIF_TITIK_BAWAAN = {
+            sablon: [{ nama: 'Kecil (≤ 10 cm)', harga: '' }, { nama: 'Sedang (A5)', harga: '' }, { nama: 'Besar (A4)', harga: '' }],
+            bordir: [{ nama: 'Nama', harga: '' }, { nama: 'Logo kecil', harga: '' }, { nama: 'Logo besar', harga: '' }],
+        };
+        const tarifTitikDari = (templates, stageId) => {
+            const t = templates && templates.tarifTitik && Array.isArray(templates.tarifTitik[stageId]) ? templates.tarifTitik[stageId] : null;
+            return (t || TARIF_TITIK_BAWAAN[stageId] || []).filter(x => x && String(x.nama || '').trim());
+        };
         const getActiveProductionStages = (order) => {
             const flow = getOrderProcessFlow(order);
-            return productionStageOptions.filter(stage => flow[stage.id] !== false);
+            return productionStageOptions.filter(stage => flow[stage.id] !== false).map(stage => stageUntukOrder(stage, order));
         };
         const getActiveProductionStageIds = (order) => getActiveProductionStages(order).map(stage => stage.id);
         const orderNeedsMaterials = (order) => getOrderProcessFlow(order).materials !== false;
@@ -278,7 +317,9 @@
         // selain itu harus dicentang di Master Akun. Akses Edit otomatis termasuk Lihat.
         const SENSITIVE_SALARY_DIVISIONS = ['Direktur', 'Komisaris', 'Marketing'];
         // Divisi "Kantor": gajinya masuk Beban Usaha (Gaji Kantor), bukan Upah Produksi (HPP). Diatur Admin di Data Master › Divisi.
-        const DIVISI_SEMUA = ['Cutting', 'Sablon/Bordir', 'Jahit', 'Pasang Kancing', 'Finishing', 'Marketing', 'Administrasi', 'Direktur', 'Komisaris'];
+        const DIVISI_SEMUA = ['Cutting', 'Sablon', 'Bordir', 'Sablon/Bordir', 'Jahit', 'Pasang Kancing', 'Finishing', 'Marketing', 'Administrasi', 'Direktur', 'Komisaris'];
+        // Pilihan divisi saat menambah divisi karyawan (Sablon/Bordir lama & Pasang Kancing tidak ditawarkan lagi; data lama tetap)
+        const DIVISI_PILIHAN = ['Cutting', 'Sablon', 'Bordir', 'Jahit', 'Finishing', 'Marketing', 'Administrasi', 'Direktur', 'Komisaris'];
         const DIVISI_KANTOR_BAWAAN = ['Marketing', 'Administrasi', 'Direktur', 'Komisaris'];
         const getDivisiKantor = (templates) => Array.isArray(templates && templates.divisiKantor) ? templates.divisiKantor : DIVISI_KANTOR_BAWAAN;
         const hasGajiSensitifEdit = (account) => !!account && !account.isDeleted && (account.gajiSensitifEdit === true || (account.gajiSensitifEdit == null && account.role === 'Admin'));
@@ -1372,7 +1413,7 @@
             let overallStatus = 'Pending';
             if (isFullyShipped) overallStatus = 'Terkirim';
             else {
-                const stageLabel = (stageId) => productionStageOptions.find(stage => stage.id === stageId)?.label || stageId;
+                const stageLabel = (stageId) => labelTahap(stageId, order);
                 for (let i = stagesOrder.length - 1; i >= 0; i--) {
                     const stageId = stagesOrder[i];
                     const status = newProgress[stageId]?.status;
@@ -1445,7 +1486,7 @@
                     const batasSesudah = sumber === null ? (parseInt(safeObject(sesudah.sizes)[size]) || 0)
                         : sumber ? (hitungTotalTahapPerUkuran(sesudah.progress?.[sumber], 'completed')[size] || 0) : 0;
                     if (ambil > batasSesudah && batasSesudah < batasAmbilTahap(sebelum, ids[i], size)) {
-                        return { stageId: ids[i], label: productionStageOptions.find(st => st.id === ids[i])?.label || ids[i], size, ambil, batas: batasSesudah };
+                        return { stageId: ids[i], label: labelTahap(ids[i], sesudah), size, ambil, batas: batasSesudah };
                     }
                 }
             }
@@ -7236,7 +7277,187 @@ ${totalHtml}
             return <div><span data-dash-isian={g} className={`inline-flex items-center mt-1 px-1.5 py-0.5 rounded-md border text-[11px] font-bold whitespace-nowrap ${cls}`}>{label}</span></div>;
         };
 
-        const DashboardView = ({ orders, setOrders, showToast, riwayatPengiriman, setRiwayatPengiriman, purchaseNotes = [], masterBahan = [], stokBahan = [], templates, clients = [] }) => {
+        const angkaID = (n) => (parseInt(n) || 0).toLocaleString('id-ID');
+        // Jendela kecil rincian titik sablon/bordir (letak · ukuran · Rp/pcs) + tarif standar per ukuran
+        const TitikProduksiModal = ({ stage, order, templates, setTemplates, onPakai, onHapus, onClose, showToast }) => {
+            const awal = titikTahap(order, stage.id);
+            const tarif = tarifTitikDari(templates, stage.id);
+            const hargaLama = safeMoney(order && order.productionPrices && order.productionPrices[stage.id]);
+            const [rows, setRows] = React.useState(() => awal.length
+                ? awal.map(t => ({ letak: String(t.letak || ''), ukuran: String(t.ukuran || ''), harga: safeMoney(t.harga) > 0 ? String(safeMoney(t.harga)) : '' }))
+                : [{ letak: '', ukuran: '', harga: hargaLama > 0 ? String(hargaLama) : '' }]);
+            const [aturTarif, setAturTarif] = React.useState(false);
+            const [tarifEdit, setTarifEdit] = React.useState(() => (tarif.length ? tarif : [{ nama: '', harga: '' }]).map(t => ({ nama: String(t.nama || ''), harga: safeMoney(t.harga) > 0 ? String(safeMoney(t.harga)) : '' })));
+            const total = totalTitik(rows);
+            const ubah = (i, k, v) => setRows(prev => prev.map((r, j) => {
+                if (j !== i) return r;
+                const n = { ...r, [k]: v };
+                if (k === 'ukuran') { const t = tarif.find(x => x.nama === v); if (t && safeMoney(t.harga) > 0) n.harga = String(safeMoney(t.harga)); }
+                return n;
+            }));
+            const pakai = () => {
+                const bersih = rows.map(r => ({ letak: String(r.letak || '').trim(), ukuran: String(r.ukuran || '').trim(), harga: safeMoney(r.harga) > 0 ? String(safeMoney(r.harga)) : '' }))
+                    .filter(r => r.letak || r.ukuran || r.harga);
+                if (bersih.length === 0) { onHapus(); return; }
+                if (bersih.some(r => !r.harga)) { showToast('Setiap titik harus punya harga Rp / pcs.', 'error'); return; }
+                onPakai(bersih, totalTitik(bersih));
+            };
+            const simpanTarif = () => {
+                const bersih = tarifEdit.map(t => ({ nama: String(t.nama || '').trim(), harga: safeMoney(t.harga) > 0 ? String(safeMoney(t.harga)) : '' })).filter(t => t.nama);
+                if (typeof setTemplates !== 'function') { setAturTarif(false); return; }
+                setTemplates(prev => ({ ...(prev || {}), tarifTitik: { ...(((prev || {}).tarifTitik) || {}), [stage.id]: bersih } }));
+                showToast(`Tarif titik ${stage.label.toLowerCase()} disimpan.`, 'success');
+                setAturTarif(false);
+            };
+            const inputCls = 'w-full p-1.5 border border-gray-300 rounded-md text-sm bg-white';
+            return (
+                <div className="fixed inset-0 z-[120] bg-black/50 overflow-y-auto" data-titik-modal={stage.id} onClick={onClose}>
+                    <div className="flex min-h-full items-center justify-center p-4">
+                        <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-4 space-y-3" onClick={e => e.stopPropagation()}>
+                            <div className="flex items-start justify-between gap-2">
+                                <div>
+                                    <h3 className="font-bold text-gray-900">🎯 Titik {stage.label}</h3>
+                                    <p className="text-xs text-gray-500">{[order && order.type, order && order.client].filter(Boolean).join(' · ') || 'Order baru'}</p>
+                                </div>
+                                <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-700 text-xl leading-none px-1" aria-label="Tutup">×</button>
+                            </div>
+                            {!aturTarif ? (
+                                <>
+                                    <div className="grid grid-cols-12 gap-1.5 text-[11px] font-bold text-gray-500">
+                                        <span className="col-span-5">Letak titik</span><span className="col-span-4">Ukuran</span><span className="col-span-3">Rp / pcs</span>
+                                    </div>
+                                    {rows.map((r, i) => (
+                                        <div key={i} className="grid grid-cols-12 gap-1.5 items-center" data-titik-baris={i}>
+                                            <input className={`${inputCls} col-span-5`} placeholder="mis. Dada kiri" value={r.letak} onChange={e => ubah(i, 'letak', e.target.value)} data-titik-letak />
+                                            <select className={`${inputCls} col-span-4`} value={r.ukuran} onChange={e => ubah(i, 'ukuran', e.target.value)} data-titik-ukuran>
+                                                <option value="">—</option>
+                                                {tarif.map(t => <option key={t.nama} value={t.nama}>{t.nama}{safeMoney(t.harga) > 0 ? ` · ${angkaID(t.harga)}` : ''}</option>)}
+                                                {r.ukuran && !tarif.some(t => t.nama === r.ukuran) && <option value={r.ukuran}>{r.ukuran}</option>}
+                                            </select>
+                                            <div className="col-span-3 flex items-center gap-1">
+                                                <input type="number" min="0" className={inputCls} placeholder="Rp" value={r.harga} onChange={e => ubah(i, 'harga', e.target.value)} data-titik-harga />
+                                                <button type="button" onClick={() => setRows(prev => prev.length > 1 ? prev.filter((_, j) => j !== i) : [{ letak: '', ukuran: '', harga: '' }])} className="text-red-500 hover:text-red-700 font-bold px-1" title="Hapus titik" data-titik-hapus>×</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    <div className="flex items-center justify-between">
+                                        <button type="button" onClick={() => setRows(prev => [...prev, { letak: '', ukuran: '', harga: '' }])} className="text-sm font-bold text-green-700 hover:text-green-900" data-titik-tambah>＋ Tambah titik</button>
+                                        <button type="button" onClick={() => setAturTarif(true)} className="text-xs font-semibold text-gray-500 hover:text-gray-800" data-titik-atur-tarif>⚙️ Tarif standar</button>
+                                    </div>
+                                    <div className="flex items-center justify-between border-t border-dashed border-gray-300 pt-2 text-sm">
+                                        <span className="text-gray-600">{rows.filter(r => r.letak || r.ukuran || safeMoney(r.harga) > 0).length} titik</span>
+                                        <span>Upah {stage.label.toLowerCase()} <b className="text-green-800" data-titik-jumlah>Rp {angkaID(total)} / pcs</b></span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        {awal.length > 0 && <button type="button" onClick={onHapus} className="text-sm font-bold text-red-600 hover:text-red-800 mr-auto" data-titik-hapus-rincian>Hapus rincian</button>}
+                                        <button type="button" onClick={onClose} className={`px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-sm ${awal.length > 0 ? '' : 'ml-auto'}`}>Batal</button>
+                                        <button type="button" onClick={pakai} className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white font-bold text-sm" data-titik-pakai>Pakai</button>
+                                    </div>
+                                    <p className="text-[11px] text-gray-500">Pilih ukuran → harga terisi dari tarif standar (masih bisa diubah). Ukuran boleh dikosongkan, cukup ketik harganya.</p>
+                                </>
+                            ) : (
+                                <>
+                                    <p className="text-xs text-gray-600">Tarif standar per titik untuk <b>{stage.label}</b>. Dipakai saat memilih ukuran; order yang sudah dibuat tidak berubah.</p>
+                                    <div className="grid grid-cols-12 gap-1.5 text-[11px] font-bold text-gray-500"><span className="col-span-8">Ukuran titik</span><span className="col-span-4">Rp / pcs per titik</span></div>
+                                    {tarifEdit.map((t, i) => (
+                                        <div key={i} className="grid grid-cols-12 gap-1.5 items-center" data-tarif-baris={i}>
+                                            <input className={`${inputCls} col-span-8`} placeholder="mis. Logo kecil" value={t.nama} onChange={e => setTarifEdit(prev => prev.map((x, j) => j === i ? { ...x, nama: e.target.value } : x))} data-tarif-nama />
+                                            <div className="col-span-4 flex items-center gap-1">
+                                                <input type="number" min="0" className={inputCls} placeholder="Rp" value={t.harga} onChange={e => setTarifEdit(prev => prev.map((x, j) => j === i ? { ...x, harga: e.target.value } : x))} data-tarif-harga />
+                                                <button type="button" onClick={() => setTarifEdit(prev => prev.filter((_, j) => j !== i))} className="text-red-500 hover:text-red-700 font-bold px-1" title="Hapus">×</button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    <button type="button" onClick={() => setTarifEdit(prev => [...prev, { nama: '', harga: '' }])} className="text-sm font-bold text-green-700">＋ Tambah ukuran</button>
+                                    <div className="flex justify-end gap-2">
+                                        <button type="button" onClick={() => setAturTarif(false)} className="px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-sm">Kembali</button>
+                                        <button type="button" onClick={simpanTarif} className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white font-bold text-sm" data-tarif-simpan>Simpan tarif</button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+        // Kotak "Harga Produksi per Pcs" (Input Order & Edit Order). Sablon/Bordir: 1 kotak biasa + tombol 🎯 Rinci titik.
+        const HargaProduksiEditor = ({ order, setOrder, templates, setTemplates, showToast }) => {
+            const [bukaTitik, setBukaTitik] = React.useState('');
+            const flow = getOrderProcessFlow(order);
+            const stages = productionStageOptions.filter(st => flow[st.id] !== false).map(st => stageUntukOrder(st, order));
+            const setHarga = (stageId, value) => setOrder(prev => ({ ...prev, productionPrices: { ...getDefaultProductionPrices(), ...((prev && prev.productionPrices) || {}), [stageId]: value } }));
+            const stageBuka = bukaTitik ? stages.find(s => s.id === bukaTitik) : null;
+            return (
+                <div className="p-4 bg-green-50 rounded-lg border border-green-100" data-harga-produksi>
+                    <label className="block text-sm font-semibold text-green-900 mb-3">Harga Produksi per Pcs</label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                        {stages.map(stage => {
+                            const titik = stage.titik ? titikTahap(order, stage.id) : [];
+                            const pakaiTitik = titik.length > 0;
+                            return (
+                                <div key={stage.id} data-harga-tahap={stage.id}>
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                        <label className="block text-xs font-bold text-green-800">{stage.label}</label>
+                                        {stage.titik && (
+                                            <button type="button" onClick={() => setBukaTitik(stage.id)} data-titik-buka={stage.id}
+                                                className={`text-[11px] font-bold rounded-full px-2 py-0.5 border ${pakaiTitik ? 'bg-green-600 border-green-600 text-white hover:bg-green-700' : 'bg-white border-green-300 text-green-700 hover:bg-green-100'}`}>
+                                                {pakaiTitik ? `🎯 ${titik.length} titik ✎` : '🎯 Rinci titik'}
+                                            </button>
+                                        )}
+                                    </div>
+                                    {pakaiTitik ? (
+                                        <>
+                                            <button type="button" onClick={() => setBukaTitik(stage.id)} title="Ubah rincian titik" data-harga-titik-total={stage.id}
+                                                className="w-full p-2 border border-green-200 rounded-lg bg-white flex justify-between items-center text-left">
+                                                <span className="font-semibold text-gray-900">{angkaID(totalTitik(titik))}</span>
+                                                <span className="text-[11px] font-bold text-green-700">{titik.length} titik</span>
+                                            </button>
+                                            <div className="text-[11px] text-green-700 mt-1 leading-snug" data-harga-titik-ket={stage.id}>{titik.map(t => [t.letak, t.ukuran].filter(Boolean).join(' – ') || `Rp ${angkaID(t.harga)}`).join(' · ')}</div>
+                                        </>
+                                    ) : (
+                                        <input type="number" min="0" className="w-full p-2 border border-green-200 rounded-lg focus:ring-green-500 bg-white" placeholder="Rp / pcs" value={((order && order.productionPrices) || {})[stage.id] || ''} onChange={e => setHarga(stage.id, e.target.value)} data-harga-input={stage.id} />
+                                    )}
+                                </div>
+                            );
+                        })}
+                        {stages.length === 0 && (
+                            <div className="text-sm text-green-800 font-semibold bg-white border border-green-100 rounded-lg p-3 sm:col-span-2 md:col-span-3">Belum ada tahap produksi yang dipilih.</div>
+                        )}
+                    </div>
+                    {stageBuka && (
+                        <TitikProduksiModal stage={stageBuka} order={order} templates={templates} setTemplates={setTemplates} showToast={showToast}
+                            onClose={() => setBukaTitik('')}
+                            onPakai={(list, total) => { setOrder(prev => ({ ...prev, titikProduksi: { ...((prev && prev.titikProduksi) || {}), [stageBuka.id]: list }, productionPrices: { ...getDefaultProductionPrices(), ...((prev && prev.productionPrices) || {}), [stageBuka.id]: String(total) } })); setBukaTitik(''); }}
+                            onHapus={() => { setOrder(prev => { const tp = { ...((prev && prev.titikProduksi) || {}) }; delete tp[stageBuka.id]; return { ...prev, titikProduksi: tp }; }); setBukaTitik(''); }} />
+                    )}
+                </div>
+            );
+        };
+        // Kotak "Alur Proses Order": Pasang Kancing hanya tampil bila order ini memakainya; label Sablon mengikuti order
+        const AlurProsesEditor = ({ order, onToggle }) => {
+            const flow = getOrderProcessFlow(order);
+            const opsi = orderProcessOptions.filter(p => { const st = productionStageOptions.find(s => s.id === p.id); return !st || !st.sembunyi || flow[p.id] !== false; });
+            return (
+                <div className="p-4 bg-blue-50 rounded-lg border border-blue-100" data-alur-proses>
+                    <label className="block text-sm font-semibold text-blue-900 mb-3">Alur Proses Order</label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                        {opsi.map(process => {
+                            const checked = flow[process.id] !== false;
+                            const label = process.id === 'materials' ? process.label : labelTahap(process.id, order);
+                            return (
+                                <label key={process.id} data-alur-opsi={process.id} className={`flex items-center gap-2 text-sm border rounded-lg p-3 cursor-pointer ${checked ? 'bg-white border-blue-300 text-blue-900' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
+                                    <input type="checkbox" checked={checked} onChange={() => onToggle(process.id)} />
+                                    <span className="font-bold">{label}</span>
+                                </label>
+                            );
+                        })}
+                    </div>
+                    {orderTahapGabungan(order) && flow.sablon !== false && <p className="text-xs text-blue-700 mt-2">Order lama: tahap "Sablon / Bordir" tetap satu. Centang Bordir bila ingin dipisah.</p>}
+                </div>
+            );
+        };
+
+        const DashboardView = ({ orders, setOrders, showToast, riwayatPengiriman, setRiwayatPengiriman, purchaseNotes = [], masterBahan = [], stokBahan = [], templates, setTemplates, clients = [] }) => {
             const [dashChartRef, dashChartW] = useElementWidth();
             const safeOrders = React.useMemo(() => (orders || []).filter(isVisibleOrder), [orders]);
             // Status bahan dari Daftar Belanja (Pembelian Bahan / Bahan Sudah Dibeli) untuk order yang belum dikerjakan
@@ -7295,7 +7516,7 @@ ${totalHtml}
                 if (st === 'Terkirim') return 'terkirim';
                 if (st === 'Siap Kirim') return 'siap';
                 if (!st || st === 'Pending' || st === 'Pending / Belum Dikerjakan') return 'belum';
-                const stage = productionStageOptions.find(sg => st === `Proses ${sg.label}`);
+                const stage = productionStageOptions.find(sg => st === `Proses ${sg.label}` || (sg.labelLama && st === `Proses ${sg.labelLama}`));
                 return stage ? stage.id : 'lainnya';
             };
             const dashDeadlineGroup = (o) => {
@@ -7537,7 +7758,7 @@ ${totalHtml}
                 // Jumlah per ukuran tidak boleh DIKURANGI di bawah yang sudah dikerjakan / dikirim (data lama yang sudah selisih tetap bisa diedit)
                 const terpakai = {};
                 Object.entries(safeObject(original?.progress)).forEach(([stId, st]) => {
-                    const namaTahap = productionStageOptions.find(x => x.id === stId)?.label || stId;
+                    const namaTahap = labelTahap(stId, original);
                     Object.entries(hitungTotalTahapPerUkuran(st, 'taken')).forEach(([sz, q]) => { if (q > (terpakai[sz]?.qty || 0)) terpakai[sz] = { qty: q, ket: `sudah dikerjakan ${q} pcs di ${namaTahap}` }; });
                 });
                 Object.entries(safeObject(original?.shipped)).forEach(([sz, q]) => { const n = parseInt(q) || 0; if (n > (terpakai[sz]?.qty || 0)) terpakai[sz] = { qty: n, ket: `sudah dikirim ${n} pcs` }; });
@@ -7548,11 +7769,11 @@ ${totalHtml}
                 }).map(([sz, t]) => `${sizeRenames[sz] || sz} minimal ${t.qty} (${t.ket})`);
                 if (kurang.length > 0) { showToast(`Jumlah ukuran tidak bisa dikurangi di bawah yang sudah berjalan: ${kurang.join('; ')}.`, "error"); return; }
                 // Mematikan tahap yang masih punya setoran belum direkap -> upahnya hilang dari daftar rekap
-                const nextFlow = { ...getDefaultOrderProcessFlow(), ...(editOrder.processFlow || {}) };
+                const nextFlow = getOrderProcessFlow(editOrder);
                 const disabledStages = productionStageOptions.filter(st => nextFlow[st.id] === false && getOrderProcessFlow(original)[st.id] !== false).map(st => st.id);
                 const blockedStages = disabledStages.filter(stId => getUnreportedWorkLogs(original, [stId]).length > 0);
                 if (blockedStages.length > 0) {
-                    const names = blockedStages.map(stId => productionStageOptions.find(st => st.id === stId)?.label || stId).join(', ');
+                    const names = blockedStages.map(stId => labelTahap(stId, original)).join(', ');
                     showToast(`Tahap ${names} masih punya setoran yang upahnya belum direkap. Rekap gaji dulu sebelum mematikan tahap ini.`, "error");
                     return;
                 }
@@ -7586,6 +7807,8 @@ ${totalHtml}
                             marketing: editOrder.marketing,
                             processFlow: nextFlow,
                             productionPrices: { ...getDefaultProductionPrices(), ...(editOrder.productionPrices || {}) },
+                            titikProduksi: bersihkanTitikProduksi(editOrder.titikProduksi),
+                            ...((o.tahapPisah || nextFlow.bordir !== false) ? { tahapPisah: true } : {}),
                             materialStatus: editOrder.materialStatus || ((editOrder.processFlow || {}).materials === false ? 'Tidak Perlu' : o.materialStatus),
                             revisiItems: editOrder.revisiItems || [],
                             ...((Array.isArray(o.rencanaBahan) || cleanRencanaBahan(editOrder.rencanaBahan).length > 0) ? { rencanaBahan: cleanRencanaBahan(editOrder.rencanaBahan) } : {})
@@ -8039,35 +8262,9 @@ ${totalHtml}
                                         <button type="button" onClick={() => setEditSizeInputs([...editSizeInputs, { id: Date.now(), label: '', qty: '' }])} className="text-xs text-blue-600 font-bold mt-2">+ Tambah Kolom</button>
                                     </div>
 
-                                    <div className="p-4 bg-blue-50 rounded-lg border border-blue-100">
-                                        <label className="block text-sm font-semibold text-blue-900 mb-3">Alur Proses Order</label>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                                            {orderProcessOptions.map(process => {
-                                                const checked = getOrderProcessFlow(editOrder)[process.id] !== false;
-                                                return (
-                                                    <label key={process.id} className={`flex items-center gap-2 text-sm border rounded-lg p-3 cursor-pointer ${checked ? 'bg-white border-blue-300 text-blue-900' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
-                                                        <input type="checkbox" checked={checked} onChange={() => toggleEditOrderProcess(process.id)} />
-                                                        <span className="font-bold">{process.label}</span>
-                                                    </label>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
+                                    <AlurProsesEditor order={editOrder} onToggle={toggleEditOrderProcess} />
 
-                                    <div className="p-4 bg-green-50 rounded-lg border border-green-100">
-                                        <label className="block text-sm font-semibold text-green-900 mb-3">Harga Produksi per Pcs</label>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                            {productionStageOptions.filter(stage => getOrderProcessFlow(editOrder)[stage.id] !== false).map(stage => (
-                                                <div key={stage.id}>
-                                                    <label className="block text-xs font-bold text-green-800 mb-1">{stage.label}</label>
-                                                    <input type="number" min="0" className="w-full p-2 border border-green-200 rounded-lg focus:ring-green-500 bg-white" placeholder="Rp / pcs" value={(editOrder.productionPrices || {})[stage.id] || ''} onChange={e => updateEditProductionPrice(stage.id, e.target.value)} />
-                                                </div>
-                                            ))}
-                                            {productionStageOptions.filter(stage => getOrderProcessFlow(editOrder)[stage.id] !== false).length === 0 && (
-                                                <div className="text-sm text-green-800 font-semibold bg-white border border-green-100 rounded-lg p-3 sm:col-span-2 md:col-span-3">Belum ada tahap produksi yang dipilih.</div>
-                                            )}
-                                        </div>
-                                    </div>
+                                    <HargaProduksiEditor order={editOrder} setOrder={setEditOrder} templates={templates} setTemplates={setTemplates} showToast={showToast} />
 
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <KotakGambarDesain kecil sisi="depan" label="Desain Depan" src={editOrder.designImage1} labelUnggah="Unggah Desain 1" onUpload={(e) => handleImageUploadEdit(e, 'designImage1')} onHapus={() => setEditOrder(prev => ({ ...prev, designImage1: '' }))} onLihat={() => bukaDesainOrder(editOrder, editOrder.designImage1)} />
@@ -9250,7 +9447,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                 <div>
                                     <label className="block text-sm mb-1 font-semibold">Divisi</label>
                                     <div className="flex flex-wrap gap-2 mb-2">{(newEmp.divisions||['Cutting']).map(div => (<span key={div} className="inline-flex items-center gap-1 bg-green-100 text-green-800 text-xs font-bold px-3 py-1.5 rounded-full">{div}{(newEmp.divisions||[]).length > 1 && <button type="button" onClick={() => setNewEmp({...newEmp, divisions: (newEmp.divisions||[]).filter(d => d !== div)})} className="ml-1 text-green-400 hover:text-red-500 font-black">✕</button>}</span>))}</div>
-                                    {['Cutting','Sablon/Bordir','Jahit','Pasang Kancing','Finishing','Marketing','Administrasi','Direktur','Komisaris'].filter(d => !(newEmp.divisions||['Cutting']).includes(d) && divisiBolehDipilih(d)).length > 0 && <select className="p-2 border rounded text-sm text-gray-500 bg-gray-50" value="" onChange={e => { if(e.target.value) setNewEmp({...newEmp, divisions: [...(newEmp.divisions||['Cutting']), e.target.value]}); }}><option value="">+ Tambah Divisi</option>{['Cutting','Sablon/Bordir','Jahit','Pasang Kancing','Finishing','Marketing','Administrasi','Direktur','Komisaris'].filter(d => !(newEmp.divisions||['Cutting']).includes(d) && divisiBolehDipilih(d)).map(d => <option key={d} value={d}>{d}</option>)}</select>}
+                                    {DIVISI_PILIHAN.filter(d => !(newEmp.divisions||['Cutting']).includes(d) && divisiBolehDipilih(d)).length > 0 && <select className="p-2 border rounded text-sm text-gray-500 bg-gray-50" value="" onChange={e => { if(e.target.value) setNewEmp({...newEmp, divisions: [...(newEmp.divisions||['Cutting']), e.target.value]}); }}><option value="">+ Tambah Divisi</option>{DIVISI_PILIHAN.filter(d => !(newEmp.divisions||['Cutting']).includes(d) && divisiBolehDipilih(d)).map(d => <option key={d} value={d}>{d}</option>)}</select>}
                                 </div>
                                 <div><label className="block text-sm mb-1 font-semibold">No HP</label><input type="text" className="w-full p-2 border rounded" value={newEmp.phone} onChange={e => setNewEmp({...newEmp, phone: e.target.value})} /></div>
                                 <div><label className="block text-sm mb-1 font-semibold">Status</label><select className="w-full p-2 border rounded" value={newEmp.status} onChange={e => setNewEmp({...newEmp, status: e.target.value})}><option>Aktif</option><option>Nonaktif</option></select></div>
@@ -9667,7 +9864,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     <div>
                                         <label className="block text-sm mb-1 font-semibold">Divisi</label>
                                         <div className="flex flex-wrap gap-2 mb-2">{(editEmp.divisions||getEmployeeDivisions(editEmp)).map(div => (<span key={div} className="inline-flex items-center gap-1 bg-green-100 text-green-800 text-xs font-bold px-3 py-1.5 rounded-full">{div}{(editEmp.divisions||[]).length > 1 && divisiBolehDipilih(div) && <button type="button" onClick={() => setEditEmp({...editEmp, divisions: (editEmp.divisions||[]).filter(d => d !== div)})} className="ml-1 text-green-400 hover:text-red-500 font-black">✕</button>}</span>))}</div>
-                                        {['Cutting','Sablon/Bordir','Jahit','Pasang Kancing','Finishing','Marketing','Administrasi','Direktur','Komisaris'].filter(d => !(editEmp.divisions||getEmployeeDivisions(editEmp)).includes(d) && divisiBolehDipilih(d)).length > 0 && <select className="p-2 border rounded text-sm text-gray-500 bg-gray-50" value="" onChange={e => { if(e.target.value) setEditEmp({...editEmp, divisions: [...(editEmp.divisions||getEmployeeDivisions(editEmp)), e.target.value]}); }}><option value="">+ Tambah Divisi</option>{['Cutting','Sablon/Bordir','Jahit','Pasang Kancing','Finishing','Marketing','Administrasi','Direktur','Komisaris'].filter(d => !(editEmp.divisions||getEmployeeDivisions(editEmp)).includes(d) && divisiBolehDipilih(d)).map(d => <option key={d} value={d}>{d}</option>)}</select>}
+                                        {DIVISI_PILIHAN.filter(d => !(editEmp.divisions||getEmployeeDivisions(editEmp)).includes(d) && divisiBolehDipilih(d)).length > 0 && <select className="p-2 border rounded text-sm text-gray-500 bg-gray-50" value="" onChange={e => { if(e.target.value) setEditEmp({...editEmp, divisions: [...(editEmp.divisions||getEmployeeDivisions(editEmp)), e.target.value]}); }}><option value="">+ Tambah Divisi</option>{DIVISI_PILIHAN.filter(d => !(editEmp.divisions||getEmployeeDivisions(editEmp)).includes(d) && divisiBolehDipilih(d)).map(d => <option key={d} value={d}>{d}</option>)}</select>}
                                     </div>
                                     <div><label className="block text-sm mb-1 font-semibold">Nomor HP</label><input type="text" className="w-full p-2 border rounded focus:ring-blue-500" value={editEmp.phone} onChange={e => setEditEmp({...editEmp, phone: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Status Pekerja</label><select className="w-full p-2 border rounded focus:ring-blue-500" value={editEmp.status} onChange={e => setEditEmp({...editEmp, status: e.target.value})}><option>Aktif</option><option>Nonaktif</option></select></div>
@@ -9788,7 +9985,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             );
         };
 
-        const InputOrderView = ({ orders, setOrders, setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [] }) => {
+        const InputOrderView = ({ orders, setOrders, setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [], templates, setTemplates }) => {
             const allOrders = orders || [];
             const safeOrders = allOrders.filter(isVisibleOrder);
             const [newOrder, setNewOrder] = useState({ client: '', type: '', date: toLocalDateStr(), deadline: '', notes: '', designImage1: '', designImage2: '', marketing: '', processFlow: getDefaultOrderProcessFlow(), productionPrices: getDefaultProductionPrices() });
@@ -9896,10 +10093,13 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                     status: 'Pending',
                     processFlow: { ...getDefaultOrderProcessFlow(), ...(newOrder.processFlow || {}) },
                     productionPrices: { ...getDefaultProductionPrices(), ...(newOrder.productionPrices || {}) },
+                    titikProduksi: bersihkanTitikProduksi(newOrder.titikProduksi),
+                    tahapPisah: true,
                     materialStatus: (newOrder.processFlow || getDefaultOrderProcessFlow()).materials === false ? 'Tidak Perlu' : 'Belum',
                     progress: {
                         cutting: { status: 'Belum', employees: [], workLogs: [] },
                         sablon: { status: 'Belum', employees: [], workLogs: [] },
+                        bordir: { status: 'Belum', employees: [], workLogs: [] },
                         jahit: { status: 'Belum', employees: [], workLogs: [] },
                         kancing: { status: 'Belum', employees: [], workLogs: [] },
                         finishing: { status: 'Belum', employees: [], workLogs: [] }
@@ -9970,32 +10170,9 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                 </div>
                             </div>
 
-                            <div className="p-4 bg-blue-50 rounded-lg border border-blue-100">
-                                <label className="block text-sm font-semibold text-blue-900 mb-3">Alur Proses Order</label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                                    {orderProcessOptions.map(process => {
-                                        const checked = getOrderProcessFlow(newOrder)[process.id] !== false;
-                                        return (
-                                            <label key={process.id} className={`flex items-center gap-2 text-sm border rounded-lg p-3 cursor-pointer ${checked ? 'bg-white border-blue-300 text-blue-900' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
-                                                <input type="checkbox" checked={checked} onChange={() => toggleOrderProcess(process.id)} />
-                                                <span className="font-bold">{process.label}</span>
-                                            </label>
-                                        );
-                                    })}
-                                </div>
-                            </div>
+                            <AlurProsesEditor order={newOrder} onToggle={toggleOrderProcess} />
 
-                            <div className="p-4 bg-green-50 rounded-lg border border-green-100">
-                                <label className="block text-sm font-semibold text-green-900 mb-3">Harga Produksi per Pcs</label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                    {productionStageOptions.filter(stage => getOrderProcessFlow(newOrder)[stage.id] !== false).map(stage => (
-                                        <div key={stage.id}>
-                                            <label className="block text-xs font-bold text-green-800 mb-1">{stage.label}</label>
-                                            <input type="number" min="0" className="w-full p-2 border border-green-200 rounded-lg focus:ring-green-500 bg-white" placeholder="Rp / pcs" value={(newOrder.productionPrices || {})[stage.id] || ''} onChange={e => updateProductionPrice(stage.id, e.target.value)} />
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
+                            <HargaProduksiEditor order={newOrder} setOrder={setNewOrder} templates={templates} setTemplates={setTemplates} showToast={showToast} />
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <KotakGambarDesain sisi="depan" label="Gambar Desain Depan (Opsional)" src={newOrder.designImage1} labelUnggah="Unggah Desain 1" onUpload={(e) => handleImageUpload(e, 'designImage1')} onHapus={() => setNewOrder(prev => ({ ...prev, designImage1: '' }))} onLihat={() => bukaDesainOrder({ ...newOrder, id: '' }, newOrder.designImage1)} />
@@ -10233,6 +10410,15 @@ ${getOrderProcessFlow(order).materials !== false && cleanRencanaBahan(order.renc
   </table>
 </div>` : ''}
 
+${(() => {
+  const tahapTitik = getActiveProductionStages(order).filter(st => st.titik && titikTahap(order, st.id).length > 0);
+  if (!tahapTitik.length) return '';
+  return `<div class="notes-box" style="border-color:#ca8a04;background:#fefce8">
+  <div class="lbl" style="color:#a16207">Titik Sablon / Bordir</div>
+  ${tahapTitik.map(st => `<div style="font-size:12px;margin-top:4px;color:#374151"><b>${escapeHtmlText(st.label)}:</b> ${titikTahap(order, st.id).map(t => escapeHtmlText([t.letak, t.ukuran].filter(Boolean).join(' – ') || '-')).join(' · ')}</div>`).join('')}
+</div>`;
+})()}
+
 <div class="notes-box">
   <div class="lbl">Catatan Tambahan &amp; Spesifikasi</div>
   ${(() => {
@@ -10362,9 +10548,11 @@ window.addEventListener('load',function(){
                 (!authUser.linkedEmpId && normalizeText(e.name) === normalizeText(authUser.name))
             )) : null;
 
-            const stages = productionStageOptions.map((stage, index) => ({ ...stage, label: `${index + 1}. ${stage.label}` }));
+            const stages = productionStageOptions;
 
-            const myStageData = myEmpData ? stages.find(s => getEmployeeDivisions(myEmpData).some(d => normalizeText(s.div) === normalizeText(d))) : null;
+            // Karyawan bisa punya lebih dari satu tahap (mis. divisi lama "Sablon/Bordir" = Sablon & Bordir)
+            const myStageIds = myEmpData ? stages.filter(s => divisiCocokTahap(getEmployeeDivisions(myEmpData), s)).map(s => s.id) : [];
+            const myStageData = myStageIds.length ? stages.find(s => s.id === myStageIds[0]) : null;
             const myEmployeeProblem = (() => {
                 if (!isKaryawanMode) return '';
                 if (!myEmpData) return 'Akun karyawan ini belum terhubung ke data karyawan. Admin perlu membuka Master Akun, edit akun ini, lalu pilih data karyawan yang sesuai.';
@@ -10374,10 +10562,10 @@ window.addEventListener('load',function(){
             })();
 
             useEffect(() => {
-                if (isKaryawanMode && myStageData && activeStage !== myStageData.id) {
+                if (isKaryawanMode && myStageData && !myStageIds.includes(activeStage)) {
                     setActiveStage(myStageData.id);
                 }
-            }, [isKaryawanMode, myStageData, activeStage]);
+            }, [isKaryawanMode, myStageData, activeStage, myStageIds.join(',')]);
 
             // Rumus bersama (lihat hitungTotalTahapPerUkuran / batasAmbilTahap) — sama dengan Laporan Per Order
             const getStageSizeTotals = hitungTotalTahapPerUkuran;
@@ -10679,8 +10867,10 @@ window.addEventListener('load',function(){
                         </div>
                     );
                 }
-                const activeStages = stages.filter(stage => getOrderProcessFlow(order)[stage.id] !== false);
-                if (isKaryawanMode && myStageData && !activeStages.some(stage => stage.id === myStageData.id)) {
+                // Nomor tahap mengikuti tahap yang dipakai order ini (tidak melompat)
+                const activeStages = getActiveProductionStages(order).map((stage, index) => ({ ...stage, label: `${index + 1}. ${stage.label}` }));
+                const myActiveStages = isKaryawanMode ? activeStages.filter(st => myStageIds.includes(st.id)) : activeStages;
+                if (isKaryawanMode && myStageData && myActiveStages.length === 0) {
                     return (
                         <div className="space-y-4">
                             <button onClick={() => setSelectedOrder(null)} className="text-blue-600 font-bold mb-4 flex items-center gap-1">&larr; Kembali ke Daftar Produksi</button>
@@ -10689,29 +10879,23 @@ window.addEventListener('load',function(){
                                     <IconAlertCircle />
                                     <div>
                                         <h3 className="font-black text-lg">Order Ini Tidak Melewati Divisi Anda</h3>
-                                        <p className="text-sm mt-1">Order {order.id} tidak memiliki proses {myStageData.label}, sehingga tidak ada pekerjaan yang perlu diinput untuk akun ini.</p>
+                                        <p className="text-sm mt-1">Order {order.id} tidak memiliki proses {myStageIds.map(id => labelTahap(id, order)).join(' / ')}, sehingga tidak ada pekerjaan yang perlu diinput untuk akun ini.</p>
                                     </div>
                                 </div>
                             </Card>
                         </div>
                     );
                 }
-                if (activeStages.length > 0 && !activeStages.some(stage => stage.id === activeStage)) {
-                    setTimeout(() => setActiveStage(activeStages[0].id), 0);
+                if (myActiveStages.length > 0 && !myActiveStages.some(stage => stage.id === activeStage)) {
+                    setTimeout(() => setActiveStage(myActiveStages[0].id), 0);
                 }
-                const effectiveActiveStage = activeStages.some(stage => stage.id === activeStage) ? activeStage : (activeStages[0]?.id || activeStage);
+                const effectiveActiveStage = myActiveStages.some(stage => stage.id === activeStage) ? activeStage : (myActiveStages[0]?.id || activeStage);
                 const currentStageData = order.progress?.[effectiveActiveStage] || { status: 'Belum', employees: [], workLogs: [] };
-                const activeStageInfo = activeStages.find(s => s.id === effectiveActiveStage) || stages.find(s => s.id === effectiveActiveStage);
-                const stageEmployees = visibleEmployees.filter(e => getEmployeeDivisions(e).some(d => normalizeText(d) === normalizeText(activeStageInfo?.div)) && normalizeText(e.status) !== 'nonaktif');
+                const activeStageInfo = activeStages.find(s => s.id === effectiveActiveStage) || stageUntukOrder(stages.find(s => s.id === effectiveActiveStage), order);
+                const stageEmployees = visibleEmployees.filter(e => divisiCocokTahap(getEmployeeDivisions(e), activeStageInfo) && normalizeText(e.status) !== 'nonaktif');
                 const currentTotals = getStageSizeTotals(currentStageData);
 
-                const roleLabels = {
-                    'cutting': 'Cutter',
-                    'sablon': 'Penyablon/Pembordir',
-                    'jahit': 'Penjahit',
-                    'kancing': 'Pengancing',
-                    'finishing': 'Finisher'
-                };
+                const roleLabels = Object.fromEntries(productionStageOptions.map(st => [st.id, stageUntukOrder(st, order).roleLabel]));
 
                 const logEmployeeIds = [...new Set((currentStageData.workLogs || []).filter(l => !l.isDeleted).map(l => l.empId).filter(Boolean))];
                 const employeesToRender = isKaryawanMode 
@@ -10746,10 +10930,16 @@ window.addEventListener('load',function(){
                                         </div>
                                     )}
                                     <div className="mt-4 space-y-2">
-                                        {isKaryawanMode ? (
+                                        {isKaryawanMode && myActiveStages.length <= 1 ? (
                                             <div className="bg-blue-600 text-white px-4 py-3 rounded-lg text-sm font-bold shadow-inner">
-                                                Tugas Anda: {myStageData?.label || 'Divisi Tidak Ditemukan'}
+                                                Tugas Anda: {activeStageInfo?.label || myStageData?.label || 'Divisi Tidak Ditemukan'}
                                             </div>
+                                        ) : isKaryawanMode ? (
+                                            myActiveStages.map(s => (
+                                                <button key={s.id} onClick={() => setActiveStage(s.id)} className={`w-full text-left px-4 py-2 rounded text-sm font-medium ${effectiveActiveStage === s.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-white hover:bg-gray-100 border border-gray-200'}`}>
+                                                    Tugas Anda: {s.label} <span className="float-right text-xs mt-0.5"><Badge status={order.progress?.[s.id]?.status || 'Belum'} /></span>
+                                                </button>
+                                            ))
                                         ) : (
                                             activeStages.map(s => (
                                                 <button key={s.id} onClick={() => setActiveStage(s.id)} className={`w-full text-left px-4 py-2 rounded text-sm font-medium ${activeStage === s.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-white hover:bg-gray-100 border border-gray-200'}`}>
@@ -11210,7 +11400,7 @@ window.addEventListener('load',function(){
                                             const over = getActiveProductionStageIds(order).flatMap(stageId => {
                                                 const taken = getStageSizeTotals(order.progress?.[stageId], 'taken');
                                                 return Object.keys(order.sizes || {}).filter(size => (taken[size] || 0) > getMaxAllowed(order, stageId, size))
-                                                    .map(size => `${productionStageOptions.find(st => st.id === stageId)?.label || stageId} ${size}`);
+                                                    .map(size => `${labelTahap(stageId, order)} ${size}`);
                                             });
                                             return over.length > 0 ? (
                                                 <div className="mb-2 ml-1 text-[11px] font-bold text-white bg-red-600 rounded px-2 py-1" title="Jumlah ambil melebihi jumlah yang tersedia. Biasanya karena dua orang mengambil bersamaan dari perangkat berbeda.">⚠ Lebih ambil: {over.join(', ')}</div>
@@ -12151,7 +12341,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 
                             const newProgress = { ...order.progress };
                             const activeStages = getActiveProductionStageIds(order);
-                            const stageLabel = (stageId) => productionStageOptions.find(stage => stage.id === stageId)?.label || stageId;
+                            const stageLabel = (stageId) => labelTahap(stageId, order);
                             let overallStatus = 'Siap Kirim';
                             if (isFullyShipped) overallStatus = 'Terkirim';
                             else if (activeStages.length > 0) {
@@ -20280,7 +20470,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         });
                         if (logs.length === 0) return;
                         const qty = logs.reduce((sum, log) => sum + getWorkLogSubmittedQty(log), 0);
-                        const stageLabel = safeArray(productionStageOptions).find(opt => opt.id === stage)?.label || stage;
+                        const stageLabel = labelTahap(stage, order);
                         let unitPrice = 0;
                         try { unitPrice = safeNumber(getProductionUnitPrice(order, stage)); } catch (error) { unitPrice = 0; }
                         const refDate = logs[0]?.submittedAt || logs[0]?.takenAt;
@@ -25998,7 +26188,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         const stageTotalQty = empLogs.reduce((sum, l) => sum + getWorkLogSubmittedQty(l), 0);
                         const unitPrice = getProductionUnitPrice(order, stage);
                         const wageTotal = stageTotalQty * unitPrice;
-                        const stageLabel = productionStageOptions.find(opt => opt.id === stage)?.label || stage;
+                        const stageLabel = labelTahap(stage, order);
                         unsettledItems.push({
                             orderId: order.id, client: order.client, type: order.type,
                             stage: stage, stageLabel, sizes: sizesInfo, qty: stageTotalQty, unitPrice, wageTotal,
@@ -28451,7 +28641,7 @@ ${getRekapShareLink(rekap)}
                                     <label className="text-xs font-semibold text-gray-500">Divisi:</label>
                                     <select value={rankDivFilter} onChange={e => setRankDivFilter(e.target.value)} className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white">
                                         <option>Semua</option>
-                                        {['Cutting','Sablon/Bordir','Jahit','Pasang Kancing','Finishing','Marketing','Administrasi'].map(d => <option key={d}>{d}</option>)}
+                                        {['Cutting','Sablon','Bordir','Sablon/Bordir','Jahit','Pasang Kancing','Finishing','Marketing','Administrasi'].map(d => <option key={d}>{d}</option>)}
                                     </select>
                                 </div>
                                 <div className="flex items-center gap-2">
@@ -28995,7 +29185,7 @@ ${getRekapShareLink(rekap)}
                                             const stageTotalQty = empLogs.reduce((sum, l) => sum + getWorkLogSubmittedQty(l), 0);
                                             const unitPrice = getProductionUnitPrice(order, stage);
                                             const wageTotal = stageTotalQty * unitPrice;
-                                            const stageLabel = productionStageOptions.find(opt => opt.id === stage)?.label || stage;
+                                            const stageLabel = labelTahap(stage, order);
                                             dUnsettledItems.push({ orderId: order.id, client: order.client, type: order.type, stage, stageLabel, sizes: sizesInfo, qty: stageTotalQty, unitPrice, wageTotal, logIds: empLogs.map(l => ({ stageId: stage, logId: l.id })) });
                                             dTotalUnsettledWage += wageTotal;
                                         }
@@ -29981,7 +30171,7 @@ ${getRekapShareLink(rekap)}
                     if (sizesOrder[z] === undefined) { if (!ukuranAsing.has(z)) { ukuranAsing.add(z); cek.push(`Ukuran ${z} ada catatan kerja (${t.label} ${q} pcs) tapi tidak ada di daftar ukuran order`); } return; }
                     const batas = batasAmbilTahap(order, t.id, z);
                     if (q <= batas) return;
-                    const namaSumber = productionStageOptions.find(x => x.id === sumber)?.label || sumber;
+                    const namaSumber = labelTahap(sumber, order);
                     if (sumber === null) cek.push(`Ukuran ${z}: ${t.label} sudah ${q} pcs, melebihi jumlah order ${batas} pcs (jumlah order dikurangi?)`);
                     else if (sumber) cek.push(`Ukuran ${z}: ${t.label} sudah ${q} pcs, lebih banyak dari setor ${namaSumber} yang baru ${batas} pcs (ada setor yang dibatalkan/dihapus?)`);
                     else cek.push(`Ukuran ${z}: ${t.label} sudah ${q} pcs, padahal tahap sebelumnya belum ada setoran`);
@@ -30708,7 +30898,7 @@ ${getRekapShareLink(rekap)}
             );
         };
         // ===== Tracking Instansi: hitungan per order (rumus sama dengan link customer) =====
-        const TI_WARNA_TAHAP = { cutting: 'bg-blue-600', sablon: 'bg-yellow-500', jahit: 'bg-purple-600', kancing: 'bg-orange-500', finishing: 'bg-teal-600', terkirim: 'bg-green-600' };
+        const TI_WARNA_TAHAP = { cutting: 'bg-blue-600', sablon: 'bg-yellow-500', bordir: 'bg-rose-500', jahit: 'bg-purple-600', kancing: 'bg-orange-500', finishing: 'bg-teal-600', terkirim: 'bg-green-600' };
         const TI_KAT = {
             produksi: { label: 'produksi', kls: 'bg-blue-100 text-blue-800' },
             belum: { label: 'belum mulai', kls: 'bg-slate-100 text-slate-600' },
@@ -31291,6 +31481,7 @@ ${getRekapShareLink(rekap)}
             const stageColorMap = {
                 cutting: 'bg-blue-600',
                 sablon: 'bg-yellow-500',
+                bordir: 'bg-rose-500',
                 jahit: 'bg-purple-600',
                 kancing: 'bg-orange-500',
                 finishing: 'bg-teal-600',
@@ -41532,11 +41723,11 @@ ${getRekapShareLink(rekap)}
                     if (!updatedO.materialStatus) updatedO.materialStatus = 'Belum';
                     // Migrasi: normalisasi status lama ke status baru yang disederhanakan
                     if (['Dicetak', 'Direkap', 'Dibeli Sebagian', 'Selesai'].includes(updatedO.materialStatus)) updatedO.materialStatus = 'Ada Bahan';
-                    updatedO.processFlow = { ...getDefaultOrderProcessFlow(), ...(updatedO.processFlow || {}) };
+                    updatedO.processFlow = getOrderProcessFlow(updatedO);
                     updatedO.productionPrices = { ...getDefaultProductionPrices(), ...(updatedO.productionPrices || {}) };
                     if (updatedO.processFlow.materials === false && updatedO.materialStatus === 'Belum') updatedO.materialStatus = 'Tidak Perlu';
                     
-                    const stagesOrder = ['cutting', 'sablon', 'jahit', 'kancing', 'finishing'];
+                    const stagesOrder = PRODUCTION_STAGE_IDS;
                     stagesOrder.forEach(stage => {
                         if (!updatedO.progress[stage] || typeof updatedO.progress[stage] !== 'object') {
                             updatedO.progress[stage] = { status: 'Belum', employees: [], workLogs: [] };
@@ -45410,10 +45601,10 @@ ${getRekapShareLink(rekap)}
                         <main className={`flex-1 overflow-x-hidden print:p-0 print:bg-white print:overflow-visible ${activeTab === 'label_maker' ? 'pt-0 px-0 pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0 bg-gray-100 overflow-hidden' : 'p-4 pb-20 md:px-8 md:pt-8 lg:pb-8 bg-gray-50/50 overflow-y-auto'}`}>
                             {tabMounted('label_maker', canOpen('label_maker')) && <div hidden={!tabVisible('label_maker')} className="h-full min-h-0"><LabelMakerView templates={templates} setTemplates={updateTemplates} /></div>}
                             <div className={`max-w-6xl mx-auto print:max-w-none print:mx-0 pb-12 ${activeTab === 'label_maker' ? 'hidden' : ''}`}>
-                                {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} /></div>}
+                                {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
-                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} /></div>}
+                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}

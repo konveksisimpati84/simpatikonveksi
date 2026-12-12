@@ -780,6 +780,32 @@ Tombol **⬇ Excel** ada di 6 menu: Daftar Biaya, Daftar Invoice, Nota Pembelian
 
 Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, jadi aplikasi tidak bertambah berat. Foto/lampiran tidak ikut masuk ke file; yang dicatat hanya jumlahnya.
 
+## Proses Produksi: Sablon & Bordir terpisah, upah per titik, Pasang Kancing disembunyikan
+
+> Mulai 12 Des 2026 aplikasi kembali sementara ke dasar **v2026.12.10-3**. Versi terbaru sebelumnya
+> (**v2026.12.12-1**: Finishing Produksi borongan dst.) tetap tersimpan di commit `e9df34a` — lihat `docs/versi-tersimpan.md`.
+
+- **Tahap produksi** (`productionStageOptions`): Cutting → **Sablon** → **Bordir** → Jahit → (Pasang Kancing) → Finishing.
+  Bordir = tahap baru (`bordir`, divisi **Bordir**). Karyawan berdivisi lama **Sablon/Bordir** otomatis bisa di tahap Sablon
+  maupun Bordir (`divisiCocokTahap`); di HP karyawan seperti itu bisa memilih "Tugas Anda: Sablon / Bordir".
+- **Order lama** (tanpa kunci `bordir` di `processFlow`, tanpa `tahapPisah`): tahap `sablon` tetap tampil **"Sablon / Bordir"**
+  beserta statusnya (`orderTahapGabungan`, `labelTahap`, `getActiveProductionStages`). Mencentang Bordir di Edit Order memisahkan
+  tahapnya (`tahapPisah: true`); setoran & harga lama tidak berubah.
+- **Pasang Kancing disembunyikan**: tidak tampil di Input Order (order baru `kancing: false`). Order lama yang memakainya tetap
+  menampilkan & menghitung Pasang Kancing; di Edit Order pilihan itu hanya muncul bila order tersebut memakainya. Divisi baru
+  yang bisa ditambahkan ke karyawan: Cutting, Sablon, Bordir, Jahit, Finishing, … (Sablon/Bordir lama & Pasang Kancing tidak
+  ditawarkan lagi, data lama tetap).
+- **Harga per pcs Sablon/Bordir**: tetap 1 kotak biasa (untuk 1 titik / harga total). Tombol kecil **🎯 Rinci titik** membuka
+  jendela kecil (`TitikProduksiModal`): baris *letak · ukuran · Rp/pcs*, ＋ Tambah titik, total otomatis. **Pakai** menyimpan
+  `order.titikProduksi[tahap]` dan mengisi `productionPrices[tahap]` = jumlah titik; kotak harga lalu menampilkan jumlah +
+  "N titik" + keterangan (ubah lewat **🎯 N titik ✎**, **Hapus rincian** = kembali ke cara biasa). Titik tanpa harga ditolak.
+- **⚙️ Tarif standar** (dari jendela rincian): ukuran titik + Rp/pcs per titik, per tahap, disimpan di Pengaturan
+  `templates.tarifTitik.{sablon,bordir}` (bawaan nama: Kecil/Sedang/Besar dan Nama/Logo kecil/Logo besar, harga diisi sendiri).
+  Memilih ukuran mengisi harga otomatis (tetap bisa diubah). Mengubah tarif tidak mengubah order yang sudah dibuat.
+- Rekap gaji tetap *pcs disetor × Rp/pcs tahap*. **Cetak SPK** menampilkan kotak "Titik Sablon / Bordir" (letak – ukuran, tanpa harga).
+  Nomor tahap di Update Pengerjaan mengikuti tahap yang dipakai order (tidak melompat).
+- Data tambahan hanya beberapa baris kecil di order → tidak menambah biaya Supabase.
+
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
@@ -794,6 +820,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Proses Produksi: Sablon & Bordir jadi 2 tahap, upah per titik (🎯 Rinci titik + tarif standar), Pasang Kancing disembunyikan dari order baru, nomor tahap tidak melompat (dasar v2026.12.10-3; versi terbaru tersimpan)
 - ✅ Komisi berubah sesudah rekap: rekap lama tidak diubah; selisih masuk Input Kinerja (＋ Tambahan / − Potongan komisi, berketerangan) dan ikut rekap berikutnya; alat pindah penyesuaian komisi lama
 - ✅ Input bahan sederhana: pilih dari database (label + Ganti), kolom Nama/Kode/Warna hanya untuk ＋ Bahan baru; Rapikan data lama: ✏️ Tulis sendiri + saran "warna di kolom kode"
 - ✅ Bahan: 1 kartu = Nama · Kode · Warna di Database Bahan (+ tampilan Per jenis kain), kotak Pilih bahan di Order/Nota/Daftar Belanja/Database Bahan, tombol Pindahkan warna/kode dari nama, label satu bahan di Daftar Belanja, 🧹 Rapikan data lama (Admin)
