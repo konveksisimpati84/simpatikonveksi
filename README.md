@@ -823,6 +823,19 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
   pilih grup sendiri) + 📋 salin teks.
 - Centang & tanggal **tidak disimpan** (hanya untuk cetak/WA) → tidak ada data baru, tidak menambah biaya Supabase.
 
+## Database Bahan: edit penulisan & stiker stok; Stock Barang disembunyikan
+
+(Dibawa dari v2026.12.12-1.)
+- **✏ Edit penulisan** di tiap kartu Database Bahan (Admin): ubah nama/kode/warna; disimpan sebagai aturan nama
+  (`masterBahan` jenis `aliasNama`, `asal: 'edit'`, sama seperti "Samakan nama") → isi nota & catatan stok asli tidak diubah
+  dan bisa dibatalkan di riwayat aturan. Bila sama dengan bahan lain, keduanya digabung (stok dijumlahkan).
+- **🏷 Cetak stiker stok bahan** (`cetakStikerBahan`, `dataStikerStok`): tombol 🏷 di tiap stok yang masih ada + **Cetak semua
+  stiker stok**. Stiker 60 × 40 mm, satu per halaman: kiri atas **logo kecil + nama usaha + subjudul** (Pengaturan Cetak; tanpa
+  logo hanya nama + subjudul), label ungu STOK BAHAN, nama bahan besar, "Kode · Warna", kotak **JUMLAH** (stok sekarang +
+  satuan) & **ASAL / CATATAN** (dari stok masuk terakhir) berjudul biru tua, bawah: nomor stok · tanggal masuk · tanggal cetak.
+- **Menu Stock Barang disembunyikan** untuk semua akun termasuk Admin (`disabledMenuIds`); datanya tetap tersimpan. Untuk
+  memunculkan lagi hapus `stock_barang` dari `disabledMenuIds`.
+
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
@@ -837,6 +850,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Database Bahan: ✏ edit penulisan per bahan, 🏷 cetak stiker stok bahan 60×40 (logo + nama + subjudul), menu Stock Barang disembunyikan; cetak Daftar Kerja Finishing tanpa garis tanda tangan
 - ✅ Proses Produksi: tab 🧺 Di Finishing — order & ukuran yang sudah setor jahit, tanda lengkap/belum lengkap (masih di jahit), centang + target tanggal, cetak Daftar Kerja Finishing & kirim WA
 - ✅ Proses Produksi: Sablon & Bordir jadi 2 tahap, upah per titik (🎯 Rinci titik + tarif standar), Pasang Kancing disembunyikan dari order baru, nomor tahap tidak melompat (dasar v2026.12.10-3; versi terbaru tersimpan)
 - ✅ Komisi berubah sesudah rekap: rekap lama tidak diubah; selisih masuk Input Kinerja (＋ Tambahan / − Potongan komisi, berketerangan) dan ikut rekap berikutnya; alat pindah penyesuaian komisi lama

@@ -77,7 +77,8 @@
             absensiShiftAssignments: []
         };
 
-        const disabledMenuIds = new Set([]);
+        // Stock Barang disembunyikan: datanya tetap tersimpan, bisa dimunculkan lagi dengan menghapus id dari daftar ini
+        const disabledMenuIds = new Set(['stock_barang']);
         const filterDisabledMenus = (access = []) => access.filter(menuId => !disabledMenuIds.has(menuId));
 
         const menuAccessOptions = [
@@ -115,7 +116,7 @@
 
         const getAccountMenuAccess = (account) => {
             if (!account) return [];
-            if (account.role === 'Admin') return getDefaultMenuAccess('Admin');
+            if (account.role === 'Admin') return filterDisabledMenus(getDefaultMenuAccess('Admin'));
             const access = Array.isArray(account.menuAccess) && account.menuAccess.length > 0 ? account.menuAccess : getDefaultMenuAccess(account.role);
             const normalizedAccess = [...new Set(access.map(menuId => {
                 if (menuId === 'riwayat_rekap_kinerja') return 'laporan';
@@ -5057,7 +5058,74 @@
                 </div>
             );
         };
-        const DatabaseBahanPanel = ({ purchaseNotes, orders, masterBahan, setMasterBahan, stokBahan = [], setStokBahan, showToast }) => {
+        // ===== Stiker stok bahan (format sama dengan stiker Stock Barang: 60×40 mm, logo, label, kotak Jumlah & Asal/Catatan) =====
+        // items: [{ name, code, color, unit, qty, asal, catatan, tanggal, noStok }] — satu stiker per halaman
+        const cetakStikerBahan = (items, templates, showToast) => {
+            const list = safeArray(items).filter(Boolean);
+            if (!list.length) { if (showToast) showToast('Tidak ada stok untuk dicetak.', 'error'); return false; }
+            const esc = escapeHtmlText;
+            const companyName = templates?.companyName || 'SIMPATI KONVEKSI';
+            const companyLogo = templates?.companyLogo || '';
+            const companySubtitle = templates?.companySubtitle || '';
+            const tgl = (v) => { const d = v ? new Date(String(v).length <= 10 ? `${v}T00:00:00` : v) : null; return d && !isNaN(d.getTime()) ? d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '-'; };
+            const printDate = tgl(new Date().toISOString());
+            // Format sesuai contoh yang disetujui pemilik: logo kecil + nama usaha + subjudul
+            const namaHtml = `<div><div style="font-size:10px;font-weight:900;color:#1e3a5f;line-height:1;">${esc(companyName)}</div>${companySubtitle ? `<div style="font-size:7px;color:#64748b;">${esc(companySubtitle)}</div>` : ''}</div>`;
+            const logoHtml = companyLogo
+                ? `<div style="display:flex;align-items:center;gap:1.5mm;"><img src="${esc(companyLogo)}" style="height:7mm;max-width:12mm;object-fit:contain;" />${namaHtml}</div>`
+                : namaHtml;
+            const satu = (it) => {
+                const nama = String(it.name || '-').toUpperCase();
+                const sub = [it.code ? `Kode ${it.code}` : '', it.color || ''].filter(Boolean).join(' · ') || '-';
+                const namaFS = nama.length <= 14 ? '14px' : nama.length <= 22 ? '11px' : '9px';
+                const subFS = sub.length <= 18 ? '11px' : sub.length <= 28 ? '9px' : '8px';
+                const qStr = String(it.qty ?? '');
+                const qtyFS = qStr.length > 3 ? Math.max(14, Math.floor(26 * (3.5 / qStr.length))) + 'px' : '22px';
+                const note = [it.asal, it.catatan].filter(Boolean).join('\n') || '-';
+                const noteFS = note.length <= 10 ? '11px' : note.length <= 20 ? '9px' : note.length <= 35 ? '7.5px' : '6.5px';
+                return `<div class="wrap">
+                    <div class="top"><div class="logo-area">${logoHtml}</div><div class="type-badge">Stok Bahan</div></div>
+                    <div class="client" style="font-size:${namaFS}">${esc(nama)}</div>
+                    <div class="itemname" style="font-size:${subFS}">${esc(sub)}</div>
+                    <div class="boxes">
+                        <div class="box"><div class="box-title">Jumlah</div><div class="box-val" style="font-size:${qtyFS}">${esc(qStr)}</div><div class="box-unit">${esc(it.unit || '')}</div></div>
+                        <div class="box"><div class="box-title">Asal / Catatan</div><div class="box-val" style="font-size:${noteFS};padding:0 1mm;line-height:1.2;word-break:break-word;white-space:pre-line;">${esc(note)}</div></div>
+                    </div>
+                    <div class="footer"><span>${esc(it.noStok || companyName)}</span><span>Masuk: ${tgl(it.tanggal)} &middot; Cetak: ${printDate}</span></div>
+                </div>`;
+            };
+            const html = `<!DOCTYPE html><html><head><title>Stiker Stok Bahan</title><style>
+                @page { size: 60mm 40mm; margin: 0; }
+                * { box-sizing: border-box; margin: 0; padding: 0; }
+                body { font-family: Arial, sans-serif; background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+                .wrap { width: 60mm; height: 40mm; padding: 1.5mm 2mm; display: flex; flex-direction: column; overflow: hidden; page-break-after: always; break-after: page; }
+                .wrap:last-child { page-break-after: auto; break-after: auto; }
+                .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #1e3a5f; padding-bottom: 1mm; margin-bottom: 1mm; }
+                .logo-area { display: flex; flex-direction: column; justify-content: center; }
+                .type-badge { font-size: 7px; font-weight: 900; color: #fff; background: #7c3aed; padding: 1px 4px; border-radius: 3px; text-transform: uppercase; }
+                .client { font-weight: 900; text-transform: uppercase; line-height: 1.1; text-align: center; margin-bottom: 0.5mm; }
+                .itemname { font-weight: bold; text-align: center; color: #334155; margin-bottom: 1mm; border-bottom: 1px dashed #94a3b8; padding-bottom: 0.5mm; }
+                .boxes { display: flex; gap: 2mm; flex: 1; min-height: 0; }
+                .box { border: 2px solid #1e3a5f; border-radius: 3px; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+                .box-title { font-size: 7px; font-weight: 900; text-transform: uppercase; background: #1e3a5f; color: #fff; text-align: center; padding: 1px 0; }
+                .box-val { font-weight: 900; text-align: center; flex: 1; display: flex; align-items: center; justify-content: center; line-height: 1; }
+                .box-unit { font-size: 7px; text-align: center; color: #64748b; padding-bottom: 1px; }
+                .footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #cbd5e1; padding-top: 0.5mm; margin-top: 0.5mm; font-size: 6.5px; color: #64748b; }
+            </style></head><body>${list.map(satu).join('')}<script>window.onload=()=>{window.print();window.close();}<\/script></body></html>`;
+            const win = window.open('', '_blank');
+            if (!win) { if (showToast) showToast('Gagal cetak. Izinkan pop-up di browser.', 'error'); return false; }
+            win.document.open(); win.document.write(html); win.document.close(); win.focus();
+            return true;
+        };
+        // Data stiker dari satu baris stok kartu Database Bahan: jumlah = stok sekarang; asal & tanggal dari stok masuk terakhir
+        const dataStikerStok = (st, orderTeks = null) => {
+            const masuk = safeArray(st.riwayat).filter(r => r && r.jenis !== 'koreksi' && stokDelta(r) > 0)
+                .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0] || null;
+            const asal = masuk ? [stokLabel(STOK_ASAL, masuk.asal) || 'Stok masuk', masuk.orderId ? `${masuk.orderId}${orderTeks && orderTeks(masuk.orderId) ? ' ' + orderTeks(masuk.orderId) : ''}` : ''].filter(Boolean).join(' ') : '';
+            return { name: st.name, code: st.code, color: st.color, unit: st.unit, qty: fmtBelanjaQty(stokBulat(st.saldo)), asal, catatan: masuk && masuk.note ? String(masuk.note).slice(0, 40) : '', tanggal: masuk ? (masuk.date || masuk.createdAt) : '', noStok: masuk && masuk.id ? String(masuk.id).toUpperCase().slice(0, 14) : '' };
+        };
+
+        const DatabaseBahanPanel = ({ purchaseNotes, orders, masterBahan, setMasterBahan, stokBahan = [], setStokBahan, showToast, templates = null }) => {
             const [cari, setCari] = useState('');
             const kosong = { name: '', code: '', color: '', vendor: '', unit: 'kg', note: '' };
             const [form, setForm] = useState(kosong);
@@ -5071,6 +5139,7 @@
             const [stokForm, setStokForm] = useState(null); // { name, code, color, unit, kunci }
             const [koreksiKey, setKoreksiKey] = useState(null);
             const [riwayatKey, setRiwayatKey] = useState(null);
+            const [ubahVarian, setUbahVarian] = useState(null); // { key, asal:{name,code,color}, name, code, color }
             const [hapusStokId, setHapusStokId] = useState(null);
             const petaAlias = petaAliasDari(masterBahan);
             const stokMap = useMemo(() => hitungStokBahan(stokBahan, orders, null, petaAlias), [stokBahan, orders, petaAlias]);
@@ -5251,6 +5320,7 @@
                                 </div>
                                 <div className="text-right shrink-0 w-full sm:w-64">
                                     <div className="text-[11px] text-gray-500">{k.lastBuyDate ? `Terakhir beli ${k.lastBuyDate}` : 'Belum pernah dibeli'}{k.buyCount > 1 ? ` · ${k.buyCount}x` : ''}</div>
+                                    {isAdmin && <div className="mt-1"><button type="button" data-kartu-edit={k.key} onClick={() => setUbahVarian(v => v && v.key === k.key ? null : { key: k.key, asal: { name: k.name, code: k.code, color: k.color }, name: k.name, code: k.code, color: k.color })} className="text-xs font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-1 rounded">✏ Edit penulisan</button></div>}
                                     {k.manual && (
                                         <div className="flex gap-1 justify-end mt-1.5">
                                             <button type="button" onClick={() => bukaEdit(k.manual)} className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded">Edit</button>
@@ -5269,6 +5339,7 @@
                                                     <span className="text-[10px] font-black tracking-wide">📦 STOK</span>
                                                     <span className="flex items-center gap-1.5">
                                                         <b data-kartu-saldo className={st.saldo < -1e-9 ? 'text-red-700' : st.saldo > 1e-9 ? '' : 'text-gray-500'}>{fmtBelanjaQty(st.saldo)} {st.unit}{st.saldo < -1e-9 ? ' ⚠' : st.saldo > 1e-9 ? '' : ' · habis dipakai'}</b>
+                                                        {st.saldo > 1e-9 && <button type="button" data-stok-stiker={st.key} title="Cetak stiker untuk ditempel di bahan" onClick={() => cetakStikerBahan([dataStikerStok(st, orderTeks)], templates, showToast)} className="px-1.5 py-0.5 rounded-md font-bold border bg-white border-violet-200 text-violet-800">🏷</button>}
                                                         <button type="button" data-stok-riwayat-buka onClick={() => setRiwayatKey(x => x === st.key ? null : st.key)} className={`px-1.5 py-0.5 rounded-md font-bold border ${riwayatKey === st.key ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-700 border-gray-300'}`}>Riwayat</button>
                                                     </span>
                                                 </div>
@@ -5279,10 +5350,37 @@
                                     )}
                                 </div>
                             </div>
+                            {ubahVarian && ubahVarian.key === k.key && (
+                                <div data-kartu-edit-form className="mt-3 rounded-xl bg-teal-50 border border-teal-200 p-3 space-y-2">
+                                    <div className="text-sm font-bold text-teal-900">✏ Ubah penulisan bahan</div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        <input data-ubah-nama value={ubahVarian.name} onChange={e => { const v = e.target.value; setUbahVarian(x => ({ ...x, name: v })); }} placeholder="Nama kain *" className="p-2 border rounded text-sm bg-white" />
+                                        <input data-ubah-kode value={ubahVarian.code} onChange={e => { const v = e.target.value; setUbahVarian(x => ({ ...x, code: v })); }} placeholder="Kode" className="p-2 border rounded text-sm bg-white" />
+                                        <input data-ubah-warna value={ubahVarian.color} onChange={e => { const v = e.target.value; setUbahVarian(x => ({ ...x, color: v })); }} placeholder="Warna" className="p-2 border rounded text-sm bg-white" />
+                                    </div>
+                                    <div className="text-xs text-teal-900 leading-snug">Berlaku di semua tampilan: Database Bahan, rencana bahan order, Daftar Belanja &amp; stok. Isi nota asli tidak diubah (riwayat aman) dan bisa dibatalkan di "Samakan nama" → riwayat aturan. Bila sama dengan bahan lain, keduanya digabung (stok dijumlahkan).</div>
+                                    <div className="flex gap-2">
+                                        <button type="button" data-ubah-simpan onClick={simpanUbahVarian} className="px-4 py-2 rounded-lg text-sm font-bold text-white bg-teal-600">Simpan</button>
+                                        <button type="button" onClick={() => setUbahVarian(null)} className="px-4 py-2 rounded-lg text-sm font-bold text-gray-700 bg-white border border-gray-300">Batal</button>
+                                    </div>
+                                </div>
+                            )}
                             {k.stok.filter(st => st.key === riwayatKey).map(st => <div key={st.key}>{riwayatStok(st, eLike)}</div>)}
                         </div>
                     </React.Fragment>
                 );
+            };
+            // Edit penulisan satu bahan (Admin): disimpan sebagai aturan nama (sama dengan "Samakan nama") — data asli tidak diubah
+            const simpanUbahVarian = () => {
+                const u = ubahVarian; if (!u) return;
+                const baru = { name: normBahanText(u.name), code: normBahanText(u.code), color: normBahanText(u.color) };
+                if (!baru.name) { showToast('Nama kain wajib diisi.', 'error'); return; }
+                if (kunciVarianBahan(baru.name, baru.code, baru.color) === kunciVarianBahan(u.asal.name, u.asal.code, u.asal.color) && baru.name === normBahanText(u.asal.name) && baru.code === normBahanText(u.asal.code) && baru.color === normBahanText(u.asal.color)) { setUbahVarian(null); return; }
+                const now = new Date().toISOString();
+                const asal = { name: normBahanText(u.asal.name), code: normBahanText(u.asal.code), color: normBahanText(u.asal.color) };
+                setMasterBahan(prev => [...safeArray(prev), { id: genId('ALB-'), jenis: 'aliasNama', baku: baru, dari: [asal], asal: 'edit', by: appBahan.nama || '-', at: now, _syncUpdatedAt: now, isDeleted: false }]);
+                setUbahVarian(null);
+                showToast(`Diubah: "${labelVarianBahan(asal)}" → "${labelVarianBahan(baru)}".`, 'success');
             };
             const bukaTambah = () => { setForm(kosong); setEditId(null); setFormOpen(true); };
             const bukaEdit = (m) => { setForm({ name: m.name || '', code: m.code || '', color: m.color || '', vendor: m.vendor || '', unit: m.unit || '', note: m.note || '' }); setEditId(m.id); setFormOpen(true); };
@@ -5316,6 +5414,7 @@
                             <div className="flex flex-wrap gap-2">
                                 {isAdmin && <button type="button" data-rapikan-buka onClick={() => setRapikanOpen(v => !v)} className={`text-sm font-bold px-4 py-2 rounded-lg border ${rapikanOpen ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-teal-300 text-teal-800 hover:bg-teal-50'}`}>🧹 Rapikan data lama{saranRapikan.length > 0 && <span data-rapikan-jumlah className="ml-1.5 text-[11px] font-black bg-amber-400 text-amber-950 rounded-full px-1.5">{saranRapikan.length}</span>}</button>}
                                 {isAdmin && <button type="button" data-samakan-buka onClick={() => setSamakanOpen(v => !v)} className={`text-sm font-bold px-4 py-2 rounded-lg border ${samakanOpen ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-teal-300 text-teal-800 hover:bg-teal-50'}`}>🧹 Samakan nama bahan{kelompokMirip.length > 0 && <span data-samakan-jumlah className="ml-1.5 text-[11px] font-black bg-amber-400 text-amber-950 rounded-full px-1.5">{kelompokMirip.length}</span>}</button>}
+                                {jumlahKartuStok > 0 && <button type="button" data-stiker-semua onClick={() => cetakStikerBahan(listKartu.flatMap(k => k.stok.filter(st => st.saldo > 1e-9).map(st => dataStikerStok(st, orderTeks))), templates, showToast)} className="text-sm font-bold px-4 py-2 rounded-lg border bg-white border-violet-300 text-violet-800">🏷 Cetak semua stiker stok</button>}
                                 <button type="button" onClick={bukaTambah} className="text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg">+ Tambah Bahan</button>
                             </div>
                         </div>
@@ -14508,7 +14607,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     {bahanTab === 'harga'
                         ? <DaftarHargaPanel jenis="bahan" entri={entriHargaBahan} templates={templates} namaPencetak={namaPencetak} showToast={showToast} />
                         : bahanTab === 'database'
-                        ? <DatabaseBahanPanel purchaseNotes={purchaseNotes} orders={orders} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} setStokBahan={setStokBahan} showToast={showToast} />
+                        ? <DatabaseBahanPanel purchaseNotes={purchaseNotes} orders={orders} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} setStokBahan={setStokBahan} showToast={showToast} templates={templates} />
                         : bahanTab === 'belanja'
                         ? <DaftarBelanjaPanel orders={orders} purchaseNotes={purchaseNotes} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} templates={templates} showToast={showToast} />
                         : renderInputPembelian()}
@@ -32741,7 +32840,7 @@ ${getRekapShareLink(rekap)}
                             {isAdminRole && <span className="text-[11px] font-bold text-green-700 bg-green-50 border border-green-100 px-2 py-1 rounded">Admin akses penuh</span>}
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {menuAccessOptions.map(menu => (
+                            {menuAccessOptions.filter(menu => !disabledMenuIds.has(menu.id)).map(menu => (
                                 <label key={menu.id} className={`flex items-center gap-2 text-xs border rounded p-2 ${isAdminRole ? 'bg-gray-50 text-gray-500' : 'bg-white hover:bg-blue-50 cursor-pointer'}`}>
                                     <input type="checkbox" disabled={isAdminRole} checked={currentAccess.includes(menu.id)} onChange={() => toggleMenuAccess(target, setTarget, menu.id)} />
                                     <span className="font-semibold">{menu.label}</span>
