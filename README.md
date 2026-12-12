@@ -806,6 +806,23 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
   Nomor tahap di Update Pengerjaan mengikuti tahap yang dipakai order (tidak melompat).
 - Data tambahan hanya beberapa baris kecil di order → tidak menambah biaya Supabase.
 
+## Proses Produksi: tab 🧺 Di Finishing (cetak & kirim WA ke bagian finishing)
+
+- Tab baru **🧺 Di Finishing** di menu Proses Produksi (akun Admin/pengelola; akun **Karyawan** yang input pekerjaannya
+  sendiri tidak melihat tab ini). Angka di tab = jumlah order yang punya barang di finishing.
+- Menampilkan hanya order aktif (bukan arsip/terkirim, tahap Finishing dipakai) yang punya barang **di finishing** =
+  setor tahap asal − setor Finishing, per ukuran (`hitungDiFinishing`). Tahap asal = tahap aktif tepat sebelum Finishing
+  (Jahit); Pasang Kancing yang dicentang tapi belum pernah dipakai dilewati, bila dipakai maka setor Pasang Kancing yang
+  dihitung (`tahapAsalFinishing`). Urut deadline terdekat; bisa dicari.
+- **Kelengkapan** per order: ✅ *Lengkap* bila seluruh jumlah order sudah setor jahit; ⚠ *Belum lengkap* menyebut jumlah &
+  ukuran yang masih di jahit, dipecah *sedang dijahit* (sudah ambil, belum setor) dan *belum masuk jahit*. Tanda ⚠ juga di
+  tiap ukuran (mis. *M 24 ⚠6*) dan garis warna (selesai finishing / di finishing / belum setor jahit).
+- **Centang** order (atau Pilih semua) → bilah bawah: jumlah order & pcs, peringatan "⚠ N order belum lengkap", **target
+  selesai & siap kirim** (Hari ini / Besok / pilih tanggal), **🖨 Cetak** (A4 "Daftar Kerja Finishing": target, order,
+  ukuran & jumlah di finishing, kelengkapan, kotak ✓, paraf, tanda tangan; tanpa harga) dan **💬 Kirim WA** (pesan terisi,
+  pilih grup sendiri) + 📋 salin teks.
+- Centang & tanggal **tidak disimpan** (hanya untuk cetak/WA) → tidak ada data baru, tidak menambah biaya Supabase.
+
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
@@ -820,6 +837,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Proses Produksi: tab 🧺 Di Finishing — order & ukuran yang sudah setor jahit, tanda lengkap/belum lengkap (masih di jahit), centang + target tanggal, cetak Daftar Kerja Finishing & kirim WA
 - ✅ Proses Produksi: Sablon & Bordir jadi 2 tahap, upah per titik (🎯 Rinci titik + tarif standar), Pasang Kancing disembunyikan dari order baru, nomor tahap tidak melompat (dasar v2026.12.10-3; versi terbaru tersimpan)
 - ✅ Komisi berubah sesudah rekap: rekap lama tidak diubah; selisih masuk Input Kinerja (＋ Tambahan / − Potongan komisi, berketerangan) dan ikut rekap berikutnya; alat pindah penyesuaian komisi lama
 - ✅ Input bahan sederhana: pilih dari database (label + Ganti), kolom Nama/Kode/Warna hanya untuk ＋ Bahan baru; Rapikan data lama: ✏️ Tulis sendiri + saran "warna di kolom kode"

@@ -10508,6 +10508,200 @@ window.addEventListener('load',function(){
                 printWindow.focus();
         };
 
+        // ===== 🧺 Di Finishing: barang yang sudah setor jahit & belum selesai finishing, + cek kelengkapan =====
+        // Tahap asal barang finishing: tahap aktif tepat sebelum Finishing (Jahit). Pasang Kancing yang belum disentuh dilewati.
+        // null = Finishing tahap pertama (semua jumlah order dianggap sudah masuk).
+        const tahapAsalFinishing = (order) => {
+            const ids = getActiveProductionStageIds(order);
+            const idx = ids.indexOf('finishing');
+            if (idx < 0) return undefined;
+            for (let i = idx - 1; i >= 0; i--) {
+                const st = ids[i];
+                if (st === 'kancing') {
+                    const d = order.progress?.kancing || {};
+                    const dipakai = safeArray(d.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
+                    if (!dipakai) continue;
+                }
+                return st;
+            }
+            return null;
+        };
+        // Per ukuran: order, masuk (setor tahap asal), selesai finishing, di finishing, belum setor jahit, sedang dijahit
+        const hitungDiFinishing = (order) => {
+            const asal = tahapAsalFinishing(order);
+            if (asal === undefined) return null;
+            const sizes = safeObject(order.sizes);
+            const masukMap = asal === null ? null : hitungTotalTahapPerUkuran(order.progress?.[asal] || {}, 'completed');
+            const selesaiMap = hitungTotalTahapPerUkuran(order.progress?.finishing || {}, 'completed');
+            const dikerjakanAsal = {};
+            if (asal) safeArray(order.progress?.[asal]?.workLogs).forEach(l => { if (l && !l.isDeleted && l.checkBefore && !l.checkAfter) dikerjakanAsal[l.size] = (dikerjakanAsal[l.size] || 0) + getWorkLogTakenQty(l); });
+            const ukuran = sortSizeKeys(Object.keys(sizes)).map(sz => {
+                const jumlah = parseInt(sizes[sz]) || 0;
+                const masuk = Math.min(jumlah, masukMap === null ? jumlah : (masukMap[sz] || 0));
+                const selesai = Math.min(masuk, selesaiMap[sz] || 0);
+                const kurang = Math.max(0, jumlah - masuk);
+                const dijahit = Math.min(kurang, dikerjakanAsal[sz] || 0);
+                return { sz, jumlah, masuk, selesai, di: Math.max(0, masuk - selesai), kurang, dijahit };
+            });
+            const sum = (k) => ukuran.reduce((s, u) => s + u[k], 0);
+            return { asal, labelAsal: asal ? labelTahap(asal, order) : '', ukuran, jumlah: sum('jumlah'), masuk: sum('masuk'), selesai: sum('selesai'), di: sum('di'), kurang: sum('kurang'), dijahit: sum('dijahit') };
+        };
+        const teksTanggalPanjang = (tgl) => { const d = new Date(`${String(tgl || '').slice(0, 10)}T12:00:00`); return isNaN(d.getTime()) ? String(tgl || '') : d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }); };
+        const teksTanggalPendek = (tgl) => { const d = new Date(`${String(tgl || '').slice(0, 10)}T12:00:00`); return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }); };
+        const DiFinishingView = ({ orders, showToast, templates, namaPencetak = '' }) => {
+            const [cari, setCari] = useState('');
+            const [pilih, setPilih] = useState({});
+            const hariIni = toLocalDateStr();
+            const besok = toLocalDateStr(new Date(Date.now() + 864e5));
+            const [target, setTarget] = useState(hariIni);
+            const daftar = useMemo(() => safeArray(orders).filter(o => isVisibleOrder(o) && !o.isArchived && o.status !== 'Terkirim').map(o => ({ o, x: hitungDiFinishing(o) }))
+                .filter(r => r.x && r.x.di > 0)
+                .sort((a, b) => { const da = String(a.o.deadline || '9999'), db = String(b.o.deadline || '9999'); return da.localeCompare(db) || String(a.o.id).localeCompare(String(b.o.id), undefined, { numeric: true }); }), [orders]);
+            const tampil = useMemo(() => daftar.filter(r => matchesSearch(orderSearchFields(r.o), cari)), [daftar, cari]);
+            const dipilih = daftar.filter(r => pilih[r.o.id]);
+            const pcsDipilih = dipilih.reduce((s, r) => s + r.x.di, 0);
+            const belumLengkap = dipilih.filter(r => r.x.kurang > 0).length;
+            const semuaDipilih = tampil.length > 0 && tampil.every(r => pilih[r.o.id]);
+            const toggleSemua = () => setPilih(prev => { const n = { ...prev }; tampil.forEach(r => { n[r.o.id] = !semuaDipilih; }); return n; });
+            const dlInfo = (o) => {
+                const s = sisaHariKe(o.deadline);
+                if (isNaN(s)) return { t: 'Tanpa deadline', c: 'bg-gray-100 text-gray-600' };
+                if (s < 0) return { t: `Lewat ${-s} hari`, c: 'bg-red-100 text-red-700' };
+                if (s === 0) return { t: 'DL hari ini', c: 'bg-red-100 text-red-700' };
+                return { t: `DL ${s} hari`, c: s <= 3 ? 'bg-red-100 text-red-700' : s <= 7 ? 'bg-orange-100 text-orange-700' : 'bg-green-100 text-green-700' };
+            };
+            const ukDi = (x) => x.ukuran.filter(u => u.di > 0);
+            const ukKurang = (x) => x.ukuran.filter(u => u.kurang > 0).map(u => `${u.sz} ${u.kurang}`).join(' · ');
+            const tempatAsal = (x) => (x.asal === 'jahit' || !x.asal) ? 'jahit' : x.labelAsal;
+            const teksWa = () => {
+                const baris = dipilih.map((r, i) => {
+                    const x = r.x;
+                    return `${i + 1}. *${r.o.id}* ${r.o.client || ''} · ${r.o.type || ''}\n   ${ukDi(x).map(u => `${u.sz} ${u.di}`).join(' · ')} = *${x.di} pcs*\n   ${x.kurang > 0 ? `⚠ Belum lengkap, masih di ${tempatAsal(x)}: ${ukKurang(x)}` : `✅ Lengkap (${x.jumlah} pcs)`}`;
+                }).join('\n');
+                return `🧺 *TARGET FINISHING*\n🎯 Selesai & siap kirim: *${teksTanggalPanjang(target)}*\n\n${baris}\n\nTotal *${pcsDipilih} pcs* (${dipilih.length} order). Mohon dikejar ya 🙏`;
+            };
+            const salin = async () => {
+                const t = teksWa();
+                try { await navigator.clipboard.writeText(t); showToast('Teks disalin. Tempel di WhatsApp.', 'success'); }
+                catch (e) { window.prompt('Salin teks berikut:', t); }
+            };
+            const cetak = () => {
+                if (!dipilih.length) return;
+                const esc = escapeHtmlText;
+                const rows = dipilih.map((r, i) => {
+                    const x = r.x;
+                    return `<tr><td class="c"><span class="kotak"></span></td><td class="c">${i + 1}</td><td><b>${esc(r.o.id)}</b><br>${esc(r.o.client || '')} · ${esc(r.o.type || '')}<br><span class="abu">Deadline ${esc(teksTanggalPendek(r.o.deadline))} · order ${x.jumlah} pcs</span></td><td>${ukDi(x).map(u => `${esc(u.sz)} <b>${u.di}</b>`).join(' · ')}<br><b>= ${x.di} pcs</b></td><td>${x.kurang > 0 ? `<b class="wr">⚠ Kurang ${x.kurang}</b><br>masih di ${esc(tempatAsal(x))}:<br>${esc(ukKurang(x))}` : '<b class="ok">✅ Lengkap</b>'}</td><td></td></tr>`;
+                }).join('');
+                const nama = esc((templates && templates.companyName) || 'SIMPATI KONVEKSI');
+                const sekarang = new Date();
+                const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Daftar Kerja Finishing</title><style>
+@page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111827;font-size:12px;margin:0}
+.kop{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111827;padding-bottom:8px;margin-bottom:10px}
+h1{margin:0;font-size:17px;letter-spacing:.04em}.abu{color:#6b7280}
+.target{border:1.5px solid #10b981;background:#ecfdf5;border-radius:6px;padding:7px 10px;font-weight:800;font-size:13px;margin-bottom:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+table{border-collapse:collapse;width:100%}th,td{border:1px solid #9ca3af;padding:6px;text-align:left;vertical-align:top}th{background:#f3f4f6;font-size:10.5px;text-transform:uppercase;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;height:14px;border:1.5px solid #111827;border-radius:2px}
+.wr{color:#b45309}.ok{color:#166534}tr{page-break-inside:avoid}
+.ttd{display:flex;justify-content:space-between;margin-top:22px}.ttd div{width:40%;text-align:center}.ttd .g{border-top:1px solid #111827;margin-top:42px;padding-top:2px}
+</style></head><body>
+<div class="kop"><div><h1>DAFTAR KERJA FINISHING</h1><div class="abu">${nama}</div></div><div class="abu" style="text-align:right">Dicetak: ${esc(sekarang.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }))}, ${esc(sekarang.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }))}${namaPencetak ? `<br>oleh ${esc(namaPencetak)}` : ''}</div></div>
+<div class="target">🎯 Target selesai &amp; siap kirim: ${esc(teksTanggalPanjang(target))}</div>
+<table><thead><tr><th class="c">✓</th><th class="c">No</th><th>Order</th><th>Di finishing</th><th>Kelengkapan</th><th style="width:70px">Paraf</th></tr></thead><tbody>${rows}</tbody></table>
+<p style="font-weight:800;margin:8px 0 0">Total di finishing: ${pcsDipilih} pcs · ${dipilih.length} order${belumLengkap ? ` · ${belumLengkap} order belum lengkap` : ''}</p>
+<div class="ttd"><div>Admin<div class="g">(............................)</div></div><div>Ketua Finishing<div class="g">(............................)</div></div></div>
+<script>window.addEventListener('load',function(){setTimeout(function(){window.print();},300);});<\/script></body></html>`;
+                bukaJendelaCetak(html, showToast);
+            };
+            return (
+                <div className="space-y-3" data-di-finishing>
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                        <div className="flex-1 min-w-0"><SearchField value={cari} onChange={setCari} placeholder="Cari klien / jenis / no. order..." /></div>
+                        <div className="text-sm text-gray-600 sm:pb-3" data-difin-ringkas><b className="text-teal-700">{daftar.reduce((s, r) => s + r.x.di, 0)} pcs</b> di finishing · {daftar.length} order</div>
+                    </div>
+                    {daftar.length === 0 ? (
+                        <Card><p className="text-sm text-gray-500 text-center py-6" data-difin-kosong>Belum ada barang di finishing. Barang muncul di sini setelah jahit mencatat <b>Setor</b>.</p></Card>
+                    ) : (
+                        <>
+                            <div className="flex items-center justify-between flex-wrap gap-2">
+                                <button type="button" onClick={toggleSemua} className="flex items-center gap-2 font-bold text-sm text-gray-800" data-difin-semua>
+                                    <span className={`w-5 h-5 rounded-md border-2 flex items-center justify-center text-white text-xs ${semuaDipilih ? 'bg-teal-700 border-teal-700' : 'bg-white border-gray-400'}`}>{semuaDipilih ? '✓' : ''}</span>
+                                    Pilih semua
+                                </button>
+                                <div className="flex flex-wrap gap-3 text-[11px] text-gray-500">
+                                    <span className="flex items-center gap-1"><i className="inline-block w-3 h-1.5 rounded bg-green-600"></i>selesai finishing</span>
+                                    <span className="flex items-center gap-1"><i className="inline-block w-3 h-1.5 rounded bg-teal-400"></i>di finishing</span>
+                                    <span className="flex items-center gap-1"><i className="inline-block w-3 h-1.5 rounded bg-amber-500"></i>belum setor jahit</span>
+                                </div>
+                            </div>
+                            <div className="space-y-2">
+                                {tampil.map(({ o, x }) => {
+                                    const on = !!pilih[o.id];
+                                    const dl = dlInfo(o);
+                                    const pct = (n) => `${x.jumlah > 0 ? (n / x.jumlah) * 100 : 0}%`;
+                                    return (
+                                        <div key={o.id} role="checkbox" aria-checked={on} tabIndex={0} data-difin-order={o.id}
+                                            onClick={() => setPilih(prev => ({ ...prev, [o.id]: !prev[o.id] }))}
+                                            onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setPilih(prev => ({ ...prev, [o.id]: !prev[o.id] })); } }}
+                                            className={`rounded-xl border p-3 grid grid-cols-[24px_minmax(0,1fr)_auto] gap-3 items-start cursor-pointer transition-colors ${on ? 'border-teal-500 bg-teal-50 ring-1 ring-teal-500' : 'border-gray-200 bg-white hover:border-gray-300'}`}>
+                                            <span className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center text-white text-xs ${on ? 'bg-teal-700 border-teal-700' : 'bg-white border-gray-400'}`}>{on ? '✓' : ''}</span>
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-2 flex-wrap"><b className="text-gray-900">{o.id}</b><span className={`text-[11px] font-bold rounded-full px-2 ${dl.c}`}>{dl.t}</span></div>
+                                                <div className="text-xs text-gray-500">{o.client} · {o.type} · order {x.jumlah} pcs</div>
+                                                <div className="flex flex-wrap gap-1 mt-1.5" data-difin-ukuran>
+                                                    {x.ukuran.filter(u => u.di > 0 || u.kurang > 0).map(u => (
+                                                        <span key={u.sz} className="border border-teal-200 bg-white text-teal-900 rounded-md px-2 text-xs font-bold">{u.sz} {u.di}{u.kurang > 0 && <span className="text-amber-700 ml-1">⚠{u.kurang}</span>}</span>
+                                                    ))}
+                                                </div>
+                                                <div className="flex h-1.5 rounded-full overflow-hidden bg-gray-200 mt-2" title="selesai / di finishing / belum setor jahit">
+                                                    <span className="bg-green-600" style={{ width: pct(x.selesai) }}></span>
+                                                    <span className="bg-teal-400" style={{ width: pct(x.di) }}></span>
+                                                    <span className="bg-amber-500" style={{ width: pct(x.kurang) }}></span>
+                                                </div>
+                                                {x.kurang === 0 ? (
+                                                    <div className="mt-2 text-xs font-bold rounded-lg px-2 py-1 bg-green-100 text-green-800" data-difin-lengkap>✅ Lengkap — semua {x.jumlah} pcs sudah setor {tempatAsal(x)}</div>
+                                                ) : (
+                                                    <div className="mt-2 text-xs font-bold rounded-lg px-2 py-1 bg-amber-100 text-amber-800" data-difin-kurang>
+                                                        ⚠ Belum lengkap — {x.kurang} dari {x.jumlah} pcs masih di {tempatAsal(x)}: {ukKurang(x)}
+                                                        <br /><span className="font-semibold">({[x.dijahit > 0 ? `${x.dijahit} sedang di${tempatAsal(x) === 'jahit' ? 'jahit' : 'kerjakan'}` : '', x.kurang - x.dijahit > 0 ? `${x.kurang - x.dijahit} belum masuk ${tempatAsal(x)}` : ''].filter(Boolean).join(' · ')})</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="text-right"><b className="block text-xl text-teal-700 leading-none" data-difin-pcs>{x.di}</b><span className="text-[11px] text-gray-500">pcs di finishing</span></div>
+                                        </div>
+                                    );
+                                })}
+                                {tampil.length === 0 && <p className="text-sm text-gray-500 text-center py-4">Tidak ada order yang cocok dengan pencarian.</p>}
+                            </div>
+                        </>
+                    )}
+                    {daftar.length > 0 && (dipilih.length === 0 ? (
+                        <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-2 z-30 rounded-xl shadow-lg bg-slate-900 text-slate-200 px-4 py-2.5 text-sm" data-difin-bar data-difin-petunjuk>
+                            ☑ Centang order untuk dicetak / dikirim WA ke bagian finishing.
+                        </div>
+                    ) : (
+                        <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-2 z-30 rounded-xl shadow-lg bg-slate-900 text-white px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2" data-difin-bar>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-sm" data-difin-jumlah>{dipilih.length} order dipilih · {pcsDipilih} pcs</span>
+                                {belumLengkap > 0 && <span className="bg-amber-500 text-gray-900 rounded-full px-2 py-0.5 text-[11px] font-bold" data-difin-warn>⚠ {belumLengkap} order belum lengkap</span>}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+                                <span className="text-xs text-slate-400 hidden sm:inline">Target selesai &amp; siap kirim:</span>
+                                <span className="text-xs text-slate-400 sm:hidden">🎯 Target:</span>
+                                <button type="button" onClick={() => setTarget(hariIni)} data-difin-tgl="hariini" className={`rounded-full px-2.5 py-0.5 text-xs font-bold border ${target === hariIni ? 'bg-teal-400 border-teal-400 text-teal-950' : 'border-slate-600 text-slate-200'}`}>Hari ini</button>
+                                <button type="button" onClick={() => setTarget(besok)} data-difin-tgl="besok" className={`rounded-full px-2.5 py-0.5 text-xs font-bold border ${target === besok ? 'bg-teal-400 border-teal-400 text-teal-950' : 'border-slate-600 text-slate-200'}`}>Besok</button>
+                                <input type="date" value={target} onChange={e => e.target.value && setTarget(e.target.value)} data-difin-tgl-input aria-label="Pilih tanggal target" className={`rounded-full px-2 py-0.5 text-xs font-bold border text-slate-900 w-[8.5rem] ${target !== hariIni && target !== besok ? 'bg-teal-400 border-teal-400' : 'bg-white border-slate-600'}`} />
+                            </div>
+                            <div className="flex gap-1.5 w-full sm:w-auto">
+                                <button type="button" onClick={cetak} data-difin-cetak className="flex-1 sm:flex-none rounded-lg px-3 py-1.5 text-sm font-bold bg-white text-slate-900">🖨 Cetak</button>
+                                <a href={`https://api.whatsapp.com/send?text=${encodeURIComponent(teksWa())}`} target="_blank" rel="noopener noreferrer" data-difin-wa className="flex-1 sm:flex-none text-center rounded-lg px-3 py-1.5 text-sm font-bold bg-green-500 text-green-950">💬 Kirim WA</a>
+                                <button type="button" onClick={salin} data-difin-salin className="rounded-lg px-3 py-1.5 text-sm font-bold border border-slate-600 text-slate-200" title="Salin teks WA">📋</button>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            );
+        };
+
         const ProduksiView = ({ orders, setOrders, employees, authUser, showToast, templates }) => {
             const [selectedOrder, setSelectedOrder] = useState(null);
             const [activeStage, setActiveStage] = useState('cutting');
@@ -10832,6 +11026,30 @@ window.addEventListener('load',function(){
             };
 
 
+            // Tab Di Finishing hanya untuk akun pengelola (bukan akun Karyawan yang input pekerjaannya sendiri)
+            const bolehDiFinishing = !isKaryawanMode;
+            const jumlahDiFinishing = useMemo(() => bolehDiFinishing ? safeOrders.filter(o => !o.isArchived && o.status !== 'Terkirim').reduce((n, o) => { const x = hitungDiFinishing(o); return n + (x && x.di > 0 ? 1 : 0); }, 0) : 0, [safeOrders, bolehDiFinishing]);
+            const tabCls = (on) => `pb-2 px-1 font-bold text-sm border-b-2 ${on ? (activeProductionTab === 'difinishing' ? 'border-teal-600 text-teal-700' : 'border-blue-600 text-blue-600') : 'border-transparent text-gray-500 hover:text-gray-700'}`;
+            const tabBarProduksi = (
+                <div className="flex gap-4 border-b border-gray-200 pb-2 flex-wrap" data-prod-tabs>
+                    <button onClick={() => setActiveProductionTab('proses')} className={tabCls(activeProductionTab === 'proses')}>Proses Produksi</button>
+                    {bolehDiFinishing && <button onClick={() => { setSelectedOrder(null); setActiveProductionTab('difinishing'); }} className={tabCls(activeProductionTab === 'difinishing')} data-prod-tab-difin>🧺 Di Finishing{jumlahDiFinishing > 0 && <span className="ml-1 inline-block bg-teal-100 text-teal-700 rounded-full px-1.5 text-[11px]">{jumlahDiFinishing}</span>}</button>}
+                    <button onClick={() => setActiveProductionTab('riwayat')} className={tabCls(activeProductionTab === 'riwayat')}>Riwayat Produksi</button>
+                </div>
+            );
+            if (activeProductionTab === 'difinishing' && bolehDiFinishing) {
+                return (
+                    <div className="space-y-6">
+                        <div>
+                            <h2 className="text-2xl font-bold text-gray-800">Pantau Alur Produksi</h2>
+                            <p className="text-gray-500 text-sm mt-1">Barang yang sudah disetor jahit dan belum selesai finishing. Centang order, pilih target, lalu cetak atau kirim WA.</p>
+                        </div>
+                        {tabBarProduksi}
+                        <DiFinishingView orders={safeOrders} showToast={showToast} templates={templates} namaPencetak={authUser?.name || authUser?.username || ''} />
+                    </div>
+                );
+            }
+
             if (activeProductionTab === 'riwayat') {
                 return (
                     <div className="space-y-6">
@@ -10839,10 +11057,7 @@ window.addEventListener('load',function(){
                             <h2 className="text-2xl font-bold text-gray-800">Proses Produksi</h2>
                             <p className="text-sm text-gray-500 mt-1">Proses aktif dan riwayat produksi dalam satu menu.</p>
                         </div>
-                        <div className="flex gap-4 border-b border-gray-200 pb-2">
-                            <button onClick={() => setActiveProductionTab('proses')} className="pb-2 px-1 font-bold text-sm border-b-2 border-transparent text-gray-500 hover:text-gray-700">Proses Produksi</button>
-                            <button onClick={() => setActiveProductionTab('riwayat')} className="pb-2 px-1 font-bold text-sm border-b-2 border-blue-600 text-blue-600">Riwayat Produksi</button>
-                        </div>
+                        {tabBarProduksi}
                         <RiwayatProduksiView orders={orders} setOrders={setOrders} showToast={showToast} />
                     </div>
                 );
@@ -11273,10 +11488,7 @@ window.addEventListener('load',function(){
                             <p className="text-gray-500 text-sm mt-1">Lacak dan catat progress masing-masing divisi.</p>
                         </div>
                     </div>
-                    <div className="flex gap-4 border-b border-gray-200 pb-2">
-                        <button onClick={() => setActiveProductionTab('proses')} className="pb-2 px-1 font-bold text-sm border-b-2 border-blue-600 text-blue-600">Proses Produksi</button>
-                        <button onClick={() => setActiveProductionTab('riwayat')} className="pb-2 px-1 font-bold text-sm border-b-2 border-transparent text-gray-500 hover:text-gray-700">Riwayat Produksi</button>
-                    </div>
+                    {tabBarProduksi}
                     <Card>
                         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
                             <div className="flex-1 min-w-0"><SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari ID order, klien, barang, status, deadline..." /></div>
