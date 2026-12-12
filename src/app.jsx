@@ -77,8 +77,7 @@
             absensiShiftAssignments: []
         };
 
-        // Stock Barang disembunyikan (Bagian 5B/revisi): datanya tetap tersimpan, bisa dimunculkan lagi dengan menghapus id dari daftar ini
-        const disabledMenuIds = new Set(['stock_barang']);
+        const disabledMenuIds = new Set([]);
         const filterDisabledMenus = (access = []) => access.filter(menuId => !disabledMenuIds.has(menuId));
 
         const menuAccessOptions = [
@@ -86,9 +85,7 @@
             { id: 'input_order', label: 'Input Order' },
             { id: 'antrean', label: 'Monitor Antrean' },
             { id: 'pembelian_bahan', label: 'Pembelian Bahan (+ tab Vendor)' },
-            { id: 'produksi', label: 'Produksi: Potong & Jahit' },
-            { id: 'finishing_produksi', label: 'Produksi: Finishing (papan admin)' },
-            { id: 'finishing_saya', label: 'Finishing Saya (HP karyawan finishing)' },
+            { id: 'produksi', label: 'Proses Produksi' },
             { id: 'pengiriman', label: 'Pengiriman' },
             { id: 'biaya', label: 'Biaya' },
             { id: 'invoice', label: 'Invoice' },
@@ -118,7 +115,7 @@
 
         const getAccountMenuAccess = (account) => {
             if (!account) return [];
-            if (account.role === 'Admin') return filterDisabledMenus(getDefaultMenuAccess('Admin'));
+            if (account.role === 'Admin') return getDefaultMenuAccess('Admin');
             const access = Array.isArray(account.menuAccess) && account.menuAccess.length > 0 ? account.menuAccess : getDefaultMenuAccess(account.role);
             const normalizedAccess = [...new Set(access.map(menuId => {
                 if (menuId === 'riwayat_rekap_kinerja') return 'laporan';
@@ -141,8 +138,7 @@
         const MENU_PINDAH_KE_DATA_MASTER = ['karyawan', 'klien_instansi'];
         // Menu yang tampil di sidebar / menu HP untuk akun ini (dipakai navigasi & pengaman pindah menu)
         const getAccountNavAccess = (account) => {
-            // Papan admin bukan untuk akun Karyawan; Finishing Saya hanya untuk akun Karyawan (terhubung ke data karyawan)
-            const access = getAccountMenuAccess(account).filter(id => !(id === 'finishing_produksi' && account?.role === 'Karyawan') && !(id === 'finishing_saya' && account?.role !== 'Karyawan'));
+            const access = getAccountMenuAccess(account);
             const nav = access.filter(id => !MENU_PINDAH_KE_DATA_MASTER.includes(id));
             return access.some(id => DATA_MASTER_IZIN.includes(id)) ? [...nav, 'data_master'] : nav;
         };
@@ -172,339 +168,10 @@
         const getDefaultProductionPrices = () => productionStageOptions.reduce((acc, stage) => ({ ...acc, [stage.id]: '' }), {});
 
         const getOrderProcessFlow = (order) => ({ ...getDefaultOrderProcessFlow(), ...(order?.processFlow || {}) });
-        // ===== Finishing Produksi (borongan per tahap) =====
-        // Order "cara baru" (order.finishingBaru): Proses Produksi sampai Jahit, lalu 5 tahap finishing di bawah ini
-        // (menggantikan tahap lama Pasang Kancing & Finishing). Order lama tetap memakai tahap lama.
-        const finishingStageOptions = [
-            { id: 'f_lobang', label: 'Lobang Kancing', ikon: '🔘', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
-            { id: 'f_pasang', label: 'Pasang Kancing', ikon: '🪡', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
-            { id: 'f_bersih', label: 'Bersih Benang', ikon: '✂️', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
-            { id: 'f_setrika', label: 'Setrika', ikon: '👔', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
-            { id: 'f_packing', label: 'Packing', ikon: '📦', div: 'Finishing', divs: ['Finishing', 'Pasang Kancing'], roleLabel: 'Finishing' },
-        ];
-        const FINISHING_IDS = finishingStageOptions.map(s => s.id);
-        const isTahapFinishing = (id) => FINISHING_IDS.includes(id);
-        const semuaTahapOptions = [...productionStageOptions, ...finishingStageOptions];
-        const labelTahapProduksi = (id) => semuaTahapOptions.find(s => s.id === id)?.label || id;
-        // Setoran "tanpa upah" (bypass admin): dianggap selesai untuk tahap berikutnya, tidak masuk gaji siapa pun
-        const EMP_TANPA_UPAH = '__tanpa_upah__';
-        const isLogTanpaUpah = (log) => !!log && String(log.empId) === EMP_TANPA_UPAH;
-        const isFinishingBaru = (order) => !!order?.finishingBaru;
-        const getDefaultFinishingFlow = () => FINISHING_IDS.reduce((acc, id) => ({ ...acc, [id]: true }), {});
-        const getFinishingFlow = (order) => ({ ...getDefaultFinishingFlow(), ...(order?.finishingFlow || {}) });
-        const FINISHING_TEMPLATE_BAWAAN = [
-            { jenis: 'Kemeja', f_lobang: 400, f_pasang: 600, f_bersih: 500, f_setrika: 1000, f_packing: 500 },
-            { jenis: 'Kaos', f_lobang: '', f_pasang: '', f_bersih: 500, f_setrika: '', f_packing: 500 },
-            { jenis: 'Jaket', f_lobang: 500, f_pasang: 800, f_bersih: 700, f_setrika: 1500, f_packing: 700 },
-        ];
-        const FIN_JAM_BAWAAN = { pagiTutup: '17:30', lemburBuka: '19:00', lemburTutup: '22:00', istirahatMulai: '12:00', istirahatSelesai: '13:00' };
-        const FINISHING_PENJELASAN_BAWAAN = {
-            f_lobang: 'Tandai posisi sesuai pola → lubangi dengan mesin → cek lubang tidak miring & benang rapi.',
-            f_pasang: 'Pasang kancing sesuai posisi lubang → jumlah kancing sesuai model → tarik, pastikan kuat.',
-            f_bersih: 'Potong sisa benang luar & dalam → cek jahitan lepas → pisahkan yang perlu diperbaiki.',
-            f_setrika: 'Setrika kerah → manset → badan → lipat sesuai contoh.',
-            f_packing: 'Lipat → masukkan plastik → label ukuran → ikat per 10 / masuk dus → hitung ulang.',
-        };
-        const getFinishingSetting = (templates) => {
-            const s = templates && typeof templates.finishingBorongan === 'object' && templates.finishingBorongan ? templates.finishingBorongan : {};
-            return {
-                aktif: !!s.aktif,
-                aktifSejak: s.aktifSejak || '',
-                riwayat: Array.isArray(s.riwayat) ? s.riwayat : [],
-                hargaTemplate: Array.isArray(s.hargaTemplate) ? s.hargaTemplate : FINISHING_TEMPLATE_BAWAAN,
-                penjelasan: { ...FINISHING_PENJELASAN_BAWAAN, ...(s.penjelasan && typeof s.penjelasan === 'object' ? s.penjelasan : {}) },
-                jam: { ...FIN_JAM_BAWAAN, ...(s.jam && typeof s.jam === 'object' ? s.jam : {}) },
-                bukaDarurat: Array.isArray(s.bukaDarurat) ? s.bukaDarurat : [],
-                izinTanpaAbsen: Array.isArray(s.izinTanpaAbsen) ? s.izinTanpaAbsen : [],
-                // Pendapatan wajar 1 orang per hari (untuk rekomendasi jumlah orang di papan)
-                targetPerOrang: safeMoney(s.targetPerOrang) > 0 ? safeMoney(s.targetPerOrang) : FIN_TARGET_ORANG_BAWAAN,
-                // Tulisan kecil di bawah Pendapatan hari ini (HP karyawan); kosong = tidak tampil
-                catatanPendapatan: typeof s.catatanPendapatan === 'string' ? s.catatanPendapatan.trim().slice(0, 120) : '',
-            };
-        };
-        const FIN_TARGET_ORANG_BAWAAN = 100000;
-        // ===== Jam kerja HP finishing (Bagian 3): wajib absen, tutup pagi, lembur, buka darurat =====
-        const jamKeMenit = (t) => { const m = String(t || '').match(/^(\d{1,2})[:.](\d{2})/); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : null; };
-        // Jam 24 jam: terima "17.30", "17:30", "1730", "7" → "17:30" ('' bila kosong, null bila salah)
-        const normJam24 = (v) => {
-            const t = String(v ?? '').trim().replace(/[.,]/g, ':');
-            if (!t) return '';
-            const m = t.match(/^(\d{1,2})(?::(\d{1,2}))?$/) || t.match(/^(\d{2})(\d{2})$/);
-            if (!m) return null;
-            const h = parseInt(m[1], 10), mi = parseInt(m[2] || '0', 10);
-            if (h > 23 || mi > 59) return null;
-            return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
-        };
-        // Kotak jam yang selalu 24 jam (tidak ikut AM/PM setelan HP/PC). Disimpan "HH:MM", tampil "HH.MM".
-        const InputJam24 = ({ value, onChange, className = '', ...rest }) => (
-            <input type="text" inputMode="decimal" autoComplete="off" maxLength={5} placeholder="mis. 17.30" value={String(value ?? '').replace(':', '.')}
-                onChange={e => onChange(e.target.value)} onBlur={e => { const n = normJam24(e.target.value); if (n) onChange(n); }}
-                className={`tabular-nums font-bold ${className}`} {...rest} />
-        );
-        const menitKeJam = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}.${String(Math.round(m) % 60).padStart(2, '0')}`;
-        const FIN_SETOR_SETELAH_PULANG_MENIT = 30;
-        const berlakuUntukEmp = (x, empId) => !!x && !x.batal && (x.semua === true || safeArray(x.empIds).map(String).includes(String(empId)));
-        // scans: daftar jam scan hari ini ('HH:MM') · null = tidak bisa dicek (fungsi server belum dipasang)
-        // ===== Ikut Harian & pembantu (Bagian 4) =====
-        // Jam shift karyawan: shift di Absensi Finger (per PIN) atau jam masuk/pulang umum
-        const jamShiftKaryawan = (emp, tpl) => {
-            const pin = String(emp?.fingerPin || '').trim();
-            const asg = pin ? safeArray(tpl?.absensiShiftAssignments).find(a => String(a.pin) === pin) : null;
-            const sid = asg ? safeArray(asg.shifts).find(id => id !== 'shift3') : null;
-            const sh = sid ? safeArray(tpl?.absensiShifts).find(x => x.id === sid) : null;
-            const masuk = jamKeMenit(sh?.jamMasuk || tpl?.absensiJamMasuk || '07:00') ?? 420;
-            const pulang = jamKeMenit(sh?.jamPulang || tpl?.absensiJamPulang || '16:30') ?? 990;
-            return { masuk, pulang };
-        };
-        const tarifIkutHarian = (emp) => safeMoney(emp?.tarifIkutHarian) || safeMoney(emp?.rateLebih) || 0;
-        const menitLokal = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) ? null : d.getHours() * 60 + d.getMinutes(); };
-        // Menit dihitung: [mulai, selesai] di dalam jam shift tanggal itu, dikurangi jam istirahat (Pengaturan Finishing)
-        const menitDalamShift = (mulaiIso, selesaiIso, tanggal, emp, tpl, setting) => {
-            const sh = jamShiftKaryawan(emp, tpl);
-            if (!mulaiIso || toLocalDateStr(mulaiIso) !== tanggal) return 0;
-            const a = menitLokal(mulaiIso);
-            const b = selesaiIso && toLocalDateStr(selesaiIso) === tanggal ? menitLokal(selesaiIso) : sh.pulang;
-            const awal = Math.max(a, sh.masuk), akhir = Math.min(b, sh.pulang);
-            if (!(akhir > awal)) return 0;
-            let menit = akhir - awal;
-            const im = jamKeMenit(setting?.jam?.istirahatMulai), is = jamKeMenit(setting?.jam?.istirahatSelesai);
-            if (im != null && is != null && is > im) menit -= Math.max(0, Math.min(akhir, is) - Math.max(awal, im));
-            return Math.max(0, menit);
-        };
-        // Lama kerja efektif 1 hari shift (untuk potongan harian pembantu): jam shift dikurangi istirahat
-        const menitKerjaShift = (emp, tpl, setting) => {
-            const sh = jamShiftKaryawan(emp, tpl);
-            let m = sh.pulang - sh.masuk;
-            const im = jamKeMenit(setting?.jam?.istirahatMulai), is = jamKeMenit(setting?.jam?.istirahatSelesai);
-            if (im != null && is != null && is > im) m -= Math.max(0, Math.min(sh.pulang, is) - Math.max(sh.masuk, im));
-            return Math.max(0, m);
-        };
-        // Gaji harian "setara per jam" (jam kerja efektif = shift Absensi Finger dikurangi istirahat finishing) — untuk keterangan potongan pembantu
-        const infoSetaraJam = (emp, tpl) => {
-            const kerja = menitKerjaShift(emp, tpl, getFinishingSetting(tpl));
-            const gaji = safeMoney(emp?.dailySalary);
-            const sh = jamShiftKaryawan(emp, tpl);
-            return { kerja, gaji, perJam: kerja > 0 ? Math.round(gaji / kerja * 60) : 0, kecil: gaji > 0 && gaji < 10000, masuk: sh.masuk, pulang: sh.pulang };
-        };
-        const feeIkutHarian = (menit, tarif) => Math.round((safeMoney(menit) * safeMoney(tarif)) / 60);
-        const fmtMenit = (m) => { const h = Math.floor(m / 60), mm = Math.round(m % 60); return h > 0 ? `${h} jam ${String(mm).padStart(2, '0')} menit` : `${mm} menit`; };
-        const FIN_ALASAN_HARIAN = ['Pekerjaan saya habis', 'Diminta membantu bagian lain'];
-        // Pembantu dari bagian lain yang aktif hari ini untuk karyawan ini (menu Finishing Saya muncul hari itu)
-        const pembantuHariIni = (list, empId, tanggal) => safeArray(list).find(r => r && !r.isDeleted && r.jenis === 'bantu' && r.tanggal === tanggal && r.status === 'aktif' && String(r.empId) === String(empId)) || null;
-        // Pendapatan hari ini (perkiraan, untuk HP karyawan): gaji harian ± lebih/kurang jam, lembur, borongan disetor, Ikut Harian.
-        // Rumus mengikuti rekap gaji (Laporan Kinerja). Tidak termasuk kasbon/bonus. Tidak mengunduh data tambahan apa pun.
-        // scans: jam scan hari ini ('HH:MM') atau null bila absen belum bisa dibaca.
-        const hitungPendapatanHariIni = ({ emp, scans, tpl, setting, orders, harian, tanggal, nowMenit, nowIso }) => {
-            const rinci = []; let total = 0; const catatan = [];
-            const tambah = (kunci, label, nilai, ket = '') => { const v = Math.round(Number(nilai) || 0); if (!v && kunci !== 'harian') return; rinci.push({ kunci, label, nilai: v, ket }); total += v; };
-            if (!emp) return { total: 0, rinci, catatan };
-            const ttm = (t) => jamKeMenit(t);
-            // 1) Gaji harian & lembur dari scan finger hari ini
-            const pin = String(emp.fingerPin || '').trim();
-            const isHarian = getEmployeeSalaryTypes(emp).includes('Harian') && safeMoney(emp.dailySalary) > 0;
-            const asg = pin ? safeArray(tpl?.absensiShiftAssignments).find(a => String(a.pin) === pin) : null;
-            const primId = asg ? safeArray(asg.shifts).find(id => id !== 'shift3') : null;
-            const punyaShift3 = asg ? safeArray(asg.shifts).includes('shift3') : false;
-            const primShift = primId ? safeArray(tpl?.absensiShifts).find(s => s.id === primId) : null;
-            const shift3 = punyaShift3 ? safeArray(tpl?.absensiShifts).find(s => s.id === 'shift3') : null;
-            const adaShift = !!(asg && safeArray(asg.shifts).length > 0);
-            const jm = primShift?.jamMasuk || tpl?.absensiJamMasuk || '07:00', jp = primShift?.jamPulang || tpl?.absensiJamPulang || '16:30';
-            const mMasukCfg = ttm(jm), mPulangCfg = ttm(jp);
-            const mLM = ttm(tpl?.absensiLemburMulai || '18:00'), mLS = ttm(tpl?.absensiLemburSelesai || '21:00');
-            const mMid = getTitikTengahMenit(primShift, tpl?.absensiTitikTengah, jm, jp);
-            const tanpaLembur = adaShift && !punyaShift3;
-            const lantaiLembur = shift3 && ttm(shift3.jamMasuk) != null ? ttm(shift3.jamMasuk) : mLM;
-            const batasAktif = tanpaLembur ? 1440 : (mPulangCfg != null ? Math.max(lantaiLembur, mPulangCfg) : lantaiLembur);
-            const sm = scans == null ? null : safeArray(scans).map(ttm).filter(x => x != null).sort((a, b) => a - b);
-            if (sm == null) {
-                if (isHarian || safeMoney(emp.overtimeRate) > 0) catatan.push('Absen belum terbaca: gaji harian & lembur belum ikut dihitung.');
-            } else {
-                const aktif = sm.filter(m => m < batasAktif);
-                let masukZ = mMid != null ? aktif.filter(m => m <= mMid) : aktif;
-                let pulangZ = mMid != null ? aktif.filter(m => m > mMid) : [];
-                if (masukZ.length === 0 && pulangZ.length > 0) { masukZ = [pulangZ[0]]; pulangZ = pulangZ.slice(1); }
-                const lemAll = sm.filter(m => m >= batasAktif);
-                const shift3LewatMalam = shift3 != null && ttm(shift3.jamPulang) != null && ttm(shift3.jamPulang) < batasAktif;
-                const lateAsPulang = (masukZ.length > 0 && pulangZ.length === 0 && lemAll.length === 1 && !shift3LewatMalam) ? lemAll[0] : null;
-                const clamp = (m) => { if (m == null) return null; const a = ttm(primShift?.scanMulai), b = ttm(primShift?.scanSelesai); if (a != null && m < a) return a; if (b != null && m > b) return b; return m; };
-                const masuk = clamp(masukZ.length ? masukZ[0] : null);
-                const pulang = clamp(pulangZ.length ? pulangZ[pulangZ.length - 1] : lateAsPulang);
-                if (isHarian && masuk != null) {
-                    tambah('harian', 'Gaji harian', safeMoney(emp.dailySalary), pulang == null ? 'masuk ' + menitKeJam(masuk) : `${menitKeJam(masuk)}–${menitKeJam(pulang)}`);
-                    const std = (mMasukCfg != null && mPulangCfg != null) ? mPulangCfg - mMasukCfg : 0;
-                    const rKurang = safeMoney(emp.rateKurang), rLebih = safeMoney(emp.rateLebih), tol = getAbsensiToleransiMenit(tpl);
-                    if (std > 0 && (rKurang > 0 || rLebih > 0)) {
-                        if (pulang != null) {
-                            const sel = hitungLebihKurangMenit((pulang - masuk) - std, tol);
-                            if (sel > 0) tambah('lebih', 'Lebih jam', Math.round(sel / 60 * rLebih), `+${sel} menit`);
-                            else if (sel < 0) tambah('kurang', 'Kurang jam / telat', -Math.round(Math.abs(sel) / 60 * rKurang), `${sel} menit`);
-                        } else if (mMasukCfg != null) {
-                            // Belum scan pulang: hanya telat yang sudah pasti (bisa impas bila pulang lebih lama)
-                            const sel = hitungLebihKurangMenit(mMasukCfg - masuk, tol);
-                            if (sel < 0) tambah('kurang', 'Telat', -Math.round(Math.abs(sel) / 60 * rKurang), `${Math.abs(sel)} menit · bisa impas bila pulang lebih lama`);
-                        }
-                    }
-                    const menitBantu = safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'bantu' && r.status !== 'batal' && String(r.empId) === String(emp.id) && r.tanggal === tanggal)
-                        .reduce((t, r) => t + menitDalamShift(r.mulaiAt, r.selesaiAt || nowIso, tanggal, emp, tpl, setting), 0);
-                    if (menitBantu > 0) { const kerja = menitKerjaShift(emp, tpl, setting); if (kerja > 0) tambah('bantu', 'Jam bantu finishing (dibayar borongan)', -Math.round(menitBantu / kerja * safeMoney(emp.dailySalary)), fmtMenit(menitBantu)); }
-                } else if (isHarian && masuk == null && sm.length === 0) catatan.push('Belum scan masuk hari ini.');
-                // Lembur (≥ 60 menit, sama dengan rekap)
-                const hitungLembur = shift3 != null ? true : !adaShift;
-                if (hitungLembur) {
-                    const lem = lemAll.filter(m => m !== lateAsPulang);
-                    const refSelesai = shift3 && ttm(shift3.jamPulang) != null ? ttm(shift3.jamPulang) : mLS;
-                    const midL = tpl?.absensiTitikTengahLembur ? ttm(tpl.absensiTitikTengahLembur) : (refSelesai != null ? (batasAktif + refSelesai) / 2 : null);
-                    const lm = midL != null ? lem.filter(m => m <= midL) : lem, lp = midL != null ? lem.filter(m => m > midL) : [];
-                    const a = lm.length ? lm[0] : null; let b = lp.length ? lp[lp.length - 1] : null;
-                    if (b != null && shift3 != null) b = Math.min(b, 1440);
-                    const menitL = a != null && b != null && b > a ? b - a : 0;
-                    if (menitL >= 60 && safeMoney(emp.overtimeRate) > 0) tambah('lembur', 'Lembur', Math.round(menitL / 60 * 10) / 10 * safeMoney(emp.overtimeRate), `${menitKeJam(a)}–${menitKeJam(b)}`);
-                    else if (a != null && b == null) catatan.push(`Lembur sejak ${menitKeJam(a)}: dihitung setelah scan pulang lembur.`);
-                }
-            }
-            // 2) Borongan yang disetor hari ini (harga tahap order × jumlah)
-            const perTahap = new Map();
-            safeArray(orders).forEach(o => {
-                if (!o || o.isDeleted) return;
-                Object.keys(safeObject(o.progress)).forEach(sid => safeArray(o.progress?.[sid]?.workLogs).forEach(l => {
-                    if (!l || l.isDeleted || !l.checkAfter || String(l.empId) !== String(emp.id) || toLocalDateStr(l.submittedAt || '') !== tanggal) return;
-                    const q = getWorkLogSubmittedQty(l); if (!(q > 0)) return;
-                    const harga = getProductionUnitPrice(o, sid);
-                    const k = sid; const cur = perTahap.get(k) || { qty: 0, nilai: 0 };
-                    cur.qty += q; cur.nilai += q * harga; perTahap.set(k, cur);
-                }));
-            });
-            perTahap.forEach((v, sid) => { const lab = (finishingStageOptions.find(s => s.id === sid) || semuaTahapOptions.find(s => s.id === sid) || { label: sid }).label; tambah('borongan', `Borongan ${lab}`, v.nilai, `${v.qty} pcs`); });
-            // 3) Ikut Harian hari ini (yang sedang berjalan dihitung sampai sekarang)
-            const tarif = tarifIkutHarian(emp);
-            safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && String(r.empId) === String(emp.id) && r.tanggal === tanggal && (r.status === 'selesai' || r.status === 'berjalan') && !r.tanpaUpah).forEach(r => {
-                const menit = menitDalamShift(r.mulaiAt, r.status === 'selesai' ? r.selesaiAt : nowIso, tanggal, emp, tpl, setting);
-                const fee = r.status === 'selesai' && r.dicatatAt && Number.isFinite(Number(r.fee)) ? Number(r.fee) : feeIkutHarian(menit, tarif);
-                tambah('ikut_harian', r.status === 'berjalan' ? 'Ikut Harian (berjalan)' : 'Ikut Harian', fee, fmtMenit(menit));
-            });
-            return { total, rinci, catatan };
-        };
-        const statusJamFinishing =({ nowMenit, scans, setting, tpl, empId, tanggal }) => {
-            const J = setting.jam || FIN_JAM_BAWAAN;
-            const pagiTutup = jamKeMenit(J.pagiTutup) ?? 1050, lemBuka = jamKeMenit(J.lemburBuka) ?? 1140, lemTutup = jamKeMenit(J.lemburTutup) ?? 1320;
-            // Izin tanpa absen: berlaku 'pagi' | 'lembur' | 'semua' (izin lama tanpa pilihan = semua)
-            const izinUntuk = (bagian) => safeArray(setting.izinTanpaAbsen).some(x => x.tanggal === tanggal && berlakuUntukEmp(x, empId) && (!x.berlaku || x.berlaku === 'semua' || x.berlaku === bagian));
-            const izinPagi = izinUntuk('pagi'), izinLembur = izinUntuk('lembur');
-            const izin = nowMenit < (jamKeMenit(J.pagiTutup) ?? 1050) ? izinPagi : izinLembur;
-            const darurat = safeArray(setting.bukaDarurat)
-                .filter(x => x.tanggal === tanggal && berlakuUntukEmp(x, empId) && (jamKeMenit(x.dari) ?? 0) <= nowMenit && nowMenit < (jamKeMenit(x.sampai) ?? 0))
-                .sort((a, b) => (jamKeMenit(b.sampai) || 0) - (jamKeMenit(a.sampai) || 0))[0] || null;
-            const tanpaCek = scans == null;
-            const batasLemburAbsen = jamKeMenit(tpl?.absensiLemburMulai || '18:00') ?? 1080;
-            const mid = getTitikTengahMenit(null, tpl?.absensiTitikTengah, tpl?.absensiJamMasuk || '07:00', tpl?.absensiJamPulang || '16:30') ?? 720;
-            const sm = safeArray(scans).map(jamKeMenit).filter(x => x != null).sort((a, b) => a - b);
-            const pagiS = sm.filter(m => m < batasLemburAbsen), lemS = sm.filter(m => m >= batasLemburAbsen);
-            const masukPagi = tanpaCek || izinPagi || pagiS.length > 0;
-            const pulangPagi = !izinPagi && pagiS.length >= 2 && pagiS[pagiS.length - 1] > mid ? pagiS[pagiS.length - 1] : null;
-            const masukLembur = tanpaCek || izinLembur || lemS.length > 0;
-            const keluarLembur = !izinLembur && lemS.length >= 2 ? lemS[lemS.length - 1] : null;
-            const info = { izin, darurat, tanpaCek, jamMasuk: pagiS.length ? menitKeJam(pagiS[0]) : '', jamLembur: lemS.length ? menitKeJam(lemS[0]) : '', pulangMenit: pulangPagi };
-            const buka = (mode, tutupMenit, extra = {}) => ({ buka: true, bolehAmbil: true, bolehSetor: true, mode, tutupMenit, ...info, ...extra });
-            const tutup = (mode, judul, pesan) => ({ buka: false, bolehAmbil: false, bolehSetor: false, mode, judul, pesan, ...info });
-            const sudahPulang = (p, judul) => nowMenit < p + FIN_SETOR_SETELAH_PULANG_MENIT
-                ? { buka: true, bolehAmbil: false, bolehSetor: true, mode: 'pulang', judul, pesan: `Masih bisa setor sampai ${menitKeJam(p + FIN_SETOR_SETELAH_PULANG_MENIT)}. Tidak bisa ambil pekerjaan baru.`, ...info }
-                : tutup('pulang', judul, 'Setor berikutnya lewat admin. Sampai besok!');
-            const belumAbsen = (lembur) => tutup(lembur ? 'belum_absen_lembur' : 'belum_absen', lembur ? '🌙 Mohon absen lembur dahulu' : '☝️ Mohon absen dahulu',
-                `Scan sidik jari di mesin absensi. Pekerjaan muncul setelah absen ${lembur ? 'lembur ' : ''}tercatat (± 5 menit), lalu tekan Cek lagi.`);
-            if (darurat) return (masukPagi || masukLembur) ? buka('darurat', jamKeMenit(darurat.sampai), { pesan: `Dibuka admin sampai ${String(darurat.sampai).replace(':', '.')}${darurat.alasan ? ` · ${darurat.alasan}` : ''}` }) : belumAbsen(nowMenit >= pagiTutup);
-            if (nowMenit < pagiTutup) {
-                if (!masukPagi) return belumAbsen(false);
-                if (pulangPagi != null) return sudahPulang(pulangPagi, `🏠 Sudah scan pulang ${menitKeJam(pulangPagi)}`);
-                return buka('pagi', pagiTutup);
-            }
-            if (nowMenit < lemBuka) return tutup('tutup', `🕠 Tutup ${String(J.pagiTutup).replace(':', '.')}`, `Buka lagi ${String(J.lemburBuka).replace(':', '.')} untuk lembur (setelah scan lembur). Pekerjaan yang masih dipegang otomatis lanjut besok atau dilanjutkan saat lembur.`);
-            if (nowMenit < lemTutup) {
-                if (!masukLembur) return belumAbsen(true);
-                if (keluarLembur != null) return sudahPulang(keluarLembur, `🏠 Sudah scan keluar lembur ${menitKeJam(keluarLembur)}`);
-                return buka('lembur', lemTutup);
-            }
-            return tutup('tutup', '🌙 Tutup', 'Aplikasi buka lagi besok setelah absen masuk.');
-        };
-        // Template harga untuk jenis barang: dicari dari nama jenis + "kata kunci lain" (Pengaturan Finishing) yang tertulis di jenis order
-        // ("Kemeja PDH" → Kemeja; "Seragam PDH" → Kemeja bila "PDH" kata kunci Kemeja). Kata yang paling panjang menang.
-        const normJenisTpl = (v) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
-        const kataKunciTemplate = (r) => [r && r.jenis, ...String((r && r.kataKunci) || '').split(',')].map(normJenisTpl).filter(Boolean);
-        const cariTemplateFinishing = (templates, jenisOrder) => {
-            const t = normJenisTpl(jenisOrder);
-            if (!t) return null;
-            let pilih = null;
-            getFinishingSetting(templates).hargaTemplate.forEach(r => {
-                if (!r || !normJenisTpl(r.jenis)) return;
-                kataKunciTemplate(r).forEach(k => { if (t.includes(k) && (!pilih || k.length > pilih.kata.length)) pilih = { r, kata: k }; });
-            });
-            return pilih ? { ...pilih.r, _kata: pilih.kata } : null;
-        };
-        const FIN_TANPA_TEMPLATE = '__tanpa__';
-        // pilihan: '' = otomatis dari jenis order, nama jenis = template itu, FIN_TANPA_TEMPLATE = isi sendiri
-        const finishingDariTemplate = (templates, jenisOrder, pilihan = '') => {
-            const r = pilihan === FIN_TANPA_TEMPLATE ? null
-                : pilihan ? (getFinishingSetting(templates).hargaTemplate.find(x => x && normJenisTpl(x.jenis) === normJenisTpl(pilihan)) || null)
-                : cariTemplateFinishing(templates, jenisOrder);
-            const flow = {}, prices = {};
-            FINISHING_IDS.forEach(id => {
-                const v = r ? r[id] : '';
-                flow[id] = r ? (v !== '' && v != null) : true;
-                prices[id] = r && v !== '' && v != null ? String(v) : '';
-            });
-            return { flow, prices, template: r ? r.jenis : '', kata: r && r._kata ? r._kata : '' };
-        };
-        // Order yang ikut paket tidak punya Packing sendiri (dikerjakan di order utama) — walau datanya keliru menyala.
-        // Packing yang terlanjur ada ambil/setor tetap dipakai supaya upah karyawan tidak hilang dari Laporan Kinerja.
-        const packingPasanganDipakai = (order) => safeArray(order?.progress?.f_packing?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
         const getActiveProductionStages = (order) => {
             const flow = getOrderProcessFlow(order);
-            if (isFinishingBaru(order)) {
-                const ff = getFinishingFlow(order);
-                const tanpaPackingSendiri = !!order?.ikutPaket && !packingPasanganDipakai(order);
-                return [
-                    ...productionStageOptions.filter(stage => stage.id !== 'kancing' && stage.id !== 'finishing' && flow[stage.id] !== false),
-                    ...finishingStageOptions.filter(stage => ff[stage.id] !== false && !(tanpaPackingSendiri && stage.id === 'f_packing')),
-                ];
-            }
             return productionStageOptions.filter(stage => flow[stage.id] !== false);
         };
-        // Siapkan order menjadi "cara baru" (dipakai saat Aktifkan, Pindahkan, dan order baru): progres tahap finishing + harga dari template
-        const jadikanOrderFinishingBaru = (order, templates) => {
-            const tpl = finishingDariTemplate(templates, order?.type);
-            const progress = { ...(order?.progress || {}) };
-            FINISHING_IDS.forEach(id => { if (!progress[id] || typeof progress[id] !== 'object') progress[id] = { status: 'Belum', employees: [], workLogs: [] }; });
-            const harga = { ...(order?.productionPrices || {}) };
-            // Hanya mengisi harga yang belum pernah ada (order lama yang dipindah); harga kosong dari Input Order dibiarkan
-            FINISHING_IDS.forEach(id => { if (harga[id] === undefined || harga[id] === null) harga[id] = tpl.prices[id]; });
-            return { ...order, finishingBaru: true, finishingFlow: order?.finishingFlow ? getFinishingFlow(order) : tpl.flow, productionPrices: harga, progress };
-        };
-        // Order yang sudah ada dipindah ke cara baru: tahap finishing mengikuti centang lama (Pasang Kancing → Lobang & Pasang; Finishing → Bersih, Setrika, Packing)
-        const pindahkanOrderKeFinishingBaru = (order, templates) => {
-            if (order?.finishingFlow) return recalculateOrderStatuses(jadikanOrderFinishingBaru(order, templates));
-            const pf = getOrderProcessFlow(order);
-            const tpl = finishingDariTemplate(templates, order?.type);
-            const flow = {};
-            FINISHING_IDS.forEach(id => {
-                const lama = (id === 'f_lobang' || id === 'f_pasang') ? pf.kancing : pf.finishing;
-                flow[id] = lama !== false && tpl.flow[id] !== false;
-            });
-            return recalculateOrderStatuses(jadikanOrderFinishingBaru({ ...order, finishingFlow: flow }, templates));
-        };
-        // Order boleh dipindah ke cara baru: belum ada setoran jahit & belum ada catatan sama sekali di tahap lama Pasang Kancing/Finishing
-        const bisaPindahFinishingBaru = (order) => {
-            if (!order || isFinishingBaru(order) || order.isDeleted || order.status === 'Terkirim') return false;
-            const ada = (id, cek) => safeArray(order.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && cek(l));
-            if (ada('jahit', l => l.checkAfter && getWorkLogSubmittedQty(l) > 0)) return false;
-            return !ada('kancing', l => l.checkBefore || l.checkAfter) && !ada('finishing', l => l.checkBefore || l.checkAfter);
-        };
-        // Pindah manual dari papan: boleh walau jahit sudah ada setoran, asal tahap lama Pasang Kancing & Finishing belum ada catatan
-        const bisaPindahManualFinishing = (order) => {
-            if (!order || isFinishingBaru(order) || order.isDeleted || order.status === 'Terkirim') return false;
-            const ada = (id) => safeArray(order.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
-            return !ada('kancing') && !ada('finishing');
-        };
-        // Order cara baru boleh dikembalikan ke cara lama bila belum ada catatan apa pun di tahap finishing
-        const bisaKembaliCaraLama = (order) => isFinishingBaru(order) && !FINISHING_IDS.some(id => safeArray(order.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter)));
         const getActiveProductionStageIds = (order) => getActiveProductionStages(order).map(stage => stage.id);
         const orderNeedsMaterials = (order) => getOrderProcessFlow(order).materials !== false;
         const getProductionUnitPrice = (order, stageId) => safeMoney(order?.productionPrices?.[stageId]);
@@ -590,18 +257,6 @@
         const hasCekScanAccess = (account) => !!account && !account.isDeleted && (account.cekScanAsli === true || (account.cekScanAsli == null && account.role === 'Admin'));
         // Akses khusus "Lihat Biaya Terkunci": melihat & mengunci transaksi Biaya 🔒 (bawaan: akun Admin)
         const hasBiayaKunciAccess = (account) => !!account && !account.isDeleted && (account.biayaKunciLihat === true || (account.biayaKunciLihat == null && account.role === 'Admin'));
-        // Akses khusus "Kelola Finishing": lepaskan ambilan, catat tanpa upah, lewati tahap, tandai laporan (Admin selalu)
-        const hasFinishingSetujui = (account) => !!account && !account.isDeleted && (account.role === 'Admin' || account.finishingSetujui === true);
-        const hasFinishingKelola = (account) => !!account && !account.isDeleted && (account.role === 'Admin' || account.finishingKelola === true);
-        // HP karyawan finishing (akun Karyawan yang hanya memakai menu Finishing Saya / Pekerjaan Saya / Laporan Rekap Saya):
-        // data yang tidak dipakai menu itu tidak diunduh ke HP & salinan lamanya dihapus dari HP
-        const KUNCI_HEMAT_KARYAWAN = ['riwayatPengiriman', 'expenses', 'invoices', 'clients', 'manualPurchases', 'investors', 'investorBagiHasil', 'drivers', 'driverTarifs', 'driverTransactions', 'driverRekapGaji', 'driverKasbon', 'stockItems', 'kartu_kredit', 'transaksi_kartu', 'purchaseNotes', 'danaOperasional', 'bagiHasilPromosi', 'labelTemplates', 'masterBahan', 'stokBahan'];
-        const kunciHematKaryawan = (account) => {
-            if (!account || account.role !== 'Karyawan') return null;
-            const akses = getAccountMenuAccess(account);
-            if (!akses.includes('finishing_saya') || !akses.every(id => ['finishing_saya', 'produksi', 'laporan'].includes(id))) return null;
-            return new Set([...KUNCI_HEMAT_KARYAWAN, ...(akses.includes('laporan') ? [] : ['rekapKinerja'])]);
-        };
         const LABEL_BIAYA_TERKUNCI = '🔒 Biaya terkunci';
         const biayaTerkunci = (e) => !!(e && e.terkunci === true);
         // Untuk akun tanpa akses: nominal, tanggal, akun kas & kategori (agar laporan tetap benar) dipertahankan; rincian dibuang
@@ -718,7 +373,6 @@
         const IconUsers = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>;
         const IconPlusCircle = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>;
         // Gunting (dulu gambarnya rusak berupa garis zig-zag)
-        const IconKemeja = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 3l3 3 3-3 5 3-2 4-2-1v12H8V9l-2 1-2-4 5-3z"/><circle cx="12" cy="11" r="0.9" fill="currentColor"/><circle cx="12" cy="15" r="0.9" fill="currentColor"/></svg>;
         const IconScissors = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="6" cy="6.5" r="2.8" strokeWidth="2"/><circle cx="6" cy="17.5" r="2.8" strokeWidth="2"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.4 8L20 18.5M8.4 16L20 5.5"/></svg>;
         const IconSkuter = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="6" cy="17" r="2.5" strokeWidth="2"></circle><circle cx="18" cy="17" r="2.5" strokeWidth="2"></circle><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.5 17h7M15 6h2l1.5 8.5M14 6h-2M6 14.5l2.5-4h5l1.5 4"></path></svg>;
         // Truk pengiriman (dulu gambar gedung)
@@ -1501,9 +1155,6 @@
         ];
 
         const isVisibleOrder = (order) => order && !order.isDeleted;
-        const pesanOrderDalamPaket = (o, aksi) => o && (o.paket || o.ikutPaket) ? `Order ${o.id} bagian dari ${o.paket ? `paket "${o.paket.nama || ''}" (order utama)` : `paket "${o.ikutPaket.nama || ''}"`}. Lepas paket dulu di menu Finishing (kartu ${o.paket ? o.id : o.ikutPaket.utamaId} → 📦 Lepas paket) sebelum ${aksi}.` : '';
-        // Item rekap produksi yang harganya belum diisi (upah Rp 0) — diberi peringatan sebelum direkap
-        const itemRekapTanpaHarga = (item) => !!item && !item.isManual && (parseInt(item.qty) || 0) > 0 && !(safeMoney(item.unitPrice) > 0);
         const getActiveMaterials = (order) => (order?.materials || []).filter(item => item && !item.isDeleted);
 
         const normalizeVendorName = (vendor) => String(vendor || 'Tanpa Vendor').trim() || 'Tanpa Vendor';
@@ -1721,7 +1372,7 @@
             let overallStatus = 'Pending';
             if (isFullyShipped) overallStatus = 'Terkirim';
             else {
-                const stageLabel = (stageId) => semuaTahapOptions.find(stage => stage.id === stageId)?.label || stageId;
+                const stageLabel = (stageId) => productionStageOptions.find(stage => stage.id === stageId)?.label || stageId;
                 for (let i = stagesOrder.length - 1; i >= 0; i--) {
                     const stageId = stagesOrder[i];
                     const status = newProgress[stageId]?.status;
@@ -1758,8 +1409,6 @@
             const stagesOrder = getActiveProductionStageIds(order);
             const currentIndex = stagesOrder.indexOf(stageId);
             if (currentIndex <= 0) return currentIndex === 0 ? null : '';
-            // Finishing cara baru berurutan per pcs: barang selalu dari tahap aktif tepat sebelumnya (tidak melompati tahap)
-            if (isFinishingBaru(order) && isTahapFinishing(stageId)) return stagesOrder[currentIndex - 1];
             for (let i = currentIndex - 1; i >= 0; i--) {
                 const prevStageData = order.progress?.[stagesOrder[i]] || {};
                 const hasOutput = Object.values(hitungTotalTahapPerUkuran(prevStageData, 'completed')).some(v => parseInt(v) > 0);
@@ -1776,66 +1425,6 @@
             if (sumber === null) return order.sizes[size] || 0;
             if (!sumber) return 0;
             return hitungTotalTahapPerUkuran(order.progress?.[sumber] || {}, 'completed')[size] || 0;
-        };
-        // ===== Paket setelan/toga (Bagian 5B) =====
-        // Order utama menyimpan order.paket = { id, nama, isi: [{ orderId, jumlah }] (isi[0] = order utama), tanpaPasangan, dibuatAt, dibuatOleh }.
-        // Order pasangan menyimpan order.ikutPaket = { paketId, utamaId, nama, packingSebelumnya } dan tahap Packing-nya dimatikan (ikut di-packing order utama).
-        // Daftar order terbaru dicatat App setiap render agar batas Packing order utama bisa membaca order pasangannya.
-        const paketRegistry = { orders: new Map() };
-        const setPaketRegistry = (orders) => { const m = new Map(); safeArray(orders).forEach(o => { if (o && !o.isDeleted && o.id != null) m.set(String(o.id), o); }); paketRegistry.orders = m; };
-        const cariOrderPaket = (id) => paketRegistry.orders.get(String(id)) || null;
-        // Pasangan paket yang tidak punya tahap sama sekali (mis. topi/aksesoris makloon yang hanya dicentang Packing):
-        // barangnya dianggap siap penuh sejak awal, sama seperti tahap pertama yang langsung boleh diambil sejumlah order
-        const pasanganTanpaTahap = (o) => !!(o && o.ikutPaket) && getActiveProductionStageIds(o).length === 0;
-        const totalPcsOrder = (o) => Object.values(safeObject(o && o.sizes)).reduce((t, v) => t + (parseInt(v) || 0), 0);
-        const totalSelesaiTerakhir = (o) => {
-            if (pasanganTanpaTahap(o)) return totalPcsOrder(o);
-            const ids = getActiveProductionStageIds(o); const last = ids[ids.length - 1]; if (!last) return 0;
-            const sel = hitungTotalTahapPerUkuran(o.progress?.[last], 'completed');
-            return Object.keys(safeObject(o.sizes)).reduce((t, z) => t + (sel[z] || 0), 0);
-        };
-        const tahapPackingAktif = (o) => getActiveProductionStageIds(o).includes('f_packing');
-        // Ringkasan paket untuk order utama: berapa paket lengkap siap di-packing, batas pcs Packing, sisa tanpa pasangan
-        const infoPaketOrder = (main) => {
-            const pk = main && main.paket;
-            if (!pk || !Array.isArray(pk.isi) || pk.isi.length < 2 || !tahapPackingAktif(main)) return null;
-            const ukuran = Object.keys(safeObject(main.sizes));
-            const anggota = pk.isi.map((x, i) => {
-                const o = i === 0 || String(x.orderId) === String(main.id) ? main : cariOrderPaket(x.orderId);
-                const jumlah = Math.max(1, parseInt(x.jumlah) || 1);
-                const siap = !o ? 0 : (o === main ? ukuran.reduce((t, z) => t + batasAmbilTahap(main, 'f_packing', z), 0) : totalSelesaiTerakhir(o));
-                return { orderId: String(x.orderId), order: o, jumlah, siap, tanpaTahap: !!o && o !== main && pasanganTanpaTahap(o), type: o ? o.type : '(order tidak ada)' };
-            });
-            const paketSiap = Math.min(...anggota.map(a => Math.floor(a.siap / a.jumlah)));
-            const jm = anggota[0].jumlah;
-            const tanpaPasangan = Math.max(0, parseInt(pk.tanpaPasangan) || 0);
-            const batasPcs = paketSiap * jm + tanpaPasangan;
-            const diambilUk = hitungTotalTahapPerUkuran(main.progress?.f_packing, 'taken');
-            const diambil = ukuran.reduce((t, z) => t + (diambilUk[z] || 0), 0);
-            const sisaAnggota = anggota.map(a => ({ ...a, lebih: Math.max(0, a.siap - paketSiap * a.jumlah) }));
-            return { pk, anggota: sisaAnggota, paketSiap, jm, tanpaPasangan, batasPcs, diambil, diambilUk, sisaBolehAmbil: Math.max(0, batasPcs - diambil) };
-        };
-        // Batas Ambil untuk HP / papan / catat admin: sama dengan batasAmbilTahap, ditambah batas paket lengkap untuk Packing order utama
-        const batasAmbilTahapPaket = (order, stageId, size) => {
-            const normal = batasAmbilTahap(order, stageId, size);
-            if (stageId !== 'f_packing' || !order || !order.paket) return normal;
-            const info = infoPaketOrder(order);
-            if (!info) return normal;
-            return Math.min(normal, (info.diambilUk[size] || 0) + info.sisaBolehAmbil);
-        };
-        // Total pcs Packing yang masih boleh diambil di order utama paket (Infinity bila bukan paket) — untuk angka total di kartu
-        const sisaPackingPaket = (order, stageId) => { if (stageId !== 'f_packing' || !order || !order.paket) return Infinity; const info = infoPaketOrder(order); return info ? info.sisaBolehAmbil : Infinity; };
-        const labelIsiPaket = (main) => {
-            const pk = main && main.paket; if (!pk) return '';
-            return safeArray(pk.isi).map((x, i) => { const o = i === 0 ? main : cariOrderPaket(x.orderId); const j = Math.max(1, parseInt(x.jumlah) || 1); return `${o ? o.type : x.orderId}${j > 1 ? ` ×${j}` : ''}`; }).join(' + ');
-        };
-        const namaPaketOtomatis = (types) => {
-            const t = safeArray(types).map(x => String(x || '').trim()).filter(Boolean);
-            if (t.some(x => /toga/i.test(x))) return 'Paket Toga';
-            const kata = t.map(x => new Set(x.toLowerCase().split(/\s+/)));
-            const sama = t.length ? [...kata[0]].filter(w => w.length > 1 && kata.every(k => k.has(w))) : [];
-            const asli = sama.length && t[0] ? t[0].split(/\s+/).filter(w => sama.includes(w.toLowerCase())).join(' ') : '';
-            return asli ? `Setelan ${asli}` : `Setelan ${t[0] || ''}`.trim();
         };
         // Batal Setor / batal Ambil / hapus kolom tidak boleh membuat tahap sesudahnya kehabisan barang yang sudah mereka ambil.
         // Hanya menolak bila perubahan ini MENGURANGI batas tahap sesudahnya di bawah yang sudah diambil (data lama yang sudah selisih tidak ikut memblokir).
@@ -1856,7 +1445,7 @@
                     const batasSesudah = sumber === null ? (parseInt(safeObject(sesudah.sizes)[size]) || 0)
                         : sumber ? (hitungTotalTahapPerUkuran(sesudah.progress?.[sumber], 'completed')[size] || 0) : 0;
                     if (ambil > batasSesudah && batasSesudah < batasAmbilTahap(sebelum, ids[i], size)) {
-                        return { stageId: ids[i], label: semuaTahapOptions.find(st => st.id === ids[i])?.label || ids[i], size, ambil, batas: batasSesudah };
+                        return { stageId: ids[i], label: productionStageOptions.find(st => st.id === ids[i])?.label || ids[i], size, ambil, batas: batasSesudah };
                     }
                 }
             }
@@ -3305,7 +2894,7 @@
                     const rincian = safeArray(log.hourAdjDetails).filter(d => d && safeMoney(d.amount) !== 0).map(d => {
                         const amt = safeMoney(d.amount);
                         const label = String(formatSelisihJamLabel(d)).replace(/^[+\-−]\s*/, '');
-                        return { date: d.date || '', amount: amt, text: `${d.ket || (amt < 0 ? 'Kurang' : 'Lebih')} ${label}` };
+                        return { date: d.date || '', amount: amt, text: `${amt < 0 ? 'Kurang' : 'Lebih'} ${label}` };
                     });
                     khusus.push({ log, date: log.date || '-', note: log.note || '', hari: log.workDays || 0, rate: safeMoney(log.dailySalary), base: t.base, daily: t.daily, selisih, rincian });
                     return;
@@ -5427,72 +5016,7 @@
                 </div>
             );
         };
-        // ===== Stiker stok bahan (format sama dengan stiker Stock Barang: 60×40 mm, logo, label, kotak Jumlah & Asal/Catatan) =====
-        // items: [{ name, code, color, unit, qty, asal, catatan, tanggal, noStok }] — satu stiker per halaman
-        const cetakStikerBahan = (items, templates, showToast) => {
-            const list = safeArray(items).filter(Boolean);
-            if (!list.length) { if (showToast) showToast('Tidak ada stok untuk dicetak.', 'error'); return false; }
-            const esc = escapeHtmlText;
-            const companyName = templates?.companyName || 'SIMPATI KONVEKSI';
-            const companyLogo = templates?.companyLogo || '';
-            const companySubtitle = templates?.companySubtitle || '';
-            const tgl = (v) => { const d = v ? new Date(String(v).length <= 10 ? `${v}T00:00:00` : v) : null; return d && !isNaN(d.getTime()) ? d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '-'; };
-            const printDate = tgl(new Date().toISOString());
-            const logoHtml = companyLogo
-                ? `<img src="${esc(companyLogo)}" style="max-height:10mm;max-width:18mm;object-fit:contain;" />`
-                : `<div style="font-size:10px;font-weight:900;color:#1e3a5f;line-height:1;">${esc(companyName)}</div>${companySubtitle ? `<div style="font-size:7px;color:#64748b;">${esc(companySubtitle)}</div>` : ''}`;
-            const satu = (it) => {
-                const nama = String(it.name || '-').toUpperCase();
-                const sub = [it.code ? `Kode ${it.code}` : '', it.color || ''].filter(Boolean).join(' · ') || '-';
-                const namaFS = nama.length <= 14 ? '14px' : nama.length <= 22 ? '11px' : '9px';
-                const subFS = sub.length <= 18 ? '11px' : sub.length <= 28 ? '9px' : '8px';
-                const qStr = String(it.qty ?? '');
-                const qtyFS = qStr.length > 3 ? Math.max(14, Math.floor(26 * (3.5 / qStr.length))) + 'px' : '22px';
-                const note = [it.asal, it.catatan].filter(Boolean).join('\n') || '-';
-                const noteFS = note.length <= 10 ? '11px' : note.length <= 20 ? '9px' : note.length <= 35 ? '7.5px' : '6.5px';
-                return `<div class="wrap">
-                    <div class="top"><div class="logo-area">${logoHtml}</div><div class="type-badge">Stok Bahan</div></div>
-                    <div class="client" style="font-size:${namaFS}">${esc(nama)}</div>
-                    <div class="itemname" style="font-size:${subFS}">${esc(sub)}</div>
-                    <div class="boxes">
-                        <div class="box"><div class="box-title">Jumlah</div><div class="box-val" style="font-size:${qtyFS}">${esc(qStr)}</div><div class="box-unit">${esc(it.unit || '')}</div></div>
-                        <div class="box"><div class="box-title">Asal / Catatan</div><div class="box-val" style="font-size:${noteFS};padding:0 1mm;line-height:1.2;word-break:break-word;white-space:pre-line;">${esc(note)}</div></div>
-                    </div>
-                    <div class="footer"><span>${esc(it.noStok || companyName)}</span><span>Masuk: ${tgl(it.tanggal)} &middot; Cetak: ${printDate}</span></div>
-                </div>`;
-            };
-            const html = `<!DOCTYPE html><html><head><title>Stiker Stok Bahan</title><style>
-                @page { size: 60mm 40mm; margin: 0; }
-                * { box-sizing: border-box; margin: 0; padding: 0; }
-                body { font-family: Arial, sans-serif; background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                .wrap { width: 60mm; height: 40mm; padding: 1.5mm 2mm; display: flex; flex-direction: column; overflow: hidden; page-break-after: always; break-after: page; }
-                .wrap:last-child { page-break-after: auto; break-after: auto; }
-                .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #1e3a5f; padding-bottom: 1mm; margin-bottom: 1mm; }
-                .logo-area { display: flex; flex-direction: column; justify-content: center; }
-                .type-badge { font-size: 7px; font-weight: 900; color: #fff; background: #7c3aed; padding: 1px 4px; border-radius: 3px; text-transform: uppercase; }
-                .client { font-weight: 900; text-transform: uppercase; line-height: 1.1; text-align: center; margin-bottom: 0.5mm; }
-                .itemname { font-weight: bold; text-align: center; color: #334155; margin-bottom: 1mm; border-bottom: 1px dashed #94a3b8; padding-bottom: 0.5mm; }
-                .boxes { display: flex; gap: 2mm; flex: 1; min-height: 0; }
-                .box { border: 2px solid #1e3a5f; border-radius: 3px; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-                .box-title { font-size: 7px; font-weight: 900; text-transform: uppercase; background: #1e3a5f; color: #fff; text-align: center; padding: 1px 0; }
-                .box-val { font-weight: 900; text-align: center; flex: 1; display: flex; align-items: center; justify-content: center; line-height: 1; }
-                .box-unit { font-size: 7px; text-align: center; color: #64748b; padding-bottom: 1px; }
-                .footer { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #cbd5e1; padding-top: 0.5mm; margin-top: 0.5mm; font-size: 6.5px; color: #64748b; }
-            </style></head><body>${list.map(satu).join('')}<script>window.onload=()=>{window.print();window.close();}<\/script></body></html>`;
-            const win = window.open('', '_blank');
-            if (!win) { if (showToast) showToast('Gagal cetak. Izinkan pop-up di browser.', 'error'); return false; }
-            win.document.open(); win.document.write(html); win.document.close(); win.focus();
-            return true;
-        };
-        // Data stiker dari satu baris stok kartu Database Bahan: jumlah = stok sekarang; asal & tanggal dari stok masuk terakhir
-        const dataStikerStok = (st, orderTeks = null) => {
-            const masuk = safeArray(st.riwayat).filter(r => r && r.jenis !== 'koreksi' && stokDelta(r) > 0)
-                .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0] || null;
-            const asal = masuk ? [stokLabel(STOK_ASAL, masuk.asal) || 'Stok masuk', masuk.orderId ? `${masuk.orderId}${orderTeks && orderTeks(masuk.orderId) ? ' ' + orderTeks(masuk.orderId) : ''}` : ''].filter(Boolean).join(' ') : '';
-            return { name: st.name, code: st.code, color: st.color, unit: st.unit, qty: fmtBelanjaQty(stokBulat(st.saldo)), asal, catatan: masuk && masuk.note ? String(masuk.note).slice(0, 40) : '', tanggal: masuk ? (masuk.date || masuk.createdAt) : '', noStok: masuk && masuk.id ? String(masuk.id).toUpperCase().slice(0, 14) : '' };
-        };
-
-        const DatabaseBahanPanel = ({ purchaseNotes, orders, masterBahan, setMasterBahan, stokBahan = [], setStokBahan, showToast, templates = null }) => {
+        const DatabaseBahanPanel = ({ purchaseNotes, orders, masterBahan, setMasterBahan, stokBahan = [], setStokBahan, showToast }) => {
             const [cari, setCari] = useState('');
             const kosong = { name: '', code: '', color: '', vendor: '', unit: 'kg', note: '' };
             const [form, setForm] = useState(kosong);
@@ -5506,7 +5030,6 @@
             const [stokForm, setStokForm] = useState(null); // { name, code, color, unit, kunci }
             const [koreksiKey, setKoreksiKey] = useState(null);
             const [riwayatKey, setRiwayatKey] = useState(null);
-            const [ubahVarian, setUbahVarian] = useState(null); // { key, asal:{name,code,color}, name, code, color }
             const [hapusStokId, setHapusStokId] = useState(null);
             const petaAlias = petaAliasDari(masterBahan);
             const stokMap = useMemo(() => hitungStokBahan(stokBahan, orders, null, petaAlias), [stokBahan, orders, petaAlias]);
@@ -5687,7 +5210,6 @@
                                 </div>
                                 <div className="text-right shrink-0 w-full sm:w-64">
                                     <div className="text-[11px] text-gray-500">{k.lastBuyDate ? `Terakhir beli ${k.lastBuyDate}` : 'Belum pernah dibeli'}{k.buyCount > 1 ? ` · ${k.buyCount}x` : ''}</div>
-                                    {isAdmin && <div className="mt-1"><button type="button" data-kartu-edit={k.key} onClick={() => setUbahVarian(v => v && v.key === k.key ? null : { key: k.key, asal: { name: k.name, code: k.code, color: k.color }, name: k.name, code: k.code, color: k.color })} className="text-xs font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2 py-1 rounded">✏ Edit penulisan</button></div>}
                                     {k.manual && (
                                         <div className="flex gap-1 justify-end mt-1.5">
                                             <button type="button" onClick={() => bukaEdit(k.manual)} className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-1 rounded">Edit</button>
@@ -5706,7 +5228,6 @@
                                                     <span className="text-[10px] font-black tracking-wide">📦 STOK</span>
                                                     <span className="flex items-center gap-1.5">
                                                         <b data-kartu-saldo className={st.saldo < -1e-9 ? 'text-red-700' : st.saldo > 1e-9 ? '' : 'text-gray-500'}>{fmtBelanjaQty(st.saldo)} {st.unit}{st.saldo < -1e-9 ? ' ⚠' : st.saldo > 1e-9 ? '' : ' · habis dipakai'}</b>
-                                                        {st.saldo > 1e-9 && <button type="button" data-stok-stiker={st.key} title="Cetak stiker untuk ditempel di bahan" onClick={() => cetakStikerBahan([dataStikerStok(st, orderTeks)], templates, showToast)} className="px-1.5 py-0.5 rounded-md font-bold border bg-white border-violet-200 text-violet-800">🏷</button>}
                                                         <button type="button" data-stok-riwayat-buka onClick={() => setRiwayatKey(x => x === st.key ? null : st.key)} className={`px-1.5 py-0.5 rounded-md font-bold border ${riwayatKey === st.key ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-700 border-gray-300'}`}>Riwayat</button>
                                                     </span>
                                                 </div>
@@ -5717,37 +5238,10 @@
                                     )}
                                 </div>
                             </div>
-                            {ubahVarian && ubahVarian.key === k.key && (
-                                <div data-kartu-edit-form className="mt-3 rounded-xl bg-teal-50 border border-teal-200 p-3 space-y-2">
-                                    <div className="text-sm font-bold text-teal-900">✏ Ubah penulisan bahan</div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                        <input data-ubah-nama value={ubahVarian.name} onChange={e => { const v = e.target.value; setUbahVarian(x => ({ ...x, name: v })); }} placeholder="Nama kain *" className="p-2 border rounded text-sm bg-white" />
-                                        <input data-ubah-kode value={ubahVarian.code} onChange={e => { const v = e.target.value; setUbahVarian(x => ({ ...x, code: v })); }} placeholder="Kode" className="p-2 border rounded text-sm bg-white" />
-                                        <input data-ubah-warna value={ubahVarian.color} onChange={e => { const v = e.target.value; setUbahVarian(x => ({ ...x, color: v })); }} placeholder="Warna" className="p-2 border rounded text-sm bg-white" />
-                                    </div>
-                                    <div className="text-xs text-teal-900 leading-snug">Berlaku di semua tampilan: Database Bahan, rencana bahan order, Daftar Belanja &amp; stok. Isi nota asli tidak diubah (riwayat aman) dan bisa dibatalkan di "Samakan nama" → riwayat aturan. Bila sama dengan bahan lain, keduanya digabung (stok dijumlahkan).</div>
-                                    <div className="flex gap-2">
-                                        <button type="button" data-ubah-simpan onClick={simpanUbahVarian} className="px-4 py-2 rounded-lg text-sm font-bold text-white bg-teal-600">Simpan</button>
-                                        <button type="button" onClick={() => setUbahVarian(null)} className="px-4 py-2 rounded-lg text-sm font-bold text-gray-700 bg-white border border-gray-300">Batal</button>
-                                    </div>
-                                </div>
-                            )}
                             {k.stok.filter(st => st.key === riwayatKey).map(st => <div key={st.key}>{riwayatStok(st, eLike)}</div>)}
                         </div>
                     </React.Fragment>
                 );
-            };
-            // Edit penulisan satu bahan (Admin): disimpan sebagai aturan nama (sama dengan "Samakan nama") — data asli tidak diubah
-            const simpanUbahVarian = () => {
-                const u = ubahVarian; if (!u) return;
-                const baru = { name: normBahanText(u.name), code: normBahanText(u.code), color: normBahanText(u.color) };
-                if (!baru.name) { showToast('Nama kain wajib diisi.', 'error'); return; }
-                if (kunciVarianBahan(baru.name, baru.code, baru.color) === kunciVarianBahan(u.asal.name, u.asal.code, u.asal.color) && baru.name === normBahanText(u.asal.name) && baru.code === normBahanText(u.asal.code) && baru.color === normBahanText(u.asal.color)) { setUbahVarian(null); return; }
-                const now = new Date().toISOString();
-                const asal = { name: normBahanText(u.asal.name), code: normBahanText(u.asal.code), color: normBahanText(u.asal.color) };
-                setMasterBahan(prev => [...safeArray(prev), { id: genId('ALB-'), jenis: 'aliasNama', baku: baru, dari: [asal], asal: 'edit', by: appBahan.nama || '-', at: now, _syncUpdatedAt: now, isDeleted: false }]);
-                setUbahVarian(null);
-                showToast(`Diubah: "${labelVarianBahan(asal)}" → "${labelVarianBahan(baru)}".`, 'success');
             };
             const bukaTambah = () => { setForm(kosong); setEditId(null); setFormOpen(true); };
             const bukaEdit = (m) => { setForm({ name: m.name || '', code: m.code || '', color: m.color || '', vendor: m.vendor || '', unit: m.unit || '', note: m.note || '' }); setEditId(m.id); setFormOpen(true); };
@@ -5781,7 +5275,6 @@
                             <div className="flex flex-wrap gap-2">
                                 {isAdmin && <button type="button" data-rapikan-buka onClick={() => setRapikanOpen(v => !v)} className={`text-sm font-bold px-4 py-2 rounded-lg border ${rapikanOpen ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-teal-300 text-teal-800 hover:bg-teal-50'}`}>🧹 Rapikan data lama{saranRapikan.length > 0 && <span data-rapikan-jumlah className="ml-1.5 text-[11px] font-black bg-amber-400 text-amber-950 rounded-full px-1.5">{saranRapikan.length}</span>}</button>}
                                 {isAdmin && <button type="button" data-samakan-buka onClick={() => setSamakanOpen(v => !v)} className={`text-sm font-bold px-4 py-2 rounded-lg border ${samakanOpen ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-teal-300 text-teal-800 hover:bg-teal-50'}`}>🧹 Samakan nama bahan{kelompokMirip.length > 0 && <span data-samakan-jumlah className="ml-1.5 text-[11px] font-black bg-amber-400 text-amber-950 rounded-full px-1.5">{kelompokMirip.length}</span>}</button>}
-                                {jumlahKartuStok > 0 && <button type="button" data-stiker-semua onClick={() => cetakStikerBahan(listKartu.flatMap(k => k.stok.filter(st => st.saldo > 1e-9).map(st => dataStikerStok(st, orderTeks))), templates, showToast)} className="text-sm font-bold px-4 py-2 rounded-lg border bg-white border-violet-300 text-violet-800">🏷 Cetak semua stiker stok</button>}
                                 <button type="button" onClick={bukaTambah} className="text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded-lg">+ Tambah Bahan</button>
                             </div>
                         </div>
@@ -7759,11 +7252,7 @@ ${totalHtml}
             const [deleteConfirmId, setDeleteConfirmId] = useState(null);
             const [duplicateConfirmId, setDuplicateConfirmId] = useState(null);
             const duplicateLockRef = React.useRef(false); // cegah dobel klik "Ya, Duplikat" membuat 2 order
-            const bukaKonfirmasiDuplikat = (id) => {
-                const pesan = pesanOrderDalamPaket(safeOrders.find(o => String(o.id) === String(id)), 'menduplikat');
-                if (pesan) { showToast(pesan, 'error'); return; }
-                duplicateLockRef.current = false; setDuplicateConfirmId(id);
-            };
+            const bukaKonfirmasiDuplikat = (id) => { duplicateLockRef.current = false; setDuplicateConfirmId(id); };
             const [editOrder, setEditOrder] = useState(null);
             const [editSizeInputs, setEditSizeInputs] = useState([]);
             const [insight, setInsight] = useState("");
@@ -7806,9 +7295,8 @@ ${totalHtml}
                 if (st === 'Terkirim') return 'terkirim';
                 if (st === 'Siap Kirim') return 'siap';
                 if (!st || st === 'Pending' || st === 'Pending / Belum Dikerjakan') return 'belum';
-                const stage = semuaTahapOptions.find(sg => st === `Proses ${sg.label}`);
-                // Tahap Finishing Produksi (cara baru) masuk kelompok "Finishing"
-                return stage ? (isTahapFinishing(stage.id) ? 'finishing' : stage.id) : 'lainnya';
+                const stage = productionStageOptions.find(sg => st === `Proses ${sg.label}`);
+                return stage ? stage.id : 'lainnya';
             };
             const dashDeadlineGroup = (o) => {
                 if (!o?.deadline) return 'tanpa';
@@ -7911,8 +7399,6 @@ ${totalHtml}
             const executeDeleteOrder = () => {
                 if (deleteConfirmId !== null && deleteConfirmId !== undefined) {
                     const target = safeOrders.find(o => String(o.id) === String(deleteConfirmId));
-                    const pesanPaket = pesanOrderDalamPaket(target, 'menghapus');
-                    if (pesanPaket) { setDeleteConfirmId(null); showToast(pesanPaket, 'error'); return; }
                     // Hanya tahap aktif — sama dengan yang tampil (dan bisa direkap) di Laporan Kinerja
                     const unreported = getUnreportedWorkLogs(target, getActiveProductionStageIds(target || {}));
                     if (unreported.length > 0) {
@@ -7942,11 +7428,8 @@ ${totalHtml}
                 while (allOrds.some(o => o.id === newId)) { nextNum++; newId = `ORD-${String(nextNum).padStart(3, '0')}`; }
                 const today = toLocalDateStr();
                 const now = new Date().toISOString();
-                // Tanda paket tidak ikut disalin (order baru berdiri sendiri; Packing kembali seperti sebelum digabung)
-                const { paket: _paketAsal, ikutPaket: _ikutAsal, ...orderTanpaPaket } = order;
                 const duped = {
-                    ...orderTanpaPaket,
-                    ...(_ikutAsal && order.finishingFlow ? { finishingFlow: { ...getFinishingFlow(order), f_packing: _ikutAsal.packingSebelumnya !== false } } : {}),
+                    ...order,
                     id: newId,
                     date: today,
                     status: 'Pending',
@@ -8017,36 +7500,6 @@ ${totalHtml}
                 });
             };
 
-            const toggleEditFinishing = (stageId) => {
-                if (stageId === 'f_packing' && editOrder && (editOrder.paket || editOrder.ikutPaket)) { showToast('Order ini bagian dari paket. Ubah/lepas paket di menu Finishing.', 'error'); return; }
-                setEditOrder(prev => {
-                    if (!prev) return prev;
-                    const ff = getFinishingFlow(prev);
-                    return { ...prev, finishingFlow: { ...ff, [stageId]: ff[stageId] === false } };
-                });
-            };
-
-            // Edit Order: pakai template harga finishing. Tahap yang sudah ada catatan ambil/setor tetap dicentang (harganya diganti bila template punya harga);
-            // Packing order paket tidak diubah centangnya.
-            const terapkanTemplateEdit = (pilihan) => {
-                if (!editOrder) return;
-                const t = finishingDariTemplate(templates, editOrder.type, pilihan);
-                if (!t.template) { showToast('Tidak ada template yang cocok untuk jenis ini. Pilih salah satu jenis.', 'error'); return; }
-                if (!window.confirm(`Ganti centang & harga finishing order ini dengan template "${t.template}"?`)) return;
-                setEditOrder(prev => {
-                    if (!prev) return prev;
-                    const ff = getFinishingFlow(prev);
-                    const flow = { ...ff }; const harga = { ...(prev.productionPrices || {}) };
-                    FINISHING_IDS.forEach(id => {
-                        const adaLog = safeArray(prev.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
-                        const kunciPaket = id === 'f_packing' && (prev.paket || prev.ikutPaket);
-                        if (!kunciPaket) flow[id] = adaLog ? true : t.flow[id];
-                        if (t.prices[id] !== '') harga[id] = t.prices[id];
-                    });
-                    return { ...prev, finishingFlow: flow, productionPrices: harga };
-                });
-                showToast(`Template "${t.template}" diterapkan. Periksa lalu simpan.`, 'success');
-            };
             const updateEditProductionPrice = (stageId, value) => {
                 setEditOrder(prev => {
                     if (!prev) return prev;
@@ -8084,7 +7537,7 @@ ${totalHtml}
                 // Jumlah per ukuran tidak boleh DIKURANGI di bawah yang sudah dikerjakan / dikirim (data lama yang sudah selisih tetap bisa diedit)
                 const terpakai = {};
                 Object.entries(safeObject(original?.progress)).forEach(([stId, st]) => {
-                    const namaTahap = semuaTahapOptions.find(x => x.id === stId)?.label || stId;
+                    const namaTahap = productionStageOptions.find(x => x.id === stId)?.label || stId;
                     Object.entries(hitungTotalTahapPerUkuran(st, 'taken')).forEach(([sz, q]) => { if (q > (terpakai[sz]?.qty || 0)) terpakai[sz] = { qty: q, ket: `sudah dikerjakan ${q} pcs di ${namaTahap}` }; });
                 });
                 Object.entries(safeObject(original?.shipped)).forEach(([sz, q]) => { const n = parseInt(q) || 0; if (n > (terpakai[sz]?.qty || 0)) terpakai[sz] = { qty: n, ket: `sudah dikirim ${n} pcs` }; });
@@ -8099,20 +7552,9 @@ ${totalHtml}
                 const disabledStages = productionStageOptions.filter(st => nextFlow[st.id] === false && getOrderProcessFlow(original)[st.id] !== false).map(st => st.id);
                 const blockedStages = disabledStages.filter(stId => getUnreportedWorkLogs(original, [stId]).length > 0);
                 if (blockedStages.length > 0) {
-                    const names = blockedStages.map(stId => semuaTahapOptions.find(st => st.id === stId)?.label || stId).join(', ');
+                    const names = blockedStages.map(stId => productionStageOptions.find(st => st.id === stId)?.label || stId).join(', ');
                     showToast(`Tahap ${names} masih punya setoran yang upahnya belum direkap. Rekap gaji dulu sebelum mematikan tahap ini.`, "error");
                     return;
-                }
-                // Finishing cara baru: tahap yang sudah punya catatan ambil/setor tidak boleh dimatikan
-                const editFinBaru = isFinishingBaru(original);
-                const nextFinFlow = editFinBaru ? getFinishingFlow(editOrder) : null;
-                if (editFinBaru) {
-                    const finTerkunci = FINISHING_IDS.filter(id => nextFinFlow[id] === false && getFinishingFlow(original)[id] !== false && safeArray(original?.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter)));
-                    if (finTerkunci.length > 0) { showToast(`Tahap ${finTerkunci.map(labelTahapProduksi).join(', ')} sudah ada yang mengambil/menyetor, tidak bisa dimatikan.`, "error"); return; }
-                    const adaLogFin = (id) => safeArray(original?.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
-                    const finDinyalakan = FINISHING_IDS.filter(id => nextFinFlow[id] !== false && getFinishingFlow(original)[id] === false && FINISHING_IDS.slice(FINISHING_IDS.indexOf(id) + 1).some(adaLogFin));
-                    if (finDinyalakan.length > 0) { showToast(`Tahap ${finDinyalakan.map(labelTahapProduksi).join(', ')} tidak bisa dipakai lagi karena tahap sesudahnya sudah berjalan.`, "error"); return; }
-                    if (!editOrder.ikutPaket && !original?.ikutPaket && !FINISHING_IDS.some(id => nextFinFlow[id] !== false) && !productionStageOptions.some(st => st.id !== 'kancing' && st.id !== 'finishing' && nextFlow[st.id] !== false)) { showToast("Minimal pilih satu proses produksi atau tahap finishing.", "error"); return; }
                 }
                 const editNow = new Date().toISOString();
                 const renameSize = (sz) => sizeRenames[sz] || sz;
@@ -8143,7 +7585,6 @@ ${totalHtml}
                             designImage2: editOrder.designImage2,
                             marketing: editOrder.marketing,
                             processFlow: nextFlow,
-                            ...(editFinBaru ? { finishingFlow: nextFinFlow } : {}),
                             productionPrices: { ...getDefaultProductionPrices(), ...(editOrder.productionPrices || {}) },
                             materialStatus: editOrder.materialStatus || ((editOrder.processFlow || {}).materials === false ? 'Tidak Perlu' : o.materialStatus),
                             revisiItems: editOrder.revisiItems || [],
@@ -8474,7 +7915,7 @@ ${totalHtml}
                                                 <button onClick={() => bukaKonfirmasiDuplikat(order.id)} className="text-teal-600 hover:text-teal-800 bg-teal-50 hover:bg-teal-100 p-1.5 rounded-md transition-colors" title="Duplikat Order" data-dash-dup={order.id}>
                                                     <IconCopy />
                                                 </button>
-                                                <button onClick={() => { const p = pesanOrderDalamPaket(order, 'menghapus'); if (p) { showToast(p, 'error'); return; } setDeleteConfirmId(order.id); }} className="text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100 p-1.5 rounded-md transition-colors" title="Hapus Order">
+                                                <button onClick={() => setDeleteConfirmId(order.id)} className="text-red-500 hover:text-red-700 bg-red-50 hover:bg-red-100 p-1.5 rounded-md transition-colors" title="Hapus Order">
                                                     <IconTrash />
                                                 </button>
                                                 {order.status === 'Terkirim' && (
@@ -8543,7 +7984,7 @@ ${totalHtml}
                                                     showToast("Order dipindahkan ke Riwayat!", "success");
                                                 }} className={`${HP_AKSI_BTN} text-purple-600 bg-purple-50 hover:bg-purple-100`} title="Arsipkan"><IconArchive /> Arsip</button>
                                             )}
-                                            <button onClick={() => { const p = pesanOrderDalamPaket(order, 'menghapus'); if (p) { showToast(p, 'error'); return; } setDeleteConfirmId(order.id); }} className={`${HP_AKSI_HAPUS} text-red-500 bg-red-50 hover:bg-red-100`} title="Hapus"><IconTrash /></button>
+                                            <button onClick={() => setDeleteConfirmId(order.id)} className={`${HP_AKSI_HAPUS} text-red-500 bg-red-50 hover:bg-red-100`} title="Hapus"><IconTrash /></button>
                                         </div>
                                     </div>
                                 );
@@ -8601,7 +8042,7 @@ ${totalHtml}
                                     <div className="p-4 bg-blue-50 rounded-lg border border-blue-100">
                                         <label className="block text-sm font-semibold text-blue-900 mb-3">Alur Proses Order</label>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                                            {orderProcessOptions.filter(process => !(isFinishingBaru(editOrder) && (process.id === 'kancing' || process.id === 'finishing'))).map(process => {
+                                            {orderProcessOptions.map(process => {
                                                 const checked = getOrderProcessFlow(editOrder)[process.id] !== false;
                                                 return (
                                                     <label key={process.id} className={`flex items-center gap-2 text-sm border rounded-lg p-3 cursor-pointer ${checked ? 'bg-white border-blue-300 text-blue-900' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
@@ -8616,7 +8057,7 @@ ${totalHtml}
                                     <div className="p-4 bg-green-50 rounded-lg border border-green-100">
                                         <label className="block text-sm font-semibold text-green-900 mb-3">Harga Produksi per Pcs</label>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                            {productionStageOptions.filter(stage => getOrderProcessFlow(editOrder)[stage.id] !== false && !(isFinishingBaru(editOrder) && (stage.id === 'kancing' || stage.id === 'finishing'))).map(stage => (
+                                            {productionStageOptions.filter(stage => getOrderProcessFlow(editOrder)[stage.id] !== false).map(stage => (
                                                 <div key={stage.id}>
                                                     <label className="block text-xs font-bold text-green-800 mb-1">{stage.label}</label>
                                                     <input type="number" min="0" className="w-full p-2 border border-green-200 rounded-lg focus:ring-green-500 bg-white" placeholder="Rp / pcs" value={(editOrder.productionPrices || {})[stage.id] || ''} onChange={e => updateEditProductionPrice(stage.id, e.target.value)} />
@@ -8627,42 +8068,6 @@ ${totalHtml}
                                             )}
                                         </div>
                                     </div>
-
-                                    {isFinishingBaru(editOrder) && (
-                                        <div data-eo-finishing className="p-4 bg-teal-50 rounded-lg border border-teal-200">
-                                            <label className="block text-sm font-semibold text-teal-900 mb-2">🧵 Finishing Produksi · harga borongan per pcs</label>
-                                            {(() => {
-                                                const auto = finishingDariTemplate(templates, editOrder.type);
-                                                const daftar = getFinishingSetting(templates).hargaTemplate.filter(r => r && String(r.jenis || '').trim());
-                                                return (
-                                                    <div className="flex flex-wrap items-center gap-2 mb-3 text-sm">
-                                                        <span className="font-semibold text-teal-900">Pakai template:</span>
-                                                        <select data-eo-fin-template value="" onChange={e => { const v = e.target.value; if (v !== '') terapkanTemplateEdit(v === '__auto__' ? '' : v); }} className="p-1.5 border-2 border-teal-500 rounded-lg font-bold bg-white text-teal-900">
-                                                            <option value="">— pilih untuk mengganti harga —</option>
-                                                            {auto.template && <option value="__auto__">{auto.template} (cocok dengan jenis pesanan)</option>}
-                                                            {daftar.map(r => <option key={r.jenis} value={r.jenis}>{r.jenis}</option>)}
-                                                        </select>
-                                                        <span className="text-xs text-teal-700">{auto.template ? `jenis pesanan cocok dengan "${auto.template}"${auto.kata ? ` (kata "${auto.kata}")` : ''}` : 'tidak ada template yang cocok dengan jenis pesanan'}</span>
-                                                    </div>
-                                                );
-                                            })()}
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                                {finishingStageOptions.map(st => {
-                                                    const on = getFinishingFlow(editOrder)[st.id] !== false;
-                                                    return (
-                                                        <div key={st.id} data-eo-fin-tahap={st.id} className={`rounded-lg border p-2 ${on ? 'bg-white border-teal-300' : 'bg-gray-50 border-gray-200'}`}>
-                                                            <label className="flex items-center gap-2 text-xs font-bold text-teal-900 mb-1 cursor-pointer">
-                                                                <input type="checkbox" checked={on} onChange={() => toggleEditFinishing(st.id)} />
-                                                                {st.ikon} {st.label}
-                                                            </label>
-                                                            <input type="number" min="0" disabled={!on} className="w-full p-2 border border-teal-200 rounded-lg bg-white disabled:bg-gray-100" placeholder="Rp / pcs" value={on ? ((editOrder.productionPrices || {})[st.id] ?? '') : ''} onChange={e => updateEditProductionPrice(st.id, e.target.value)} />
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-                                            <div className="mt-2 text-xs text-teal-800">Harga baru berlaku untuk setoran yang belum direkap. Tahap yang sudah ada catatan ambil/setor tidak bisa dimatikan.</div>
-                                        </div>
-                                    )}
 
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                         <KotakGambarDesain kecil sisi="depan" label="Desain Depan" src={editOrder.designImage1} labelUnggah="Unggah Desain 1" onUpload={(e) => handleImageUploadEdit(e, 'designImage1')} onHapus={() => setEditOrder(prev => ({ ...prev, designImage1: '' }))} onLihat={() => bukaDesainOrder(editOrder, editOrder.designImage1)} />
@@ -8817,31 +8222,6 @@ ${totalHtml}
                 return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
             }, [isTVMode, setIsTVMode]);
 
-            // Satu monitor untuk semua tahap (Potong, Sablon, Jahit, lalu finishing): progres per order + ringkasan "siap diambil" per tahap
-            const IKON_TAHAP = { cutting: '✂️', sablon: '🎨', jahit: '🧵', kancing: '🔘', finishing: '👔' };
-            const progresFin = (order) => getActiveProductionStages(order).map(st => {
-                const ukuran = sortSizeKeys(Object.keys(safeObject(order.sizes)));
-                const selesai = hitungTotalTahapPerUkuran(order.progress?.[st.id], 'completed');
-                const diambil = hitungTotalTahapPerUkuran(order.progress?.[st.id], 'taken');
-                const info = finishingStageOptions.find(x => x.id === st.id) || { label: st.id === 'cutting' ? 'Potong' : st.label, ikon: IKON_TAHAP[st.id] || '' };
-                return { id: st.id, label: info.label, ikon: info.ikon, fin: isTahapFinishing(st.id), selesai: ukuran.reduce((t, z) => t + (selesai[z] || 0), 0), total: ukuran.reduce((t, z) => t + (parseInt(order.sizes[z]) || 0), 0),
-                    siap: Math.min(ukuran.reduce((t, z) => t + Math.max(0, batasAmbilTahapPaket(order, st.id, z) - (diambil[z] || 0)), 0), sisaPackingPaket(order, st.id)) };
-            });
-            const siapMap = new Map();
-            sortedOrders.forEach(o => progresFin(o).forEach(p => { const r = siapMap.get(p.id) || { id: p.id, label: p.label, ikon: p.ikon, fin: p.fin, siap: 0 }; r.siap += p.siap; siapMap.set(p.id, r); }));
-            const urutTahap = semuaTahapOptions.map(x => x.id);
-            const siapFinishing = [...siapMap.values()].sort((a, b) => urutTahap.indexOf(a.id) - urutTahap.indexOf(b.id));
-            const adaFinishing = siapFinishing.length > 0;
-            const renderSiapFinishing = (isDark) => adaFinishing && (
-                <div data-antre-fin-siap className={`grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 ${isDark ? 'mb-6' : 'mb-4'}`}>
-                    {siapFinishing.map(r => (
-                        <div key={r.id} data-antre-fin-siap-tahap={r.id} className={`rounded-xl px-3 py-2 border ${r.fin ? (isDark ? 'bg-teal-950/60 border-teal-800 text-teal-100' : 'bg-teal-50 border-teal-200 text-teal-900') : (isDark ? 'bg-slate-800 border-slate-600 text-slate-100' : 'bg-white border-gray-200 text-gray-800')}`}>
-                            <div className={`font-bold ${isDark ? 'text-base' : 'text-xs'}`}>{r.ikon} {r.label}</div>
-                            <div className={`font-black tabular-nums ${isDark ? 'text-3xl' : 'text-xl'}`}>{r.siap} <span className="text-sm font-bold opacity-80">pcs siap</span></div>
-                        </div>
-                    ))}
-                </div>
-            );
             const renderCards = (isDark = false, list = sortedOrders, offset = 0) => {
                 return list.map((order, listIdx) => {
                     const index = listIdx + offset; // nomor antrean tetap berurutan di halaman berikutnya
@@ -8897,15 +8277,6 @@ ${totalHtml}
                                     <div className={`mt-2 border-l-2 pl-2 py-0.5 ${isDark ? 'border-slate-500 text-slate-400' : 'border-gray-300 text-gray-500'}`}>
                                         {order.notes.split('\n').map(l => l.trim()).filter(Boolean).map((line, i) => (
                                             <div key={i} className="text-xs italic">- {line.replace(/^[-•]\s*/,'')}</div>
-                                        ))}
-                                    </div>
-                                )}
-                                {progresFin(order).length > 0 && (
-                                    <div data-antre-fin={order.id} className="mt-2 flex flex-wrap gap-1.5">
-                                        {order.ikutPaket && <span data-antre-ikut-paket className={`px-2 py-0.5 rounded-full text-xs font-bold border ${isDark ? 'bg-violet-900/50 border-violet-700 text-violet-200' : 'bg-violet-50 border-violet-300 text-violet-800'}`}>📦 ikut paket {order.ikutPaket.nama} ({order.ikutPaket.utamaId})</span>}
-                                        {order.paket && <span data-antre-paket className={`px-2 py-0.5 rounded-full text-xs font-bold border ${isDark ? 'bg-violet-900/50 border-violet-700 text-violet-200' : 'bg-violet-50 border-violet-300 text-violet-800'}`}>📦 {order.paket.nama}</span>}
-                                        {progresFin(order).map(p => (
-                                            <span key={p.id} data-antre-fin-tahap={p.id} className={`px-2 py-0.5 rounded-full text-xs font-bold border ${p.total > 0 && p.selesai >= p.total ? (isDark ? 'bg-green-900/50 border-green-700 text-green-200' : 'bg-green-50 border-green-300 text-green-800') : p.selesai > 0 ? (isDark ? 'bg-teal-900/50 border-teal-700 text-teal-100' : 'bg-teal-50 border-teal-300 text-teal-900') : (isDark ? 'bg-slate-800 border-slate-600 text-slate-300' : 'bg-gray-50 border-gray-200 text-gray-500')}`}>{p.ikon} {p.label} {p.selesai}/{p.total}</span>
                                         ))}
                                     </div>
                                 )}
@@ -8986,7 +8357,6 @@ ${totalHtml}
                                 <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full bg-green-500"></span> Siap Kirim</div>
                             </div>
 
-                            {renderSiapFinishing(true)}
                             {sortedOrders.length > 0 ? (
                                 <div className="flex flex-col gap-4 pb-20">
                                     {renderCards(true)}
@@ -9020,7 +8390,6 @@ ${totalHtml}
                         <div className="mb-4">
                             <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari ID order, instansi, barang, status, deadline..." />
                         </div>
-                        {renderSiapFinishing(false)}
                         {sortedOrders.length > 0 ? (
                             <div className="flex flex-col gap-4">
                                 {renderCards(false, pagedQueueOrders, (queuePage - 1) * QUEUE_PAGE_SIZE)}
@@ -9354,7 +8723,7 @@ ${totalHtml}
             const canEditSens = gajiSensitif ? !!gajiSensitif.edit : true;
             const gajiTersembunyi = (emp) => isSensitiveSalaryEmp(emp) && !canViewSens;
             const gajiTerkunci = (emp) => isSensitiveSalaryEmp(emp) && !canEditSens;
-            const SALARY_FIELDS = ['salaryTypes', 'salaryType', 'dailySalary', 'overtimeRate', 'rateKurang', 'rateLebih', 'tarifIkutHarian', 'commissionType', 'commissionValue', 'bagiHasilTipe', 'bagiHasilNilai'];
+            const SALARY_FIELDS = ['salaryTypes', 'salaryType', 'dailySalary', 'overtimeRate', 'rateKurang', 'rateLebih', 'commissionType', 'commissionValue', 'bagiHasilTipe', 'bagiHasilNilai'];
             const tolakGajiTerkunci = (emp) => {
                 if (gajiTerkunci(emp)) { showToast('Data gaji Direksi & Marketing hanya bisa diubah oleh akun dengan akses Edit Gaji Direksi & Marketing.', 'error'); return true; }
                 return false;
@@ -10303,36 +9672,16 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     <div><label className="block text-sm mb-1 font-semibold">Nomor HP</label><input type="text" className="w-full p-2 border rounded focus:ring-blue-500" value={editEmp.phone} onChange={e => setEditEmp({...editEmp, phone: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Status Pekerja</label><select className="w-full p-2 border rounded focus:ring-blue-500" value={editEmp.status} onChange={e => setEditEmp({...editEmp, status: e.target.value})}><option>Aktif</option><option>Nonaktif</option></select></div>
                                     <div><label className="block text-sm mb-1 font-semibold">PIN Finger</label><input type="text" className="w-full p-2 border rounded focus:ring-blue-500" placeholder="PIN di mesin absensi" value={editEmp.fingerPin || ''} onChange={e => setEditEmp({...editEmp, fingerPin: e.target.value})} /></div>
-                                    {getEmployeeDivisions(editEmp).some(d => d === 'Finishing' || d === 'Pasang Kancing') && (
-                                        <div data-emp-keahlian className="bg-teal-50 border border-teal-200 rounded-lg p-3">
-                                            <div className="text-sm font-semibold text-teal-900">🧵 Bisa mengerjakan (Finishing Produksi)</div>
-                                            <div className="text-xs text-teal-700 mb-2">Opsional. Kosong = boleh semua tahap. Yang dicentang saja yang muncul di HP karyawan.</div>
-                                            <div className="flex flex-wrap gap-2">
-                                                {finishingStageOptions.map(st => {
-                                                    const on = safeArray(editEmp.keahlianFinishing).includes(st.id);
-                                                    return (
-                                                        <label key={st.id} data-emp-keahlian-tahap={st.id} className={`flex items-center gap-1 text-xs font-bold border rounded-lg px-2 py-1 cursor-pointer ${on ? 'bg-white border-teal-400 text-teal-900' : 'bg-teal-50 border-teal-200 text-gray-600'}`}>
-                                                            <input type="checkbox" checked={on} onChange={() => setEditEmp(prev => { const cur = safeArray(prev.keahlianFinishing); return { ...prev, keahlianFinishing: on ? cur.filter(x => x !== st.id) : FINISHING_IDS.filter(x => x === st.id || cur.includes(x)) }; })} />
-                                                            {st.ikon} {st.label}
-                                                        </label>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    )}
                                     {(() => { const asli = safeEmployees.find(x => String(x.id) === String(editEmp.id)) || editEmp; return gajiTersembunyi(asli); })() ? (
                                         <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm text-gray-600">🔒 Pengaturan gaji karyawan Direksi &amp; Marketing disembunyikan untuk akun ini.</div>
                                     ) : (
                                     <fieldset disabled={(() => { const asli = safeEmployees.find(x => String(x.id) === String(editEmp.id)) || editEmp; return gajiTerkunci(asli); })()} className="space-y-4 min-w-0 border-0 p-0 m-0">
                                     {(() => { const asli = safeEmployees.find(x => String(x.id) === String(editEmp.id)) || editEmp; return gajiTerkunci(asli); })() && <div className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">🔒 Hanya bisa dilihat. Pengaturan gaji Direksi &amp; Marketing hanya bisa diubah oleh akun dengan akses Edit.</div>}
                                     <div><label className="block text-sm mb-1 font-semibold">Tipe Gaji</label><div className="flex flex-wrap gap-2 mb-2">{(editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)).map(type => (<span key={type} className="inline-flex items-center gap-1 bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1.5 rounded-full">{type}{(editEmp.salaryTypes||[]).length > 1 && <button type="button" onClick={() => setEditEmp({...editEmp, salaryTypes: (editEmp.salaryTypes||[]).filter(t => t !== type)})} className="ml-1 text-blue-400 hover:text-red-500 font-black">✕</button>}</span>))}</div>{['Produksi','Harian','Marketing'].filter(t => !(editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)).includes(t)).length > 0 && <select className="p-2 border rounded text-sm text-gray-500 bg-gray-50" value="" onChange={e => { if(e.target.value) setEditEmp({...editEmp, salaryTypes: [...(editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)), e.target.value]}); }}><option value="">+ Tambah Tipe Gaji</option>{['Produksi','Harian','Marketing'].filter(t => !(editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)).includes(t)).map(t => <option key={t} value={t}>{t}</option>)}</select>}</div>
-                                    <div><label className="block text-sm mb-1 font-semibold">Nominal Gaji Harian</label><input type="number" min="0" className="w-full p-2 border rounded" value={editEmp.dailySalary || ''} onChange={e => setEditEmp({...editEmp, dailySalary: e.target.value})} />
-                                        {safeMoney(editEmp.dailySalary) > 0 && (() => { const sj = infoSetaraJam(editEmp, templates); return sj.kerja > 0 && <p data-emp-setara-jam className="text-[11px] text-gray-500 mt-1">{sj.kecil ? `Gaji harian kecil: bila membantu Finishing potongan ≈ 0 (dibayar borongan).` : `= ${formatRupiah(sj.perJam)}/jam · jam kerja efektif ${fmtMenit(sj.kerja)} (shift ${menitKeJam(sj.masuk)}–${menitKeJam(sj.pulang)}, dikurangi istirahat). Dipakai untuk potongan saat membantu Finishing.`}</p>; })()}
-                                    </div>
+                                    <div><label className="block text-sm mb-1 font-semibold">Nominal Gaji Harian</label><input type="number" min="0" className="w-full p-2 border rounded" value={editEmp.dailySalary || ''} onChange={e => setEditEmp({...editEmp, dailySalary: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Tarif Lembur/jam</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder="Nominal lembur per jam" value={editEmp.overtimeRate || ''} onChange={e => setEditEmp({...editEmp, overtimeRate: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Potongan Kurang Jam (Rp/jam)</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder="0 = tidak ada potongan" value={editEmp.rateKurang || ''} onChange={e => setEditEmp({...editEmp, rateKurang: e.target.value})} /></div>
                                     <div><label className="block text-sm mb-1 font-semibold">Tambahan Lebih Jam (Rp/jam)</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder="0 = tidak ada tambahan" value={editEmp.rateLebih || ''} onChange={e => setEditEmp({...editEmp, rateLebih: e.target.value})} /></div>
-                                    {getEmployeeDivisions(editEmp).some(d => d === 'Finishing' || d === 'Pasang Kancing') && <div data-emp-tarif-ih><label className="block text-sm mb-1 font-semibold">Tarif Ikut Harian (Rp/jam)</label><input type="number" min="0" className="w-full p-2 border rounded" placeholder={`kosong = tarif lebih jam${safeMoney(editEmp.rateLebih) ? ` (${safeMoney(editEmp.rateLebih)})` : ''}`} value={editEmp.tarifIkutHarian || ''} onChange={e => setEditEmp({ ...editEmp, tarifIkutHarian: e.target.value })} /><p className="text-[11px] text-gray-500 mt-1">Finishing: dibayar per menit selama Ikut Harian yang disetujui (dalam jam shift).</p></div>}
                                     {((editEmp.salaryTypes||getEmployeeSalaryTypes(editEmp)).includes('Marketing') || getEmployeeDivisions(editEmp).includes('Marketing')) && (
                                       <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
                                         <div className="text-sm font-bold text-purple-800 mb-3">Pengaturan Komisi Marketing</div>
@@ -10439,27 +9788,11 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             );
         };
 
-        const InputOrderView = ({ orders, setOrders, setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [], templates = null }) => {
+        const InputOrderView = ({ orders, setOrders, setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [] }) => {
             const allOrders = orders || [];
             const safeOrders = allOrders.filter(isVisibleOrder);
             const [newOrder, setNewOrder] = useState({ client: '', type: '', date: toLocalDateStr(), deadline: '', notes: '', designImage1: '', designImage2: '', marketing: '', processFlow: getDefaultOrderProcessFlow(), productionPrices: getDefaultProductionPrices() });
             const [sizeInputs, setSizeInputs] = useState([{ id: 1, label: 'S', qty: '' }, { id: 2, label: 'M', qty: '' }, { id: 3, label: 'L', qty: '' }, { id: 4, label: 'XL', qty: '' }]);
-            // Finishing Produksi aktif: order baru memakai 5 tahap finishing (harga dari template jenis barang, bisa diubah)
-            const finAktif = getFinishingSetting(templates).aktif;
-            const finKosong = () => ({ flow: getDefaultFinishingFlow(), prices: {}, diubah: false, template: '', kata: '', pilihan: '' });
-            const [finState, setFinState] = useState(finKosong);
-            React.useEffect(() => {
-                if (!finAktif) return;
-                setFinState(prev => { if (prev.diubah || prev.pilihan) return prev; const t = finishingDariTemplate(templates, newOrder.type); return { flow: t.flow, prices: t.prices, diubah: false, template: t.template, kata: t.kata, pilihan: '' }; });
-            }, [newOrder.type, finAktif, templates]);
-            const finTotal = FINISHING_IDS.filter(id => finState.flow[id] !== false).reduce((t, id) => t + safeMoney(finState.prices[id]), 0);
-            // Ganti template di Input Order: '' = otomatis dari jenis pesanan, nama jenis, atau FIN_TANPA_TEMPLATE (isi sendiri)
-            const gantiTemplateFin = (pilihan) => {
-                if (finState.diubah && !window.confirm('Harga/centang finishing yang sudah diubah akan diganti dengan template. Lanjut?')) return;
-                const t = finishingDariTemplate(templates, newOrder.type, pilihan);
-                setFinState({ flow: t.flow, prices: t.prices, diubah: false, template: t.template, kata: t.kata, pilihan });
-            };
-            const daftarTemplateFin = getFinishingSetting(templates).hargaTemplate.filter(r => r && String(r.jenis || '').trim());
             // Ambil dan urutkan daftar instansi yang sudah pernah diinput sebelumnya
             const uniqueClients = [...new Set(safeOrders.map(o => o.client).filter(Boolean))].sort();
             
@@ -10551,7 +9884,6 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                     newOrderId = `ORD-${String(nextNum).padStart(3, '0')}`;
                 }
 
-                if (finAktif && !FINISHING_IDS.some(id => finState.flow[id] !== false) && !productionStageOptions.some(st => st.id !== 'kancing' && st.id !== 'finishing' && getOrderProcessFlow(newOrder)[st.id] !== false)) { showToast("Minimal pilih satu proses produksi atau tahap finishing.", "error"); return; }
                 const rencanaBahanBaru = cleanRencanaBahan(newOrder.rencanaBahan);
                 // tahapDari: sisa draft lama (kolom Tahap Pesanan sudah dihapus) — tidak disimpan
                 const { rencanaBahan: _rbDraft, tahapDari: _tahapDraftLama, ...newOrderTanpaRencana } = newOrder;
@@ -10574,11 +9906,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                     }
                 };
                 
-                const orderSimpan = finAktif
-                    ? jadikanOrderFinishingBaru({ ...orderToAdd, finishingFlow: { ...getDefaultFinishingFlow(), ...finState.flow }, productionPrices: { ...orderToAdd.productionPrices, ...FINISHING_IDS.reduce((acc, id) => ({ ...acc, [id]: finState.flow[id] !== false ? String(finState.prices[id] ?? '') : '' }), {}) } }, templates)
-                    : orderToAdd;
-                setOrders(prev => [orderSimpan, ...(prev||[])], { segera: true });
-                setFinState(finKosong());
+                setOrders(prev => [orderToAdd, ...(prev||[])], { segera: true });
                 const selectedProcessLabels = orderProcessOptions.filter(opt => orderToAdd.processFlow[opt.id] !== false).map(opt => opt.label).join(', ');
                 showToast("Order ditambahkan ke antrean!", "success");
                 setNewOrder({ client: '', type: '', date: toLocalDateStr(), deadline: '', notes: '', designImage1: '', designImage2: '', marketing: '', processFlow: getDefaultOrderProcessFlow(), productionPrices: getDefaultProductionPrices() });
@@ -10645,7 +9973,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                             <div className="p-4 bg-blue-50 rounded-lg border border-blue-100">
                                 <label className="block text-sm font-semibold text-blue-900 mb-3">Alur Proses Order</label>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                                    {orderProcessOptions.filter(process => !(finAktif && (process.id === 'kancing' || process.id === 'finishing'))).map(process => {
+                                    {orderProcessOptions.map(process => {
                                         const checked = getOrderProcessFlow(newOrder)[process.id] !== false;
                                         return (
                                             <label key={process.id} className={`flex items-center gap-2 text-sm border rounded-lg p-3 cursor-pointer ${checked ? 'bg-white border-blue-300 text-blue-900' : 'bg-gray-50 border-gray-200 text-gray-500'}`}>
@@ -10660,7 +9988,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                             <div className="p-4 bg-green-50 rounded-lg border border-green-100">
                                 <label className="block text-sm font-semibold text-green-900 mb-3">Harga Produksi per Pcs</label>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                    {productionStageOptions.filter(stage => getOrderProcessFlow(newOrder)[stage.id] !== false && !(finAktif && (stage.id === 'kancing' || stage.id === 'finishing'))).map(stage => (
+                                    {productionStageOptions.filter(stage => getOrderProcessFlow(newOrder)[stage.id] !== false).map(stage => (
                                         <div key={stage.id}>
                                             <label className="block text-xs font-bold text-green-800 mb-1">{stage.label}</label>
                                             <input type="number" min="0" className="w-full p-2 border border-green-200 rounded-lg focus:ring-green-500 bg-white" placeholder="Rp / pcs" value={(newOrder.productionPrices || {})[stage.id] || ''} onChange={e => updateProductionPrice(stage.id, e.target.value)} />
@@ -10668,40 +9996,6 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     ))}
                                 </div>
                             </div>
-
-                            {finAktif && (
-                                <div data-io-finishing className="p-4 bg-teal-50 rounded-lg border border-teal-200">
-                                    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-                                        <label className="block text-sm font-semibold text-teal-900">🧵 Finishing Produksi · harga borongan per pcs</label>
-                                        <span data-io-finishing-template className="text-xs text-teal-700">{finState.template ? `terisi dari template "${finState.template}"` : 'tidak ada template untuk jenis ini, isi sendiri'}</span>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-2 mb-3 text-sm">
-                                        <span className="font-semibold text-teal-900">Template:</span>
-                                        <select data-io-fin-template value={finState.pilihan || ''} onChange={e => gantiTemplateFin(e.target.value)} className={`p-1.5 border-2 rounded-lg font-bold bg-white ${finState.template || finState.pilihan === FIN_TANPA_TEMPLATE ? 'border-teal-500 text-teal-900' : 'border-amber-500 text-amber-900'}`}>
-                                            <option value="">{finState.pilihan ? 'Otomatis dari jenis pesanan' : finState.template ? `${finState.template} (otomatis)` : '— pilih (otomatis tidak ketemu) —'}</option>
-                                            {daftarTemplateFin.map(r => <option key={r.jenis} value={r.jenis}>{r.jenis}</option>)}
-                                            <option value={FIN_TANPA_TEMPLATE}>Tanpa template (isi sendiri)</option>
-                                        </select>
-                                        {!finState.pilihan && finState.template && finState.kata && <span data-io-fin-kata className="text-xs text-teal-700">otomatis dari kata "{finState.kata}"</span>}
-                                        {!finState.pilihan && !finState.template && String(newOrder.type || '').trim() && <span data-io-fin-tidak-cocok className="text-xs font-bold text-amber-800">⚠ tidak ada template yang cocok — pilih jenis yang paling mirip, atau isi harga sendiri.</span>}
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-                                        {finishingStageOptions.map(st => {
-                                            const on = finState.flow[st.id] !== false;
-                                            return (
-                                                <div key={st.id} data-io-fin-tahap={st.id} className={`rounded-lg border p-2 ${on ? 'bg-white border-teal-300' : 'bg-gray-50 border-gray-200'}`}>
-                                                    <label className="flex items-center gap-2 text-xs font-bold text-teal-900 mb-1 cursor-pointer">
-                                                        <input type="checkbox" checked={on} onChange={() => setFinState(prev => ({ ...prev, diubah: true, flow: { ...prev.flow, [st.id]: !on } }))} />
-                                                        {st.ikon} {st.label}
-                                                    </label>
-                                                    <input type="number" min="0" disabled={!on} className="w-full p-2 border border-teal-200 rounded-lg bg-white disabled:bg-gray-100" placeholder="Rp / pcs" value={on ? (finState.prices[st.id] ?? '') : ''} onChange={e => { const v = e.target.value; setFinState(prev => ({ ...prev, diubah: true, prices: { ...prev.prices, [st.id]: v } })); }} />
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                    <div className="mt-2 text-xs text-teal-800">Total finishing: <b data-io-fin-total>{formatRupiah(finTotal)}</b> / pcs · tahap yang tidak dicentang dilewati</div>
-                                </div>
-                            )}
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <KotakGambarDesain sisi="depan" label="Gambar Desain Depan (Opsional)" src={newOrder.designImage1} labelUnggah="Unggah Desain 1" onUpload={(e) => handleImageUpload(e, 'designImage1')} onHapus={() => setNewOrder(prev => ({ ...prev, designImage1: '' }))} onLihat={() => bukaDesainOrder({ ...newOrder, id: '' }, newOrder.designImage1)} />
@@ -11028,2256 +10322,9 @@ window.addEventListener('load',function(){
                 printWindow.focus();
         };
 
-        // ===== Pengaman dobel di server (fungsi SQL finishing_ambil, teksnya di README) =====
-        // Menghitung sisa barang dari data order di server + klaim yang belum tersimpan, dengan kunci per order/tahap/ukuran,
-        // sehingga dua HP yang menekan Ambil bersamaan tidak bisa mengambil barang yang sama.
-        // Hasil: { ok, alasan, sisa } · { ok: true, tanpaServer: true } bila fungsinya belum dipasang.
-        const finishingAmbilServer = async (args) => {
-            if (!supabaseClient) return { ok: true, tanpaServer: true };
-            if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, alasan: 'offline' };
-            try {
-                const { data, error } = await supabaseClient.rpc('finishing_ambil', args);
-                if (error) {
-                    if (error.code === 'PGRST202' || /could not find the function|does not exist/i.test(String(error.message || ''))) return { ok: true, tanpaServer: true };
-                    return { ok: false, alasan: /fetch|network|internet/i.test(String(error.message || '')) ? 'offline' : 'server' };
-                }
-                return data && typeof data === 'object' ? data : { ok: false, alasan: 'server' };
-            } catch (e) { return { ok: false, alasan: 'offline' }; }
-        };
-        // true = fungsi server terpasang · false = belum · null = tidak bisa dicek (offline)
-        const finishingCekServer = async () => {
-            if (!supabaseClient) return null;
-            try {
-                const { error } = await supabaseClient.rpc('finishing_ambil', { p_id: '', p_order: '', p_tahap: '', p_ukuran: '', p_qty: 0, p_emp: '' });
-                if (!error) return true;
-                if (error.code === 'PGRST202' || /could not find the function|does not exist/i.test(String(error.message || ''))) return false;
-                return null;
-            } catch (e) { return null; }
-        };
-        // Cek absen ringan: jam-jam scan PIN ini pada tanggal itu (fungsi SQL absen_scan_hari_ini, teksnya di README).
-        // HP tidak mengunduh seluruh data absensi. Hasil: { ok: true, scans: ['07:28', …] } · { tanpaServer: true } · { gagal: true }
-        const absenScanHariIni = async (pin, tanggal) => {
-            if (!supabaseClient) return { tanpaServer: true };
-            if (typeof navigator !== 'undefined' && navigator.onLine === false) return { gagal: true };
-            try {
-                const { data, error } = await supabaseClient.rpc('absen_scan_hari_ini', { p_pin: String(pin || ''), p_tanggal: tanggal });
-                if (error) {
-                    if (error.code === 'PGRST202' || /could not find the function|does not exist/i.test(String(error.message || ''))) return { tanpaServer: true };
-                    return { gagal: true };
-                }
-                return { ok: true, scans: safeArray(data).map(x => String(x || '').slice(0, 5)).filter(Boolean) };
-            } catch (e) { return { gagal: true }; }
-        };
-        // Gambar desain order (depan) kecil; ketuk → layar penuh yang bisa di-zoom
-        const FinThumb = ({ order, besar = false }) => {
-            const g = gambarDesainOrder(order);
-            const ukuran = besar ? 'w-20 h-20' : 'w-16 h-16';
-            if (!g.length) return <div data-fin-thumb-kosong className={`${ukuran} shrink-0 rounded-xl bg-teal-50 border border-teal-100 flex items-center justify-center text-3xl`}>👕</div>;
-            return (
-                <button type="button" data-fin-thumb={order.id} onClick={(e) => { e.stopPropagation(); bukaDesainOrder(order, 0); }} className={`${ukuran} shrink-0 relative rounded-xl overflow-hidden bg-teal-50 border border-teal-100`} title="Lihat gambar (bisa di-zoom)">
-                    <StoredImg src={g[0].src} alt="Desain" className="w-full h-full object-cover" />
-                    <span className="absolute right-0.5 bottom-0.5 bg-black/60 text-white text-[10px] leading-none rounded px-1 py-0.5">🔍</span>
-                </button>
-            );
-        };
-        const finHarianDitutupScan = new Set(); // sesi Ikut Harian yang sudah ditutup otomatis karena scan pulang (sekali per sesi)
-        const FIN_MAKS_AMBILAN = 2;
-        const FIN_BATAL_SETOR_MENIT = 10;
-        const FIN_JENIS_LAPOR = [
-            { id: 'jumlah', label: 'Jumlah barang kurang / lebih' },
-            { id: 'rusak', label: 'Barang rusak / salah ukuran' },
-            { id: 'habis', label: 'Kancing / bahan habis' },
-            { id: 'lain', label: 'Lainnya' },
-        ];
-        // Ambilan finishing yang masih dipegang (belum setor) di order cara baru
-        const finishingDipegang = (orders, empId = null) => {
-            const out = [];
-            safeArray(orders).forEach(o => {
-                if (!o || o.isDeleted || !isFinishingBaru(o)) return;
-                FINISHING_IDS.forEach(id => safeArray(o.progress?.[id]?.workLogs).forEach(l => {
-                    if (!l || l.isDeleted || !l.checkBefore || l.checkAfter || isLogTanpaUpah(l)) return;
-                    if (empId != null && String(l.empId) !== String(empId)) return;
-                    out.push({ order: o, stageId: id, log: l });
-                }));
-            });
-            return out.sort((a, b) => String(a.log.takenAt || '').localeCompare(String(b.log.takenAt || '')));
-        };
-
-        // ===== Menu HP karyawan: Finishing Saya (hanya jumlah pcs, tanpa uang) =====
-        const FinishingSayaView = ({ orders, setOrders, employees, authUser, showToast, templates, laporan = [], setLaporan, harian = [], setHarian = null }) => {
-            const [sheet, setSheet] = useState(null); // { jenis: 'ambil'|'setor'|'kembali'|'lapor', ... }
-            const [sibuk, setSibuk] = useState(false);
-            const [panduan, setPanduan] = useState(false);
-            const [lapSemua, setLapSemua] = useState(false);
-            // HP ringkas: "Bisa diambil" 5 teratas, Riwayat & Laporan saya dilipat
-            const [fsSemua, setFsSemua] = useState(false);
-            const [bukaRiwayat, setBukaRiwayat] = useState(false);
-            const [bukaLapSaya, setBukaLapSaya] = useState(false);
-            const [lapDilihat, setLapDilihat] = useState(() => { try { return localStorage.getItem('simpati-fs-lap-dilihat') || ''; } catch (e) { return ''; } });
-            // Tinggi menu bawah (HP) agar baris tombol menempel tepat di atasnya (ikut menyesuaikan area aman HP)
-            const [navBawahH, setNavBawahH] = useState(null);
-            useEffect(() => {
-                const el = document.querySelector('.app-bottom-nav');
-                if (!el) { setNavBawahH(0); return; }
-                const ukur = () => setNavBawahH(Math.round(el.getBoundingClientRect().height));
-                ukur();
-                let ro = null;
-                try { ro = new ResizeObserver(ukur); ro.observe(el); } catch (e) {}
-                window.addEventListener('resize', ukur);
-                return () => { if (ro) ro.disconnect(); window.removeEventListener('resize', ukur); };
-            }, []);
-            const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
-            const [, setDetik] = useState(0);
-            useEffect(() => {
-                const on = () => setOnline(true), off = () => setOnline(false);
-                window.addEventListener('online', on); window.addEventListener('offline', off);
-                const t = setInterval(() => setDetik(x => x + 1), 30000); // tombol "batal setor" hilang setelah 10 menit
-                return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); clearInterval(t); };
-            }, []);
-            const setting = getFinishingSetting(templates);
-            const emp = safeArray(employees).find(e => e && !e.isDeleted && String(e.id) === String(authUser?.linkedEmpId || ''));
-            const hariIni = toLocalDateStr();
-            // Pembantu dari bagian lain hari ini: tahap yang boleh = tahap dari admin
-            const bantu = emp ? pembantuHariIni(harian, emp.id, hariIni) : null;
-            const keahlian = bantu ? safeArray(bantu.tahap) : safeArray(emp?.keahlianFinishing);
-            const boleh = (id) => keahlian.length === 0 || keahlian.includes(id);
-            const orderAktif = safeArray(orders).filter(o => o && !o.isDeleted && isFinishingBaru(o) && o.status !== 'Terkirim');
-            const stInfo = (id) => finishingStageOptions.find(s => s.id === id) || { label: id, ikon: '' };
-            // Absen hari ini (dicek ringan ke server tiap 5 menit / saat HP dibuka lagi / tombol Cek lagi)
-            const pin = String(emp?.fingerPin || '').trim();
-            const [absen, setAbsen] = useState({ status: 'muat', scans: null, at: 0 });
-            const cekAbsen = React.useCallback(async () => {
-                // Tanpa PIN finger: wajib absen tidak bisa dipenuhi (kecuali admin mengizinkan) — bila fungsi server belum dipasang, absen memang belum dicek
-                const r = await absenScanHariIni(pin || '__tanpa_pin__', toLocalDateStr());
-                if (!pin && !r.tanpaServer && !r.gagal) { setAbsen({ status: 'tanpaPin', scans: [], at: Date.now() }); return; }
-                if (r.ok) setAbsen({ status: 'ok', scans: r.scans, at: Date.now() });
-                else if (r.tanpaServer) setAbsen({ status: 'tanpaServer', scans: null, at: Date.now() });
-                else setAbsen(prev => (prev.status === 'ok' || prev.status === 'tanpaServer' || prev.status === 'tanpaPin') ? prev : { status: 'gagal', scans: null, at: Date.now() });
-            }, [pin]);
-            useEffect(() => {
-                cekAbsen();
-                const t = setInterval(() => { if (!document.hidden) cekAbsen(); }, 300000); // 5 menit (sejalan dengan unggahan mesin absen) — hemat server
-                const vis = () => { if (!document.hidden) cekAbsen(); };
-                document.addEventListener('visibilitychange', vis);
-                return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
-            }, [cekAbsen]);
-
-            if (!emp) return (
-                <Card className="p-5"><div data-fs-kosong className="text-center text-gray-600"><div className="text-4xl mb-2">🔗</div><b>Akun ini belum terhubung ke data karyawan.</b><p className="text-sm mt-1">Minta admin membuka Master Akun lalu memilih nama Anda.</p></div></Card>
-            );
-            if (!setting.aktif && orderAktif.length === 0) return (
-                <Card className="p-5"><div data-fs-kosong className="text-center text-gray-600"><div className="text-4xl mb-2">🧵</div><b>Finishing Produksi belum dimulai.</b><p className="text-sm mt-1">Menu ini dipakai setelah admin mengaktifkan Finishing Produksi.</p></div></Card>
-            );
-
-            const dipegang = finishingDipegang(orderAktif, emp.id);
-            const logSaya = [];
-            orderAktif.forEach(o => FINISHING_IDS.forEach(id => safeArray(o.progress?.[id]?.workLogs).forEach(l => {
-                if (l && String(l.empId) === String(emp.id)) logSaya.push({ order: o, stageId: id, log: l });
-            })));
-            const riwayat = logSaya.filter(x => !x.log.isDeleted && (toLocalDateStr(x.log.submittedAt || '') === hariIni || toLocalDateStr(x.log.takenAt || '') === hariIni))
-                .sort((a, b) => String(b.log.submittedAt || b.log.takenAt || '').localeCompare(String(a.log.submittedAt || a.log.takenAt || '')));
-            const setorHariIni = riwayat.filter(x => x.log.checkAfter && toLocalDateStr(x.log.submittedAt || '') === hariIni).reduce((t, x) => t + getWorkLogSubmittedQty(x.log), 0);
-            const totalDipegang = dipegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0);
-            // Jam kerja & absen → boleh ambil/setor?
-            const sekarang = new Date();
-            const nowMenit = sekarang.getHours() * 60 + sekarang.getMinutes();
-            // Pendapatan hari ini (perkiraan) — dihitung dari data yang sudah ada di HP, tanpa unduhan tambahan
-            const pendapatan = hitungPendapatanHariIni({ emp, scans: absen.status === 'ok' || absen.status === 'tanpaPin' ? absen.scans : null, tpl: templates, setting, orders, harian, tanggal: hariIni, nowMenit, nowIso: sekarang.toISOString() });
-            const st = absen.status === 'muat' ? { buka: false, bolehAmbil: false, bolehSetor: false, mode: 'muat', judul: '⏳ Mengecek absen…', pesan: '' }
-                : absen.status === 'gagal' ? { buka: false, bolehAmbil: false, bolehSetor: false, mode: 'gagal', judul: '📵 Tidak bisa mengecek absen', pesan: 'Periksa internet, lalu tekan Cek lagi.' }
-                : statusJamFinishing({ nowMenit, scans: absen.status === 'tanpaServer' ? null : absen.scans, setting, tpl: templates, empId: emp.id, tanggal: hariIni });
-            if (absen.status === 'tanpaPin' && !st.buka && /belum_absen/.test(st.mode)) st.pesan = 'PIN finger Anda belum diisi di Data Karyawan. Minta admin mengisinya, atau mengizinkan kerja tanpa absen hari ini.';
-            // Pekerjaan hari sebelumnya yang belum disetor → pekerjaan baru dikunci sampai selesai
-            const pegangLama = dipegang.filter(x => toLocalDateStr(x.log.takenAt || '') < hariIni);
-            const bolehAmbilBaru = st.bolehAmbil && pegangLama.length === 0;
-            const tampilPekerjaan = st.buka || st.mode === 'tutup' || st.mode === 'pulang';
-            const hampirTutup = st.buka && st.tutupMenit != null && st.tutupMenit - nowMenit <= 15 && st.tutupMenit - nowMenit >= 0;
-            // Ikut Harian: dibayar per menit (sejak disetujui sampai Kembali borongan), hanya di jam shift
-            const shift = jamShiftKaryawan(emp, templates);
-            const sesiSaya = safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && String(r.empId) === String(emp.id));
-            const sesiAktif = sesiSaya.filter(r => r.status === 'menunggu' || r.status === 'berjalan').sort((a, b) => String(b.diajukanAt || '').localeCompare(String(a.diajukanAt || '')))[0] || null;
-            const sesiDitolak = !sesiAktif ? sesiSaya.filter(r => r.status === 'ditolak' && r.tanggal === hariIni).sort((a, b) => String(b.diputusAt || '').localeCompare(String(a.diputusAt || '')))[0] || null : null;
-            const harianBerjalan = sesiAktif && sesiAktif.status === 'berjalan';
-            const bolehAjukanHarian = !bantu && st.buka && st.mode === 'pagi' && nowMenit >= shift.masuk && nowMenit < shift.pulang && !sesiAktif;
-            const ubahSesi = (id, patch) => { if (setHarian) setHarian(prev => safeArray(prev).map(r => r && String(r.id) === String(id) ? { ...r, ...patch } : r)); };
-            const ajukanHarian = () => {
-                if (!setHarian) return;
-                if (dipegang.length) { showToast('Setor atau kembalikan dulu pekerjaan yang dipegang sebelum Ikut Harian.', 'error'); return; }
-                const alasan = sheet?.alasanHarian === 'lain' ? String(sheet?.alasanLain || '').trim() : String(sheet?.alasanHarian || '');
-                if (alasan.length < 3) { showToast('Pilih atau tulis alasan.', 'error'); return; }
-                const now = new Date().toISOString();
-                setHarian(prev => [...safeArray(prev), { id: genId('IH-'), jenis: 'harian', empId: String(emp.id), empName: emp.name || '', tanggal: hariIni, alasan, status: 'menunggu', diajukanAt: now, createdAt: now }]);
-                setSheet(null);
-                showToast('Pengajuan Ikut Harian terkirim. Tunggu persetujuan admin; sementara tetap borongan.', 'success');
-            };
-            const kembaliBorongan = () => {
-                if (!sesiAktif) return;
-                const now = new Date().toISOString();
-                if (sesiAktif.status === 'menunggu') { ubahSesi(sesiAktif.id, { status: 'batal', selesaiAt: now }); showToast('Pengajuan Ikut Harian dibatalkan.', 'success'); return; }
-                const menit = menitDalamShift(sesiAktif.mulaiAt, now, sesiAktif.tanggal, emp, templates, setting);
-                ubahSesi(sesiAktif.id, { status: 'selesai', selesaiAt: now, selesaiOleh: 'karyawan', menit });
-                showToast(`Kembali borongan. Ikut Harian tercatat ${fmtMenit(menit)}.`, 'success');
-            };
-            const bolehAmbilSekarang = bolehAmbilBaru && !harianBerjalan;
-            // Sudah scan pulang tapi lupa "Kembali borongan" → Ikut Harian berhenti di jam scan pulang
-            const pulangSaatHarian = harianBerjalan && sesiAktif.tanggal === hariIni && st.pulangMenit != null ? st.pulangMenit : null;
-            if (pulangSaatHarian != null && sesiAktif && !finHarianDitutupScan.has(sesiAktif.id)) {
-                finHarianDitutupScan.add(sesiAktif.id);
-                const selesaiAt = new Date(`${hariIni}T${String(Math.floor(pulangSaatHarian / 60)).padStart(2, '0')}:${String(pulangSaatHarian % 60).padStart(2, '0')}:00`).toISOString();
-                const menit = menitDalamShift(sesiAktif.mulaiAt, selesaiAt, sesiAktif.tanggal, emp, templates, setting);
-                const idSesi = sesiAktif.id;
-                setTimeout(() => ubahSesi(idSesi, { status: 'selesai', selesaiAt, selesaiOleh: 'otomatis (scan pulang)', menit }), 0);
-            }
-
-            // Orang yang bisa mengerjakan tahap ini (untuk saran jumlah ambil)
-            const orangTahap = (id) => Math.max(1, safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif'
-                && getEmployeeDivisions(e).some(d => d === 'Finishing' || d === 'Pasang Kancing')
-                && (safeArray(e.keahlianFinishing).length === 0 || safeArray(e.keahlianFinishing).includes(id))).length);
-            const tersedia = [];
-            orderAktif.forEach(o => {
-                getActiveProductionStages(o).filter(st => isTahapFinishing(st.id) && boleh(st.id)).forEach(st => {
-                    const ukuran = sortSizeKeys(Object.keys(safeObject(o.sizes)));
-                    const diambil = hitungTotalTahapPerUkuran(o.progress?.[st.id], 'taken');
-                    const sisa = {};
-                    ukuran.forEach(z => { sisa[z] = Math.max(0, batasAmbilTahapPaket(o, st.id, z) - (diambil[z] || 0)); });
-                    const total = Math.min(ukuran.reduce((t, z) => t + sisa[z], 0), sisaPackingPaket(o, st.id));
-                    if (total > 0) tersedia.push({ order: o, stageId: st.id, ukuran: ukuran.filter(z => sisa[z] > 0), sisa, total });
-                });
-            });
-            tersedia.sort((a, b) => FINISHING_IDS.indexOf(b.stageId) - FINISHING_IDS.indexOf(a.stageId) || String(a.order.deadline || '9').localeCompare(String(b.order.deadline || '9')));
-            // Packing paket yang barangnya sudah ada tapi pasangannya belum lengkap → tetap tampil dengan alasannya
-            const menungguPaket = [];
-            orderAktif.forEach(o => {
-                if (!o.paket || !boleh('f_packing') || !tahapPackingAktif(o) || tersedia.some(t => t.order === o && t.stageId === 'f_packing')) return;
-                const info = infoPaketOrder(o); if (!info) return;
-                const diambilP = hitungTotalTahapPerUkuran(o.progress?.f_packing, 'taken');
-                const normal = Object.keys(safeObject(o.sizes)).reduce((t, z) => t + Math.max(0, batasAmbilTahap(o, 'f_packing', z) - (diambilP[z] || 0)), 0);
-                if (normal <= 0 || info.sisaBolehAmbil > 0) return;
-                const kurang = info.anggota.filter(a => a.order !== o && Math.floor(a.siap / a.jumlah) <= info.paketSiap);
-                if (kurang.length) menungguPaket.push({ order: o, kurang });
-            });
-
-            const ubahOrder = (orderId, fn) => setOrders(prev => prev.map(o => String(o.id) === String(orderId) ? fn(o) : o), { segera: true });
-            const penjelasan = (id) => setting.penjelasan[id] || '';
-
-            const bukaAmbil = (t) => {
-                if (harianBerjalan) { showToast('Sedang Ikut Harian. Tekan "Kembali borongan" dulu untuk mengambil pekerjaan.', 'error'); return; }
-                if (!st.bolehAmbil) { showToast(st.judul ? `${st.judul.replace(/^\S+\s/, '')}. ${st.pesan || ''}` : 'Belum bisa mengambil pekerjaan.', 'error'); return; }
-                if (pegangLama.length) { showToast('Selesaikan dulu pekerjaan kemarin (setor atau kembalikan).', 'error'); return; }
-                if (dipegang.length >= FIN_MAKS_AMBILAN) { showToast(`Maksimal ${FIN_MAKS_AMBILAN} ambilan yang belum disetor. Setor dulu pekerjaan yang dipegang.`, 'error'); return; }
-                const z = t.ukuran[0];
-                const saran = Math.max(1, Math.min(t.sisa[z], Math.ceil(t.total / orangTahap(t.stageId))));
-                setSheet({ jenis: 'ambil', orderId: t.order.id, stageId: t.stageId, ukuran: z, qty: String(saran) });
-            };
-            const jalankanAmbil = async () => {
-                const o = orderAktif.find(x => String(x.id) === String(sheet.orderId));
-                if (!o || sibuk) return;
-                const { stageId, ukuran } = sheet;
-                const qty = parseInt(sheet.qty) || 0;
-                const sisaLokal = Math.max(0, batasAmbilTahapPaket(o, stageId, ukuran) - (hitungTotalTahapPerUkuran(o.progress?.[stageId], 'taken')[ukuran] || 0));
-                if (qty <= 0) { showToast('Isi jumlah pcs.', 'error'); return; }
-                if (!bolehAmbilSekarang) { showToast('Belum bisa mengambil pekerjaan sekarang (jam kerja / absen / pekerjaan kemarin / Ikut Harian).', 'error'); return; }
-                if (qty > sisaLokal) { showToast(`Ukuran ${ukuran} tersisa ${sisaLokal} pcs.`, 'error'); return; }
-                if (finishingDipegang(orderAktif, emp.id).length >= FIN_MAKS_AMBILAN) { showToast(`Maksimal ${FIN_MAKS_AMBILAN} ambilan yang belum disetor.`, 'error'); return; }
-                const id = genId('FH-');
-                setSibuk(true);
-                const r = await finishingAmbilServer({ p_id: id, p_order: String(o.id), p_tahap: stageId, p_ukuran: ukuran, p_qty: qty, p_emp: String(emp.id) });
-                setSibuk(false);
-                if (!r || !r.ok) {
-                    const a = r && r.alasan;
-                    if (a === 'habis') {
-                        showToast(`Barang sudah diambil orang lain. Ukuran ${ukuran} tinggal ${Math.max(0, parseInt(r.sisa) || 0)} pcs. Daftar diperbarui.`, 'error');
-                        if (appSinkron.cek) appSinkron.cek(null, ['orders']).catch(() => {});
-                    } else if (a === 'offline') showToast('Tidak ada internet. Ambil pekerjaan butuh internet (agar tidak dobel dengan orang lain).', 'error');
-                    else if (a === 'order') showToast('Order ini belum tersimpan di server. Coba lagi sebentar lagi.', 'error');
-                    else if (a === 'tahap') showToast('Tahap ini tidak aktif di order tersebut. Daftar diperbarui.', 'error');
-                    else showToast('Server sedang bermasalah, ambil belum tercatat. Coba lagi.', 'error');
-                    return;
-                }
-                const now = new Date().toISOString();
-                ubahOrder(o.id, ord => {
-                    const stage = ord.progress?.[stageId] || { status: 'Belum', employees: [], workLogs: [] };
-                    const ada = safeArray(stage.employees).some(x => String(x) === String(emp.id));
-                    const log = { id, empId: String(emp.id), size: ukuran, qty, submittedQty: null, checkBefore: true, checkAfter: false, takenAt: now, checkBeforeChangedAt: now, qtyUpdatedAt: now, createdAt: now, _syncUpdatedAt: now, via: 'hp', ...(r.tanpaServer ? { tanpaCekServer: true } : {}) };
-                    return recalculateOrderStatuses({ ...ord, progress: { ...ord.progress, [stageId]: {
-                        ...stage,
-                        employees: ada ? stage.employees : [...safeArray(stage.employees), String(emp.id)],
-                        employeeLinks: ada ? stage.employeeLinks : { ...safeObject(stage.employeeLinks), [String(emp.id)]: now },
-                        workLogs: [...safeArray(stage.workLogs), log],
-                    } } });
-                });
-                setSheet(null);
-                showToast(`✓ Ambil ${qty} pcs ${stInfo(stageId).label} ${ukuran} tercatat.`, 'success');
-            };
-
-            const ubahLog = (orderId, stageId, logId, fn) => ubahOrder(orderId, ord => {
-                const stage = ord.progress?.[stageId];
-                if (!stage) return ord;
-                const logs = fn(safeArray(stage.workLogs));
-                return recalculateOrderStatuses({ ...ord, progress: { ...ord.progress, [stageId]: { ...stage, workLogs: logs } } });
-            });
-            const jalankanSetor = () => {
-                if (!st.bolehSetor) { showToast('Di luar jam kerja. Setor lewat admin.', 'error'); return; }
-                const qty = parseInt(sheet.qty) || 0;
-                const x = dipegang.find(d => String(d.log.id) === String(sheet.logId));
-                if (!x) { setSheet(null); return; }
-                const pegang = getWorkLogTakenQty(x.log);
-                if (qty <= 0 || qty > pegang) { showToast(`Setor 1–${pegang} pcs.`, 'error'); return; }
-                const now = new Date().toISOString();
-                ubahLog(x.order.id, x.stageId, x.log.id, logs => {
-                    const asli = logs.find(l => String(l.id) === String(x.log.id));
-                    if (!asli || asli.isDeleted || asli.checkAfter) return logs;
-                    const sisa = getWorkLogTakenQty(asli) - qty;
-                    const out = logs.map(l => String(l.id) !== String(asli.id) ? l : { ...l, qty, qtyUpdatedAt: now, submittedQty: qty, submittedQtyUpdatedAt: now, checkAfter: true, checkAfterChangedAt: now, submittedAt: now, _syncUpdatedAt: now });
-                    // Sisa yang belum selesai tetap dipegang (catatan baru, jam ambil sama)
-                    if (sisa > 0) out.push({ id: genId('FH-'), empId: asli.empId, size: asli.size, qty: sisa, submittedQty: null, checkBefore: true, checkAfter: false, takenAt: asli.takenAt, checkBeforeChangedAt: now, qtyUpdatedAt: now, createdAt: now, _syncUpdatedAt: now, via: 'hp', sisaDari: asli.id });
-                    return out;
-                });
-                setSheet(null);
-                showToast(`✓ Setor ${qty} pcs tercatat.${pegang - qty > 0 ? ` Sisa ${pegang - qty} pcs masih Anda pegang.` : ''}`, 'success');
-            };
-            const jalankanKembali = () => {
-                if (!st.buka) { showToast('Di luar jam kerja. Hubungi admin.', 'error'); return; }
-                const qty = parseInt(sheet.qty) || 0;
-                const x = dipegang.find(d => String(d.log.id) === String(sheet.logId));
-                if (!x) { setSheet(null); return; }
-                const pegang = getWorkLogTakenQty(x.log);
-                if (qty <= 0 || qty > pegang) { showToast(`Kembalikan 1–${pegang} pcs.`, 'error'); return; }
-                const now = new Date().toISOString();
-                ubahLog(x.order.id, x.stageId, x.log.id, logs => logs.map(l => {
-                    if (String(l.id) !== String(x.log.id) || l.isDeleted || l.checkAfter) return l;
-                    return qty >= getWorkLogTakenQty(l)
-                        ? { ...l, isDeleted: true, deletedAt: now, dikembalikan: true, _syncUpdatedAt: now }
-                        : { ...l, qty: getWorkLogTakenQty(l) - qty, qtyUpdatedAt: now, _syncUpdatedAt: now };
-                }));
-                setSheet(null);
-                showToast(`${qty} pcs dikembalikan, bisa diambil orang lain.`, 'success');
-            };
-            const bisaBatalSetor = (l) => l && !l.isDeleted && l.checkAfter && !l.isReported && l.submittedAt && (Date.now() - new Date(l.submittedAt).getTime()) < FIN_BATAL_SETOR_MENIT * 60000;
-            const batalSetor = (x) => {
-                if (!st.bolehSetor) { showToast('Di luar jam kerja. Hubungi admin.', 'error'); return; }
-                if (!bisaBatalSetor(x.log)) { showToast(`Batal setor hanya bisa dalam ${FIN_BATAL_SETOR_MENIT} menit. Hubungi admin.`, 'error'); return; }
-                const o = orderAktif.find(z => String(z.id) === String(x.order.id));
-                if (!o) return;
-                const now = new Date().toISOString();
-                const balik = (logs) => logs.map(l => String(l.id) !== String(x.log.id) ? l : { ...l, checkAfter: false, checkAfterChangedAt: now, submittedAt: null, submittedQty: null, submittedQtyUpdatedAt: now, _syncUpdatedAt: now });
-                const stage = o.progress?.[x.stageId] || {};
-                const hasil = recalculateOrderStatuses({ ...o, progress: { ...o.progress, [x.stageId]: { ...stage, workLogs: balik(safeArray(stage.workLogs)) } } });
-                const masalah = cekPemakaianTahapBerikut(o, hasil, x.stageId);
-                if (masalah) { showToast(`Tidak bisa batal: barang ini sudah diambil di ${masalah.label}. Hubungi admin.`, 'error'); return; }
-                ubahLog(o.id, x.stageId, x.log.id, balik);
-                showToast('Setor dibatalkan, barang kembali Anda pegang.', 'success');
-            };
-
-            // Lanjut besok / pulang lebih awal: pekerjaan tetap milik karyawan (ditandai), atau semua dikembalikan ke antrean
-            const ubahSemuaPegang = (fn) => {
-                const ids = new Set(dipegang.map(x => String(x.log.id)));
-                if (!ids.size) return;
-                setOrders(prev => prev.map(o => {
-                    if (!o || !isFinishingBaru(o)) return o;
-                    let ubah = false;
-                    const progress = { ...o.progress };
-                    FINISHING_IDS.forEach(id => {
-                        const stg = o.progress?.[id];
-                        if (!stg) return;
-                        const logs = safeArray(stg.workLogs).map(l => { if (!l || !ids.has(String(l.id)) || l.isDeleted || l.checkAfter) return l; ubah = true; return fn(l); });
-                        progress[id] = { ...stg, workLogs: logs };
-                    });
-                    return ubah ? recalculateOrderStatuses({ ...o, progress }) : o;
-                }), { segera: true });
-            };
-            const akhiriHarianJikaAda = () => { if (harianBerjalan) { const now = new Date().toISOString(); ubahSesi(sesiAktif.id, { status: 'selesai', selesaiAt: now, selesaiOleh: 'karyawan (pulang)', menit: menitDalamShift(sesiAktif.mulaiAt, now, sesiAktif.tanggal, emp, templates, setting) }); } };
-            const lanjutBesok = (pulangAwal = false) => {
-                if (pulangAwal) akhiriHarianJikaAda();
-                const now = new Date().toISOString();
-                ubahSemuaPegang(l => ({ ...l, lanjutBesok: now, ...(pulangAwal ? { pulangAwal: now } : {}), _syncUpdatedAt: now }));
-                setSheet(null);
-                showToast(`⏭ ${dipegang.length} pekerjaan dilanjut besok. Tetap milik Anda.`, 'success');
-            };
-            const kembalikanSemua = () => {
-                akhiriHarianJikaAda();
-                const now = new Date().toISOString();
-                ubahSemuaPegang(l => ({ ...l, isDeleted: true, deletedAt: now, dikembalikan: true, _syncUpdatedAt: now }));
-                setSheet(null);
-                showToast(`${totalDipegang} pcs dikembalikan ke antrean.`, 'success');
-            };
-            const kirimLapor = () => {
-                const pesan = String(sheet.pesan || '').trim();
-                const jenis = FIN_JENIS_LAPOR.find(j => j.id === sheet.lapJenis);
-                if (!jenis) { showToast('Pilih jenis laporan.', 'error'); return; }
-                if (jenis.id === 'lain' && pesan.length < 3) { showToast('Tulis isi laporan.', 'error'); return; }
-                const terkait = sheet.terkait ? [...dipegang, ...riwayat].find(x => String(x.log.id) === String(sheet.terkait)) : null;
-                const now = new Date().toISOString();
-                const rec = {
-                    id: genId('LAP-'), empId: String(emp.id), empName: emp.name || '', jenis: jenis.id, jenisLabel: jenis.label, pesan,
-                    qty: parseInt(sheet.lapQty) || 0, at: now, createdAt: now, status: 'baru',
-                    ...(terkait ? { orderId: String(terkait.order.id), client: terkait.order.client || '', type: terkait.order.type || '', tahap: terkait.stageId, ukuran: terkait.log.size } : {}),
-                };
-                if (setLaporan) setLaporan(prev => [...safeArray(prev), rec]);
-                setSheet(null);
-                showToast('Laporan terkirim ke admin.', 'success');
-            };
-            const laporanSaya = safeArray(laporan).filter(r => r && !r.isDeleted && String(r.empId) === String(emp.id)).sort((a, b) => String(b.at || '').localeCompare(String(a.at || ''))).slice(0, 5);
-            const jam = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) || !iso ? '' : d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }); };
-            const orderSheet = sheet && sheet.orderId ? orderAktif.find(o => String(o.id) === String(sheet.orderId)) : null;
-            const sheetPegang = sheet && sheet.logId ? dipegang.find(d => String(d.log.id) === String(sheet.logId)) : null;
-            const stepper = (maks) => (
-                <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => setSheet(s => ({ ...s, qty: String(Math.max(1, (parseInt(s.qty) || 0) - 1)) }))} className="w-12 h-12 rounded-xl bg-gray-100 text-2xl font-black">−</button>
-                    <input data-fs-qty type="number" inputMode="numeric" min="1" max={maks} value={sheet.qty} onChange={e => { const v = e.target.value; setSheet(s => ({ ...s, qty: v })); }} className="flex-1 min-w-0 h-12 text-center text-2xl font-black border rounded-xl" />
-                    <button type="button" onClick={() => setSheet(s => ({ ...s, qty: String(Math.min(maks, (parseInt(s.qty) || 0) + 1)) }))} className="w-12 h-12 rounded-xl bg-gray-100 text-2xl font-black">+</button>
-                </div>
-            );
-
-            return (
-                <div data-fs-view className="max-w-xl mx-auto space-y-3">
-                    <div className="rounded-2xl bg-gradient-to-br from-teal-600 to-teal-800 text-white px-4 py-3 shadow">
-                        <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                                <div className="text-xs opacity-90">🧵 Finishing Saya</div>
-                                <div data-fs-nama className="font-black truncate text-[clamp(1rem,4.6vw,1.25rem)]">Halo, {emp.name} 👋</div>
-                            </div>
-                            <button type="button" data-fs-perbarui onClick={() => { cekAbsen(); if (appSinkron.cek) appSinkron.cek(null, ['orders', 'finishingHarian', 'finishingLaporan', 'templates', 'employees']).catch(() => {}); }} title="Perbarui" aria-label="Perbarui" className="shrink-0 w-9 h-9 rounded-xl bg-white/15 active:bg-white/30">🔄</button>
-                        </div>
-                        {st.buka && st.mode === 'pagi' && <div data-fs-status="pagi" className="mt-1.5 inline-block max-w-full truncate rounded-full bg-white/15 px-2.5 py-0.5 text-[11px]">🟢 Absen {st.izin ? '(diizinkan admin)' : st.tanpaCek ? '(belum bisa dicek)' : st.jamMasuk} · tutup {menitKeJam(st.tutupMenit)}</div>}
-                        <div data-fs-pendapatan={pendapatan.total} className="mt-2">
-                            <div className="text-[11px] opacity-90">💰 Pendapatan hari ini <span className="opacity-75">(perkiraan)</span></div>
-                            <div data-fs-pendapatan-total className="font-black tabular-nums leading-tight text-[clamp(1.7rem,8.5vw,2.2rem)]">{formatRupiah(pendapatan.total)}</div>
-                            {setting.catatanPendapatan && <div data-fs-pendapatan-catatan className="text-[11px] opacity-90 italic break-words">{setting.catatanPendapatan}</div>}
-                        </div>
-                        <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
-                            <span className="rounded-lg bg-white/15 px-2 py-1">Disetor <b data-fs-setor-hariini className="text-sm tabular-nums">{setorHariIni} pcs</b></span>
-                            <span className="rounded-lg bg-white/15 px-2 py-1">Dipegang <b data-fs-dipegang-total className="text-sm tabular-nums">{totalDipegang} pcs</b></span>
-                        </div>
-                    </div>
-                    {!online && <div data-fs-offline className="rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm p-3">📵 Tidak ada internet. <b>Ambil</b> butuh internet; setor tetap tersimpan di HP dan terkirim saat online.</div>}
-                    {(!st.buka || st.mode !== 'pagi') && (
-                        <div data-fs-status={st.mode} className={`rounded-2xl border-2 p-4 ${st.buka ? 'bg-indigo-50 border-indigo-200 text-indigo-900' : /belum_absen|gagal/.test(st.mode) ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-gray-50 border-gray-300 text-gray-800'}`}>
-                            <div className="text-lg font-black">{st.buka && st.mode === 'lembur' ? `🌙 Lembur · tutup ${menitKeJam(st.tutupMenit)}` : st.buka && st.mode === 'darurat' ? '⏰ Dibuka admin' : st.judul}</div>
-                            {st.pesan && <div className="text-sm mt-1">{st.pesan}</div>}
-                            {st.buka && st.mode === 'lembur' && <div data-fs-lembur-info className="text-sm mt-1">{st.jamLembur ? `Scan lembur ${st.jamLembur}.` : st.izin ? 'Dibuka tanpa scan lembur: izin admin.' : 'Absen belum dicek server.'} Ambil & setor seperti biasa (borongan).</div>}
-                            {(/belum_absen|gagal|muat/.test(st.mode) || st.mode === 'tutup') && <button data-fs-cek-absen onClick={cekAbsen} className="mt-3 px-4 py-2 rounded-xl bg-white border border-current font-bold text-sm">🔄 Cek lagi</button>}
-                        </div>
-                    )}
-                    {hampirTutup && dipegang.length > 0 && (
-                        <div data-fs-hampir-tutup className="rounded-2xl border-2 border-orange-300 bg-orange-50 p-4 text-orange-900">
-                            <div className="font-black">🕠 Hampir tutup ({menitKeJam(st.tutupMenit)})</div>
-                            <div className="text-sm mt-1">Anda masih memegang <b>{totalDipegang} pcs</b>. Setor yang sudah selesai; sisanya otomatis <b>lanjut besok</b>.</div>
-                        </div>
-                    )}
-                    {tampilPekerjaan && pegangLama.length > 0 && (
-                        <div data-fs-kemarin className="rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-red-900">
-                            <div className="font-black">⚠ Pekerjaan kemarin belum selesai</div>
-                            <div className="text-sm mt-1">{pegangLama.map(x => `${stInfo(x.stageId).label} · ${x.order.type} · ${x.log.size} · ${getWorkLogTakenQty(x.log)} pcs`).join('; ')}</div>
-                            <div className="text-sm mt-1">Selesaikan dahulu (setor atau kembalikan). Pekerjaan baru terbuka setelah itu.</div>
-                        </div>
-                    )}
-                    {bantu && (
-                        <div data-fs-bantu className="rounded-2xl border-2 border-sky-300 bg-sky-50 p-4 text-sky-900">
-                            <div className="font-black">👷 Membantu finishing hari ini</div>
-                            <div className="text-sm mt-1">Mulai {jam(bantu.mulaiAt)}{safeArray(bantu.tahap).length ? ` · tahap: ${bantu.tahap.map(t => stInfo(t).label).join(', ')}` : ''}. Dibayar borongan per pcs; jam membantu dipotong dari gaji harian hari ini.</div>
-                        </div>
-                    )}
-                    {sesiAktif && (
-                        <div data-fs-harian={sesiAktif.status} className={`rounded-2xl border-2 p-4 ${sesiAktif.status === 'berjalan' ? 'border-violet-300 bg-violet-50 text-violet-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
-                            {sesiAktif.status === 'menunggu' ? (<>
-                                <div className="font-black">⏳ Ikut Harian · menunggu persetujuan</div>
-                                <div className="text-sm mt-1">Diajukan {jam(sesiAktif.diajukanAt)} · "{sesiAktif.alasan}". Sementara tetap borongan.</div>
-                                <button data-fs-harian-batal onClick={kembaliBorongan} className="mt-3 px-4 py-2 rounded-xl bg-white border border-current font-bold text-sm">Batalkan pengajuan</button>
-                            </>) : (<>
-                                <div className="font-black">⏱ Ikut Harian · berjalan {fmtMenit(menitDalamShift(sesiAktif.mulaiAt, new Date().toISOString(), sesiAktif.tanggal, emp, templates, setting))}</div>
-                                <div className="text-sm mt-1">Disetujui {sesiAktif.disetujuiOleh || 'admin'} {jam(sesiAktif.mulaiAt)} · dihitung per menit, hanya sampai {menitKeJam(shift.pulang)} (tanpa jam istirahat). Tidak bisa ambil borongan selama Ikut Harian.</div>
-                                <button data-fs-kembali-borongan onClick={kembaliBorongan} className="mt-3 w-full py-3 rounded-xl bg-violet-700 text-white font-black">↩ Kembali borongan</button>
-                            </>)}
-                        </div>
-                    )}
-                    {sesiDitolak && <div data-fs-harian-ditolak className="rounded-xl border border-gray-300 bg-gray-50 p-3 text-sm text-gray-700">Ikut Harian {jam(sesiDitolak.diajukanAt)} ditolak {sesiDitolak.diputusOleh || 'admin'}{sesiDitolak.alasanTolak ? `: "${sesiDitolak.alasanTolak}"` : ''}. Tetap borongan.</div>}
-
-                    {panduan && (
-                        <div data-fs-panduan-isi className="rounded-xl bg-white border border-gray-200 p-4 text-sm text-gray-700 space-y-1">
-                            <div className="font-black text-gray-900 mb-1">Cara pakai</div>
-                            <div>1. Pilih pekerjaan di <b>Bisa diambil</b> → tekan <b>Ambil</b>, isi jumlah (boleh pakai saran).</div>
-                            <div>2. Kerjakan sesuai penjelasan tahap.</div>
-                            <div>3. Selesai → <b>Setor</b>. Boleh sebagian; sisanya tetap Anda pegang.</div>
-                            <div>4. Tidak sanggup → <b>Kembalikan</b> agar bisa diambil orang lain.</div>
-                            <div>5. Salah setor → <b>Batal setor</b> (hanya {FIN_BATAL_SETOR_MENIT} menit).</div>
-                            <div>• Maksimal {FIN_MAKS_AMBILAN} ambilan yang belum disetor. Ambil butuh internet.</div>
-                            <div>• Barang kurang/rusak/kancing habis → <b>Lapor ke admin</b>.</div>
-                            <div>• Wajib absen dulu. Aplikasi tutup {String(setting.jam.pagiTutup).replace(':', '.')}, buka lagi {String(setting.jam.lemburBuka).replace(':', '.')}–{String(setting.jam.lemburTutup).replace(':', '.')} untuk lembur (setelah scan lembur).</div>
-                            <div>• Belum selesai saat tutup / pulang → <b>Lanjut besok</b>: tetap milik Anda, besok diselesaikan dulu.</div>
-                            <div>• Ketuk gambar produk untuk memperbesar (cubit dua jari untuk zoom).</div>
-                        </div>
-                    )}
-
-                    {tampilPekerjaan && (<>
-                    {dipegang.length > 0 && <div data-fs-bagian-pegang>
-                        <div className="font-black text-gray-900 mb-2 text-sm">Sedang saya pegang <span className="font-bold text-gray-500">({dipegang.length}/{FIN_MAKS_AMBILAN})</span></div>
-                        <div className="space-y-2">
-                            {dipegang.map(x => (
-                                <div key={x.log.id} data-fs-pegang={x.log.id} className="rounded-xl bg-white border-2 border-amber-300 p-3">
-                                    <div className="flex items-start gap-3">
-                                        <FinThumb order={x.order} />
-                                        <div className="min-w-0 flex-1">
-                                            <div className="font-black text-gray-900">{stInfo(x.stageId).ikon} {stInfo(x.stageId).label} · {x.log.size}</div>
-                                            <div className="text-sm text-gray-600">{x.order.type} · {x.order.client}</div>
-                                            {x.log.lanjutBesok && <div className="text-[11px] font-bold text-indigo-700">⏭ lanjut besok{x.log.pulangAwal ? ' · pulang awal' : ''}</div>}
-                                            <div className="text-xs text-gray-400">diambil {jam(x.log.takenAt)}{toLocalDateStr(x.log.takenAt || '') !== hariIni ? ` (${toLocalDateStr(x.log.takenAt || '')})` : ''}</div>
-                                        </div>
-                                        <div className="text-3xl font-black text-amber-700 tabular-nums">{getWorkLogTakenQty(x.log)}<span className="text-sm"> pcs</span></div>
-                                    </div>
-                                    {st.buka && <div className="mt-2 grid grid-cols-3 gap-2">
-                                        <button data-fs-setor disabled={!st.bolehSetor} onClick={() => setSheet({ jenis: 'setor', logId: x.log.id, qty: String(getWorkLogTakenQty(x.log)) })} className="col-span-2 py-3 rounded-xl bg-teal-600 text-white font-black">✅ Setor</button>
-                                        <button data-fs-kembali onClick={() => setSheet({ jenis: 'kembali', logId: x.log.id, qty: String(getWorkLogTakenQty(x.log)) })} className="py-3 rounded-xl bg-white border border-gray-300 font-bold text-gray-700">Kembalikan</button>
-                                    </div>}
-                                </div>
-                            ))}
-                        </div>
-                        {st.buka && <button data-fs-lanjut onClick={() => lanjutBesok(false)} className="mt-2 w-full py-2.5 rounded-xl bg-white border border-indigo-300 text-indigo-900 font-bold text-sm">⏭ Belum selesai · lanjut besok</button>}
-                    </div>}
-
-                    {st.bolehAmbil && !harianBerjalan && <div>
-                        <div className="font-black text-gray-900 mb-2 text-sm">Bisa diambil {pegangLama.length > 0 && <span data-fs-terkunci className="text-sm font-bold text-red-700">· 🔒 terkunci</span>}</div>
-                        {tersedia.length === 0 && <div data-fs-tidak-ada className="text-sm text-gray-500 bg-white border border-dashed rounded-xl p-4 text-center">Belum ada pekerjaan yang bisa diambil{keahlian.length ? ' untuk tahap Anda' : ''}.</div>}
-                        <div className="space-y-2">
-                            {tersedia.map((t, iT) => (
-                                <div key={`${t.order.id}|${t.stageId}`} hidden={!fsSemua && iT >= 5} role="button" tabIndex={0} data-fs-tersedia={`${t.order.id}|${t.stageId}`} onClick={() => bukaAmbil(t)} className={`w-full text-left rounded-xl bg-white border border-teal-200 p-3 cursor-pointer hover:bg-teal-50 ${pegangLama.length ? 'opacity-50' : ''}`}>
-                                    <div className="flex items-start gap-3">
-                                        <FinThumb order={t.order} />
-                                        <div className="min-w-0 flex-1">
-                                            <div className="font-black text-gray-900">{stInfo(t.stageId).ikon} {stInfo(t.stageId).label}</div>
-                                            <div className="text-sm text-gray-600">{t.order.type} · {t.order.client}</div>
-                                            <div className="text-xs text-gray-500 mt-1">{t.ukuran.map(z => `${z} ${t.sisa[z]}`).join(' · ')}</div>
-                                            {t.order.paket && t.stageId === 'f_packing' && <div data-fs-paket className="text-[11px] font-bold text-violet-800 mt-0.5">📦 {t.order.paket.nama}: {labelIsiPaket(t.order)} — packing jadi 1</div>}
-                                        </div>
-                                        <div className="text-right"><div className="text-2xl font-black text-teal-700 tabular-nums">{t.total}</div><div className="text-[11px] text-gray-500">pcs</div></div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                        {tersedia.length > 5 && <button type="button" data-fs-tersedia-semua onClick={() => setFsSemua(v => !v)} className="mt-2 w-full py-2 text-sm font-bold text-teal-700">{fsSemua ? 'Ringkas ▴' : `Lihat semua (${tersedia.length}) ▾`}</button>}
-                        {menungguPaket.map(m => (
-                            <div key={m.order.id} data-fs-paket-menunggu={m.order.id} className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-900">
-                                <div className="font-black text-sm">📦 Packing {m.order.paket.nama} · {m.order.client} <span className="font-bold">⏳ belum bisa</span></div>
-                                <div className="text-xs mt-0.5">Menunggu pasangan: {m.kurang.map(a => `${a.type} siap ${a.siap} dari ${a.order ? totalPcsOrder(a.order) : '-'}`).join(' · ')}</div>
-                            </div>
-                        ))}
-                    </div>}
-
-                    {riwayat.length > 0 && (
-                        <div>
-                            <button type="button" data-fs-riwayat-buka aria-expanded={bukaRiwayat} onClick={() => setBukaRiwayat(v => !v)} className="w-full flex items-center justify-between rounded-xl bg-white border border-gray-200 px-3 py-2.5 font-black text-gray-900 text-sm">
-                                <span>🕘 Riwayat hari ini</span><span className="font-normal text-gray-500">{riwayat.length} {bukaRiwayat ? '▾' : '▸'}</span>
-                            </button>
-                            <div hidden={!bukaRiwayat} className="mt-1 rounded-xl bg-white border border-gray-200 divide-y">
-                                {riwayat.slice(0, 20).map(x => (
-                                    <div key={x.log.id} data-fs-riwayat={x.log.id} className="p-3 flex items-center justify-between gap-2 text-sm">
-                                        <div className="min-w-0">
-                                            <div className="font-bold text-gray-900">{x.log.checkAfter ? `✅ Setor ${getWorkLogSubmittedQty(x.log)}` : `📥 Ambil ${getWorkLogTakenQty(x.log)}`} pcs · {stInfo(x.stageId).label} {x.log.size}</div>
-                                            <div className="text-xs text-gray-500">{x.order.type} · {x.order.client} · {jam(x.log.checkAfter ? x.log.submittedAt : x.log.takenAt)}</div>
-                                        </div>
-                                        {st.bolehSetor && bisaBatalSetor(x.log) && <button data-fs-batal-setor onClick={() => batalSetor(x)} className="shrink-0 text-xs font-bold text-red-700 border border-red-200 rounded-lg px-2 py-1">Batal setor</button>}
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    </>)}
-
-                    {laporanSaya.length > 0 && (() => {
-                        const lapBaru = laporanSaya.filter(r => r.status === 'selesai' && String(r.selesaiAt || '') > lapDilihat).length;
-                        const bukaTutupLap = () => {
-                            if (!bukaLapSaya) { const t = new Date().toISOString(); setLapDilihat(t); try { localStorage.setItem('simpati-fs-lap-dilihat', t); } catch (e) {} }
-                            setBukaLapSaya(v => !v);
-                        };
-                        return (
-                        <div>
-                            <button type="button" data-fs-laporan-buka aria-expanded={bukaLapSaya} onClick={bukaTutupLap} className="w-full flex items-center justify-between rounded-xl bg-white border border-gray-200 px-3 py-2.5 font-black text-gray-900 text-sm">
-                                <span>📣 Laporan saya {lapBaru > 0 && <span data-fs-laporan-baru={lapBaru} className="ml-1 rounded-full bg-red-600 text-white text-[11px] px-2 py-0.5">{lapBaru} baru</span>}</span><span className="font-normal text-gray-500">{laporanSaya.length} {bukaLapSaya ? '▾' : '▸'}</span>
-                            </button>
-                            <div hidden={!bukaLapSaya} className="mt-1 space-y-1">
-                            {laporanSaya.length > 1 && <div className="text-right"><button type="button" data-fs-laporan-semua onClick={() => setLapSemua(v => !v)} className="text-xs font-bold text-teal-700">{lapSemua ? 'Ringkas' : `Lihat semua (${laporanSaya.length})`}</button></div>}
-                            <div className="rounded-xl bg-white border border-gray-200 divide-y text-sm">
-                                {(lapSemua ? laporanSaya : laporanSaya.slice(0, 1)).map(r => <div key={r.id} data-fs-laporan-saya={r.id} className="p-3"><b>{r.jenisLabel}</b>{r.pesan ? ` — ${r.pesan}` : ''}<div className="text-xs text-gray-500">{jam(r.at)} · {r.status === 'selesai' ? `✓ ditangani ${r.selesaiOleh || 'admin'}` : 'menunggu admin'}</div></div>)}
-                            </div>
-                            </div>
-                        </div>
-                        );
-                    })()}
-
-                    {/* Tombol yang jarang dipakai: satu baris tetap yang MENEMPEL di atas menu bawah (warna gelap sama),
-                        daftar order berhenti di atasnya sehingga tidak pernah tertutup. Di layar lebar: baris biasa di bawah daftar. */}
-                    <div aria-hidden="true" className="lg:hidden" style={{ height: 64 }} />
-                    <div data-fs-bar className="fixed left-0 right-0 z-[140] lg:static lg:z-auto print:hidden" style={{ bottom: navBawahH != null ? navBawahH : 'calc(3.5rem + env(safe-area-inset-bottom, 0px))' }}>
-                        <div className="flex bg-slate-800 border-t border-slate-700 divide-x divide-slate-700 lg:rounded-2xl lg:border lg:overflow-hidden">
-                            <button data-fs-lapor onClick={() => setSheet({ jenis: 'lapor', lapJenis: '', pesan: '', terkait: dipegang[0]?.log.id || '', lapQty: '' })} className="flex-1 min-w-0 py-2 text-[11px] font-bold text-amber-200 active:bg-slate-700"><span className="block text-lg leading-none mb-0.5">📣</span>Lapor</button>
-                            {bolehAjukanHarian && <button data-fs-ikut-harian onClick={() => dipegang.length ? showToast('Setor atau kembalikan dulu pekerjaan yang dipegang sebelum Ikut Harian.', 'error') : setSheet({ jenis: 'harian', alasanHarian: '', alasanLain: '' })} className="flex-1 min-w-0 py-2 text-[11px] font-bold text-violet-200 active:bg-slate-700"><span className="block text-lg leading-none mb-0.5">⏱️</span>Ikut Harian</button>}
-                            {st.buka && st.mode === 'pagi' && <button data-fs-pulang onClick={() => setSheet({ jenis: 'pulang' })} className="flex-1 min-w-0 py-2 text-[11px] font-bold text-slate-100 active:bg-slate-700"><span className="block text-lg leading-none mb-0.5">🏠</span>Pulang</button>}
-                            <button data-fs-panduan onClick={() => setPanduan(v => !v)} className={`flex-1 min-w-0 py-2 text-[11px] font-bold active:bg-slate-700 ${panduan ? 'text-teal-300' : 'text-slate-100'}`}><span className="block text-lg leading-none mb-0.5">📖</span>Cara pakai</button>
-                        </div>
-                    </div>
-
-                    {sheet && (
-                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center" onClick={() => !sibuk && setSheet(null)}>
-                            <div data-fs-sheet={sheet.jenis} className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[92vh] overflow-y-auto space-y-3" onClick={e => e.stopPropagation()}>
-                                {sheet.jenis === 'ambil' && orderSheet && (() => {
-                                    const diambil = hitungTotalTahapPerUkuran(orderSheet.progress?.[sheet.stageId], 'taken');
-                                    const ukuran = sortSizeKeys(Object.keys(safeObject(orderSheet.sizes)));
-                                    const sisa = (z) => Math.max(0, batasAmbilTahapPaket(orderSheet, sheet.stageId, z) - (diambil[z] || 0));
-                                    const totalSisa = Math.min(ukuran.reduce((t, z) => t + sisa(z), 0), sisaPackingPaket(orderSheet, sheet.stageId));
-                                    const orang = orangTahap(sheet.stageId);
-                                    const saran = Math.max(1, Math.min(sisa(sheet.ukuran), Math.ceil(totalSisa / orang)));
-                                    return (<>
-                                        <div className="font-black text-lg text-gray-900">{stInfo(sheet.stageId).ikon} Ambil · {stInfo(sheet.stageId).label}</div>
-                                        <div className="text-sm text-gray-600">{orderSheet.type} · {orderSheet.client}</div>
-                                        {orderSheet.paket && sheet.stageId === 'f_packing' && <div data-fs-paket-ambil className="text-sm font-bold text-violet-800 bg-violet-50 border border-violet-200 rounded-lg px-3 py-2">📦 {orderSheet.paket.nama}: 1 paket = {labelIsiPaket(orderSheet)}. Ambil juga pasangannya, lalu packing jadi satu.</div>}
-                                        {gambarDesainOrder(orderSheet).length > 0 && (
-                                            <div data-fs-gambar-ambil className="grid grid-cols-2 gap-2">
-                                                {gambarDesainOrder(orderSheet).map((g, gi) => (
-                                                    <button key={gi} type="button" onClick={() => bukaDesainOrder(orderSheet, gi)} className="relative aspect-square rounded-xl overflow-hidden bg-teal-50 border border-teal-100">
-                                                        <StoredImg src={g.src} alt={g.label} className="w-full h-full object-contain" />
-                                                        <span className="absolute left-1 top-1 text-[11px] font-bold bg-teal-700 text-white rounded px-1.5">{g.label}</span>
-                                                        <span className="absolute right-1 bottom-1 text-[11px] bg-black/60 text-white rounded px-1">🔍</span>
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        )}
-                                        {penjelasan(sheet.stageId) && <div data-fs-penjelasan className="text-sm bg-teal-50 border border-teal-200 rounded-xl p-3 text-teal-900">📋 <b>Yang dikerjakan:</b> {penjelasan(sheet.stageId)}</div>}
-                                        <div className="flex flex-wrap gap-2">
-                                            {ukuran.map(z => (
-                                                <button key={z} data-fs-ukuran={z} disabled={sisa(z) <= 0} onClick={() => setSheet(s => ({ ...s, ukuran: z, qty: String(Math.max(1, Math.min(sisa(z), Math.ceil(totalSisa / orang)))) }))} className={`px-3 py-2 rounded-xl border-2 font-black disabled:opacity-30 ${sheet.ukuran === z ? 'border-teal-600 bg-teal-50 text-teal-900' : 'border-gray-200 text-gray-700'}`}>{z} <span className="text-xs font-bold">{sisa(z)}</span></button>
-                                            ))}
-                                        </div>
-                                        {stepper(sisa(sheet.ukuran))}
-                                        <div data-fs-saran className="text-xs text-gray-500">Saran {saran} pcs ({totalSisa} pcs ÷ {orang} orang)</div>
-                                        <button data-fs-ambil-ya disabled={sibuk} onClick={jalankanAmbil} className="w-full py-4 rounded-xl bg-teal-600 text-white text-lg font-black disabled:opacity-60">{sibuk ? 'Mengecek server…' : `Ambil ${parseInt(sheet.qty) || 0} pcs`}</button>
-                                    </>);
-                                })()}
-                                {(sheet.jenis === 'setor' || sheet.jenis === 'kembali') && sheetPegang && (<>
-                                    <div className="font-black text-lg text-gray-900">{sheet.jenis === 'setor' ? '✅ Setor' : '↩ Kembalikan'} · {stInfo(sheetPegang.stageId).label} {sheetPegang.log.size}</div>
-                                    <div className="text-sm text-gray-600">{sheetPegang.order.type} · {sheetPegang.order.client} · dipegang {getWorkLogTakenQty(sheetPegang.log)} pcs</div>
-                                    {stepper(getWorkLogTakenQty(sheetPegang.log))}
-                                    <div className="text-xs text-gray-500">{sheet.jenis === 'setor' ? `Boleh sebagian, sisanya tetap Anda pegang · batal setor dalam ${FIN_BATAL_SETOR_MENIT} menit` : 'Barang dikembalikan ke antrean dan bisa diambil orang lain.'}</div>
-                                    <button data-fs-ya onClick={sheet.jenis === 'setor' ? jalankanSetor : jalankanKembali} className={`w-full py-4 rounded-xl text-white text-lg font-black ${sheet.jenis === 'setor' ? 'bg-teal-600' : 'bg-gray-700'}`}>{sheet.jenis === 'setor' ? 'Setor' : 'Kembalikan'} {parseInt(sheet.qty) || 0} pcs</button>
-                                </>)}
-                                {sheet.jenis === 'harian' && (<>
-                                    <div className="font-black text-lg text-gray-900">⏱ Ajukan Ikut Harian</div>
-                                    <div className="text-sm text-gray-600">Dibayar per jam (dihitung per menit) sejak disetujui admin sampai Anda menekan "Kembali borongan", hanya di jam shift ({menitKeJam(shift.masuk)}–{menitKeJam(shift.pulang)}).</div>
-                                    <div className="grid grid-cols-1 gap-2">
-                                        {[...FIN_ALASAN_HARIAN, 'lain'].map(a => <button key={a} data-fs-harian-alasan={a} onClick={() => setSheet(x => ({ ...x, alasanHarian: a }))} className={`text-left px-3 py-3 rounded-xl border-2 font-bold ${sheet.alasanHarian === a ? 'border-violet-500 bg-violet-50 text-violet-900' : 'border-gray-200 text-gray-700'}`}>{a === 'lain' ? 'Lainnya (tulis sendiri)' : a}</button>)}
-                                    </div>
-                                    {sheet.alasanHarian === 'lain' && <input data-fs-harian-lain value={sheet.alasanLain} onChange={e => { const v = e.target.value; setSheet(x => ({ ...x, alasanLain: v })); }} className="w-full p-3 border rounded-xl" placeholder="mis. bantu gudang" />}
-                                    <button data-fs-harian-kirim onClick={ajukanHarian} className="w-full py-4 rounded-xl bg-violet-700 text-white text-lg font-black">Kirim ke admin</button>
-                                </>)}
-                                {sheet.jenis === 'pulang' && (<>
-                                    <div className="font-black text-lg text-gray-900">🏠 Pulang lebih awal?</div>
-                                    {harianBerjalan && <div className="text-sm text-violet-800">Ikut Harian ikut diakhiri saat Anda pulang.</div>}
-                                    {dipegang.length === 0 ? <><div className="text-sm text-gray-600">Tidak ada pekerjaan yang dipegang. Silakan scan pulang di mesin absensi.</div>{harianBerjalan && <button data-fs-pulang-harian onClick={() => { akhiriHarianJikaAda(); setSheet(null); showToast('Ikut Harian diakhiri. Silakan scan pulang.', 'success'); }} className="w-full py-4 rounded-xl bg-violet-700 text-white text-lg font-black">Akhiri Ikut Harian & pulang</button>}</> : (<>
-                                        <div className="text-sm text-gray-700">Masih dipegang: {dipegang.map(x => `${stInfo(x.stageId).label} · ${x.order.type} · ${x.log.size} · ${getWorkLogTakenQty(x.log)} pcs`).join('; ')}</div>
-                                        <div className="text-sm text-gray-600">Setor dulu yang sudah selesai. Sisanya: <b>besok Anda masuk?</b></div>
-                                        <button data-fs-pulang-lanjut onClick={() => lanjutBesok(true)} className="w-full py-4 rounded-xl bg-indigo-600 text-white text-lg font-black">⏭ Ya, lanjut besok</button>
-                                        <button data-fs-pulang-kembali onClick={kembalikanSemua} className="w-full py-4 rounded-xl bg-white border-2 border-gray-300 text-gray-800 text-lg font-black">↩ Tidak, kembalikan ke antrean</button>
-                                        <div className="text-xs text-gray-500">"Kembalikan" = orang lain bisa melanjutkan hari ini.</div>
-                                    </>)}
-                                </>)}
-                                {sheet.jenis === 'lapor' && (<>
-                                    <div className="font-black text-lg text-gray-900">📣 Lapor ke admin</div>
-                                    <div className="grid grid-cols-1 gap-2">
-                                        {FIN_JENIS_LAPOR.map(j => <button key={j.id} data-fs-lapor-jenis={j.id} onClick={() => setSheet(s => ({ ...s, lapJenis: j.id }))} className={`text-left px-3 py-3 rounded-xl border-2 font-bold ${sheet.lapJenis === j.id ? 'border-amber-500 bg-amber-50 text-amber-900' : 'border-gray-200 text-gray-700'}`}>{j.label}</button>)}
-                                    </div>
-                                    {(dipegang.length > 0 || riwayat.length > 0) && (
-                                        <label className="block text-xs font-bold text-gray-700">Pekerjaan terkait
-                                            <select data-fs-lapor-terkait value={sheet.terkait} onChange={e => { const v = e.target.value; setSheet(s => ({ ...s, terkait: v })); }} className="mt-1 w-full p-3 border rounded-xl font-normal">
-                                                <option value="">— tidak ada —</option>
-                                                {[...dipegang, ...riwayat.filter(r => !dipegang.some(d => d.log.id === r.log.id))].slice(0, 15).map(x => <option key={x.log.id} value={x.log.id}>{stInfo(x.stageId).label} {x.log.size} · {x.order.type} · {x.order.client}</option>)}
-                                            </select>
-                                        </label>
-                                    )}
-                                    <label className="block text-xs font-bold text-gray-700">Jumlah pcs (bila ada)
-                                        <input data-fs-lapor-qty type="number" inputMode="numeric" min="0" value={sheet.lapQty} onChange={e => { const v = e.target.value; setSheet(s => ({ ...s, lapQty: v })); }} className="mt-1 w-full p-3 border rounded-xl font-normal" />
-                                    </label>
-                                    <label className="block text-xs font-bold text-gray-700">Keterangan
-                                        <textarea data-fs-lapor-pesan rows={2} value={sheet.pesan} onChange={e => { const v = e.target.value; setSheet(s => ({ ...s, pesan: v })); }} className="mt-1 w-full p-3 border rounded-xl font-normal" placeholder="mis. ukuran L kurang 2 pcs" />
-                                    </label>
-                                    <button data-fs-lapor-kirim onClick={kirimLapor} className="w-full py-4 rounded-xl bg-amber-600 text-white text-lg font-black">Kirim ke admin</button>
-                                </>)}
-                                <button onClick={() => setSheet(null)} disabled={sibuk} className="w-full py-3 rounded-xl border border-gray-300 font-bold text-gray-700">Batal</button>
-                            </div>
-                        </div>
-                    )}
-                </div>
-            );
-        };
-
-        // ===== Menu Finishing Produksi (papan admin): borongan per tahap, catat lewat Proses Produksi =====
-        // ===== 📊 Kemampuan karyawan finishing: dihitung di perangkat admin hanya saat jendela dibuka, dari data order yang sudah ada (tanpa unduhan tambahan) =====
-        const KMP_HARI_DATA = 100; // setoran yang dibaca: ±100 hari terakhir
-        const kmpGeserTgl = (tgl, n) => { const d = new Date(`${tgl}T12:00:00`); d.setDate(d.getDate() + n); return toLocalDateStr(d); };
-        const kmpLabelTgl = (tgl, panjang = false) => { const d = new Date(`${tgl}T12:00:00`); return isNaN(d.getTime()) ? tgl : d.toLocaleDateString('id-ID', panjang ? { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' } : { weekday: 'short', day: 'numeric', month: 'short' }); };
-        const kmpJam = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}.${String(d.getMinutes()).padStart(2, '0')}`; };
-        const kmpGabung = (iv) => { const s = iv.filter(x => x[1] > x[0]).sort((a, b) => a[0] - b[0]); const out = []; s.forEach(x => { const t = out[out.length - 1]; if (t && x[0] <= t[1]) t[1] = Math.max(t[1], x[1]); else out.push([x[0], x[1]]); }); return out; };
-        const kmpIrisan = (a, b) => { let t = 0; a.forEach(x => b.forEach(y => { t += Math.max(0, Math.min(x[1], y[1]) - Math.max(x[0], y[0])); })); return t; };
-        const FinKemampuanModal = ({ orders, employees, templates, harian, laporan, onClose }) => {
-            const hariIni = toLocalDateStr();
-            const setting = getFinishingSetting(templates);
-            const [tab, setTab] = useState('hari');
-            const [tgl, setTgl] = useState(hariIni);
-            const [buka, setBuka] = useState('');
-            const [orang, setOrang] = useState('');
-            const [periodeOrang, setPeriodeOrang] = useState(30);
-            const [periodeRata, setPeriodeRata] = useState(30);
-            const [jenisRata, setJenisRata] = useState('');
-            const empById = React.useMemo(() => { const m = new Map(); safeArray(employees).forEach(e => { if (e && e.id != null) m.set(String(e.id), e); }); return m; }, [employees]);
-            const nama = (id) => (empById.get(String(id)) || {}).name || `ID ${id}`;
-            // Semua setoran borongan finishing (tanpa "tanpa upah") ±100 hari terakhir
-            const recs = React.useMemo(() => {
-                const batas = kmpGeserTgl(hariIni, -KMP_HARI_DATA);
-                const out = [];
-                safeArray(orders).forEach(o => {
-                    if (!o || o.isDeleted || !isFinishingBaru(o)) return;
-                    const tp = cariTemplateFinishing(templates, o.type);
-                    const jenis = tp ? tp.jenis : 'Lainnya';
-                    FINISHING_IDS.forEach(sid => safeArray(o.progress?.[sid]?.workLogs).forEach(l => {
-                        if (!l || l.isDeleted || !l.checkAfter || isLogTanpaUpah(l) || l.empId == null || !l.submittedAt) return;
-                        const t = toLocalDateStr(l.submittedAt); if (!t || t < batas) return;
-                        const q = getWorkLogSubmittedQty(l); if (!(q > 0)) return;
-                        const tS = new Date(l.submittedAt).getTime(); let tA = l.takenAt ? new Date(l.takenAt).getTime() : tS;
-                        if (!(tA <= tS)) tA = tS;
-                        out.push({ emp: String(l.empId), sid, tgl: t, q, tA, tS, ambilTgl: l.takenAt ? toLocalDateStr(l.takenAt) : t, o, jenis, upah: q * getProductionUnitPrice(o, sid) });
-                    }));
-                });
-                return out;
-            }, [orders, templates]);
-            // Menit kerja: rentang ambil→setor digabung (tumpang tindih dihitung sekali), mulai paling awal jam masuk shift, dikurangi istirahat & Ikut Harian
-            const menitKerja = (list, emp, t) => {
-                if (!list.length) return { menit: 0, mulai: null, selesai: null };
-                const e = empById.get(String(emp));
-                const awalHari = new Date(`${t}T00:00:00`).getTime();
-                const masuk = awalHari + jamShiftKaryawan(e, templates).masuk * 60000;
-                const iv = kmpGabung(list.map(r => [r.ambilTgl === t ? Math.max(r.tA, awalHari) : Math.min(masuk, r.tS), r.tS]));
-                const ex = [];
-                const im = jamKeMenit(setting.jam?.istirahatMulai), is = jamKeMenit(setting.jam?.istirahatSelesai);
-                if (im != null && is != null && is > im) ex.push([awalHari + im * 60000, awalHari + is * 60000]);
-                safeArray(harian).forEach(r => { if (r && !r.isDeleted && r.jenis === 'harian' && String(r.empId) === String(emp) && r.tanggal === t && r.mulaiAt && (r.status === 'selesai' || r.status === 'berjalan')) ex.push([new Date(r.mulaiAt).getTime(), r.selesaiAt ? new Date(r.selesaiAt).getTime() : Date.now()]); });
-                const ms = iv.reduce((s, x) => s + x[1] - x[0], 0) - kmpIrisan(iv, kmpGabung(ex));
-                return { menit: Math.max(0, Math.round(ms / 60000)), mulai: iv.length ? iv[0][0] : null, selesai: iv.length ? iv[iv.length - 1][1] : null };
-            };
-            const perJam = (q, menit) => menit >= 20 ? Math.round(q / (menit / 60)) : null;
-            const tahapLabel = (sid) => { const s = finishingStageOptions.find(x => x.id === sid) || { label: sid, ikon: '' }; return `${s.ikon} ${s.label}`; };
-            const jamTxt = (m) => m > 0 ? `${Math.floor(m / 60)} j ${String(m % 60).padStart(2, '0')} m` : '-';
-
-            // ---- Tab 1: per hari ----
-            const hari = React.useMemo(() => {
-                const list = recs.filter(r => r.tgl === tgl);
-                const perEmp = new Map();
-                list.forEach(r => { if (!perEmp.has(r.emp)) perEmp.set(r.emp, []); perEmp.get(r.emp).push(r); });
-                const baris = [...perEmp.entries()].map(([emp, rs]) => {
-                    const tahap = {}; FINISHING_IDS.forEach(sid => { const x = rs.filter(r => r.sid === sid); if (x.length) tahap[sid] = { q: x.reduce((s, r) => s + r.q, 0), order: new Set(x.map(r => String(r.o.id))).size, recs: x }; });
-                    const total = rs.reduce((s, r) => s + r.q, 0);
-                    const mk = menitKerja(rs, emp, tgl);
-                    const ih = safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && String(r.empId) === emp && r.tanggal === tgl && r.mulaiAt && (r.status === 'selesai' || r.status === 'berjalan'));
-                    const lap = safeArray(laporan).filter(r => r && !r.isDeleted && String(r.empId) === emp && toLocalDateStr(r.at || '') === tgl);
-                    return { emp, tahap, total, upah: rs.reduce((s, r) => s + r.upah, 0), ...mk, ih, lap };
-                }).sort((a, b) => b.total - a.total);
-                const totTahap = {}; FINISHING_IDS.forEach(sid => { totTahap[sid] = baris.reduce((s, b) => s + (b.tahap[sid]?.q || 0), 0); });
-                const terbaik = {}; FINISHING_IDS.forEach(sid => { const m = Math.max(0, ...baris.map(b => b.tahap[sid]?.q || 0)); if (m > 0) terbaik[sid] = m; });
-                const tahapTop = FINISHING_IDS.reduce((a, sid) => totTahap[sid] > (totTahap[a] || 0) ? sid : a, '');
-                return { baris, totTahap, terbaik, tahapTop, total: baris.reduce((s, b) => s + b.total, 0), upah: baris.reduce((s, b) => s + b.upah, 0) };
-            }, [recs, tgl, harian, laporan]);
-
-            // ---- Tab 2: rincian karyawan ----
-            const daftarOrang = React.useMemo(() => [...new Set(recs.map(r => r.emp))].sort((a, b) => nama(a).localeCompare(nama(b))), [recs, empById]);
-            const orangAktif = orang && daftarOrang.includes(orang) ? orang : (daftarOrang[0] || '');
-            const rinciOrang = React.useMemo(() => {
-                if (!orangAktif) return null;
-                const mulai = kmpGeserTgl(hariIni, -(periodeOrang - 1));
-                const rs = recs.filter(r => r.emp === orangAktif && r.tgl >= mulai && r.tgl <= hariIni);
-                const perTgl = new Map(); rs.forEach(r => { if (!perTgl.has(r.tgl)) perTgl.set(r.tgl, []); perTgl.get(r.tgl).push(r); });
-                const hariList = [...perTgl.entries()].map(([t, x]) => { const tahap = {}; x.forEach(r => { tahap[r.sid] = (tahap[r.sid] || 0) + r.q; }); return { tgl: t, tahap, total: x.reduce((s, r) => s + r.q, 0), upah: x.reduce((s, r) => s + r.upah, 0), menit: menitKerja(x, orangAktif, t).menit }; }).sort((a, b) => b.tgl.localeCompare(a.tgl));
-                const nHari = hariList.length;
-                const terbaik = hariList.reduce((a, h) => !a || h.total > a.total ? h : a, null);
-                const tahapDipakai = FINISHING_IDS.filter(sid => rs.some(r => r.sid === sid));
-                const perJenis = tahapDipakai.map(sid => {
-                    const g = new Map(); rs.filter(r => r.sid === sid).forEach(r => { if (!g.has(r.jenis)) g.set(r.jenis, { q: 0, hari: new Set() }); const v = g.get(r.jenis); v.q += r.q; v.hari.add(r.tgl); });
-                    return { sid, jenis: [...g.entries()].map(([j, v]) => ({ jenis: j, rata: Math.round(v.q / v.hari.size), hari: v.hari.size })).sort((a, b) => b.rata - a.rata) };
-                });
-                const spark = Array.from({ length: 14 }, (_, i) => { const t = kmpGeserTgl(hariIni, i - 13); const x = recs.filter(r => r.emp === orangAktif && r.tgl === t); return { tgl: t, total: x.reduce((s, r) => s + r.q, 0) }; });
-                return { hariList, nHari, terbaik, tahapDipakai, perJenis, spark, rata: nHari ? Math.round(hariList.reduce((s, h) => s + h.total, 0) / nHari) : 0, rataUpah: nHari ? Math.round(hariList.reduce((s, h) => s + h.upah, 0) / nHari) : 0 };
-            }, [recs, orangAktif, periodeOrang, harian]);
-
-            // ---- Tab 3: rata-rata ----
-            const daftarJenis = React.useMemo(() => [...new Set(recs.map(r => r.jenis))].sort(), [recs]);
-            const rata = React.useMemo(() => {
-                const mulai = kmpGeserTgl(hariIni, -(periodeRata - 1));
-                const rs = recs.filter(r => r.tgl >= mulai && r.tgl <= hariIni && (!jenisRata || r.jenis === jenisRata));
-                const perEmp = new Map(); rs.forEach(r => { if (!perEmp.has(r.emp)) perEmp.set(r.emp, []); perEmp.get(r.emp).push(r); });
-                const baris = [...perEmp.entries()].map(([emp, x]) => {
-                    const sel = {};
-                    FINISHING_IDS.forEach(sid => {
-                        const y = x.filter(r => r.sid === sid); if (!y.length) return;
-                        const hariSet = [...new Set(y.map(r => r.tgl))];
-                        const q = y.reduce((s, r) => s + r.q, 0);
-                        const menit = hariSet.reduce((s, t) => s + menitKerja(y.filter(r => r.tgl === t), emp, t).menit, 0);
-                        sel[sid] = { rata: Math.round(q / hariSet.length), hari: hariSet.length, perJam: perJam(q, menit) };
-                    });
-                    return { emp, sel, hari: new Set(x.map(r => r.tgl)).size };
-                }).sort((a, b) => nama(a.emp).localeCompare(nama(b.emp)));
-                const terbaik = {}; FINISHING_IDS.forEach(sid => { const m = Math.max(0, ...baris.map(b => b.sel[sid]?.rata || 0)); if (m > 0) terbaik[sid] = m; });
-                return { baris, terbaik };
-            }, [recs, periodeRata, jenisRata, harian]);
-
-            const keOrang = (emp) => { setOrang(emp); setTab('orang'); };
-            const pil = (on) => `px-3 py-1 rounded-full text-sm font-bold border ${on ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-gray-300 text-gray-700'}`;
-            const kpi = (k, nilai, ket) => <div data-kmp-kpi={k} className="rounded-xl border border-gray-200 bg-white px-3 py-2"><div className="text-xl font-black text-gray-900 tabular-nums">{nilai}</div><div className="text-[11px] text-gray-500">{ket}</div></div>;
-            const tabs = [['hari', '📅 Per hari'], ['orang', '👤 Rincian karyawan'], ['rata', '📈 Rata-rata']];
-            return (
-                <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
-                    <div data-kmp-modal className="bg-white w-full sm:max-w-5xl rounded-t-2xl sm:rounded-2xl flex flex-col max-h-[94vh] overflow-hidden" onClick={e => e.stopPropagation()}>
-                        <div className="flex items-center justify-between gap-2 bg-slate-800 text-white px-4 py-3">
-                            <h3 className="font-black">📊 Kemampuan karyawan finishing</h3>
-                            <button type="button" data-kmp-tutup onClick={onClose} className="text-sm font-bold text-slate-200">✕ Tutup</button>
-                        </div>
-                        <div className="flex gap-1 overflow-x-auto border-b border-gray-200 px-3 py-2">
-                            {tabs.map(([k, l]) => <button key={k} type="button" data-kmp-tab={k} onClick={() => setTab(k)} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tab === k ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>{l}</button>)}
-                        </div>
-                        <div className="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
-                            {tab === 'hari' && (<div data-kmp-isi="hari" className="space-y-3">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <button type="button" data-kmp-prev onClick={() => { setTgl(t => kmpGeserTgl(t, -1)); setBuka(''); }} className="px-3 py-1 rounded-lg border border-gray-300 font-black">‹</button>
-                                    <span data-kmp-tgl={tgl} className="font-black text-base text-gray-900">{kmpLabelTgl(tgl, true)}</span>
-                                    <button type="button" data-kmp-next disabled={tgl >= hariIni} onClick={() => { setTgl(t => kmpGeserTgl(t, 1)); setBuka(''); }} className="px-3 py-1 rounded-lg border border-gray-300 font-black disabled:opacity-40">›</button>
-                                    <button type="button" data-kmp-hariini onClick={() => { setTgl(hariIni); setBuka(''); }} className={pil(tgl === hariIni)}>Hari ini</button>
-                                    <input type="date" data-kmp-tanggal value={tgl} max={hariIni} min={kmpGeserTgl(hariIni, -KMP_HARI_DATA)} onChange={e => { if (e.target.value) { setTgl(e.target.value); setBuka(''); } }} className="p-1 border rounded-lg text-sm" />
-                                    <span className="text-xs text-gray-500">pcs yang disetor pada tanggal ini</span>
-                                </div>
-                                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                                    {kpi('total', hari.total, 'pcs disetor (semua tahap)')}
-                                    {kpi('orang', hari.baris.length, 'orang bekerja')}
-                                    {kpi('upah', formatRupiah(hari.upah), 'upah borongan')}
-                                    {kpi('tahap', hari.tahapTop ? (finishingStageOptions.find(s => s.id === hari.tahapTop) || {}).label : '-', hari.tahapTop ? `tahap terbanyak (${hari.totTahap[hari.tahapTop]} pcs)` : 'belum ada setoran')}
-                                </div>
-                                {hari.baris.length === 0 ? <div data-kmp-kosong className="text-center text-gray-500 py-6 border border-dashed rounded-xl">Belum ada setoran borongan pada tanggal ini.</div> : (
-                                    <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-sm tabular-nums">
-                                        <thead><tr className="text-left text-[11px] uppercase text-gray-500"><th className="p-2">Karyawan</th>{finishingStageOptions.map(s => <th key={s.id} className="p-2 text-right whitespace-nowrap">{s.ikon} {s.label.split(' ')[0]}</th>)}<th className="p-2 text-right">Total</th><th className="p-2 text-right">Jam kerja</th></tr></thead>
-                                        <tbody>
-                                            {hari.baris.map(b => (
-                                                <React.Fragment key={b.emp}>
-                                                    <tr data-kmp-baris={b.emp} onClick={() => setBuka(v => v === b.emp ? '' : b.emp)} className="border-t border-gray-100 cursor-pointer hover:bg-teal-50 align-top">
-                                                        <td className="p-2"><b className="text-gray-900">{nama(b.emp)}</b> {buka === b.emp ? '▾' : '▸'}<div className="text-[11px] text-gray-500">{b.mulai ? `${kmpJam(b.mulai)}–${kmpJam(b.selesai)}` : ''}{b.ih.length ? ` · Ikut Harian ${b.ih.map(r => `${kmpJam(new Date(r.mulaiAt).getTime())}–${r.selesaiAt ? kmpJam(new Date(r.selesaiAt).getTime()) : 'sekarang'}`).join(', ')}` : ''}</div></td>
-                                                        {FINISHING_IDS.map(sid => { const v = b.tahap[sid]; return <td key={sid} data-kmp-sel={`${b.emp}|${sid}`} className={`p-2 text-right ${v && hari.terbaik[sid] === v.q ? 'bg-teal-50' : ''}`}>{v ? <><b className="block text-base text-gray-900">{v.q}</b><span className="text-[11px] text-gray-500">{v.order} order</span></> : <span className="text-gray-300">—</span>}</td>; })}
-                                                        <td data-kmp-total={b.emp} className="p-2 text-right font-black text-gray-900">{b.total}</td>
-                                                        <td className="p-2 text-right whitespace-nowrap">{jamTxt(b.menit)}{perJam(b.total, b.menit) != null && <div className="text-[11px] text-gray-500">±{perJam(b.total, b.menit)} pcs/jam</div>}</td>
-                                                    </tr>
-                                                    {buka === b.emp && (
-                                                        <tr><td colSpan={FINISHING_IDS.length + 3} className="p-0"><div data-kmp-rinci={b.emp} className="sticky left-0 bg-violet-50 border-y border-violet-200 px-3 py-2 space-y-1 text-[13px]" style={{ maxWidth: 'calc(100vw - 2rem)' }}>
-                                                            {FINISHING_IDS.filter(sid => b.tahap[sid]).map(sid => {
-                                                                const g = new Map(); b.tahap[sid].recs.forEach(r => { const k = String(r.o.id); if (!g.has(k)) g.set(k, { o: r.o, q: 0, a: Infinity, s: 0, kemarin: false }); const v = g.get(k); v.q += r.q; v.a = Math.min(v.a, r.tA); v.s = Math.max(v.s, r.tS); if (r.ambilTgl < tgl) v.kemarin = true; });
-                                                                return <div key={sid}><b className="text-violet-800">{tahapLabel(sid)} {b.tahap[sid].q}</b> = {[...g.values()].map((v, i) => <span key={v.o.id}>{i > 0 ? ' + ' : ''}{v.o.type} · {v.o.client} <b>{v.q}</b> <span className="text-gray-500">({v.kemarin ? `diambil sebelumnya, setor ${kmpJam(v.s)}` : `${kmpJam(v.a)}–${kmpJam(v.s)}`})</span></span>)}</div>;
-                                                            })}
-                                                            <div className="text-xs text-gray-600">Upah borongan {formatRupiah(b.upah)}{b.lap.length ? ` · ${b.lap.length} laporan (${b.lap.map(r => r.jenisLabel || r.jenis).join(', ')})` : ''} · <button type="button" data-kmp-ke-orang={b.emp} onClick={() => keOrang(b.emp)} className="font-bold text-teal-700 underline">lihat rincian {nama(b.emp)} ›</button></div>
-                                                        </div></td></tr>
-                                                    )}
-                                                </React.Fragment>
-                                            ))}
-                                            <tr className="border-t-2 border-gray-800 font-black"><td className="p-2">Total</td>{FINISHING_IDS.map(sid => <td key={sid} data-kmp-total-tahap={sid} className="p-2 text-right">{hari.totTahap[sid] || 0}</td>)}<td className="p-2 text-right">{hari.total}</td><td></td></tr>
-                                        </tbody>
-                                    </table></div>
-                                )}
-                                <div className="text-[11px] text-gray-500">Hijau = terbanyak di tahap itu. Tekan nama untuk rincian per order. Jam kerja = ambil pertama → setor terakhir (dihitung sekali bila bersamaan), dikurangi istirahat &amp; Ikut Harian.</div>
-                            </div>)}
-
-                            {tab === 'orang' && (<div data-kmp-isi="orang" className="space-y-3">
-                                {!rinciOrang ? <div className="text-center text-gray-500 py-6 border border-dashed rounded-xl">Belum ada setoran borongan.</div> : (<>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <span className="text-xs text-gray-500">Karyawan:</span>
-                                        {daftarOrang.map(e => <button key={e} type="button" data-kmp-orang-pil={e} onClick={() => setOrang(e)} className={pil(e === orangAktif)}>{nama(e)}</button>)}
-                                        <span className="text-xs text-gray-500 sm:ml-auto">Periode:</span>
-                                        {[7, 30].map(p => <button key={p} type="button" data-kmp-periode={p} onClick={() => setPeriodeOrang(p)} className={pil(periodeOrang === p)}>{p} hari</button>)}
-                                    </div>
-                                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                                        {kpi('rata', rinciOrang.rata, 'rata-rata pcs / hari kerja')}
-                                        {kpi('terbaik', rinciOrang.terbaik ? rinciOrang.terbaik.total : 0, rinciOrang.terbaik ? `hari terbaik (${kmpLabelTgl(rinciOrang.terbaik.tgl)})` : 'hari terbaik')}
-                                        {kpi('hari', rinciOrang.nHari, `hari kerja (${periodeOrang} hari)`)}
-                                        {kpi('upah', formatRupiah(rinciOrang.rataUpah), 'rata-rata upah borongan / hari')}
-                                    </div>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                        <div className="rounded-xl border border-gray-200 p-3">
-                                            <div className="font-black text-gray-900 mb-2">Total pcs per hari · 14 hari</div>
-                                            {(() => { const maks = Math.max(1, ...rinciOrang.spark.map(s => s.total)); return (<>
-                                                <div className="flex items-end gap-1 h-20">{rinciOrang.spark.map(s => <button key={s.tgl} type="button" data-kmp-spark-hari={s.tgl} title={`${kmpLabelTgl(s.tgl)}: ${s.total} pcs`} onClick={() => { setTgl(s.tgl); setBuka(orangAktif); setTab('hari'); }} className={`flex-1 min-w-0 rounded-t ${s.total > 0 ? 'bg-teal-600' : 'bg-gray-200'}`} style={{ height: `${s.total > 0 ? Math.max(6, Math.round(s.total / maks * 100)) : 5}%` }} />)}</div>
-                                                <div className="flex gap-1 text-[10px] text-gray-500">{rinciOrang.spark.map(s => <span key={s.tgl} className="flex-1 min-w-0 text-center">{Number(s.tgl.slice(8))}</span>)}</div>
-                                            </>); })()}
-                                            <div className="text-[11px] text-gray-500 mt-1">Abu = libur / tidak ada setoran. Tekan batang untuk membuka hari itu.</div>
-                                        </div>
-                                        <div className="rounded-xl border border-gray-200 p-3 space-y-2">
-                                            <div className="font-black text-gray-900">Per tahap &amp; jenis barang (rata-rata / hari)</div>
-                                            {rinciOrang.perJenis.map(pj => { const maks = Math.max(1, ...pj.jenis.map(j => j.rata)); return (
-                                                <div key={pj.sid} data-kmp-jenis={pj.sid} className="space-y-1">
-                                                    <div className="text-xs font-bold text-gray-700">{tahapLabel(pj.sid)}</div>
-                                                    {pj.jenis.map(j => <div key={j.jenis} data-kmp-jenis-bar={`${pj.sid}|${j.jenis}`} className="grid grid-cols-[6rem_1fr_3.5rem] items-center gap-2 text-xs"><span className="truncate">{j.jenis}</span><div className="h-3 rounded bg-gray-200 overflow-hidden"><div className="h-full bg-teal-600 rounded" style={{ width: `${Math.round(j.rata / maks * 100)}%` }} /></div><b className="text-right tabular-nums">{j.rata}</b></div>)}
-                                                </div>
-                                            ); })}
-                                        </div>
-                                    </div>
-                                    <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-sm tabular-nums">
-                                        <thead><tr className="text-left text-[11px] uppercase text-gray-500"><th className="p-2">Tanggal</th>{rinciOrang.tahapDipakai.map(sid => <th key={sid} className="p-2 text-right">{tahapLabel(sid)}</th>)}<th className="p-2 text-right">Total</th><th className="p-2 text-right">Jam kerja</th><th className="p-2 text-right">Upah</th></tr></thead>
-                                        <tbody>{rinciOrang.hariList.map(h => <tr key={h.tgl} data-kmp-hari-baris={h.tgl} className="border-t border-gray-100"><td className="p-2 whitespace-nowrap">{kmpLabelTgl(h.tgl)}</td>{rinciOrang.tahapDipakai.map(sid => <td key={sid} className="p-2 text-right">{h.tahap[sid] || <span className="text-gray-300">—</span>}</td>)}<td className="p-2 text-right font-black">{h.total}</td><td className="p-2 text-right whitespace-nowrap">{jamTxt(h.menit)}</td><td className="p-2 text-right whitespace-nowrap">{formatRupiah(h.upah)}</td></tr>)}</tbody>
-                                    </table></div>
-                                </>)}
-                            </div>)}
-
-                            {tab === 'rata' && (<div data-kmp-isi="rata" className="space-y-3">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <span className="text-xs text-gray-500">Periode:</span>
-                                    {[7, 30, 90].map(p => <button key={p} type="button" data-kmp-rata-periode={p} onClick={() => setPeriodeRata(p)} className={pil(periodeRata === p)}>{p} hari</button>)}
-                                    <span className="text-xs text-gray-500 sm:ml-3">Jenis:</span>
-                                    {['', ...daftarJenis].map(j => <button key={j || 'semua'} type="button" data-kmp-rata-jenis={j || 'semua'} onClick={() => setJenisRata(j)} className={pil(jenisRata === j)}>{j || 'Semua'}</button>)}
-                                </div>
-                                {rata.baris.length === 0 ? <div className="text-center text-gray-500 py-6 border border-dashed rounded-xl">Belum ada setoran pada periode ini.</div> : (
-                                    <div className="overflow-x-auto"><table className="w-full min-w-[640px] text-sm tabular-nums">
-                                        <thead><tr className="text-left text-[11px] uppercase text-gray-500"><th className="p-2">Karyawan</th>{finishingStageOptions.map(s => <th key={s.id} className="p-2 text-right whitespace-nowrap">{s.ikon} {s.label.split(' ')[0]}</th>)}<th className="p-2 text-right">Hari kerja</th></tr></thead>
-                                        <tbody>{rata.baris.map(b => <tr key={b.emp} className="border-t border-gray-100 align-top"><td className="p-2"><button type="button" onClick={() => keOrang(b.emp)} className="font-bold text-gray-900 hover:underline">{nama(b.emp)}</button></td>
-                                            {FINISHING_IDS.map(sid => { const v = b.sel[sid]; return <td key={sid} data-kmp-rata-sel={`${b.emp}|${sid}`} className={`p-2 text-right ${v && rata.terbaik[sid] === v.rata ? 'bg-teal-50' : ''}`}>{v ? <><b className="block text-base text-gray-900">{v.rata}</b><span className="text-[11px] text-gray-500">{v.perJam != null ? `±${v.perJam}/jam` : ''}{v.hari < 3 ? `${v.perJam != null ? ' · ' : ''}⚠ data sedikit` : ''}</span></> : <span className="text-gray-300">—</span>}</td>; })}
-                                            <td className="p-2 text-right">{b.hari}</td></tr>)}</tbody>
-                                    </table></div>
-                                )}
-                                <div className="text-[11px] text-gray-500">Angka besar = rata-rata pcs per hari (hanya hari yang ada setoran tahap itu). "⚠ data sedikit" = kurang dari 3 hari. Pcs/jam hanya perkiraan.</div>
-                            </div>)}
-                            <div className="text-[11px] text-gray-500 border-t pt-2">Dihitung dari setoran borongan yang tercatat (±{KMP_HARI_DATA} hari terakhir); "Catat tanpa upah" &amp; Ikut Harian tidak dihitung sebagai pcs.</div>
-                        </div>
-                    </div>
-                </div>
-            );
-        };
-        const FinishingProduksiView = ({ orders, setOrders, authUser, showToast, templates, setTemplates, onBukaProses = null, employees = [], laporan = [], setLaporan = null, bolehKelola = false, harian = [], setHarian = null, bolehSetujui = false, notifPerangkat = null }) => {
-            const isAdmin = authUser?.role === 'Admin';
-            const kelola = isAdmin || bolehKelola;
-            const [serverOk, setServerOk] = useState(null);
-            const [lepasLog, setLepasLog] = useState(null); // { orderId, stageId, logId }
-            useEffect(() => { if (!isAdmin) return; let hidup = true; finishingCekServer().then(v => { if (hidup) setServerOk(v); }); return () => { hidup = false; }; }, [isAdmin]);
-            const namaUser = authUser?.name || authUser?.username || 'Admin';
-            const setting = getFinishingSetting(templates);
-            const hariIni = toLocalDateStr();
-            const [konfirmasi, setKonfirmasi] = useState(''); // 'aktif' | 'nonaktif'
-            const [bypassForm, setBypassForm] = useState(null); // { orderId, stageId, qty: {size: n}, alasan }
-            const [lewatiOrderId, setLewatiOrderId] = useState(null);
-            const [batalBypass, setBatalBypass] = useState(null); // { orderId, stageId, logId }
-            const [tampilPengaturan, setTampilPengaturan] = useState(false);
-            const [tabSet, setTabSet] = useState('jam');
-            const [bagianAtas, setBagianAtas] = useState('');
-            const [bukaKemampuan, setBukaKemampuan] = useState(false);
-            const [bukaByp, setBukaByp] = useState(false);
-            const [halByp, setHalByp] = useState(1);
-            const [bukaLama, setBukaLama] = useState(false);
-            const [halLama, setHalLama] = useState(1); // tombol bagian atas papan: jam | harian | bantu | laporan | pegang
-            const [draft, setDraft] = useState(null);
-
-            const semuaOrder = safeArray(orders).filter(o => o && !o.isDeleted);
-            const orderBaru = semuaOrder.filter(o => isFinishingBaru(o) && o.status !== 'Terkirim');
-            const calonPindah = semuaOrder.filter(bisaPindahFinishingBaru);
-            const lamaBerjalan = semuaOrder.filter(o => !isFinishingBaru(o) && o.status !== 'Terkirim' && !bisaPindahFinishingBaru(o));
-
-            const adaLog = (o, id) => safeArray(o.progress?.[id]?.workLogs).some(l => l && !l.isDeleted && (l.checkBefore || l.checkAfter));
-            const tahapFinOrder = (o) => getActiveProductionStages(o).filter(st => isTahapFinishing(st.id));
-            const infoTahap = (o, id) => {
-                const data = o.progress?.[id] || {};
-                const ukuran = sortSizeKeys(Object.keys(safeObject(o.sizes)));
-                const diambil = hitungTotalTahapPerUkuran(data, 'taken');
-                const selesai = hitungTotalTahapPerUkuran(data, 'completed');
-                const tersedia = {};
-                ukuran.forEach(z => { tersedia[z] = Math.max(0, batasAmbilTahapPaket(o, id, z) - (diambil[z] || 0)); });
-                let dipegang = 0, hariIniSelesai = 0;
-                safeArray(data.workLogs).forEach(l => {
-                    if (!l || l.isDeleted) return;
-                    if (l.checkBefore && !l.checkAfter) dipegang += getWorkLogTakenQty(l);
-                    if (l.checkAfter && toLocalDateStr(l.submittedAt || l.checkAfterChangedAt || '') === hariIni) hariIniSelesai += getWorkLogSubmittedQty(l);
-                });
-                return {
-                    ukuran, tersedia,
-                    bisaDiambil: Math.min(ukuran.reduce((t, z) => t + tersedia[z], 0), sisaPackingPaket(o, id)),
-                    dipegang, hariIniSelesai,
-                    totalSelesai: ukuran.reduce((t, z) => t + (selesai[z] || 0), 0),
-                };
-            };
-
-            const ringkasTahap = finishingStageOptions.map(st => {
-                const r = { ...st, bisaDiambil: 0, dipegang: 0, hariIniSelesai: 0, totalSelesai: 0 };
-                orderBaru.forEach(o => {
-                    if (!tahapFinOrder(o).some(x => x.id === st.id)) return;
-                    const i = infoTahap(o, st.id);
-                    r.bisaDiambil += i.bisaDiambil; r.dipegang += i.dipegang; r.hariIniSelesai += i.hariIniSelesai; r.totalSelesai += i.totalSelesai;
-                });
-                return r;
-            });
-
-            // ===== Rekomendasi jumlah orang hari ini =====
-            // Nilai pekerjaan tersedia = pcs yang sudah masuk finishing (lolos tahap sebelum finishing) tapi belum selesai di tiap tahap × harga tahap
-            const rekom = (() => {
-                let nilai = 0, pcs = 0;
-                orderBaru.forEach(o => {
-                    const tahap = tahapFinOrder(o); if (!tahap.length) return;
-                    const ukuran = sortSizeKeys(Object.keys(safeObject(o.sizes)));
-                    const masuk = ukuran.reduce((t, z) => t + batasAmbilTahap(o, tahap[0].id, z), 0);
-                    tahap.forEach(st => {
-                        const selesai = hitungTotalTahapPerUkuran(o.progress?.[st.id], 'completed');
-                        const sisa = Math.max(0, masuk - ukuran.reduce((t, z) => t + (selesai[z] || 0), 0));
-                        pcs += sisa; nilai += sisa * getProductionUnitPrice(o, st.id);
-                    });
-                });
-                const pekerja = safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif' && getEmployeeDivisions(e).some(d => d === 'Finishing' || d === 'Pasang Kancing'));
-                const aktifHariIni = new Set();
-                orderBaru.forEach(o => tahapFinOrder(o).forEach(st => safeArray(o.progress?.[st.id]?.workLogs).forEach(l => {
-                    if (!l || l.isDeleted || l.empId === EMP_TANPA_UPAH) return;
-                    if ((l.checkBefore && !l.checkAfter) || toLocalDateStr(l.takenAt || '') === hariIni || toLocalDateStr(l.submittedAt || '') === hariIni) aktifHariIni.add(String(l.empId));
-                })));
-                safeArray(harian).forEach(r => { if (r && !r.isDeleted && r.tanggal === hariIni && r.status !== 'batal' && r.status !== 'ditolak') aktifHariIni.add(String(r.empId)); });
-                const target = setting.targetPerOrang;
-                const dibutuhkan = nilai > 0 ? Math.ceil(nilai / target) : 0;
-                return { nilai, pcs, pekerja, aktifHariIni, target, dibutuhkan };
-            })();
-            const [hadirCek, setHadirCek] = useState(null); // { at, hadir: [empId], tanpaPin: [nama], tanpaServer }
-            const [cekHadirJalan, setCekHadirJalan] = useState(false);
-            const cekHadir = async () => {
-                if (cekHadirJalan) return;
-                setCekHadirJalan(true);
-                try {
-                    const hadir = [], tanpaPin = []; let tanpaServer = false;
-                    for (const e of rekom.pekerja) {
-                        const pin = String(e.fingerPin || '').trim();
-                        if (!pin) { tanpaPin.push(e.name || e.id); continue; }
-                        const r = await absenScanHariIni(pin, hariIni);
-                        if (r.tanpaServer) { tanpaServer = true; break; }
-                        if (r.ok && safeArray(r.scans).length > 0) hadir.push(String(e.id));
-                    }
-                    setHadirCek({ at: Date.now(), hadir, tanpaPin, tanpaServer });
-                } finally { setCekHadirJalan(false); }
-            };
-
-            // ===== Paket setelan / toga (Packing bersama order lain) =====
-            const [paketForm, setPaketForm] = useState(null); // { mainId, nama, namaDiubah, jm, pilih: { orderId: jumlah } }
-            const [tanpaForm, setTanpaForm] = useState(null); // { mainId, qty }
-            const klienSama = (a, b) => normalizeText(a || '') === normalizeText(b || '');
-            const adaLogPacking = (o, setorSaja = false) => safeArray(o?.progress?.f_packing?.workLogs).some(l => l && !l.isDeleted && (setorSaja ? l.checkAfter : (l.checkBefore || l.checkAfter)));
-            const sudahKirim = (o) => Object.values(safeObject(o?.shipped)).some(v => (parseInt(v) || 0) > 0);
-            const calonPaket = (main) => semuaOrder.filter(o => String(o.id) !== String(main.id) && isFinishingBaru(o) && o.status !== 'Terkirim' && klienSama(o.client, main.client)
-                && !o.paket && (!o.ikutPaket || String(o.ikutPaket.utamaId) === String(main.id)) && (o.ikutPaket || (getFinishingFlow(o).f_packing !== false && !adaLogPacking(o))) && !sudahKirim(o));
-            const alasanPaketTerkunci = (main) => adaLogPacking(main, true) ? 'Sudah ada Packing paket ini yang disetor — paket tidak bisa diubah/dilepas lagi.' : sudahKirim(main) ? 'Order ini sudah ada yang dikirim.' : !tahapPackingAktif(main) ? 'Tahap Packing order ini dilewati.' : '';
-            const bukaPaket = (main) => {
-                const t = alasanPaketTerkunci(main); if (t) { showToast(t, 'error'); return; }
-                const pilih = {};
-                safeArray(main.paket?.isi).slice(1).forEach(x => { pilih[String(x.orderId)] = String(Math.max(1, parseInt(x.jumlah) || 1)); });
-                setPaketForm({ mainId: String(main.id), nama: main.paket?.nama || '', namaDiubah: !!main.paket, jm: String(Math.max(1, parseInt(main.paket?.isi?.[0]?.jumlah) || 1)), pilih });
-            };
-            const pulihkanPasangan = (o) => { if (!o) return o; const ip = o.ikutPaket || {}; const { ikutPaket, ...rest } = o; return recalculateOrderStatuses({ ...rest, finishingFlow: { ...getFinishingFlow(o), f_packing: ip.packingSebelumnya !== false } }); };
-            const simpanPaket = () => {
-                const f = paketForm; if (!f) return;
-                const main = semuaOrder.find(o => String(o.id) === f.mainId); if (!main) return;
-                const t = alasanPaketTerkunci(main); if (t) { showToast(t, 'error'); return; }
-                const calon = calonPaket(main);
-                const isi = Object.entries(f.pilih).filter(([id, j]) => (parseInt(j) || 0) > 0 && calon.some(o => String(o.id) === id)).map(([id, j]) => ({ orderId: id, jumlah: Math.max(1, parseInt(j) || 1) }));
-                if (!isi.length) { showToast('Centang minimal 1 order pasangan.', 'error'); return; }
-                const jm = Math.max(1, parseInt(f.jm) || 1);
-                const types = [main.type, ...isi.map(x => (semuaOrder.find(o => String(o.id) === x.orderId) || {}).type)];
-                const nama = (f.namaDiubah ? String(f.nama || '').trim() : '') || namaPaketOtomatis(types);
-                const now = new Date().toISOString();
-                const paketId = main.paket?.id || genId('PKT-');
-                const lama = new Set(safeArray(main.paket?.isi).slice(1).map(x => String(x.orderId)));
-                const baru = new Set(isi.map(x => x.orderId));
-                const paket = { id: paketId, nama, isi: [{ orderId: String(main.id), jumlah: jm }, ...isi], tanpaPasangan: Math.max(0, parseInt(main.paket?.tanpaPasangan) || 0), dibuatAt: main.paket?.dibuatAt || now, dibuatOleh: main.paket?.dibuatOleh || namaUser, diubahAt: now, diubahOleh: namaUser };
-                setOrders(prev => prev.map(o => {
-                    const id = String(o.id);
-                    if (id === String(main.id)) return { ...o, paket, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat(main.paket ? 'ubah paket' : 'buat paket', { nama, isi: paket.isi })] };
-                    if (baru.has(id)) return recalculateOrderStatuses({ ...o, ikutPaket: { paketId, utamaId: String(main.id), nama, packingSebelumnya: o.ikutPaket ? o.ikutPaket.packingSebelumnya : getFinishingFlow(o).f_packing !== false }, finishingFlow: { ...getFinishingFlow(o), f_packing: false } });
-                    if (lama.has(id) && o.ikutPaket && String(o.ikutPaket.utamaId) === String(main.id)) return pulihkanPasangan(o);
-                    return o;
-                }), { segera: true });
-                setPaketForm(null);
-                showToast(`Paket "${nama}" disimpan: ${types.filter(Boolean).join(' + ')}.`, 'success');
-            };
-            const lepasPaket = (main) => {
-                const t = alasanPaketTerkunci(main); if (t) { showToast(t, 'error'); return; }
-                const anggota = new Set(safeArray(main.paket?.isi).slice(1).map(x => String(x.orderId)));
-                setOrders(prev => prev.map(o => {
-                    const id = String(o.id);
-                    if (id === String(main.id)) { const { paket, ...rest } = o; return { ...rest, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('lepas paket', { nama: main.paket?.nama || '' })] }; }
-                    if (anggota.has(id) && o.ikutPaket && String(o.ikutPaket.utamaId) === String(main.id)) return pulihkanPasangan(o);
-                    return o;
-                }), { segera: true });
-                showToast(`Paket "${main.paket?.nama || ''}" dilepas. Tiap order kembali di-packing sendiri.`, 'success');
-            };
-            const simpanTanpaPasangan = () => {
-                const f = tanpaForm; if (!f) return;
-                const n = parseInt(f.qty); if (!(n >= 0)) { showToast('Isi jumlah 0 atau lebih.', 'error'); return; }
-                setOrders(prev => prev.map(o => String(o.id) === f.mainId && o.paket ? { ...o, paket: { ...o.paket, tanpaPasangan: n }, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('packing tanpa pasangan', { qty: n })] } : o), { segera: true });
-                setTanpaForm(null);
-                showToast(n > 0 ? `${n} pcs boleh di-packing tanpa pasangan.` : 'Izin packing tanpa pasangan dihapus.', 'success');
-            };
-
-            const catatRiwayat = (aksi, extra = {}) => ({ aksi, by: namaUser, at: new Date().toISOString(), ...extra });
-
-            const aktifkan = () => {
-                const ids = new Set(calonPindah.map(o => String(o.id)));
-                const now = new Date().toISOString();
-                if (ids.size > 0) setOrders(prev => prev.map(o => ids.has(String(o.id)) && bisaPindahFinishingBaru(o) ? { ...pindahkanOrderKeFinishingBaru(o, templates), finishingSejak: now } : o), { segera: true });
-                setTemplates(prev => {
-                    const lama = safeObject(prev?.finishingBorongan);
-                    return { ...prev, finishingBorongan: { ...lama, aktif: true, aktifSejak: now, riwayat: [...safeArray(lama.riwayat), catatRiwayat('aktif', { jumlahOrder: ids.size })].slice(-50) } };
-                });
-                setKonfirmasi('');
-                showToast(`Finishing Produksi aktif. ${ids.size} order pindah ke cara baru.`, 'success');
-            };
-            const nonaktifkan = () => {
-                setTemplates(prev => {
-                    const lama = safeObject(prev?.finishingBorongan);
-                    return { ...prev, finishingBorongan: { ...lama, aktif: false, riwayat: [...safeArray(lama.riwayat), catatRiwayat('nonaktif')].slice(-50) } };
-                });
-                setKonfirmasi('');
-                showToast('Finishing Produksi dinonaktifkan. Order baru kembali memakai tahap lama.', 'success');
-            };
-
-            const ubahOrder = (orderId, fn) => setOrders(prev => prev.map(o => String(o.id) === String(orderId) ? fn(o) : o), { segera: true });
-
-            const pindahkanSatu = (order) => {
-                if (!bisaPindahManualFinishing(order)) { showToast('Tahap lama (Pasang Kancing/Finishing) order ini sudah ada catatan, tidak bisa dipindah.', 'error'); return; }
-                ubahOrder(order.id, o => bisaPindahManualFinishing(o) ? { ...pindahkanOrderKeFinishingBaru(o, templates), finishingSejak: new Date().toISOString(), finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('pindah ke 5 tahap')] } : o);
-                showToast(`${order.client} · ${order.type} pindah ke 5 tahap finishing.`, 'success');
-            };
-            const pindahkanSemua = (list) => {
-                const ids = new Set(list.filter(bisaPindahManualFinishing).map(o => String(o.id)));
-                if (!ids.size) return;
-                const now = new Date().toISOString();
-                setOrders(prev => prev.map(o => ids.has(String(o.id)) && bisaPindahManualFinishing(o) ? { ...pindahkanOrderKeFinishingBaru(o, templates), finishingSejak: now, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('pindah ke 5 tahap')] } : o), { segera: true });
-                showToast(`${ids.size} order pindah ke 5 tahap finishing.`, 'success');
-            };
-            // ===== Harga borongan langsung di papan + saringan daftar =====
-            const [hargaForm, setHargaForm] = useState(null); // { orderId, harga: { stageId: '...' } }
-            const [menuOrder, setMenuOrder] = useState('');
-            useEffect(() => {
-                if (!menuOrder) return;
-                const tutup = (e) => { if (!(e.target && e.target.closest && e.target.closest('[data-fin-lainnya-wadah]'))) setMenuOrder(''); };
-                document.addEventListener('mousedown', tutup); document.addEventListener('touchstart', tutup);
-                return () => { document.removeEventListener('mousedown', tutup); document.removeEventListener('touchstart', tutup); };
-            }, [menuOrder]);
-            const [finCari, setFinCari] = useState('');
-            const [finSaring, setFinSaring] = useState('semua');
-            // Pcs disetor lewat "Catat tanpa upah" vs oleh karyawan di satu tahap
-            const qtyTanpaUpah = (o, sid) => safeArray(o.progress?.[sid]?.workLogs).filter(l => l && !l.isDeleted && l.checkAfter && isLogTanpaUpah(l)).reduce((t, l) => t + getWorkLogSubmittedQty(l), 0);
-            const qtySetorKaryawan = (o, sid) => safeArray(o.progress?.[sid]?.workLogs).filter(l => l && !l.isDeleted && l.checkAfter && !isLogTanpaUpah(l)).reduce((t, l) => t + getWorkLogSubmittedQty(l), 0);
-            // Harga kosong tidak dipersoalkan bila seluruh pcs tahap itu dicatat tanpa upah (memang tidak dibayar)
-            const hargaKosong = (o) => tahapFinOrder(o).filter(st => !(safeMoney(o.productionPrices?.[st.id]) > 0) && !(qtyTanpaUpah(o, st.id) >= (parseInt(o.total) || 0) && (parseInt(o.total) || 0) > 0));
-            const bukaHarga = (o) => {
-                const harga = {};
-                tahapFinOrder(o).forEach(st => { const v = o.productionPrices?.[st.id]; harga[st.id] = v === undefined || v === null ? '' : String(v); });
-                setMenuOrder(''); setHargaForm({ orderId: String(o.id), harga });
-            };
-            const pakaiTemplateHarga = (o, pilihan) => {
-                const t = finishingDariTemplate(templates, o.type, pilihan);
-                if (!t.template) { showToast('Tidak ada template yang cocok. Pilih salah satu jenis.', 'error'); return; }
-                setHargaForm(f => { if (!f) return f; const harga = { ...f.harga }; Object.keys(harga).forEach(id => { if (t.prices[id] !== '') harga[id] = t.prices[id]; }); return { ...f, harga }; });
-                showToast(`Harga diisi dari template "${t.template}". Periksa lalu Simpan harga.`, 'success');
-            };
-            const simpanHarga = () => {
-                const f = hargaForm; if (!f) return;
-                const salah = Object.entries(f.harga).find(([, v]) => String(v).trim() !== '' && !(Number(v) >= 0));
-                if (salah) { showToast('Harga harus angka 0 atau lebih.', 'error'); return; }
-                const bersih = {}; Object.entries(f.harga).forEach(([id, v]) => { bersih[id] = String(v).trim() === '' ? '' : String(Math.round(Number(v))); });
-                ubahOrder(f.orderId, o => ({ ...o, productionPrices: { ...(o.productionPrices || {}), ...bersih }, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('ubah harga', { harga: bersih })] }));
-                setHargaForm(null);
-                showToast('Harga borongan disimpan.', 'success');
-            };
-            const adaKerjaOrder = (o) => tahapFinOrder(o).some(st => { const i = infoTahap(o, st.id); return i.bisaDiambil > 0 || i.dipegang > 0; });
-            const cocokCari = (o) => { const q = normalizeText(finCari || '').trim(); return !q || normalizeText(`${o.id} ${o.client} ${o.type}`).includes(q); };
-            const hitungSaring = { semua: orderBaru.length, harga: orderBaru.filter(o => hargaKosong(o).length > 0).length, kerja: orderBaru.filter(adaKerjaOrder).length, paket: orderBaru.filter(o => o.paket || o.ikutPaket).length };
-            const [finHal, setFinHal] = useState(1);
-            useEffect(() => { setFinHal(1); }, [finCari, finSaring]);
-            const orderTampil = orderBaru.filter(cocokCari).filter(o => finSaring === 'harga' ? hargaKosong(o).length > 0 : finSaring === 'kerja' ? adaKerjaOrder(o) : finSaring === 'paket' ? !!(o.paket || o.ikutPaket) : true);
-            const FIN_PER_HAL = 10;
-            const jmlHal = Math.max(1, Math.ceil(orderTampil.length / FIN_PER_HAL));
-            const halAktif = Math.min(Math.max(1, finHal), jmlHal);
-            const orderHalaman = orderTampil.slice((halAktif - 1) * FIN_PER_HAL, halAktif * FIN_PER_HAL);
-            const lamaSemua = semuaOrder.filter(o => !isFinishingBaru(o) && o.status !== 'Terkirim' && !o.isArchived);
-            const lamaBisaPindah = lamaSemua.filter(bisaPindahManualFinishing);
-            const pagerKecil = (hal, jml, setHal, nama) => jml > 1 && (
-                <div data-fin-pager={nama} className="flex flex-wrap items-center justify-center gap-1.5 pt-3 text-xs">
-                    <button type="button" disabled={hal <= 1} onClick={() => setHal(hal - 1)} className="px-2.5 py-1 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">‹</button>
-                    {Array.from({ length: jml }, (_, i) => i + 1).filter(n => jml <= 7 || n === 1 || n === jml || Math.abs(n - hal) <= 1).map(n => <button key={n} type="button" data-fin-pager-hal={n} onClick={() => setHal(n)} className={`min-w-[2rem] px-2 py-1 rounded-lg border font-bold ${n === hal ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-gray-300 text-gray-700'}`}>{n}</button>)}
-                    <button type="button" disabled={hal >= jml} onClick={() => setHal(hal + 1)} className="px-2.5 py-1 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">›</button>
-                </div>
-            );
-            const kembalikanLama = (order) => {
-                if (!bisaKembaliCaraLama(order)) { showToast('Tahap finishing order ini sudah ada catatan, tidak bisa dikembalikan.', 'error'); return; }
-                ubahOrder(order.id, o => bisaKembaliCaraLama(o) ? recalculateOrderStatuses({ ...o, finishingBaru: false, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat('kembali_lama')] }) : o);
-                showToast(`${order.client} · ${order.type} kembali ke tahap lama.`, 'success');
-            };
-            const setLewati = (order, stageId, lewati) => {
-                const ff = getFinishingFlow(order);
-                if (stageId === 'f_packing' && (order.ikutPaket || order.paket)) { showToast(order.ikutPaket ? `Order ini ikut paket "${order.ikutPaket.nama || ''}" — Packing dikerjakan bersama order utama. Lepas paket dulu.` : 'Order ini punya paket. Lepas paket dulu sebelum mengubah tahap Packing.', 'error'); return; }
-                if (lewati && adaLog(order, stageId)) { showToast('Tahap ini sudah ada catatan ambil/setor, tidak bisa dilewati.', 'error'); return; }
-                if (!lewati && FINISHING_IDS.slice(FINISHING_IDS.indexOf(stageId) + 1).some(id => adaLog(order, id))) { showToast('Tahap sesudahnya sudah berjalan, tahap ini tidak bisa dipakai lagi.', 'error'); return; }
-                if (lewati && !order.ikutPaket && !getActiveProductionStages({ ...order, finishingFlow: { ...ff, [stageId]: false } }).length) { showToast('Minimal harus ada satu tahap.', 'error'); return; }
-                ubahOrder(order.id, o => recalculateOrderStatuses({ ...o, finishingFlow: { ...getFinishingFlow(o), [stageId]: !lewati }, finishingCatatan: [...safeArray(o.finishingCatatan), catatRiwayat(lewati ? 'lewati' : 'pakai_lagi', { tahap: stageId })] }));
-                showToast(lewati ? `${labelTahapProduksi(stageId)} dilewati untuk order ini.` : `${labelTahapProduksi(stageId)} dipakai lagi.`, 'success');
-            };
-
-            const bukaBypass = (order) => {
-                const tahap = tahapFinOrder(order).find(st => infoTahap(order, st.id).bisaDiambil > 0) || tahapFinOrder(order)[0];
-                if (!tahap) return;
-                setBypassForm({ orderId: order.id, stageId: tahap.id, qty: {}, alasan: '' });
-            };
-            const simpanBypass = () => {
-                const order = semuaOrder.find(o => String(o.id) === String(bypassForm?.orderId));
-                if (!order) { setBypassForm(null); return; }
-                const alasan = String(bypassForm.alasan || '').trim();
-                if (alasan.length < 3) { showToast('Alasan wajib diisi.', 'error'); return; }
-                const info = infoTahap(order, bypassForm.stageId);
-                const isi = info.ukuran.map(z => ({ size: z, qty: parseInt(bypassForm.qty[z]) || 0 })).filter(x => x.qty > 0);
-                if (!isi.length) { showToast('Isi jumlah pcs minimal satu ukuran.', 'error'); return; }
-                const lebih = isi.find(x => x.qty > info.tersedia[x.size]);
-                if (lebih) { showToast(`Ukuran ${lebih.size} maksimal ${info.tersedia[lebih.size]} pcs.`, 'error'); return; }
-                const stageId = bypassForm.stageId;
-                ubahOrder(order.id, o => {
-                    const now = new Date().toISOString();
-                    const i2 = infoTahap(o, stageId);
-                    const x = isi.find(y => y.qty > (i2.tersedia[y.size] || 0));
-                    if (x) { showToast(`Jumlah ukuran ${x.size} sudah berubah (maks ${i2.tersedia[x.size] || 0}), catatan tidak disimpan.`, 'error'); return o; }
-                    const stage = o.progress?.[stageId] || { status: 'Belum', employees: [], workLogs: [] };
-                    const baru = isi.map(y => ({
-                        id: genId('BYP-'), empId: EMP_TANPA_UPAH, size: y.size, qty: y.qty, submittedQty: y.qty,
-                        checkBefore: true, checkAfter: true, takenAt: now, submittedAt: now, checkBeforeChangedAt: now, checkAfterChangedAt: now,
-                        isReported: true, isReportedChangedAt: now, createdAt: now, _syncUpdatedAt: now,
-                        bypass: { alasan, by: namaUser, at: now },
-                    }));
-                    return recalculateOrderStatuses({ ...o, progress: { ...o.progress, [stageId]: { ...stage, workLogs: [...safeArray(stage.workLogs), ...baru] } } });
-                });
-                setBypassForm(null);
-                showToast(`${isi.reduce((t, x) => t + x.qty, 0)} pcs dicatat selesai tanpa upah di ${labelTahapProduksi(stageId)}.`, 'success');
-            };
-            // Batalkan satu/lebih catatan tanpa upah. Dicek: tahap berikutnya di order ini, dan Packing paket di order utama (bila order ini ikut paket).
-            const cekPaketSesudahBatal = (sebelum, sesudah) => {
-                if (!sesudah || !sesudah.ikutPaket) return null;
-                const main = semuaOrder.find(o => String(o.id) === String(sesudah.ikutPaket.utamaId));
-                if (!main || !main.paket) return null;
-                const asli = paketRegistry.orders;
-                const pakai = (ganti) => { const m = new Map(asli); m.set(String(ganti.id), ganti); paketRegistry.orders = m; try { return infoPaketOrder(main); } finally { paketRegistry.orders = asli; } };
-                const infoSesudah = pakai(sesudah), infoSebelum = pakai(sebelum);
-                if (infoSesudah && infoSebelum && infoSesudah.batasPcs < infoSebelum.batasPcs && infoSesudah.diambil > infoSesudah.batasPcs) return { pesan: `${infoSesudah.diambil} pcs sudah diambil di Packing paket ${main.type} (${main.id}). Batalkan/kembalikan ambilan Packing itu dulu.` };
-                return null;
-            };
-            const batalkanLogBypass = (o, stageId, logIds, oleh) => {
-                const stage = o.progress?.[stageId];
-                if (!stage) return { hasil: o, masalah: null };
-                const ids = new Set(safeArray(logIds).map(String));
-                const now = new Date().toISOString();
-                const logs = safeArray(stage.workLogs).map(l => ids.has(String(l.id)) && !l.isDeleted ? { ...l, isDeleted: true, deletedAt: now, _syncUpdatedAt: now, bypass: { ...safeObject(l.bypass), dibatalkanOleh: oleh, dibatalkanAt: now } } : l);
-                const hasil = recalculateOrderStatuses({ ...o, progress: { ...o.progress, [stageId]: { ...stage, workLogs: logs } } });
-                const m = cekPemakaianTahapBerikut(o, hasil, stageId);
-                return { hasil, masalah: m ? { pesan: `ukuran ${m.size} sudah diambil ${m.ambil} pcs di ${m.label}.` } : cekPaketSesudahBatal(o, hasil) };
-            };
-            const jalankanBatalBypass = () => {
-                const { orderId, stageId } = batalBypass || {};
-                const logIds = safeArray(batalBypass?.logIds).length ? batalBypass.logIds : [batalBypass?.logId];
-                setBatalBypass(null);
-                const order = semuaOrder.find(o => String(o.id) === String(orderId));
-                if (!order) return;
-                const cek = batalkanLogBypass(order, stageId, logIds, namaUser);
-                if (cek.masalah) { showToast(`Tidak bisa dibatalkan: ${cek.masalah.pesan}`, 'error'); return; }
-                ubahOrder(orderId, o => {
-                    const r = batalkanLogBypass(o, stageId, logIds, namaUser);
-                    return r.masalah ? o : r.hasil;
-                });
-                showToast(`Catatan tanpa upah dibatalkan${logIds.length > 1 ? ` (${logIds.length} ukuran)` : ''}.`, 'success');
-            };
-
-            const riwayatBypass = [];
-            semuaOrder.filter(isFinishingBaru).forEach(o => FINISHING_IDS.forEach(id => safeArray(o.progress?.[id]?.workLogs).forEach(l => {
-                if (isLogTanpaUpah(l)) riwayatBypass.push({ order: o, stageId: id, log: l });
-            })));
-            riwayatBypass.sort((a, b) => String(b.log.createdAt || '').localeCompare(String(a.log.createdAt || '')));
-            // Dikelompokkan per order + tahap (+ status batal): satu baris untuk semua ukuran
-            const grupBypass = (() => {
-                const m = new Map();
-                riwayatBypass.forEach(x => {
-                    const k = `${x.order.id}|${x.stageId}|${x.log.isDeleted ? 'batal' : 'aktif'}`;
-                    if (!m.has(k)) m.set(k, { kunci: k, order: x.order, stageId: x.stageId, batal: !!x.log.isDeleted, logs: [] });
-                    m.get(k).logs.push(x.log);
-                });
-                return [...m.values()].sort((a, b) => (a.batal - b.batal) || String(b.logs[0].createdAt || '').localeCompare(String(a.logs[0].createdAt || '')));
-            })();
-            const FIN_PER_HAL_BAWAH = 10;
-            const halBypAktif = Math.min(Math.max(1, halByp), Math.max(1, Math.ceil(grupBypass.length / FIN_PER_HAL_BAWAH)));
-
-            const bukaPengaturan = () => {
-                setDraft({ harga: setting.hargaTemplate.map(r => ({ ...r })), penjelasan: { ...setting.penjelasan }, jam: { ...setting.jam }, targetPerOrang: String(setting.targetPerOrang), catatanPendapatan: setting.catatanPendapatan });
-                setTabSet('jam');
-                setTampilPengaturan(true);
-            };
-            const simpanPengaturan = () => {
-                const harga = safeArray(draft?.harga).map(r => {
-                    const row = { jenis: String(r.jenis || '').trim(), kataKunci: String(r.kataKunci || '').split(',').map(x => x.trim()).filter(Boolean).join(', ') };
-                    FINISHING_IDS.forEach(id => { const v = String(r[id] ?? '').trim(); row[id] = v === '' ? '' : safeMoney(v); });
-                    return row;
-                }).filter(r => r.jenis);
-                const dobel = harga.map(r => r.jenis.toLowerCase()).find((j, i, arr) => arr.indexOf(j) !== i);
-                if (dobel) { showToast(`Jenis "${dobel}" tertulis dua kali.`, 'error'); return; }
-                const penjelasan = {};
-                FINISHING_IDS.forEach(id => { penjelasan[id] = String(draft?.penjelasan?.[id] || '').trim(); });
-                const jamMentah = { ...FIN_JAM_BAWAAN, ...safeObject(draft?.jam) };
-                const jam = {};
-                for (const k of Object.keys(jamMentah)) {
-                    const n = normJam24(jamMentah[k]);
-                    if (n === null) { showToast(`Jam "${String(jamMentah[k])}" tidak valid. Tulis format 24 jam, mis. 17.30.`, 'error'); return; }
-                    jam[k] = n;
-                }
-                const mI = { m: jamKeMenit(jam.istirahatMulai), s: jamKeMenit(jam.istirahatSelesai) };
-                if ((mI.m == null) !== (mI.s == null) || (mI.m != null && !(mI.s > mI.m))) { showToast('Jam istirahat: isi mulai & selesai (selesai sesudah mulai), atau kosongkan keduanya.', 'error'); return; }
-                const mJ = { pt: jamKeMenit(jam.pagiTutup), lb: jamKeMenit(jam.lemburBuka), lt: jamKeMenit(jam.lemburTutup) };
-                if (mJ.pt == null || mJ.lb == null || mJ.lt == null || !(mJ.pt <= mJ.lb && mJ.lb < mJ.lt)) { showToast('Jam kerja tidak urut: tutup pagi ≤ buka lembur < tutup lembur.', 'error'); return; }
-                const targetPerOrang = safeMoney(draft?.targetPerOrang);
-                if (!(targetPerOrang >= 10000)) { showToast('Isi pendapatan wajar per orang per hari (min. Rp 10.000).', 'error'); return; }
-                setTemplates(prev => {
-                    const lama = safeObject(prev?.finishingBorongan);
-                    return { ...prev, finishingBorongan: { ...lama, hargaTemplate: harga, penjelasan, jam, targetPerOrang, catatanPendapatan: String(draft?.catatanPendapatan || '').trim().slice(0, 120), riwayat: [...safeArray(lama.riwayat), catatRiwayat('pengaturan')].slice(-50) } };
-                });
-                setTampilPengaturan(false);
-                const beda = (templates?.absensiLemburMulai || '18:00') !== jam.lemburBuka || (templates?.absensiLemburSelesai || '21:00') !== jam.lemburTutup;
-                showToast(beda ? `Disimpan. ⚠ Jam lembur di Absensi Finger (${templates?.absensiLemburMulai || '18:00'}–${templates?.absensiLemburSelesai || '21:00'}) berbeda dengan ${jam.lemburBuka}–${jam.lemburTutup}; uang lembur tetap dihitung dari Absensi Finger.` : 'Pengaturan Finishing Produksi disimpan.', beda ? 'error' : 'success');
-            };
-
-            const fmtWaktu = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) || !iso ? '-' : d.toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
-            const orderBypass = bypassForm ? semuaOrder.find(o => String(o.id) === String(bypassForm.orderId)) : null;
-            const orderLewati = lewatiOrderId ? semuaOrder.find(o => String(o.id) === String(lewatiOrderId)) : null;
-            // ===== Bagian 2: laporan dari HP, ambilan yang dipegang, pengaman server =====
-            const namaKaryawan = (id) => (safeArray(employees).find(e => String(e.id) === String(id)) || {}).name || `ID ${id}`;
-            const semuaDipegang = finishingDipegang(semuaOrder);
-            const tanpaCekServer = semuaDipegang.filter(x => x.log.tanpaCekServer).length;
-            const laporanAktif = safeArray(laporan).filter(r => r && !r.isDeleted).sort((a, b) => (a.status === 'selesai') - (b.status === 'selesai') || String(b.at || '').localeCompare(String(a.at || '')));
-            const laporanBaru = laporanAktif.filter(r => r.status !== 'selesai');
-            const tandaiLaporan = (r) => {
-                if (!setLaporan) return;
-                const now = new Date().toISOString();
-                setLaporan(prev => safeArray(prev).map(x => String(x.id) === String(r.id) ? { ...x, status: 'selesai', selesaiOleh: namaUser, selesaiAt: now } : x));
-                showToast('Laporan ditandai selesai.', 'success');
-            };
-            const jalankanLepas = () => {
-                const { orderId, stageId, logId } = lepasLog || {};
-                setLepasLog(null);
-                const now = new Date().toISOString();
-                ubahOrder(orderId, o => {
-                    const stage = o.progress?.[stageId];
-                    if (!stage) return o;
-                    const logs = safeArray(stage.workLogs).map(l => String(l.id) !== String(logId) || l.isDeleted || l.checkAfter ? l : { ...l, isDeleted: true, deletedAt: now, dilepasOleh: namaUser, _syncUpdatedAt: now });
-                    return recalculateOrderStatuses({ ...o, progress: { ...o.progress, [stageId]: { ...stage, workLogs: logs } } });
-                });
-                showToast('Ambilan dilepas, barang kembali bisa diambil.', 'success');
-            };
-            // ===== Bagian 3: pindahkan ambilan, buka darurat, izin tanpa absen, ambilan ≥ 2 hari =====
-            const karyawanFinishing = safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif' && getEmployeeDivisions(e).some(d => d === 'Finishing' || d === 'Pasang Kancing'));
-            const jalankanPindah = (keEmpId) => {
-                const { orderId, stageId, logId } = lepasLog || {};
-                if (!keEmpId) { showToast('Pilih karyawan tujuan.', 'error'); return; }
-                setLepasLog(null);
-                const now = new Date().toISOString();
-                ubahOrder(orderId, o => {
-                    const stage = o.progress?.[stageId];
-                    if (!stage) return o;
-                    const logs = safeArray(stage.workLogs).map(l => String(l.id) !== String(logId) || l.isDeleted || l.checkAfter ? l : { ...l, empId: String(keEmpId), pindahDari: l.empId, dipindahOleh: namaUser, dipindahAt: now, lanjutBesok: null, pulangAwal: null, takenAt: now, checkBeforeChangedAt: now, _syncUpdatedAt: now });
-                    const ada = safeArray(stage.employees).some(x => String(x) === String(keEmpId));
-                    return recalculateOrderStatuses({ ...o, progress: { ...o.progress, [stageId]: { ...stage, workLogs: logs, employees: ada ? stage.employees : [...safeArray(stage.employees), String(keEmpId)], employeeLinks: ada ? stage.employeeLinks : { ...safeObject(stage.employeeLinks), [String(keEmpId)]: now } } } });
-                });
-                showToast(`Ambilan dipindah ke ${namaKaryawan(keEmpId)}.`, 'success');
-            };
-            const umurHari = (iso) => { const t = toLocalDateStr(iso || ''); return t ? Math.round((new Date(`${hariIni}T00:00:00`) - new Date(`${t}T00:00:00`)) / 864e5) : 0; };
-            const dipegangLama = semuaDipegang.filter(x => umurHari(x.log.takenAt) >= 2);
-            const [aturJam, setAturJam] = useState(null); // { jenis: 'darurat'|'izin', semua, empIds, sampai, alasan }
-            const aktifHariIni = (list) => safeArray(list).filter(x => x && x.tanggal === hariIni && !x.batal);
-            const simpanAturJam = () => {
-                const f = aturJam || {};
-                const alasan = String(f.alasan || '').trim();
-                if (alasan.length < 3) { showToast('Alasan wajib diisi.', 'error'); return; }
-                if (!f.semua && !safeArray(f.empIds).length) { showToast('Pilih karyawan.', 'error'); return; }
-                const now = new Date();
-                const jamSekarang = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-                const batas = setting.jam.lemburTutup || '22:00';
-                const sampai = normJam24(f.sampai) || '';
-                if (f.jenis === 'darurat') {
-                    const m = jamKeMenit(sampai);
-                    if (m == null || m <= jamKeMenit(jamSekarang) || m > (jamKeMenit(batas) ?? 1320)) { showToast(`Jam "sampai" harus sesudah sekarang dan paling lambat ${batas}.`, 'error'); return; }
-                }
-                const rec = { id: genId(f.jenis === 'darurat' ? 'BUKA-' : 'IZIN-'), tanggal: hariIni, semua: !!f.semua, empIds: f.semua ? [] : safeArray(f.empIds).map(String), alasan, by: namaUser, at: now.toISOString(), ...(f.jenis === 'darurat' ? { dari: jamSekarang, sampai } : { berlaku: ['pagi', 'lembur', 'semua'].includes(f.berlaku) ? f.berlaku : 'pagi' }) };
-                const kunci = f.jenis === 'darurat' ? 'bukaDarurat' : 'izinTanpaAbsen';
-                setTemplates(prev => {
-                    const lama = safeObject(prev?.finishingBorongan);
-                    return { ...prev, finishingBorongan: { ...lama, [kunci]: [...safeArray(lama[kunci]), rec].slice(-60) } };
-                });
-                setAturJam(null);
-                showToast(f.jenis === 'darurat' ? `Aplikasi dibuka sampai ${f.sampai}.` : 'Kerja tanpa absen diizinkan hari ini.', 'success');
-            };
-            const batalAturJam = (kunci, id) => {
-                setTemplates(prev => {
-                    const lama = safeObject(prev?.finishingBorongan);
-                    return { ...prev, finishingBorongan: { ...lama, [kunci]: safeArray(lama[kunci]).map(x => x && x.id === id ? { ...x, batal: true, batalOleh: namaUser, batalAt: new Date().toISOString() } : x) } };
-                });
-                showToast('Dibatalkan.', 'success');
-            };
-            const labelUntuk = (x) => `${x.semua ? 'semua karyawan' : safeArray(x.empIds).map(namaKaryawan).join(', ')}${x.kunci === 'izinTanpaAbsen' || x.berlaku ? ` · ${x.berlaku === 'lembur' ? 'lembur saja' : x.berlaku === 'pagi' ? 'pagi saja' : 'pagi & lembur'}` : ''}`;
-            // ===== Bagian 4: Ikut Harian & pembantu =====
-            const setujui = isAdmin || bolehSetujui;
-            const [tolakSesi, setTolakSesi] = useState(null); // { id, alasan }
-            const [formBantu, setFormBantu] = useState(null); // { empId, tahap: [], mulai }
-            const empOf = (id) => safeArray(employees).find(e => String(e.id) === String(id));
-            const harianHariIni = safeArray(harian).filter(r => r && !r.isDeleted && r.tanggal === hariIni);
-            const mintaHarian = harianHariIni.filter(r => r.jenis === 'harian' && r.status === 'menunggu').sort((a, b) => String(a.diajukanAt || '').localeCompare(String(b.diajukanAt || '')));
-            // Permintaan Ikut Harian baru (perlu keputusan cepat) → tombol "Ikut Harian" otomatis terbuka sekali
-            const mintaDilihat = React.useRef(new Set());
-            const mintaKunci = mintaHarian.map(r => r.id).join(',');
-            useEffect(() => {
-                const baru = mintaHarian.some(r => !mintaDilihat.current.has(r.id));
-                mintaHarian.forEach(r => mintaDilihat.current.add(r.id));
-                if (baru) setBagianAtas('harian');
-            }, [mintaKunci]);
-            const berjalanHarian = safeArray(harian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && r.status === 'berjalan');
-            const selesaiHarian = harianHariIni.filter(r => r.jenis === 'harian' && (r.status === 'selesai' || r.status === 'ditolak' || r.status === 'batal')).sort((a, b) => String(b.diajukanAt || '').localeCompare(String(a.diajukanAt || '')));
-            const pembantuList = harianHariIni.filter(r => r.jenis === 'bantu' && r.status !== 'batal');
-            const ubahSesiHarian = (id, patch) => { if (setHarian) setHarian(prev => safeArray(prev).map(r => r && String(r.id) === String(id) ? { ...r, ...patch } : r)); };
-            const jamIso = (iso) => { const m = menitLokal(iso); return m == null ? '-' : menitKeJam(m); };
-            // Pekerjaan yang masih bisa dikerjakan karyawan ini (agar admin tahu sebelum menyetujui)
-            const sisaUntuk = (emp) => {
-                const kh = safeArray(emp?.keahlianFinishing);
-                let t = 0;
-                orderBaru.forEach(o => tahapFinOrder(o).forEach(st => { if (!kh.length || kh.includes(st.id)) t += infoTahap(o, st.id).bisaDiambil; }));
-                return t;
-            };
-            const keputusanHarian = (r, setuju, alasanTolak = '') => {
-                const cur = safeArray(harian).find(x => String(x.id) === String(r.id));
-                if (!cur || cur.status !== 'menunggu') { showToast('Pengajuan ini sudah diputuskan / dibatalkan.', 'error'); return; }
-                const now = new Date().toISOString();
-                if (setuju) ubahSesiHarian(r.id, { status: 'berjalan', mulaiAt: now, disetujuiOleh: namaUser, diputusOleh: namaUser, diputusAt: now, tarif: tarifIkutHarian(empOf(r.empId)) });
-                else ubahSesiHarian(r.id, { status: 'ditolak', diputusOleh: namaUser, diputusAt: now, alasanTolak });
-                setTolakSesi(null);
-                showToast(setuju ? `Ikut Harian ${r.empName} disetujui mulai ${jamIso(now)}.` : `Ikut Harian ${r.empName} ditolak.`, 'success');
-            };
-            const akhiriHarian = (r) => {
-                const now = new Date().toISOString();
-                const menit = menitDalamShift(r.mulaiAt, now, r.tanggal, empOf(r.empId), templates, setting);
-                ubahSesiHarian(r.id, { status: 'selesai', selesaiAt: now, selesaiOleh: namaUser, menit });
-                showToast(`Ikut Harian ${r.empName} diakhiri (${fmtMenit(menit)}).`, 'success');
-            };
-            const calonPembantu = safeArray(employees).filter(e => e && !e.isDeleted && normalizeText(e.status || 'Aktif') !== 'nonaktif' && !getEmployeeDivisions(e).some(d => d === 'Finishing' || d === 'Pasang Kancing') && !pembantuList.some(p => String(p.empId) === String(e.id) && p.status === 'aktif'));
-            const simpanPembantu = () => {
-                const f = formBantu || {};
-                const emp = empOf(f.empId);
-                if (!emp) { showToast('Pilih karyawan.', 'error'); return; }
-                const mulaiM = jamKeMenit(normJam24(f.mulai) || '');
-                if (mulaiM == null) { showToast('Isi jam mulai bantu.', 'error'); return; }
-                const now = new Date();
-                const mulaiAt = new Date(`${hariIni}T${String(Math.floor(mulaiM / 60)).padStart(2, '0')}:${String(mulaiM % 60).padStart(2, '0')}:00`).toISOString();
-                if (setHarian) setHarian(prev => [...safeArray(prev), { id: genId('BT-'), jenis: 'bantu', empId: String(emp.id), empName: emp.name || '', tanggal: hariIni, tahap: safeArray(f.tahap), status: 'aktif', mulaiAt, dibuatOleh: namaUser, createdAt: now.toISOString() }]);
-                setFormBantu(null);
-                showToast(`${emp.name} ditambahkan sebagai pembantu finishing hari ini.`, 'success');
-            };
-            const selesaiBantu = (r) => {
-                const masih = finishingDipegang(semuaOrder, r.empId);
-                if (masih.length) { showToast(`${r.empName} masih memegang ${masih.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0)} pcs. Setor / lepaskan dulu.`, 'error'); return; }
-                ubahSesiHarian(r.id, { status: 'selesai', selesaiAt: new Date().toISOString(), selesaiOleh: namaUser });
-                showToast(`${r.empName} selesai membantu.`, 'success');
-            };
-            const jamAbsensiBeda = (templates?.absensiLemburMulai || '18:00') !== setting.jam.lemburBuka || (templates?.absensiLemburSelesai || '21:00') !== setting.jam.lemburTutup;
-
-            return (
-                <div data-fin-view className="space-y-4">
-                    <Card className="p-4">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div className="min-w-0">
-                                <h2 className="text-xl font-black text-gray-900">🧵 Finishing</h2>
-                                <p className="text-sm text-gray-600 mt-1">Borongan per tahap: Lobang Kancing → Pasang Kancing → Bersih Benang → Setrika → Packing. Upah = pcs disetor × harga tahap di order.</p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <span data-fin-status={setting.aktif ? 'aktif' : 'nonaktif'} className={`text-xs font-bold px-3 py-1 rounded-full border ${setting.aktif ? 'bg-teal-50 text-teal-800 border-teal-300' : 'bg-gray-100 text-gray-600 border-gray-300'}`}>
-                                    {setting.aktif ? `● Aktif sejak ${fmtWaktu(setting.aktifSejak)}` : '○ Belum aktif'}
-                                </span>
-                                {isAdmin && (setting.aktif
-                                    ? <button data-fin-nonaktif onClick={() => setKonfirmasi('nonaktif')} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-red-300 text-red-700 hover:bg-red-50">Nonaktifkan</button>
-                                    : <button data-fin-aktifkan onClick={() => setKonfirmasi('aktif')} className="text-sm font-bold px-3 py-1.5 rounded-lg bg-teal-600 text-white hover:bg-teal-700">Aktifkan sekarang</button>)}
-                                {kelola && <button data-fin-kemampuan onClick={() => setBukaKemampuan(true)} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-teal-300 text-teal-800 bg-teal-50 hover:bg-teal-100">📊 Kemampuan</button>}
-                                {isAdmin && <button data-fin-pengaturan onClick={bukaPengaturan} className="text-sm font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">⚙ Pengaturan</button>}
-                                {notifPerangkat && notifPerangkat.izin !== 'tidak_didukung' && (notifPerangkat.aktif && notifPerangkat.izin === 'granted'
-                                    ? <button data-fin-notif-sistem="aktif" onClick={() => notifPerangkat.atur(false)} title="Notifikasi HP/PC di perangkat ini" className="text-sm font-bold px-3 py-1.5 rounded-lg border border-violet-300 bg-violet-50 text-violet-800">🔔 Notifikasi HP/PC: Aktif</button>
-                                    : <button data-fin-notif-sistem="mati" onClick={() => notifPerangkat.atur(true)} title="Notifikasi HP/PC di perangkat ini" className="text-sm font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50">🔕 Notifikasi HP/PC: Mati</button>)}
-                            </div>
-                        </div>
-                        {konfirmasi === 'aktif' && (
-                            <div data-fin-konfirmasi className="mt-3 rounded-lg border border-teal-300 bg-teal-50 p-3 text-sm text-teal-900 space-y-2">
-                                <div className="font-bold">Aktifkan Finishing Produksi?</div>
-                                <ul className="list-disc pl-5 space-y-1">
-                                    <li><b>{calonPindah.length} order</b> yang jahitnya belum ada setoran pindah ke cara baru (5 tahap finishing, harga dari template).</li>
-                                    <li><b>{lamaBerjalan.length} order</b> yang sudah berjalan tetap memakai tahap lama sampai selesai.</li>
-                                    <li>Order baru di Input Order otomatis memakai cara baru. Bisa dinonaktifkan kapan saja, data tidak diubah.</li>
-                                    <li>Mohon semua perangkat di-refresh sesudah ini.</li>
-                                </ul>
-                                <div className="flex gap-2">
-                                    <button data-fin-ya-aktif onClick={aktifkan} className="px-3 py-1.5 rounded-lg bg-teal-600 text-white font-bold">Ya, aktifkan</button>
-                                    <button onClick={() => setKonfirmasi('')} className="px-3 py-1.5 rounded-lg border border-gray-300 font-bold bg-white">Batal</button>
-                                </div>
-                            </div>
-                        )}
-                        {konfirmasi === 'nonaktif' && (
-                            <div data-fin-konfirmasi className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900 space-y-2">
-                                <div className="font-bold">Nonaktifkan Finishing Produksi?</div>
-                                <p>Order baru kembali memakai tahap lama (Pasang Kancing & Finishing). {orderBaru.length} order cara baru yang sedang berjalan tetap lanjut di cara baru sampai selesai. Tidak ada data yang dihapus.</p>
-                                <div className="flex gap-2">
-                                    <button data-fin-ya-nonaktif onClick={nonaktifkan} className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold">Ya, nonaktifkan</button>
-                                    <button onClick={() => setKonfirmasi('')} className="px-3 py-1.5 rounded-lg border border-gray-300 font-bold bg-white">Batal</button>
-                                </div>
-                            </div>
-                        )}
-                    </Card>
-
-                    {dipegangLama.length > 0 && (
-                        <div data-fin-dipegang-lama={dipegangLama.length} className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-sm text-red-900">
-                            🔔 <b>{dipegangLama.length} ambilan belum disetor 2 hari atau lebih</b> ({[...new Set(dipegangLama.map(x => namaKaryawan(x.log.empId)))].join(', ')}). {kelola ? 'Lepaskan atau Pindahkan ke orang lain di daftar "Sedang dipegang".' : 'Hubungi admin.'}
-                        </div>
-                    )}
-                    {isAdmin && serverOk === false && (
-                        <div data-fin-sql-belum className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-                            ⚠ <b>Fungsi server belum dipasang.</b> HP karyawan tetap bisa mengambil (dicek di HP saja) dan absen belum bisa dicek (pekerjaan tampil tanpa wajib absen), serta dua orang yang menekan Ambil bersamaan bisa mendapat barang yang sama. Tempel SQL "Finishing Produksi" (bagian 5 README) di Supabase → SQL Editor → Run.{tanpaCekServer > 0 ? ` ${tanpaCekServer} ambilan dicatat tanpa cek server.` : ''}
-                        </div>
-                    )}
-
-                    {(() => {
-                        const pcsPegang = semuaDipegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0);
-                        const orangPegang = new Set(semuaDipegang.map(x => String(x.log.empId))).size;
-                        const aturAktif = aktifHariIni(setting.bukaDarurat).length + aktifHariIni(setting.izinTanpaAbsen).length;
-                        const daftar = [
-                            isAdmin && { k: 'jam', ikon: '⏰', judul: 'Jam & absen', ket: `tutup ${String(setting.jam.pagiTutup).replace(':', '.')} · lembur ${String(setting.jam.lemburBuka).replace(':', '.')}–${String(setting.jam.lemburTutup).replace(':', '.')}${aturAktif ? ` · ${aturAktif} izin/buka aktif` : ''}`, tanda: jamAbsensiBeda ? 'kuning' : '', angka: aturAktif },
-                            (mintaHarian.length > 0 || berjalanHarian.length > 0 || selesaiHarian.length > 0) && { k: 'harian', ikon: '⏱', judul: 'Ikut Harian', ket: mintaHarian.length ? `${mintaHarian.length} menunggu persetujuan` : berjalanHarian.length ? `${berjalanHarian.length} sedang berjalan` : `${selesaiHarian.length} riwayat hari ini`, tanda: mintaHarian.length ? 'merah' : '', angka: mintaHarian.length || berjalanHarian.length },
-                            (kelola || pembantuList.length > 0) && { k: 'bantu', ikon: '👷', judul: 'Pembantu', ket: pembantuList.length ? `${pembantuList.length} orang hari ini` : 'belum ada hari ini', tanda: '', angka: pembantuList.length },
-                            laporanAktif.length > 0 && { k: 'laporan', ikon: '📣', judul: 'Laporan', ket: laporanBaru.length ? `${laporanBaru.length} laporan baru` : 'semua sudah ditandai', tanda: laporanBaru.length ? 'merah' : '', angka: laporanBaru.length },
-                            semuaDipegang.length > 0 && { k: 'pegang', ikon: '🙋', judul: 'Dipegang', ket: `${pcsPegang} pcs · ${orangPegang} orang${dipegangLama.length ? ` · ${dipegangLama.length} ≥2 hari` : ''}`, tanda: dipegangLama.length ? 'merah' : '', angka: 0, pcs: pcsPegang },
-                        ].filter(Boolean);
-                        if (!daftar.length) return null;
-                        return (
-                            <div data-fin-tombol-wadah className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                                {daftar.map(t => (
-                                    <button key={t.k} type="button" data-fin-tombol={t.k} aria-pressed={bagianAtas === t.k} onClick={() => setBagianAtas(v => v === t.k ? '' : t.k)}
-                                        className={`relative text-left rounded-xl border p-3 transition ${bagianAtas === t.k ? 'ring-2 ring-teal-500 border-teal-500 bg-white' : t.tanda === 'merah' ? 'border-red-300 bg-red-50' : t.tanda === 'kuning' ? 'border-amber-300 bg-amber-50' : 'border-gray-200 bg-white hover:bg-gray-50'}`}>
-                                        {t.tanda === 'merah' && t.angka > 0 && <span className="absolute top-2 right-2 min-w-[1.4rem] text-center text-[11px] font-black rounded-full bg-red-600 text-white px-1.5">{t.angka}</span>}
-                                        {t.pcs > 0 && <span className={`absolute top-2 right-2 text-[11px] font-black rounded-full px-1.5 ${t.tanda === 'merah' ? 'bg-red-600 text-white' : 'bg-amber-500 text-white'}`}>{t.pcs} pcs</span>}
-                                        <div className="font-black text-gray-900 text-sm pr-10">{t.ikon} {t.judul}</div>
-                                        <div className="text-[11px] text-gray-600 leading-snug mt-0.5">{t.ket}</div>
-                                    </button>
-                                ))}
-                            </div>
-                        );
-                    })()}
-                    <div data-fin-bagian="jam" hidden={bagianAtas !== 'jam'}>
-                    {isAdmin && (
-                        <div data-fin-jamkerja className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-900 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div>🕒 Jam HP: wajib absen · tutup <b>{String(setting.jam.pagiTutup).replace(':', '.')}</b> · lembur <b>{String(setting.jam.lemburBuka).replace(':', '.')}–{String(setting.jam.lemburTutup).replace(':', '.')}</b> (setelah scan lembur)</div>
-                                <div className="flex flex-wrap gap-2">
-                                    <button data-fin-buka-darurat onClick={() => setAturJam({ jenis: 'darurat', semua: true, empIds: [], sampai: setting.jam.lemburTutup || '22:00', alasan: '' })} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-indigo-300">⏰ Buka sekarang (darurat)</button>
-                                    <button data-fin-izin-absen onClick={() => setAturJam({ jenis: 'izin', semua: true, empIds: [], alasan: '', berlaku: 'pagi' })} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-indigo-300">✅ Izinkan tanpa absen hari ini</button>
-                                </div>
-                            </div>
-                            {jamAbsensiBeda && <div data-fin-jam-beda className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">⚠ Jam lembur di Absensi Finger {templates?.absensiLemburMulai || '18:00'}–{templates?.absensiLemburSelesai || '21:00'} berbeda dengan jam lembur finishing {setting.jam.lemburBuka}–{setting.jam.lemburTutup}. Uang lembur per jam dihitung dari Absensi Finger; samakan di menu Absensi Finger bila perlu.</div>}
-                            {[...aktifHariIni(setting.bukaDarurat).map(x => ({ ...x, kunci: 'bukaDarurat' })), ...aktifHariIni(setting.izinTanpaAbsen).map(x => ({ ...x, kunci: 'izinTanpaAbsen' }))].map(x => (
-                                <div key={x.id} data-fin-aturjam-aktif={x.id} className="flex flex-wrap items-center justify-between gap-2 text-xs bg-white border border-indigo-200 rounded-lg px-2 py-1">
-                                    <span>{x.kunci === 'bukaDarurat' ? `⏰ Dibuka ${x.dari}–${x.sampai}` : '✅ Tanpa absen hari ini'} · {labelUntuk(x)} · "{x.alasan}" · {x.by}</span>
-                                    <button data-fin-aturjam-batal onClick={() => batalAturJam(x.kunci, x.id)} className="font-bold text-red-700">Batalkan</button>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                    </div>
-                    <div data-fin-bagian="harian" hidden={bagianAtas !== 'harian'}>
-                    {(mintaHarian.length > 0 || berjalanHarian.length > 0 || selesaiHarian.length > 0) && (
-                        <Card className="p-4">
-                            <h3 className="font-black text-gray-900 mb-2">⏱ Ikut Harian {mintaHarian.length > 0 && <span data-fin-minta-harian={mintaHarian.length} className="ml-1 text-xs font-bold bg-violet-600 text-white rounded-full px-2 py-0.5">{mintaHarian.length} menunggu</span>}</h3>
-                            <div className="divide-y text-sm">
-                                {mintaHarian.map(r => {
-                                    const emp = empOf(r.empId);
-                                    const sisa = sisaUntuk(emp);
-                                    const pegang = finishingDipegang(semuaOrder, r.empId);
-                                    const tarif = tarifIkutHarian(emp);
-                                    return (
-                                        <div key={r.id} data-fin-minta={r.id} className="py-2 flex flex-wrap items-start justify-between gap-2">
-                                            <div className="min-w-0">
-                                                <div>🔔 <b>{r.empName}</b> minta Ikut Harian · "{r.alasan}" · {jamIso(r.diajukanAt)}</div>
-                                                <div className="text-xs text-gray-600">{formatRupiah(tarif)}/jam{tarif <= 0 ? ' ⚠ tarif belum diisi (Data Karyawan)' : ''} · shift sampai {menitKeJam(jamShiftKaryawan(emp, templates).pulang)}</div>
-                                                {sisa > 0 && <div data-fin-minta-sisa className="text-xs font-bold text-amber-700">⚠ Masih ada {sisa} pcs yang bisa {r.empName} kerjakan</div>}
-                                                {pegang.length > 0 && <div className="text-xs font-bold text-red-700">⚠ Masih memegang {pegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0)} pcs</div>}
-                                            </div>
-                                            {setujui && <div className="flex gap-2">
-                                                <button data-fin-setujui onClick={() => keputusanHarian(r, true)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-violet-600 text-white">Setujui</button>
-                                                <button data-fin-tolak onClick={() => setTolakSesi({ id: r.id, alasan: '' })} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300">Tolak</button>
-                                            </div>}
-                                        </div>
-                                    );
-                                })}
-                                {berjalanHarian.map(r => (
-                                    <div key={r.id} data-fin-berjalan={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                                        <div className="min-w-0">⏱ <b>{r.empName}</b> Ikut Harian sejak {jamIso(r.mulaiAt)}{r.tanggal !== hariIni ? ` (${r.tanggal})` : ''} · {fmtMenit(menitDalamShift(r.mulaiAt, new Date().toISOString(), r.tanggal, empOf(r.empId), templates, setting))} · disetujui {r.disetujuiOleh}</div>
-                                        {(setujui || kelola) && <button data-fin-akhiri onClick={() => akhiriHarian(r)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-violet-300 text-violet-800">Akhiri</button>}
-                                    </div>
-                                ))}
-                                {selesaiHarian.map(r => (
-                                    <div key={r.id} data-fin-harian-riwayat={r.id} className="py-2 text-xs text-gray-600">
-                                        {r.status === 'selesai' ? `✓ ${r.empName} · ${jamIso(r.mulaiAt)}–${jamIso(r.selesaiAt)} · ${r.menit != null ? fmtMenit(r.menit) : '-'}${r.fee != null ? ` · ${formatRupiah(r.fee)}` : ''} · ${r.logId ? 'masuk gaji (Input Kinerja)' : r.tanpaUpah ? `tanpa upah (${r.tanpaUpah})` : 'menunggu dicatat ke gaji'}${r.selesaiOleh && r.selesaiOleh !== 'karyawan' ? ` · diakhiri ${r.selesaiOleh}` : ''}`
-                                            : r.status === 'ditolak' ? `✕ ${r.empName} · ${jamIso(r.diajukanAt)} · ditolak ${r.diputusOleh || ''}${r.alasanTolak ? ` ("${r.alasanTolak}")` : ''}` : `— ${r.empName} · ${jamIso(r.diajukanAt)} · dibatalkan karyawan`}
-                                    </div>
-                                ))}
-                            </div>
-                        </Card>
-                    )}
-
-                    </div>
-                    <div data-fin-bagian="bantu" hidden={bagianAtas !== 'bantu'}>
-                    {(kelola || pembantuList.length > 0) && (
-                        <Card className="p-4">
-                            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
-                                <h3 className="font-black text-gray-900">👷 Pembantu dari bagian lain (hari ini)</h3>
-                                {kelola && <button data-fin-tambah-pembantu onClick={() => { const n = new Date(); setFormBantu({ empId: '', tahap: [], mulai: `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` }); }} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-sky-300 text-sky-800 bg-sky-50">＋ Tambah pembantu hari ini</button>}
-                            </div>
-                            {pembantuList.length === 0 && <div className="text-xs text-gray-500">Belum ada. Pembantu bisa login di HP-nya; menu Finishing Saya muncul hari ini saja. Dibayar borongan; jam membantu dipotong dari gaji hariannya.</div>}
-                            <div className="divide-y text-sm">
-                                {pembantuList.map(r => {
-                                    const emp = empOf(r.empId);
-                                    const menit = menitDalamShift(r.mulaiAt, r.selesaiAt || new Date().toISOString(), r.tanggal, emp, templates, setting);
-                                    const pot = getEmployeeSalaryTypes(emp || {}).includes('Harian') && menitKerjaShift(emp, templates, setting) > 0 ? Math.round(menit / menitKerjaShift(emp, templates, setting) * safeMoney(emp?.dailySalary)) : 0;
-                                    return (
-                                        <div key={r.id} data-fin-pembantu={r.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                                            <div className="min-w-0">
-                                                <b>{r.empName}</b> ({getEmployeeDivisions(emp || {}).join(', ') || '-'}) · {jamIso(r.mulaiAt)}–{r.status === 'aktif' ? 'sekarang' : jamIso(r.selesaiAt)} · {fmtMenit(menit)}
-                                                <div className="text-xs text-gray-500">{safeArray(r.tahap).length ? `Tahap: ${r.tahap.map(labelTahapProduksi).join(', ')}` : 'Semua tahap'} · {getEmployeeSalaryTypes(emp || {}).includes('Harian') && infoSetaraJam(emp, templates).kecil ? `potongan ≈ ${formatRupiah(pot)} (gaji harian kecil, dibayar borongan)` : pot > 0 ? `potongan harian ±${formatRupiah(pot)}` : 'gaji bukan harian / tanpa potongan'} · oleh {r.dibuatOleh}</div>
-                                            </div>
-                                            {kelola && r.status === 'aktif' && <button data-fin-selesai-bantu onClick={() => selesaiBantu(r)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300">Selesai bantu</button>}
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </Card>
-                    )}
-
-                    </div>
-                    {tolakSesi && (
-                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setTolakSesi(null)}>
-                            <div data-fin-tolak-modal className="bg-white w-full max-w-sm rounded-2xl p-4 space-y-3" onClick={e => e.stopPropagation()}>
-                                <h3 className="font-black text-gray-900">Tolak Ikut Harian?</h3>
-                                <input data-fin-tolak-alasan value={tolakSesi.alasan} onChange={e => { const v = e.target.value; setTolakSesi(x => ({ ...x, alasan: v })); }} className="w-full p-2 border rounded-lg" placeholder="Alasan (opsional), mis. Setrika masih banyak" />
-                                <div className="flex gap-2">
-                                    <button data-fin-tolak-ya onClick={() => { const r = mintaHarian.find(x => x.id === tolakSesi.id) || safeArray(harian).find(x => x.id === tolakSesi.id); if (r) keputusanHarian(r, false, String(tolakSesi.alasan || '').trim()); }} className="flex-1 px-4 py-2 rounded-lg bg-gray-800 text-white font-bold">Tolak</button>
-                                    <button onClick={() => setTolakSesi(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {formBantu && (
-                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setFormBantu(null)}>
-                            <div data-fin-bantu-modal className="bg-white w-full max-w-md rounded-2xl p-4 space-y-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-                                <h3 className="font-black text-gray-900">＋ Pembantu finishing hari ini</h3>
-                                <p className="text-sm text-gray-600">Karyawan bagian lain (punya akun Karyawan) bisa memakai menu Finishing Saya hari ini. Dibayar borongan per pcs; jam membantu ({'mulai → selesai bantu'}) dipotong dari gaji hariannya hari ini.</p>
-                                <label className="block text-xs font-bold text-gray-700">Karyawan
-                                    <select data-fin-bantu-emp value={formBantu.empId} onChange={e => { const v = e.target.value; setFormBantu(f => ({ ...f, empId: v })); }} className="mt-1 w-full p-2 border rounded-lg">
-                                        <option value="">— pilih —</option>
-                                        {calonPembantu.map(e => <option key={e.id} value={e.id}>{e.name} · {getEmployeeDivisions(e).join(', ')}</option>)}
-                                    </select>
-                                </label>
-                                {(() => {
-                                    const e = calonPembantu.find(x => String(x.id) === String(formBantu.empId));
-                                    if (!e) return null;
-                                    const harian = getEmployeeSalaryTypes(e).includes('Harian');
-                                    const sj = infoSetaraJam(e, templates);
-                                    return (
-                                        <div data-fin-bantu-setara className={`rounded-lg border px-3 py-2 text-xs ${harian && sj.kecil ? 'bg-gray-50 border-gray-200 text-gray-700' : 'bg-sky-50 border-sky-200 text-sky-900'}`}>
-                                            {!harian || sj.gaji <= 0 ? 'Gaji bukan harian: tidak ada potongan, cukup dibayar borongan per pcs.'
-                                                : sj.kecil ? <>Gaji harian {formatRupiah(sj.gaji)} (kecil) → potongan saat membantu ≈ 0. Dibayar borongan per pcs.</>
-                                                : <>Gaji harian {formatRupiah(sj.gaji)} = <b>{formatRupiah(sj.perJam)}/jam</b> (jam kerja efektif {fmtMenit(sj.kerja)}). Contoh membantu 3 jam → potongan ≈ <b>{formatRupiah(Math.round(sj.perJam * 3))}</b>, diganti upah borongan.</>}
-                                        </div>
-                                    );
-                                })()}
-                                <div className="text-xs font-bold text-gray-700">Tahap yang boleh (kosong = semua)</div>
-                                <div className="flex flex-wrap gap-2">
-                                    {finishingStageOptions.map(st => <label key={st.id} className="flex items-center gap-1 text-xs border rounded-lg px-2 py-1"><input type="checkbox" data-fin-bantu-tahap={st.id} checked={safeArray(formBantu.tahap).includes(st.id)} onChange={() => setFormBantu(f => ({ ...f, tahap: safeArray(f.tahap).includes(st.id) ? f.tahap.filter(x => x !== st.id) : FINISHING_IDS.filter(x => x === st.id || safeArray(f.tahap).includes(x)) }))} />{st.label}</label>)}
-                                </div>
-                                <label className="block text-xs font-bold text-gray-700">Mulai bantu
-                                    <InputJam24 data-fin-bantu-mulai value={formBantu.mulai} onChange={v => setFormBantu(f => ({ ...f, mulai: v }))} className="mt-1 w-full p-2 border rounded-lg" />
-                                </label>
-                                <div className="flex gap-2">
-                                    <button data-fin-bantu-simpan onClick={simpanPembantu} className="flex-1 px-4 py-2 rounded-lg bg-sky-700 text-white font-bold">Simpan</button>
-                                    <button onClick={() => setFormBantu(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    <div data-fin-bagian="laporan" hidden={bagianAtas !== 'laporan'}>
-                    {laporanAktif.length > 0 && (
-                        <Card className="p-4">
-                            <h3 className="font-black text-gray-900 mb-2">📣 Laporan dari karyawan {laporanBaru.length > 0 && <span data-fin-laporan-baru={laporanBaru.length} className="ml-1 text-xs font-bold bg-red-600 text-white rounded-full px-2 py-0.5">{laporanBaru.length} baru</span>}</h3>
-                            <div className="divide-y text-sm">
-                                {laporanAktif.slice(0, 20).map(r => (
-                                    <div key={r.id} data-fin-laporan={r.id} className={`py-2 flex flex-wrap items-start justify-between gap-2 ${r.status === 'selesai' ? 'opacity-60' : ''}`}>
-                                        <div className="min-w-0">
-                                            <div><b>{r.empName || namaKaryawan(r.empId)}</b> · {r.jenisLabel || r.jenis}{r.qty ? ` · ${r.qty} pcs` : ''}</div>
-                                            {r.pesan && <div className="text-gray-700">"{r.pesan}"</div>}
-                                            <div className="text-xs text-gray-500">{r.tahap ? `${labelTahapProduksi(r.tahap)} ${r.ukuran || ''} · ${r.type || ''} · ${r.client || ''} · ` : ''}{fmtWaktu(r.at)}{r.status === 'selesai' ? ` · ✓ ${r.selesaiOleh || ''} ${fmtWaktu(r.selesaiAt)}` : ''}</div>
-                                        </div>
-                                        {kelola && r.status !== 'selesai' && <button data-fin-laporan-selesai onClick={() => tandaiLaporan(r)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-teal-300 text-teal-800">Tandai selesai</button>}
-                                    </div>
-                                ))}
-                            </div>
-                        </Card>
-                    )}
-
-                    </div>
-                    <div data-fin-bagian="pegang" hidden={bagianAtas !== 'pegang'}>
-                    {semuaDipegang.length > 0 && (
-                        <Card className="p-4">
-                            <h3 className="font-black text-gray-900 mb-2">🙋 Sedang dipegang karyawan ({semuaDipegang.reduce((t, x) => t + getWorkLogTakenQty(x.log), 0)} pcs)</h3>
-                            <div className="divide-y text-sm">
-                                {semuaDipegang.map(x => {
-                                    const hari = toLocalDateStr(x.log.takenAt || '');
-                                    return (
-                                        <div key={x.log.id} data-fin-pegang={x.log.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
-                                            <div className="min-w-0">
-                                                <b>{namaKaryawan(x.log.empId)}</b> · {labelTahapProduksi(x.stageId)} {x.log.size} · <b>{getWorkLogTakenQty(x.log)} pcs</b>
-                                                <div className="text-xs text-gray-500">{x.order.client} · {x.order.type} · diambil {fmtWaktu(x.log.takenAt)}{x.log.via === 'hp' ? ' · HP' : ''}{x.log.lanjutBesok ? ' · ⏭ lanjut besok' : ''}{x.log.pulangAwal ? ' · 🏠 pulang awal' : ''}{umurHari(x.log.takenAt) >= 2 ? ` · 🔔 ${umurHari(x.log.takenAt)} hari` : ''}{x.log.pindahDari ? ` · dipindah dari ${namaKaryawan(x.log.pindahDari)}` : ''}{hari && hari < hariIni ? ' · ⚠ dari hari sebelumnya' : ''}</div>
-                                            </div>
-                                            {kelola && <button data-fin-lepas onClick={() => setLepasLog({ orderId: x.order.id, stageId: x.stageId, logId: x.log.id })} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-red-200 text-red-700">Lepaskan / Pindahkan</button>}
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </Card>
-                    )}
-
-                    </div>
-                    {lepasLog && (
-                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setLepasLog(null)}>
-                            <div data-fin-lepas-modal className="bg-white w-full max-w-sm rounded-2xl p-4" onClick={e => e.stopPropagation()}>
-                                <h3 className="font-black text-gray-900">Lepaskan atau pindahkan ambilan ini?</h3>
-                                <p className="text-sm text-gray-600 mt-1">Barang yang dipegang kembali ke antrean dan bisa diambil orang lain. Pakai bila karyawan tidak masuk / barang ternyata sudah dikembalikan. Tercatat atas nama Anda.</p>
-                                <div className="flex gap-2 mt-4">
-                                    <button data-fin-lepas-ya onClick={jalankanLepas} className="flex-1 px-4 py-2 rounded-lg bg-red-600 text-white font-bold">Ya, lepaskan</button>
-                                    <button onClick={() => setLepasLog(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Tidak</button>
-                                </div>
-                                <div className="mt-4 border-t pt-3">
-                                    <div className="text-sm font-bold text-gray-800">atau pindahkan ke karyawan lain</div>
-                                    <div className="flex gap-2 mt-2">
-                                        <select data-fin-pindah-ke value={lepasLog.keEmpId || ''} onChange={e => { const v = e.target.value; setLepasLog(x => ({ ...x, keEmpId: v })); }} className="flex-1 min-w-0 p-2 border rounded-lg text-sm">
-                                            <option value="">— pilih —</option>
-                                            {karyawanFinishing.filter(e => String(e.id) !== String((semuaDipegang.find(d => String(d.log.id) === String(lepasLog.logId)) || {}).log?.empId)).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-                                        </select>
-                                        <button data-fin-pindah-ya onClick={() => jalankanPindah(lepasLog.keEmpId)} className="px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold">Pindahkan</button>
-                                    </div>
-                                    <div className="text-xs text-gray-500 mt-1">Upah dibayar ke karyawan yang menyetor.</div>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {aturJam && (
-                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setAturJam(null)}>
-                            <div data-fin-aturjam-modal className="bg-white w-full max-w-md rounded-2xl p-4 space-y-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-                                <h3 className="font-black text-gray-900">{aturJam.jenis === 'darurat' ? '⏰ Buka aplikasi sekarang (darurat)' : '✅ Izinkan kerja tanpa absen hari ini'}</h3>
-                                <p className="text-sm text-gray-600">{aturJam.jenis === 'darurat' ? `HP karyawan terbuka mulai sekarang sampai jam yang dipilih (paling lambat ${setting.jam.lemburTutup}). Tetap harus sudah absen (masuk atau lembur).` : 'Untuk mesin absensi rusak / listrik mati / datang lebih awal. Berlaku hari ini saja, sesuai pilihan di bawah.'}</p>
-                                {aturJam.jenis === 'izin' && (
-                                    <div data-fin-izin-berlaku-wadah>
-                                        <div className="text-xs font-bold text-gray-700 mb-1">Berlaku untuk</div>
-                                        <div className="flex flex-wrap gap-1.5">
-                                            {[['pagi', 'Pagi saja'], ['lembur', 'Lembur saja'], ['semua', 'Pagi & lembur']].map(([k, l]) => <button key={k} type="button" data-fin-izin-berlaku={k} onClick={() => setAturJam(f => ({ ...f, berlaku: k }))} className={`px-3 py-1 rounded-full text-sm font-bold border ${(aturJam.berlaku || 'pagi') === k ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-gray-300 text-gray-700'}`}>{l}</button>)}
-                                        </div>
-                                    </div>
-                                )}
-                                <div className="flex flex-wrap gap-3 text-sm">
-                                    <label className="flex items-center gap-1"><input type="radio" checked={!!aturJam.semua} onChange={() => setAturJam(f => ({ ...f, semua: true }))} /> Semua karyawan finishing</label>
-                                    <label className="flex items-center gap-1"><input type="radio" data-fin-aturjam-pilih checked={!aturJam.semua} onChange={() => setAturJam(f => ({ ...f, semua: false }))} /> Pilih karyawan</label>
-                                </div>
-                                {!aturJam.semua && (
-                                    <div className="grid grid-cols-2 gap-1 text-sm">
-                                        {karyawanFinishing.map(e => (
-                                            <label key={e.id} className="flex items-center gap-1"><input type="checkbox" data-fin-aturjam-emp={e.id} checked={safeArray(aturJam.empIds).includes(String(e.id))} onChange={() => setAturJam(f => ({ ...f, empIds: safeArray(f.empIds).includes(String(e.id)) ? f.empIds.filter(x => x !== String(e.id)) : [...safeArray(f.empIds), String(e.id)] }))} /> {e.name}</label>
-                                        ))}
-                                    </div>
-                                )}
-                                {aturJam.jenis === 'darurat' && (
-                                    <label className="block text-xs font-bold text-gray-700">Sampai jam
-                                        <InputJam24 data-fin-aturjam-sampai value={aturJam.sampai || ''} onChange={v => setAturJam(f => ({ ...f, sampai: v }))} className="mt-1 w-full p-2 border rounded-lg" />
-                                    </label>
-                                )}
-                                <label className="block text-xs font-bold text-gray-700">Alasan (wajib)
-                                    <input data-fin-aturjam-alasan value={aturJam.alasan || ''} onChange={e => { const v = e.target.value; setAturJam(f => ({ ...f, alasan: v })); }} className="mt-1 w-full p-2 border rounded-lg" placeholder={aturJam.jenis === 'darurat' ? 'mis. order mendesak' : 'mis. mesin absensi mati'} />
-                                </label>
-                                <div className="flex gap-2">
-                                    <button data-fin-aturjam-simpan onClick={simpanAturJam} className="flex-1 px-4 py-2 rounded-lg bg-indigo-600 text-white font-bold">Simpan</button>
-                                    <button onClick={() => setAturJam(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    {bukaKemampuan && kelola && <FinKemampuanModal orders={semuaOrder} employees={employees} templates={templates} harian={harian} laporan={laporan} onClose={() => setBukaKemampuan(false)} />}
-                    {tampilPengaturan && draft && (
-                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center sm:p-4" onClick={() => setTampilPengaturan(false)}>
-                            <div data-fin-pengaturan-panel className="bg-white w-full sm:max-w-4xl rounded-t-2xl sm:rounded-2xl flex flex-col max-h-[92vh] overflow-hidden" onClick={e => e.stopPropagation()}>
-                                <div className="flex items-center justify-between gap-2 bg-slate-800 text-white px-4 py-3">
-                                    <h3 className="font-black">⚙ Pengaturan Finishing</h3>
-                                    <button type="button" onClick={() => setTampilPengaturan(false)} className="text-sm font-bold text-slate-200">✕ Tutup</button>
-                                </div>
-                                <div data-fin-set-tabs className="flex gap-1 overflow-x-auto border-b border-gray-200 px-3 py-2">
-                                <button type="button" data-fin-set-tab="jam" onClick={() => setTabSet('jam')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'jam' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>⏰ Jam kerja</button>
-                                <button type="button" data-fin-set-tab="harga" onClick={() => setTabSet('harga')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'harga' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>💰 Template harga</button>
-                                <button type="button" data-fin-set-tab="penjelasan" onClick={() => setTabSet('penjelasan')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'penjelasan' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>📘 Penjelasan tahap</button>
-                                <button type="button" data-fin-set-tab="pendapatan" onClick={() => setTabSet('pendapatan')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'pendapatan' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>📱 Pendapatan HP</button>
-                                <button type="button" data-fin-set-tab="riwayat" onClick={() => setTabSet('riwayat')} className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-bold ${tabSet === 'riwayat' ? 'bg-teal-50 text-teal-800' : 'text-gray-500 hover:bg-gray-50'}`}>🕘 Riwayat</button>
-                                </div>
-                                <div className="flex-1 overflow-y-auto p-4">
-                                <div data-fin-set-tab-isi="jam" hidden={tabSet !== 'jam'} className="space-y-3">
-                                <div className="space-y-3">
-                                    <div className="text-sm font-bold text-gray-800">Jam kerja HP karyawan <span className="font-normal text-gray-500">(format 24 jam, mis. 17.30)</span></div>
-                                    <div data-fin-jam-masuk className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-700">
-                                        <b>Jam masuk</b> mengikuti shift tiap karyawan di <b>Absensi Finger</b> (bawaan {String(templates?.absensiJamMasuk || '07:00').replace(':', '.')}–{String(templates?.absensiJamPulang || '16:30').replace(':', '.')}{safeArray(templates?.absensiShifts).filter(x => x && x.id !== 'shift3' && x.jamMasuk).length ? `; shift: ${safeArray(templates?.absensiShifts).filter(x => x && x.id !== 'shift3' && x.jamMasuk).map(x => `${x.nama || x.name || x.id} ${String(x.jamMasuk).replace(':', '.')}–${String(x.jamPulang || '').replace(':', '.')}`).join(', ')}` : ''}). HP dibuka setelah karyawan scan masuk. Ubah jam masuk di menu Absensi Finger.
-                                    </div>
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                                        {[['pagiTutup', 'Pagi tutup otomatis'], ['istirahatMulai', 'Istirahat mulai'], ['istirahatSelesai', 'Istirahat selesai'], ['lemburBuka', 'Lembur buka (setelah scan lembur)'], ['lemburTutup', 'Lembur tutup']].map(([k, l]) => (
-                                            <label key={k} className="block text-xs font-bold text-gray-700">{l}
-                                                <InputJam24 data-fin-jam={k} value={draft.jam?.[k] || ''} onChange={v => setDraft(d => ({ ...d, jam: { ...d.jam, [k]: v } }))} className="mt-1 w-full p-2 border rounded-lg text-base" />
-                                            </label>
-                                        ))}
-                                    </div>
-                                    <div data-fin-jam-istirahat-info className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-900">
-                                        <b>Jam istirahat tidak dihitung</b> untuk Ikut Harian dan tidak dipotong untuk pembantu. Contoh: Ikut Harian 10.00–15.00 dengan istirahat 12.00–13.00 = dibayar 4 jam. Upah borongan per pcs tidak terpengaruh.
-                                    </div>
-                                    <p className="text-xs text-gray-500">Uang lembur tetap dihitung dari Absensi Finger (sekarang {String(templates?.absensiLemburMulai || '18:00').replace(':', '.')}–{String(templates?.absensiLemburSelesai || '21:00').replace(':', '.')}).</p>
-                                </div>
-                                </div>
-                                <div data-fin-set-tab-isi="harga" hidden={tabSet !== 'harga'} className="space-y-3">
-                                <div>
-                                    <div className="text-sm font-bold text-gray-800 mb-1">Template harga per jenis barang (Rp / pcs)</div>
-                                    <p className="text-xs text-gray-500 mb-2">Mengisi otomatis harga di Input Order bila jenis order mengandung nama jenis atau salah satu kata kunci (mis. "Kemeja PDH" → Kemeja; "Seragam PDH" → Kemeja bila "PDH" kata kuncinya). Kosong = tahap tidak dicentang. Di Input/Edit Order template tetap bisa dipilih sendiri & harga diubah per order.</p>
-                                    <div className="overflow-x-auto">
-                                        <table className="min-w-[860px] w-full text-sm">
-                                            <thead><tr className="text-left text-xs text-gray-500"><th className="p-1">Jenis</th><th className="p-1">Kata kunci lain <span className="font-normal">(pisahkan koma)</span></th>{finishingStageOptions.map(st => <th key={st.id} className="p-1">{st.label}</th>)}<th></th></tr></thead>
-                                            <tbody>
-                                                {draft.harga.map((r, i) => (
-                                                    <tr key={i} data-fin-tpl-baris={i}>
-                                                        <td className="p-1"><input value={r.jenis || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, harga: d.harga.map((x, j) => j === i ? { ...x, jenis: v } : x) })); }} className="w-28 p-1.5 border rounded" placeholder="Jenis" /></td>
-                                                        <td className="p-1"><input data-fin-tpl-kata={i} value={r.kataKunci || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, harga: d.harga.map((x, k) => k === i ? { ...x, kataKunci: v } : x) })); }} className="w-48 p-1.5 border rounded" placeholder="mis. PDH, seragam" /></td>
-                                                        {finishingStageOptions.map(st => (
-                                                            <td key={st.id} className="p-1"><input type="number" min="0" data-fin-tpl-harga={st.id} value={r[st.id] ?? ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, harga: d.harga.map((x, j) => j === i ? { ...x, [st.id]: v } : x) })); }} className="w-24 p-1.5 border rounded" placeholder="-" /></td>
-                                                        ))}
-                                                        <td className="p-1"><button onClick={() => setDraft(d => ({ ...d, harga: d.harga.filter((_, j) => j !== i) }))} className="text-red-600 text-xs font-bold">Hapus</button></td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                    <button data-fin-tpl-tambah onClick={() => setDraft(d => ({ ...d, harga: [...d.harga, { jenis: '', kataKunci: '', ...FINISHING_IDS.reduce((a, id) => ({ ...a, [id]: '' }), {}) }] }))} className="mt-2 text-sm font-bold text-teal-700">+ Tambah jenis</button>
-                                </div>
-                                </div>
-                                <div data-fin-set-tab-isi="penjelasan" hidden={tabSet !== 'penjelasan'} className="space-y-3">
-                                <div>
-                                    <div className="text-sm font-bold text-gray-800 mb-1">Penjelasan tiap tahap (tampil di Proses Produksi & HP karyawan)</div>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                        {finishingStageOptions.map(st => (
-                                            <label key={st.id} className="block text-xs font-bold text-gray-700">{st.ikon} {st.label}
-                                                <textarea data-fin-penjelasan={st.id} rows={2} value={draft.penjelasan[st.id] || ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, penjelasan: { ...d.penjelasan, [st.id]: v } })); }} className="mt-1 w-full p-2 border rounded text-sm font-normal" />
-                                            </label>
-                                        ))}
-                                    </div>
-                                </div>
-                                </div>
-                                <div data-fin-set-tab-isi="pendapatan" hidden={tabSet !== 'pendapatan'} className="space-y-3">
-                                <label className="block text-sm font-bold text-gray-800">Tulisan kecil di bawah "Pendapatan hari ini" di HP karyawan (opsional)
-                                    <input type="text" maxLength={120} data-fin-set-catatan-pendapatan value={draft.catatanPendapatan ?? ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, catatanPendapatan: v })); }} className="mt-1 block w-full max-w-xl p-2 border rounded-lg" placeholder="mis. Semangat! Rincian bisa ditanyakan ke admin." />
-                                    <span className="block text-xs font-normal text-gray-500 mt-1">Kosongkan bila tidak ingin ada tulisan.</span>
-                                </label>
-                                <label className="block text-sm font-bold text-gray-800">Pendapatan wajar 1 orang per hari (untuk rekomendasi jumlah orang)
-                                    <input type="number" min="0" data-fin-set-target value={draft.targetPerOrang ?? ''} onChange={e => { const v = e.target.value; setDraft(d => ({ ...d, targetPerOrang: v })); }} className="mt-1 block w-48 p-2 border rounded-lg" placeholder="100000" />
-                                    <span className="block text-xs font-normal text-gray-500 mt-1">Jumlah orang dibutuhkan = nilai borongan yang tersedia ÷ angka ini.</span>
-                                </label>
-                                </div>
-                                <div data-fin-set-tab-isi="riwayat" hidden={tabSet !== 'riwayat'} className="space-y-3">
-                                {setting.riwayat.length === 0 ? <div className="text-sm text-gray-500">Belum ada riwayat.</div> : (
-                                    <div className="text-xs text-gray-500">
-                                        <div className="font-bold text-gray-700 mb-1">Riwayat</div>
-                                        {setting.riwayat.slice(-8).reverse().map((r, i) => <div key={i}>{fmtWaktu(r.at)} · {r.by} · {r.aksi === 'aktif' ? `Aktifkan (${r.jumlahOrder || 0} order dipindah)` : r.aksi === 'nonaktif' ? 'Nonaktifkan' : 'Ubah pengaturan'}</div>)}
-                                    </div>
-                                )}
-                                </div>
-                                </div>
-                                <div className="flex justify-end gap-2 border-t border-gray-200 px-4 py-3 bg-white">
-                                    <button type="button" onClick={() => setTampilPengaturan(false)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
-                                    <button data-fin-simpan-pengaturan onClick={simpanPengaturan} className="px-4 py-2 rounded-lg bg-teal-600 text-white font-bold">Simpan pengaturan</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    <div data-fin-ringkas className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                        {ringkasTahap.map(r => (
-                            <div key={r.id} data-fin-kolom={r.id} className="rounded-xl border border-teal-200 bg-white p-3">
-                                <div className="text-sm font-black text-teal-900">{r.ikon} {r.label}</div>
-                                <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 text-xs text-gray-600">
-                                    <span>Bisa diambil</span><b data-fin-bisa className="text-right text-gray-900 tabular-nums">{r.bisaDiambil}</b>
-                                    <span>Dipegang</span><b data-fin-dipegang className="text-right text-amber-700 tabular-nums">{r.dipegang}</b>
-                                    <span>Selesai hari ini</span><b data-fin-hariini className="text-right text-teal-700 tabular-nums">{r.hariIniSelesai}</b>
-                                    <span>Total selesai</span><b data-fin-total className="text-right text-gray-900 tabular-nums">{r.totalSelesai}</b>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-
-                    {setting.aktif && (() => {
-                        const pakaiAbsen = hadirCek && !hadirCek.tanpaServer;
-                        const hadir = pakaiAbsen ? hadirCek.hadir.length : rekom.aktifHariIni.size;
-                        const selisih = hadir - rekom.dibutuhkan;
-                        return (
-                            <Card className="p-4">
-                                <div data-fin-rekom className="space-y-3">
-                                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                                        <h3 className="font-black text-gray-900">👥 Rekomendasi jumlah orang hari ini</h3>
-                                        <button type="button" data-fin-rekom-cek onClick={cekHadir} disabled={cekHadirJalan} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50">{cekHadirJalan ? 'Mengecek absen…' : '🔎 Cek absen'}</button>
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                        <div className="rounded-xl bg-teal-50 border border-teal-200 p-3"><div className="text-xs text-teal-800">Nilai pekerjaan tersedia</div><div data-fin-rekom-nilai={rekom.nilai} className="text-xl font-black text-teal-900 tabular-nums">{formatRupiah(rekom.nilai)}</div><div className="text-[11px] text-teal-700">pekerjaan yang sudah masuk finishing tapi belum selesai (semua tahap)</div></div>
-                                        <div className="rounded-xl bg-white border border-gray-200 p-3"><div className="text-xs text-gray-600">{pakaiAbsen ? 'Hadir (scan absen)' : 'Bekerja hari ini'}</div><div data-fin-rekom-hadir={hadir} className="text-xl font-black text-gray-900 tabular-nums">{hadir} <span className="text-sm font-bold">orang</span></div><div className="text-[11px] text-gray-500">{pakaiAbsen ? `dari ${rekom.pekerja.length} karyawan finishing` : 'yang ambil/setor/ikut harian hari ini · tekan Cek absen'}</div></div>
-                                        <div className="rounded-xl bg-white border border-gray-200 p-3"><div className="text-xs text-gray-600">Dibutuhkan</div><div data-fin-rekom-butuh={rekom.dibutuhkan} className="text-xl font-black text-gray-900 tabular-nums">{rekom.dibutuhkan} <span className="text-sm font-bold">orang</span></div><div className="text-[11px] text-gray-500">nilai dibagi {formatRupiah(rekom.target)} per orang per hari</div></div>
-                                    </div>
-                                    <div data-fin-rekom-saran={rekom.nilai <= 0 ? 'kosong' : selisih > 0 ? 'lebih' : selisih < 0 ? 'kurang' : 'pas'} className={`rounded-lg px-3 py-2 text-sm ${rekom.nilai <= 0 ? 'bg-gray-50 text-gray-700' : selisih > 0 ? 'bg-amber-50 text-amber-900' : selisih < 0 ? 'bg-blue-50 text-blue-900' : 'bg-emerald-50 text-emerald-900'}`}>
-                                        {rekom.nilai <= 0 ? 'Belum ada pekerjaan finishing yang masuk. Karyawan bisa Ikut Harian / membantu bagian lain.'
-                                            : selisih > 0 ? `Kelebihan ±${selisih} orang: pendapatan per orang bisa di bawah ${formatRupiah(rekom.target)}. Tawarkan Ikut Harian atau bantu bagian lain.`
-                                            : selisih < 0 ? `Kurang ±${-selisih} orang: pekerjaan berlebih. Pertimbangkan lembur atau tambah pembantu dari bagian lain.`
-                                            : 'Jumlah orang sudah pas dengan pekerjaan yang tersedia.'}
-                                    </div>
-                                    {hadirCek && hadirCek.tanpaServer && <div className="text-xs text-amber-700">Fungsi server cek absen belum dipasang — memakai jumlah yang bekerja hari ini.</div>}
-                                    {pakaiAbsen && hadirCek.tanpaPin.length > 0 && <div className="text-xs text-gray-500">Tanpa PIN finger (tidak dihitung): {hadirCek.tanpaPin.join(', ')}</div>}
-                                </div>
-                            </Card>
-                        );
-                    })()}
-
-                    <Card className="p-4">
-                        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-                            <h3 className="font-black text-gray-900">Order cara baru ({orderBaru.length})</h3>
-                            <span className="text-xs text-gray-500">Karyawan ambil & setor dari HP (menu Finishing Saya), atau dicatat admin di menu Potong & Jahit (grup "🧵 Finishing Produksi").</span>
-                        </div>
-                        {orderBaru.length > 0 && (
-                            <div data-fin-saring-wadah className="flex flex-wrap items-center gap-2 mb-3">
-                                <input data-fin-cari value={finCari} onChange={e => setFinCari(e.target.value)} placeholder="🔍 Cari klien / jenis / ID order…" className="flex-1 min-w-[200px] p-2 border border-gray-300 rounded-lg text-sm" />
-                                {[['semua', 'Semua'], ['harga', '⚠ Harga belum diisi'], ['kerja', 'Ada pekerjaan'], ['paket', '📦 Paket']].filter(([k]) => k === 'semua' || hitungSaring[k] > 0 || finSaring === k).map(([k, l]) => (
-                                    <button key={k} type="button" data-fin-saring={k} onClick={() => setFinSaring(k)} className={`px-3 py-1 rounded-full text-sm font-bold border ${finSaring === k ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-gray-300 text-gray-700'}`}>{l} ({hitungSaring[k]})</button>
-                                ))}
-                            </div>
-                        )}
-                        {orderBaru.length > 0 && orderTampil.length === 0 && <div data-fin-saring-kosong className="text-sm text-gray-500 py-4 text-center">Tidak ada order yang cocok.</div>}
-                        {orderBaru.length === 0 && <div className="text-sm text-gray-500 py-4 text-center">{setting.aktif ? 'Belum ada order cara baru.' : 'Belum aktif. Tekan "Aktifkan sekarang" untuk mulai.'}</div>}
-                        <div className="space-y-3">
-                            {orderHalaman.map(o => {
-                                const tahap = tahapFinOrder(o);
-                                const dilewati = finishingStageOptions.filter(st => getFinishingFlow(o)[st.id] === false);
-                                const total = parseInt(o.total) || 0;
-                                const tujuanCatat = tahap.find(st => infoTahap(o, st.id).bisaDiambil > 0) || tahap.find(st => infoTahap(o, st.id).dipegang > 0) || tahap[0];
-                                return (
-                                    <div key={o.id} data-fin-order={o.id} className="rounded-xl border border-gray-200 p-3">
-                                        <div className="flex items-center gap-3">
-                                            <FinThumb order={o} />
-                                            <div className="min-w-0">
-                                                <div className="font-bold text-gray-900">{o.client} · {o.type}</div>
-                                                <div className="text-xs text-gray-500">{total} pcs · {o.status}{o.deadline ? ` · deadline ${String(o.deadline).slice(0, 10)}` : ''}</div>
-                                            </div>
-                                        </div>
-                                        <div className="mt-2 flex flex-wrap gap-1.5">
-                                            {finishingStageOptions.map(st => {
-                                                const aktifTahap = tahap.some(x => x.id === st.id);
-                                                if (!aktifTahap) return o.ikutPaket && st.id === 'f_packing' ? null : <span key={st.id} data-fin-order-tahap-lewat={st.id} className="px-2 py-0.5 rounded-full text-[11px] border border-gray-200 text-gray-400 line-through">{st.label}</span>;
-                                                const i = infoTahap(o, st.id);
-                                                const penuh = total > 0 && i.totalSelesai >= total;
-                                                return (
-                                                    <span key={st.id} data-fin-order-tahap={st.id} title={`bisa ambil ${i.bisaDiambil} · dipegang ${i.dipegang} · Rp ${safeMoney(o.productionPrices?.[st.id]).toLocaleString('id-ID')}/pcs`} className={`px-2 py-0.5 rounded-full text-xs border ${penuh ? 'bg-green-50 border-green-300 text-green-800' : i.totalSelesai > 0 || i.dipegang > 0 ? 'bg-teal-50 border-teal-300 text-teal-900' : 'bg-gray-50 border-gray-200 text-gray-700'}`}>
-                                                        {st.ikon} {st.label} <b data-fin-selesai className="tabular-nums">{i.totalSelesai}/{total}</b>{i.dipegang > 0 ? <span className="text-amber-700"> · dipegang {i.dipegang}</span> : null}{(() => { const tu = qtyTanpaUpah(o, st.id); return tu > 0 ? <span data-fin-tanpa-upah={tu} className="text-amber-800"> · 🆓 {tu >= i.totalSelesai ? 'tanpa upah' : `${tu} tanpa upah`}</span> : null; })()}
-                                                    </span>
-                                                );
-                                            })}
-                                            {tahap.length === 0 && <span className="text-xs text-gray-500">Semua tahap finishing dilewati.</span>}
-                                        </div>
-                                        {(() => { const kosong = hargaKosong(o); const adaSetor = kosong.filter(st => qtySetorKaryawan(o, st.id) > 0); return kosong.length > 0 && <div data-fin-harga-kosong={kosong.map(st => st.id).join(',')} {...(adaSetor.length ? { 'data-fin-harga-kosong-setor': adaSetor.map(st => st.id).join(',') } : {})} className={`mt-2 inline-block rounded-full border px-2.5 py-0.5 text-xs font-bold ${adaSetor.length ? 'bg-red-50 border-red-300 text-red-800' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>⚠ Harga belum diisi: {kosong.map(st => st.label).join(', ')}{adaSetor.length ? ` — sudah ada setoran ${adaSetor.map(st => `${st.label} ${qtySetorKaryawan(o, st.id)} pcs`).join(', ')} (upah Rp 0 bila direkap)` : ''}</div>; })()}
-                                        {o.ikutPaket && <div data-fin-ikut-paket={o.ikutPaket.utamaId} className="mt-2 rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 text-xs text-violet-900">📦 Ikut paket <b>{o.ikutPaket.nama}</b> — Packing dikerjakan bersama order <b>{o.ikutPaket.utamaId}</b>{(() => { const m = semuaOrder.find(x => String(x.id) === String(o.ikutPaket.utamaId)); return m ? ` (${m.type})` : ' (order utama tidak ditemukan)'; })()}.</div>}
-                                        {o.paket && (() => {
-                                            const ip = infoPaketOrder(o);
-                                            const kunci = alasanPaketTerkunci(o);
-                                            return (
-                                                <div data-fin-paket={o.paket.id} className="mt-2 rounded-lg bg-violet-50 border border-violet-200 px-3 py-2 text-xs text-violet-900 space-y-1">
-                                                    <div className="font-bold">📦 {o.paket.nama} <span className="font-normal">· isi: {labelIsiPaket(o)}</span></div>
-                                                    {ip && <div data-fin-paket-info={`${ip.paketSiap}|${ip.batasPcs}|${ip.diambil}`}>Paket lengkap siap di-packing: <b>{ip.paketSiap}</b> · sudah diambil Packing: <b>{ip.diambil}</b>{ip.tanpaPasangan > 0 ? <> · izin tanpa pasangan: <b>{ip.tanpaPasangan}</b> pcs</> : null}</div>}
-                                                    {ip && <div data-fin-paket-anggota className="text-violet-800">Siap per barang: {ip.anggota.map((a, i) => <span key={a.orderId}>{i > 0 ? ' · ' : ''}{a.type} <b className="tabular-nums">{a.siap}</b>{a.jumlah > 1 ? ` (×${a.jumlah}/paket)` : ''}{a.tanpaTahap ? <span className="text-gray-500"> (tanpa tahap, dianggap siap)</span> : null}</span>)}</div>}
-                                                    {ip && ip.anggota.filter(a => a.lebih > 0).length > 0 && <div data-fin-paket-lebih className="text-amber-800">Belum ada pasangan: {ip.anggota.filter(a => a.lebih > 0).map(a => `${a.type} ${a.lebih} pcs`).join(' · ')}</div>}
-                                                    {kelola && <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                                        {!kunci && <button data-fin-paket-ubah onClick={() => bukaPaket(o)} className="px-2 py-1 rounded-md bg-white border border-violet-300 font-bold">Ubah</button>}
-                                                        {!kunci && <button data-fin-paket-lepas onClick={() => lepasPaket(o)} className="px-2 py-1 rounded-md bg-white border border-violet-300 font-bold">Lepas paket</button>}
-                                                        <button data-fin-paket-tanpa onClick={() => setTanpaForm({ mainId: String(o.id), qty: String(o.paket.tanpaPasangan || 0) })} className="px-2 py-1 rounded-md bg-white border border-amber-300 text-amber-800 font-bold">Packing tanpa pasangan…</button>
-                                                        {kunci && <span className="text-[11px] text-gray-500 self-center">🔒 {kunci}</span>}
-                                                    </div>}
-                                                    {tanpaForm && tanpaForm.mainId === String(o.id) && (
-                                                        <div data-fin-tanpa-form className="flex flex-wrap items-center gap-1.5 pt-1">
-                                                            <span>Boleh di-packing tanpa pasangan (pcs {o.type}):</span>
-                                                            <input type="number" min="0" data-fin-tanpa-qty value={tanpaForm.qty} onChange={e => { const v = e.target.value; setTanpaForm(x => ({ ...x, qty: v })); }} className="w-20 p-1 border rounded" />
-                                                            <button data-fin-tanpa-simpan onClick={simpanTanpaPasangan} className="px-2 py-1 rounded-md bg-amber-600 text-white font-bold">Simpan</button>
-                                                            <button onClick={() => setTanpaForm(null)} className="px-2 py-1 rounded-md bg-white border font-bold">Batal</button>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })()}
-                                        {hargaForm && hargaForm.orderId === String(o.id) && (() => {
-                                            const daftarTpl = setting.hargaTemplate.filter(r => r && String(r.jenis || '').trim());
-                                            const auto = finishingDariTemplate(templates, o.type);
-                                            return (
-                                                <div data-fin-harga-form className="mt-3 rounded-xl bg-teal-50 border border-teal-200 p-3 space-y-2">
-                                                    <div className="flex flex-wrap items-center gap-2 text-sm">
-                                                        <b className="text-teal-900">💰 Harga borongan per pcs</b>
-                                                        <select data-fin-harga-template value="" onChange={e => { const v = e.target.value; if (v) pakaiTemplateHarga(o, v === '__auto__' ? '' : v); }} className="p-1 border-2 border-teal-500 rounded-lg font-bold bg-white text-teal-900 text-xs">
-                                                            <option value="">Isi dari template…</option>
-                                                            {auto.template && <option value="__auto__">{auto.template} (cocok dengan jenis)</option>}
-                                                            {daftarTpl.map(r => <option key={r.jenis} value={r.jenis}>{r.jenis}</option>)}
-                                                        </select>
-                                                    </div>
-                                                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                                                        {tahap.map(st => (
-                                                            <label key={st.id} className="text-xs font-bold text-teal-900">{st.ikon} {st.label}
-                                                                <input type="number" min="0" data-fin-harga-input={st.id} value={hargaForm.harga[st.id] ?? ''} onChange={e => { const v = e.target.value; setHargaForm(f => ({ ...f, harga: { ...f.harga, [st.id]: v } })); }} className={`mt-0.5 block w-full p-1.5 border rounded-lg bg-white ${safeMoney(hargaForm.harga[st.id]) > 0 ? 'border-teal-300' : 'border-amber-400'}`} placeholder="Rp / pcs" />
-                                                            </label>
-                                                        ))}
-                                                    </div>
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <button data-fin-harga-simpan onClick={simpanHarga} className="px-3 py-1.5 rounded-lg bg-teal-700 text-white text-sm font-bold">Simpan harga</button>
-                                                        <button onClick={() => setHargaForm(null)} className="px-3 py-1.5 rounded-lg bg-white border border-gray-300 text-sm font-bold">Batal</button>
-                                                        <span className="text-[11px] text-gray-500">Berlaku untuk setoran yang belum direkap (sama dengan Edit Order).</span>
-                                                    </div>
-                                                </div>
-                                            );
-                                        })()}
-                                        <div className="mt-2 flex flex-wrap items-start gap-2">
-                                            {onBukaProses && tujuanCatat && <button data-fin-catat onClick={() => onBukaProses(o.id, tujuanCatat.id)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-blue-600 text-white">Catat ambil/setor ›</button>}
-                                            {kelola && tahap.length > 0 && <button data-fin-harga-buka onClick={() => bukaHarga(o)} className={`text-xs font-bold px-3 py-1.5 rounded-lg border ${hargaKosong(o).length ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-gray-300 bg-white text-gray-700'}`}>💰 {hargaKosong(o).length ? 'Isi harga' : 'Harga'}</button>}
-                                            {kelola && (
-                                                <div data-fin-lainnya-wadah className="relative">
-                                                    <button data-fin-lainnya onClick={() => setMenuOrder(m => m === String(o.id) ? '' : String(o.id))} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700">⋯ Lainnya</button>
-                                                    <div data-fin-lainnya-menu hidden={menuOrder !== String(o.id)} className="absolute z-20 left-0 sm:left-auto sm:right-0 mt-1 w-60 rounded-xl bg-white border border-gray-200 shadow-xl p-1 text-sm">
-                                                        {tahap.length > 0 && <button data-fin-bypass onClick={() => { setMenuOrder(''); bukaBypass(o); }} className="block w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50">🆓 Catat selesai tanpa upah</button>}
-                                                        <button data-fin-lewati onClick={() => { setMenuOrder(''); setLewatiOrderId(o.id); }} className="block w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50">⏭ Lewati tahap…</button>
-                                                        {!o.paket && !o.ikutPaket && tahapPackingAktif(o) && <button data-fin-paket-buka onClick={() => { setMenuOrder(''); bukaPaket(o); }} className="block w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50">📦 Packing bersama order lain…</button>}
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                        {jmlHal > 1 && (
-                            <div data-fin-halaman className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-sm">
-                                <button type="button" data-fin-hal-sebelum disabled={halAktif <= 1} onClick={() => setFinHal(halAktif - 1)} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">‹ Sebelumnya</button>
-                                {Array.from({ length: jmlHal }, (_, i) => i + 1).filter(n => jmlHal <= 7 || n === 1 || n === jmlHal || Math.abs(n - halAktif) <= 1).map((n, i, arr) => (
-                                    <React.Fragment key={n}>
-                                        {i > 0 && n - arr[i - 1] > 1 && <span className="px-1 text-gray-400">…</span>}
-                                        <button type="button" data-fin-hal={n} onClick={() => setFinHal(n)} className={`min-w-[2.25rem] px-2 py-1.5 rounded-lg border font-bold ${n === halAktif ? 'bg-teal-700 border-teal-700 text-white' : 'bg-white border-gray-300 text-gray-700'}`}>{n}</button>
-                                    </React.Fragment>
-                                ))}
-                                <button type="button" data-fin-hal-berikut disabled={halAktif >= jmlHal} onClick={() => setFinHal(halAktif + 1)} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white font-bold disabled:opacity-40">Berikutnya ›</button>
-                                <span data-fin-hal-info className="w-full text-center text-xs text-gray-500">Order {(halAktif - 1) * FIN_PER_HAL + 1}–{Math.min(halAktif * FIN_PER_HAL, orderTampil.length)} dari {orderTampil.length}</span>
-                            </div>
-                        )}
-                    </Card>
-
-                    {paketForm && (() => {
-                        const main = semuaOrder.find(o => String(o.id) === paketForm.mainId);
-                        if (!main) return null;
-                        const calon = calonPaket(main);
-                        const typesPilih = [main.type, ...calon.filter(o => (parseInt(paketForm.pilih[String(o.id)]) || 0) > 0).map(o => o.type)];
-                        const namaSaran = namaPaketOtomatis(typesPilih);
-                        return (
-                            <div className="fixed inset-0 z-[150] bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setPaketForm(null)}>
-                                <div data-fin-paket-form className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-4 max-h-[90vh] overflow-y-auto space-y-3" onClick={e => e.stopPropagation()}>
-                                    <div className="font-black text-lg text-gray-900">📦 Packing bersama order lain</div>
-                                    <div className="text-sm text-gray-600">Order utama: <b>{main.id}</b> · {main.type} · {main.client}. Order pasangan tidak di-packing sendiri; Packing di order utama hanya untuk <b>paket lengkap</b>.</div>
-                                    <label className="block text-sm font-bold text-gray-800">Isi per paket dari order utama ({main.type})
-                                        <input type="number" min="1" data-fin-paket-jm value={paketForm.jm} onChange={e => { const v = e.target.value; setPaketForm(f => ({ ...f, jm: v })); }} className="mt-1 block w-24 p-2 border rounded-lg" />
-                                    </label>
-                                    <div>
-                                        <div className="text-sm font-bold text-gray-800 mb-1">Order pasangan (klien sama: {main.client})</div>
-                                        {calon.length === 0 && <div data-fin-paket-kosong className="text-sm text-gray-500 bg-gray-50 rounded-lg p-3">Tidak ada order lain dari klien ini yang bisa dipasangkan (harus cara baru, belum dikirim, belum di-packing, belum ikut paket lain).</div>}
-                                        <div className="space-y-1.5">
-                                            {calon.map(o => {
-                                                const id = String(o.id); const on = (parseInt(paketForm.pilih[id]) || 0) > 0;
-                                                return (
-                                                    <div key={id} data-fin-paket-calon={id} className={`flex items-center gap-2 rounded-lg border p-2 ${on ? 'border-violet-300 bg-violet-50' : 'border-gray-200'}`}>
-                                                        <input type="checkbox" data-fin-paket-centang={id} checked={on} onChange={() => setPaketForm(f => ({ ...f, pilih: { ...f.pilih, [id]: on ? '' : '1' } }))} />
-                                                        <div className="min-w-0 flex-1 text-sm"><b>{o.id}</b> · {o.type} <span className="text-gray-500">· {parseInt(o.total) || 0} pcs</span></div>
-                                                        {on && <label className="text-xs text-gray-600 flex items-center gap-1">isi/paket <input type="number" min="1" data-fin-paket-jumlah={id} value={paketForm.pilih[id]} onChange={e => { const v = e.target.value; setPaketForm(f => ({ ...f, pilih: { ...f.pilih, [id]: v } })); }} className="w-14 p-1 border rounded" /></label>}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                    <label className="block text-sm font-bold text-gray-800">Nama paket
-                                        <input data-fin-paket-nama value={paketForm.namaDiubah ? paketForm.nama : namaSaran} onChange={e => { const v = e.target.value; setPaketForm(f => ({ ...f, nama: v, namaDiubah: true })); }} className="mt-1 block w-full p-2 border rounded-lg" placeholder={namaSaran} />
-                                        <span className="block text-xs font-normal text-gray-500 mt-1">Tampil di Surat Jalan, mis. "{namaSaran} 98 setel (isi: {typesPilih.join(' + ')})".</span>
-                                    </label>
-                                    <div className="text-xs text-gray-500">Bisa diubah atau dilepas selama belum ada Packing paket ini yang disetor.</div>
-                                    <div className="flex gap-2">
-                                        <button data-fin-paket-simpan onClick={simpanPaket} className="px-4 py-2 rounded-lg bg-violet-700 text-white font-bold">Simpan paket</button>
-                                        <button onClick={() => setPaketForm(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })()}
-
-                    {kelola && setting.aktif && lamaSemua.length > 0 && (
-                        <Card className="p-4 bg-orange-50/40">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <button type="button" data-fin-lama-buka aria-expanded={bukaLama} onClick={() => setBukaLama(v => !v)} className="flex items-center gap-2 text-left">
-                                    <h3 className="font-black text-gray-900">🕘 Order cara lama yang masih berjalan ({lamaSemua.length})</h3>
-                                    <span className="text-sm text-gray-500">{bukaLama ? '▾ tutup' : '▸ buka'}</span>
-                                </button>
-                                {isAdmin && lamaBisaPindah.length > 1 && <button data-fin-pindah-semua onClick={() => pindahkanSemua(lamaBisaPindah)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-teal-300 text-teal-800 bg-white">Pindahkan semua yang bisa ({lamaBisaPindah.length})</button>}
-                            </div>
-                            <div hidden={!bukaLama} className="mt-1">
-                            <p data-fin-lama-info className="text-xs text-gray-600 mb-2">{lamaBisaPindah.length} order bisa dipindah ke 5 tahap (Pasang Kancing/Finishing lama belum ada catatan; barang yang sudah dijahit langsung bisa diambil di tahap finishing pertama). {lamaSemua.length - lamaBisaPindah.length > 0 ? `${lamaSemua.length - lamaBisaPindah.length} order tahap lamanya sudah berjalan — selesaikan dengan cara lama di Potong & Jahit.` : ''}</p>
-                            <div className="divide-y">
-                                {lamaSemua.slice((Math.min(halLama, Math.max(1, Math.ceil(lamaSemua.length / FIN_PER_HAL_BAWAH))) - 1) * FIN_PER_HAL_BAWAH, Math.min(halLama, Math.max(1, Math.ceil(lamaSemua.length / FIN_PER_HAL_BAWAH))) * FIN_PER_HAL_BAWAH).map(o => {
-                                    const bisa = bisaPindahManualFinishing(o);
-                                    const tahapLama = getActiveProductionStages(o).filter(st => st.id === 'kancing' || st.id === 'finishing');
-                                    const ringkas = getActiveProductionStages(o).map(st => { const sel = hitungTotalTahapPerUkuran(o.progress?.[st.id], 'completed'); const n = Object.keys(safeObject(o.sizes)).reduce((t, z) => t + (sel[z] || 0), 0); return `${st.id === 'cutting' ? 'Potong' : st.label} ${n}/${parseInt(o.total) || 0}`; }).join(' · ');
-                                    return (
-                                        <div key={o.id} data-fin-lama={o.id} {...(bisa ? { 'data-fin-calon': o.id } : {})} className="py-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                                            <div className="min-w-0">
-                                                <div className="font-bold text-gray-900">{o.client} · {o.type} <span className="text-xs font-normal text-gray-500">({parseInt(o.total) || 0} pcs · {o.status})</span></div>
-                                                <div className="text-xs text-gray-500">{ringkas}</div>
-                                            </div>
-                                            {bisa
-                                                ? (isAdmin && <button data-fin-pindahkan onClick={() => pindahkanSatu(o)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-teal-700 text-white">➜ Pindahkan ke 5 tahap</button>)
-                                                : (onBukaProses && tahapLama.length > 0 && <button data-fin-lama-catat onClick={() => onBukaProses(o.id, tahapLama[0].id)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-gray-700">Catat di Potong & Jahit (tahap lama) ›</button>)}
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                            {pagerKecil(Math.min(halLama, Math.max(1, Math.ceil(lamaSemua.length / FIN_PER_HAL_BAWAH))), Math.ceil(lamaSemua.length / FIN_PER_HAL_BAWAH), setHalLama, 'lama')}
-                            </div>
-                        </Card>
-                    )}
-
-                    {grupBypass.length > 0 && (
-                        <Card className="p-4">
-                            <button type="button" data-fin-riwayat-bypass-buka aria-expanded={bukaByp} onClick={() => setBukaByp(v => !v)} className="w-full flex items-center justify-between gap-2 text-left">
-                                <h3 className="font-black text-gray-900">🆓 Riwayat catat selesai tanpa upah ({grupBypass.filter(g => !g.batal).length}{grupBypass.some(g => g.batal) ? ` · ${grupBypass.filter(g => g.batal).length} dibatalkan` : ''})</h3>
-                                <span className="text-sm text-gray-500">{bukaByp ? '▾ tutup' : '▸ buka'}</span>
-                            </button>
-                            <div hidden={!bukaByp} className="mt-2">
-                                <div className="divide-y text-sm">
-                                    {grupBypass.slice((halBypAktif - 1) * FIN_PER_HAL_BAWAH, halBypAktif * FIN_PER_HAL_BAWAH).map(g => {
-                                        const pcs = g.logs.reduce((t, l) => t + getWorkLogSubmittedQty(l), 0);
-                                        const ukuran = sortSizeKeys([...new Set(g.logs.map(l => l.size))]);
-                                        const alasan = [...new Set(g.logs.map(l => l.bypass?.alasan || '-'))].join(' / ');
-                                        const l0 = g.logs[0];
-                                        return (
-                                            <div key={g.kunci} data-fin-riwayat-bypass={g.logs.map(l => l.id).join(' ')} data-fin-riwayat-bypass-grup={`${g.order.id}|${g.stageId}`} className={`py-2 flex flex-wrap items-start justify-between gap-2 ${g.batal ? 'opacity-60' : ''}`}>
-                                                <div className="min-w-0">
-                                                    <div><b>{g.order.type}</b> · {g.order.client} · {labelTahapProduksi(g.stageId)} · <b>{pcs} pcs</b></div>
-                                                    <div className="text-xs text-gray-500">{ukuran.length > 1 ? `${ukuran.length} ukuran (${ukuran.map(z => `${z} ${g.logs.filter(l => l.size === z).reduce((t, l) => t + getWorkLogSubmittedQty(l), 0)}`).join(' · ')})` : `ukuran ${ukuran[0]}`} · "{alasan}" · {l0.bypass?.by || '-'} · {fmtWaktu(l0.bypass?.at || l0.createdAt)}{g.batal ? ` · dibatalkan ${l0.bypass?.dibatalkanOleh || ''} ${fmtWaktu(l0.bypass?.dibatalkanAt)}` : ''}</div>
-                                                </div>
-                                                {kelola && !g.batal && <button data-fin-batal-bypass onClick={() => setBatalBypass({ orderId: g.order.id, stageId: g.stageId, logIds: g.logs.map(l => l.id), pcs, ukuran: ukuran.length })} className="text-xs font-bold text-red-700">{ukuran.length > 1 ? 'Batalkan semua' : 'Batalkan'}</button>}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                                {pagerKecil(halBypAktif, Math.ceil(grupBypass.length / FIN_PER_HAL_BAWAH), setHalByp, 'bypass')}
-                            </div>
-                        </Card>
-                    )}
-
-                    {bypassForm && orderBypass && (() => {
-                        const info = infoTahap(orderBypass, bypassForm.stageId);
-                        return (
-                            <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setBypassForm(null)}>
-                                <div data-fin-bypass-modal className="bg-white w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl p-4 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-                                    <h3 className="font-black text-gray-900">Catat selesai tanpa upah</h3>
-                                    <p className="text-xs text-gray-600 mt-1">{orderBypass.client} · {orderBypass.type}. Pcs ini dianggap selesai di tahap ini (lanjut ke tahap berikutnya) tapi <b>tidak masuk gaji siapa pun</b>. Contoh: dikerjakan pihak lain / sudah jadi dari vendor.</p>
-                                    <label className="block text-xs font-bold text-gray-700 mt-3">Tahap
-                                        <select data-fin-bypass-tahap value={bypassForm.stageId} onChange={e => setBypassForm(f => ({ ...f, stageId: e.target.value, qty: {} }))} className="mt-1 w-full p-2 border rounded">
-                                            {tahapFinOrder(orderBypass).map(st => <option key={st.id} value={st.id}>{st.label} (bisa {infoTahap(orderBypass, st.id).bisaDiambil} pcs)</option>)}
-                                        </select>
-                                    </label>
-                                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-3">
-                                        {info.ukuran.map(z => (
-                                            <label key={z} className="text-xs font-bold text-gray-700">{z} <span className="font-normal text-gray-400">maks {info.tersedia[z]}</span>
-                                                <input type="number" min="0" max={info.tersedia[z]} disabled={info.tersedia[z] <= 0} data-fin-bypass-qty={z} value={bypassForm.qty[z] ?? ''} onChange={e => { const v = e.target.value; setBypassForm(f => ({ ...f, qty: { ...f.qty, [z]: v } })); }} className="mt-1 w-full p-2 border rounded disabled:bg-gray-100" />
-                                            </label>
-                                        ))}
-                                    </div>
-                                    <label className="block text-xs font-bold text-gray-700 mt-3">Alasan (wajib)
-                                        <input data-fin-bypass-alasan value={bypassForm.alasan} onChange={e => { const v = e.target.value; setBypassForm(f => ({ ...f, alasan: v })); }} className="mt-1 w-full p-2 border rounded" placeholder="mis. dikerjakan vendor / sisa data lama" />
-                                    </label>
-                                    <div className="flex gap-2 mt-4">
-                                        <button data-fin-bypass-simpan onClick={simpanBypass} className="flex-1 px-4 py-2 rounded-lg bg-amber-600 text-white font-bold">Simpan</button>
-                                        <button onClick={() => setBypassForm(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Batal</button>
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })()}
-
-                    {orderLewati && (
-                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setLewatiOrderId(null)}>
-                            <div data-fin-lewati-modal className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4" onClick={e => e.stopPropagation()}>
-                                <h3 className="font-black text-gray-900">Lewati tahap · {orderLewati.client}</h3>
-                                <p className="text-xs text-gray-600 mt-1">Tahap yang dilewati tidak dikerjakan untuk order ini (mis. kaos tanpa kancing). Tahap yang sudah ada catatan tidak bisa dilewati.</p>
-                                <div className="mt-3 space-y-2">
-                                    {finishingStageOptions.map(st => {
-                                        const aktif = getFinishingFlow(orderLewati)[st.id] !== false;
-                                        return (
-                                            <div key={st.id} data-fin-lewati-tahap={st.id} className="flex items-center justify-between gap-2 text-sm border rounded-lg p-2">
-                                                <span className={aktif ? 'font-bold text-gray-900' : 'text-gray-400 line-through'}>{st.ikon} {st.label}</span>
-                                                {aktif
-                                                    ? <button data-fin-lewati-ya onClick={() => setLewati(orderLewati, st.id, true)} disabled={adaLog(orderLewati, st.id)} className="text-xs font-bold px-3 py-1 rounded border border-gray-300 disabled:opacity-40">{adaLog(orderLewati, st.id) ? 'Sudah berjalan' : 'Lewati'}</button>
-                                                    : <button data-fin-pakai-lagi onClick={() => setLewati(orderLewati, st.id, false)} className="text-xs font-bold px-3 py-1 rounded border border-teal-300 text-teal-800">Pakai lagi</button>}
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                                <button onClick={() => setLewatiOrderId(null)} className="mt-4 w-full px-4 py-2 rounded-lg border border-gray-300 font-bold">Selesai</button>
-                            </div>
-                        </div>
-                    )}
-
-                    {batalBypass && (
-                        <div className="fixed inset-0 z-[200] bg-black/40 flex items-center justify-center p-4" onClick={() => setBatalBypass(null)}>
-                            <div data-fin-batal-modal className="bg-white w-full max-w-sm rounded-2xl p-4" onClick={e => e.stopPropagation()}>
-                                <h3 className="font-black text-gray-900">Batalkan catatan tanpa upah?</h3>
-                                <p className="text-sm text-gray-600 mt-1">{batalBypass.pcs ? `${batalBypass.pcs} pcs${batalBypass.ukuran > 1 ? ` (${batalBypass.ukuran} ukuran)` : ''} ` : 'Pcs '}kembali ke "bisa diambil" di tahap ini. Tidak bisa bila tahap berikutnya (atau Packing paket di order utama) sudah mengambil pcs tersebut.</p>
-                                <div className="flex gap-2 mt-4">
-                                    <button data-fin-batal-ya onClick={jalankanBatalBypass} className="flex-1 px-4 py-2 rounded-lg bg-red-600 text-white font-bold">Ya, batalkan</button>
-                                    <button onClick={() => setBatalBypass(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold">Tidak</button>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                </div>
-            );
-        };
-
-        const ProduksiView = ({ orders, setOrders, employees, authUser, showToast, templates, bukaReq = null }) => {
+        const ProduksiView = ({ orders, setOrders, employees, authUser, showToast, templates }) => {
             const [selectedOrder, setSelectedOrder] = useState(null);
             const [activeStage, setActiveStage] = useState('cutting');
-            // Dibuka dari menu Finishing Produksi: langsung ke order & tahapnya
-            React.useEffect(() => {
-                if (!bukaReq || !bukaReq.orderId) return;
-                setActiveProductionTab('proses');
-                setSelectedOrder(bukaReq.orderId);
-                if (bukaReq.stageId) setActiveStage(bukaReq.stageId);
-            }, [bukaReq && bukaReq.t]);
             const [searchTerm, setSearchTerm] = useState('');
             const [pendingWorkConfirm, setPendingWorkConfirm] = useState(null);
             const [pendingEmployeeConfirm, setPendingEmployeeConfirm] = useState(null);
@@ -13334,7 +10381,7 @@ window.addEventListener('load',function(){
 
             // Rumus bersama (lihat hitungTotalTahapPerUkuran / batasAmbilTahap) — sama dengan Laporan Per Order
             const getStageSizeTotals = hitungTotalTahapPerUkuran;
-            const getMaxAllowed = batasAmbilTahapPaket;
+            const getMaxAllowed = batasAmbilTahap;
 
 
             const handleUpdateLog = (orderId, stageId, logId, value) => {
@@ -13601,7 +10648,7 @@ window.addEventListener('load',function(){
                 return (
                     <div className="space-y-6">
                         <div>
-                            <h2 className="text-2xl font-bold text-gray-800">Potong & Jahit</h2>
+                            <h2 className="text-2xl font-bold text-gray-800">Proses Produksi</h2>
                             <p className="text-sm text-gray-500 mt-1">Proses aktif dan riwayat produksi dalam satu menu.</p>
                         </div>
                         <div className="flex gap-4 border-b border-gray-200 pb-2">
@@ -13632,27 +10679,7 @@ window.addEventListener('load',function(){
                         </div>
                     );
                 }
-                const orderBaru = isFinishingBaru(order);
-                // Order cara baru: tahap mengikuti getActiveProductionStages (sampai Jahit + 5 tahap Finishing Produksi)
-                const activeStages = orderBaru
-                    ? getActiveProductionStages(order).map((stage, index) => ({ ...stage, label: `${index + 1}. ${isTahapFinishing(stage.id) ? '🧵 ' : ''}${stage.label}` }))
-                    : stages.filter(stage => getOrderProcessFlow(order)[stage.id] !== false);
-                if (isKaryawanMode && myStageData && orderBaru && (myStageData.id === 'kancing' || myStageData.id === 'finishing')) {
-                    return (
-                        <div className="space-y-4">
-                            <button onClick={() => setSelectedOrder(null)} className="text-blue-600 font-bold mb-4 flex items-center gap-1">&larr; Kembali ke Daftar Produksi</button>
-                            <Card className="border-teal-200 bg-teal-50">
-                                <div data-prod-finishing-karyawan className="flex items-start gap-3 text-teal-900">
-                                    <IconAlertCircle />
-                                    <div>
-                                        <h3 className="font-black text-lg">Finishing order ini lewat menu Finishing</h3>
-                                        <p className="text-sm mt-1">Order {order.id} memakai sistem Finishing Produksi (borongan per tahap). Ambil & setor lewat menu <b>Finishing Saya</b> (bila belum ada, minta admin mencentangnya di Master Akun) atau dicatat oleh admin.</p>
-                                    </div>
-                                </div>
-                            </Card>
-                        </div>
-                    );
-                }
+                const activeStages = stages.filter(stage => getOrderProcessFlow(order)[stage.id] !== false);
                 if (isKaryawanMode && myStageData && !activeStages.some(stage => stage.id === myStageData.id)) {
                     return (
                         <div className="space-y-4">
@@ -13675,8 +10702,7 @@ window.addEventListener('load',function(){
                 const effectiveActiveStage = activeStages.some(stage => stage.id === activeStage) ? activeStage : (activeStages[0]?.id || activeStage);
                 const currentStageData = order.progress?.[effectiveActiveStage] || { status: 'Belum', employees: [], workLogs: [] };
                 const activeStageInfo = activeStages.find(s => s.id === effectiveActiveStage) || stages.find(s => s.id === effectiveActiveStage);
-                const divTahap = Array.isArray(activeStageInfo?.divs) && activeStageInfo.divs.length ? activeStageInfo.divs : [activeStageInfo?.div];
-                const stageEmployees = visibleEmployees.filter(e => getEmployeeDivisions(e).some(d => divTahap.some(dv => normalizeText(d) === normalizeText(dv))) && normalizeText(e.status) !== 'nonaktif');
+                const stageEmployees = visibleEmployees.filter(e => getEmployeeDivisions(e).some(d => normalizeText(d) === normalizeText(activeStageInfo?.div)) && normalizeText(e.status) !== 'nonaktif');
                 const currentTotals = getStageSizeTotals(currentStageData);
 
                 const roleLabels = {
@@ -13725,13 +10751,10 @@ window.addEventListener('load',function(){
                                                 Tugas Anda: {myStageData?.label || 'Divisi Tidak Ditemukan'}
                                             </div>
                                         ) : (
-                                            activeStages.map((s, si) => (
-                                                <React.Fragment key={s.id}>
-                                                    {isTahapFinishing(s.id) && !isTahapFinishing(activeStages[si - 1]?.id) && <div data-prod-grup-finishing className="pt-2 text-[11px] font-black uppercase tracking-wide text-teal-700">🧵 Finishing Produksi</div>}
-                                                    <button data-prod-tahap={s.id} onClick={() => setActiveStage(s.id)} className={`w-full text-left px-4 py-2 rounded text-sm font-medium ${activeStage === s.id ? 'bg-blue-600 text-white shadow-sm' : isTahapFinishing(s.id) ? 'bg-teal-50 hover:bg-teal-100 border border-teal-200' : 'bg-white hover:bg-gray-100 border border-gray-200'}`}>
-                                                        {s.label} <span className="float-right text-xs mt-0.5"><Badge status={order.progress?.[s.id]?.status || 'Belum'} /></span>
-                                                    </button>
-                                                </React.Fragment>
+                                            activeStages.map(s => (
+                                                <button key={s.id} onClick={() => setActiveStage(s.id)} className={`w-full text-left px-4 py-2 rounded text-sm font-medium ${activeStage === s.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-white hover:bg-gray-100 border border-gray-200'}`}>
+                                                    {s.label} <span className="float-right text-xs mt-0.5"><Badge status={order.progress?.[s.id]?.status || 'Belum'} /></span>
+                                                </button>
                                             ))
                                         )}
                                     </div>
@@ -13741,16 +10764,6 @@ window.addEventListener('load',function(){
                             <div className="col-span-1 lg:col-span-2">
                                 <Card>
                                     <h3 className="text-xl font-bold border-b pb-2 mb-4">Proses {activeStageInfo?.label || effectiveActiveStage}</h3>
-                                    {isTahapFinishing(effectiveActiveStage) && (() => {
-                                        const tanpaUpah = safeArray(currentStageData.workLogs).filter(l => !l.isDeleted && isLogTanpaUpah(l) && l.checkAfter);
-                                        const jmlTanpaUpah = tanpaUpah.reduce((t, l) => t + getWorkLogSubmittedQty(l), 0);
-                                        return (
-                                            <div className="mb-4 space-y-2">
-                                                <div data-prod-penjelasan className="text-xs bg-teal-50 border border-teal-200 text-teal-900 rounded-lg px-3 py-2">📋 <b>Yang dikerjakan:</b> {getFinishingSetting(templates).penjelasan[effectiveActiveStage]} <span className="text-teal-700">· Harga {formatRupiah(getProductionUnitPrice(order, effectiveActiveStage))}/pcs</span></div>
-                                                {jmlTanpaUpah > 0 && <div data-prod-tanpa-upah={jmlTanpaUpah} className="text-xs bg-gray-50 border border-gray-200 text-gray-700 rounded-lg px-3 py-2">✓ <b>{jmlTanpaUpah} pcs</b> dicatat selesai <b>tanpa upah</b> oleh admin ({[...new Set(tanpaUpah.map(l => l.bypass?.alasan).filter(Boolean))].join('; ') || '-'}). Tidak masuk gaji siapa pun.</div>}
-                                            </div>
-                                        );
-                                    })()}
                                     <div className="space-y-4">
                                         <div>
                                             <label className="block text-sm font-medium mb-2">Status Saat Ini</label>
@@ -14197,7 +11210,7 @@ window.addEventListener('load',function(){
                                             const over = getActiveProductionStageIds(order).flatMap(stageId => {
                                                 const taken = getStageSizeTotals(order.progress?.[stageId], 'taken');
                                                 return Object.keys(order.sizes || {}).filter(size => (taken[size] || 0) > getMaxAllowed(order, stageId, size))
-                                                    .map(size => `${semuaTahapOptions.find(st => st.id === stageId)?.label || stageId} ${size}`);
+                                                    .map(size => `${productionStageOptions.find(st => st.id === stageId)?.label || stageId} ${size}`);
                                             });
                                             return over.length > 0 ? (
                                                 <div className="mb-2 ml-1 text-[11px] font-bold text-white bg-red-600 rounded px-2 py-1" title="Jumlah ambil melebihi jumlah yang tersedia. Biasanya karena dua orang mengambil bersamaan dari perangkat berbeda.">⚠ Lebih ambil: {over.join(', ')}</div>
@@ -14238,23 +11251,6 @@ window.addEventListener('load',function(){
             );
         };
 
-        // ===== Surat Jalan untuk paket setelan/toga (Bagian 5B) =====
-        // item.paketIsi = [{ orderId, type, details, total }] → baris SJ "Setelan PDH 98 setel (isi: Kemeja PDH + Celana PDH)" + lampiran ukuran
-        const sjTipeHtml = (item, safe) => item && Array.isArray(item.paketIsi) && item.paketIsi.length
-            ? `<b>${safe(item.type)}</b><div style="font-size:10px;color:#475569;margin-top:2px">isi: ${item.paketIsi.map(x => safe(x.type)).join(' + ')}</div>`
-            : safe(item.type);
-        const sjTotalItem = (item) => item && Array.isArray(item.paketIsi) && item.paketIsi.length ? `${item.total} setel` : `${item.total}`;
-        const sjTotalKeseluruhan = (items) => {
-            const setel = safeArray(items).filter(it => Array.isArray(it.paketIsi) && it.paketIsi.length).reduce((t, it) => t + (parseInt(it.total) || 0), 0);
-            const pcs = safeArray(items).filter(it => !(Array.isArray(it.paketIsi) && it.paketIsi.length)).reduce((t, it) => t + (parseInt(it.total) || 0), 0);
-            return [pcs || !setel ? `${pcs} pcs` : '', setel ? `${setel} setel` : ''].filter(Boolean).join(' + ');
-        };
-        const sjLampiranHtml = (items, safe) => {
-            const pk = safeArray(items).filter(it => Array.isArray(it.paketIsi) && it.paketIsi.length);
-            if (!pk.length) return '';
-            return `<div class="note-box" style="margin-top:5mm"><div class="note-label">Lampiran ukuran isi paket</div>${pk.map(it => `<div style="font-size:11px;margin-top:4px"><b>${safe(it.type)} ${it.total} setel</b> (${safe(it.orderId)})${it.paketIsi.map(x => `<div style="padding-left:10px">• ${safe(x.type)} <span style="color:#64748b">(${safe(x.orderId)})</span>: ${safe(String(x.details || '').replace(/\s*\((\d+)\)/g, ' $1'))} — ${x.total} pcs</div>`).join('')}</div>`).join('')}</div>`;
-        };
-
         const PengirimanView = ({ orders, setOrders, showToast, templates, riwayatPengiriman, setRiwayatPengiriman }) => {
             const [shippingInputs, setShippingInputs] = useState({});
             const [selectedOrders, setSelectedOrders] = useState({});
@@ -14283,7 +11279,6 @@ window.addEventListener('load',function(){
             };
 
             const getAvailableToShip = (order, size) => {
-                if (pasanganTanpaTahap(order)) return Math.max(0, (parseInt(order.sizes?.[size]) || 0) - ((order.shipped && order.shipped[size]) || 0));
                 const activeStages = getActiveProductionStageIds(order);
                 const lastStage = activeStages[activeStages.length - 1] || 'finishing';
                 const stageData = order.progress?.[lastStage] || {};
@@ -14296,7 +11291,6 @@ window.addEventListener('load',function(){
             };
 
             const getFinishingSetorTotal = (order) => {
-                if (pasanganTanpaTahap(order)) return totalPcsOrder(order);
                 const activeStages = getActiveProductionStageIds(order);
                 const lastStage = activeStages[activeStages.length - 1] || 'finishing';
                 const stageData = order.progress?.[lastStage] || {};
@@ -14388,12 +11382,11 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
   <table>
     <thead><tr><th style="width:34px" class="c">No.</th><th style="width:110px">ID Order</th><th style="width:110px">Jenis Produksi</th><th>Rincian Ukuran</th><th style="width:80px" class="c">Total (Pcs)</th></tr></thead>
     <tbody>
-      ${items.map((item, idx) => { const rows = (item.details||'').split(', ').map(p=>{const m=p.match(/^(.+?)\s*\((\d+)\)$/);return m?`<div class="sz-row"><span class="sz-lbl">${safe(m[1].trim())}</span><span class="sz-sep">:</span><span class="sz-qty">${m[2]} pcs</span></div>`:(p?`<div class="sz-row"><span class="sz-lbl">${safe(p)}</span></div>`:'');}).join(''); return `<tr><td class="c">${idx + 1}</td><td class="b">${safe(item.orderId)}</td><td>${sjTipeHtml(item, safe)}</td><td>${rows}</td><td class="c b">${sjTotalItem(item)}</td></tr>`; }).join('')}
-      <tr><td colspan="4" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px;text-align:right">Total Keseluruhan</td><td class="c b" style="background:#1e3a5f;color:#fff;padding:9px 10px">${sjTotalKeseluruhan(items)}</td></tr>
+      ${items.map((item, idx) => { const rows = (item.details||'').split(', ').map(p=>{const m=p.match(/^(.+?)\s*\((\d+)\)$/);return m?`<div class="sz-row"><span class="sz-lbl">${safe(m[1].trim())}</span><span class="sz-sep">:</span><span class="sz-qty">${m[2]} pcs</span></div>`:(p?`<div class="sz-row"><span class="sz-lbl">${safe(p)}</span></div>`:'');}).join(''); return `<tr><td class="c">${idx + 1}</td><td class="b">${safe(item.orderId)}</td><td>${safe(item.type)}</td><td>${rows}</td><td class="c b">${item.total}</td></tr>`; }).join('')}
+      <tr><td colspan="4" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px;text-align:right">Total Keseluruhan</td><td class="c b" style="background:#1e3a5f;color:#fff;padding:9px 10px">${totalBarang} pcs</td></tr>
     </tbody>
   </table>
 </div>
-${sjLampiranHtml(items, safe)}
 ${templates?.suratJalanNote ? `<div class="note-box"><div class="note-label">Catatan</div><div class="note-text">${safe(templates.suratJalanNote)}</div></div>` : ''}
 ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">Catatan Pengiriman</div><div class="note-text">${safe(note)}</div></div>` : ''}
 <div class="footer-section">
@@ -14423,28 +11416,6 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 }
             };
 
-            // Kirim paket: isi pasangan ikut berkurang. Ukuran pasangan diambil dari ukuran yang sama dulu, lalu ukuran lain yang tersedia.
-            const alokasiPaket = (main, qtyMain) => {
-                const isi = safeArray(main.paket?.isi); const jm = Math.max(1, parseInt(isi[0]?.jumlah) || 1);
-                const totalMain = Object.values(qtyMain).reduce((t, q) => t + q, 0);
-                const hasil = []; const kurang = [];
-                isi.slice(1).forEach(x => {
-                    const p = safeOrders.find(o => String(o.id) === String(x.orderId));
-                    const jp = Math.max(1, parseInt(x.jumlah) || 1);
-                    let sisa = Math.round(totalMain * jp / jm);
-                    if (!p) { kurang.push(`order ${x.orderId} tidak ditemukan`); return; }
-                    const avail = {}; Object.keys(safeObject(p.sizes)).forEach(z => { avail[z] = getAvailableToShip(p, z); });
-                    const per = {};
-                    const ambil = (z, maks) => { const n = Math.max(0, Math.min(avail[z] || 0, maks, sisa)); if (n > 0) { per[z] = (per[z] || 0) + n; avail[z] -= n; sisa -= n; } };
-                    Object.keys(qtyMain).forEach(z => { if (avail[z] !== undefined) ambil(z, Math.round(qtyMain[z] * jp / jm)); });
-                    sortSizeKeys(Object.keys(avail)).forEach(z => ambil(z, Infinity));
-                    if (sisa > 0) kurang.push(`${p.type} kurang ${sisa} pcs`);
-                    const ukuran = sortSizeKeys(Object.keys(per));
-                    hasil.push({ order: p, per, details: ukuran.map(z => `${z} (${per[z]})`).join(', '), total: ukuran.reduce((t, z) => t + per[z], 0) });
-                });
-                return { hasil, kurang };
-            };
-
             const executeKirimGabungan = (client, clientOrders, note = '', date = null) => {
                 // Validasi: pastikan jumlah kirim tidak melebihi stok produksi
                 for (const order of clientOrders) {
@@ -14461,16 +11432,6 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     }
                 }
 
-                // Paket: pastikan isi pasangan cukup untuk dikirim bersama
-                const alokasi = new Map();
-                for (const order of clientOrders) {
-                    if (!order.paket || !safeArray(order.paket.isi).length) continue;
-                    const q = {}; Object.keys(order.sizes || {}).forEach(z => { const n = parseInt((shippingInputs[order.id] || {})[z]) || 0; if (n > 0) q[z] = n; });
-                    if (!Object.keys(q).length) continue;
-                    const al = alokasiPaket(order, q);
-                    if (al.kurang.length) { showToast(`Paket ${order.paket.nama} (${order.id}): isi belum cukup — ${al.kurang.join(', ')}.`, 'error'); return; }
-                    alokasi.set(String(order.id), al);
-                }
                 const now = new Date().toISOString();
                 let anyShipped = false;
                 let processedItems = [];
@@ -14507,19 +11468,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             if(orderIndex > -1) {
                                 updatedOrders[orderIndex] = { ...order, shipped: newShipped, status: newStatus, _syncUpdatedAt: now };
                             }
-                            const al = alokasi.get(String(order.id));
-                            if (al) {
-                                al.hasil.forEach(h => {
-                                    const pi = updatedOrders.findIndex(o => String(o.id) === String(h.order.id));
-                                    if (pi < 0) return;
-                                    const p = updatedOrders[pi]; const sh = { ...(p.shipped || {}) };
-                                    Object.entries(h.per).forEach(([z, n]) => { sh[z] = (sh[z] || 0) + n; });
-                                    const penuh = Object.keys(p.sizes || {}).every(z => (sh[z] || 0) >= (parseInt(p.sizes[z]) || 0));
-                                    updatedOrders[pi] = { ...p, shipped: sh, status: penuh ? 'Terkirim' : p.status, _syncUpdatedAt: now };
-                                });
-                                processedItems.push({ orderId: order.id, type: order.paket.nama || order.type, details: shippedDetails.join(', '), total: totalOrderShipment, satuan: 'setel',
-                                    paketIsi: [{ orderId: order.id, type: order.type, details: shippedDetails.join(', '), total: totalOrderShipment * Math.max(1, parseInt(order.paket.isi[0]?.jumlah) || 1) }, ...al.hasil.map(h => ({ orderId: h.order.id, type: h.order.type, details: h.details, total: h.total }))] });
-                            } else processedItems.push({ orderId: order.id, type: order.type, details: shippedDetails.join(', '), total: totalOrderShipment });
+                            processedItems.push({ orderId: order.id, type: order.type, details: shippedDetails.join(', '), total: totalOrderShipment });
                         }
                     });
                     return updatedOrders;
@@ -14549,9 +11498,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 showToast(`Surat Jalan ${sjId} berhasil dibuat dan barang dikirim!`, "success");
             };
 
-            // Order pasangan paket dikirim bersama order utamanya (tidak tampil sendiri) sampai order utama terkirim
-            const ikutDikirimUtama = (o) => { if (!o?.ikutPaket) return false; const m = safeOrders.find(x => String(x.id) === String(o.ikutPaket.utamaId)); return !!m && m.status !== 'Terkirim' && !!m.paket; };
-            const activeOrders = safeOrders.filter(o => !o?.isArchived && !ikutDikirimUtama(o));
+            const activeOrders = safeOrders.filter(o => !o?.isArchived);
             const filteredActiveOrders = activeOrders.filter(o => matchesSearch(orderSearchFields(o), searchTerm));
             const getShipOrderColorKey = (order) => {
                 const isFS = Object.keys(order.sizes||{}).every(sz => (order.shipped?.[sz]||0) >= (order.sizes[sz]||0));
@@ -14679,7 +11626,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         const hasNonDone = clientOrders.some(o => { const isFS = Object.keys(o.sizes||{}).every(sz=>(o.shipped?.[sz]||0)>=(o.sizes[sz]||0)); return !(o.status==='Terkirim'||isFS); });
                                         return (
                                             <div key={clientName} className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
-                                                <div data-kirim-klien={clientName} className={`flex items-center gap-3 px-4 py-3 border-l-4 ${clientBorder} ${clientBg} cursor-pointer hover:brightness-[0.97] transition-all select-none`} onClick={() => toggleClientExpand(clientName)}>
+                                                <div className={`flex items-center gap-3 px-4 py-3 border-l-4 ${clientBorder} ${clientBg} cursor-pointer hover:brightness-[0.97] transition-all select-none`} onClick={() => toggleClientExpand(clientName)}>
                                                     <div className="flex-1 min-w-0">
                                                         <div className="font-black text-gray-900 text-sm">{clientName}</div>
                                                         <div className="text-xs text-gray-500">{clientOrders.length} order · {totalPcsClient} pcs · Terkirim: {totalShippedClient}</div>
@@ -14707,14 +11654,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                             const cs = isDone ? { border:'border-l-purple-500', bg:'bg-purple-100/75', badge:'Terkirim' } : finishingSetor >= totalOrder && totalOrder > 0 ? { border:'border-l-green-600', bg:'bg-green-100/75', badge:'Siap Kirim' } : finishingSetor > 0 ? { border:'border-l-amber-500', bg:'bg-amber-100/75', badge:order.status } : { border:'border-l-red-500', bg:'bg-red-100/75', badge:order.status };
                                                             return (
                                                                 <div key={order.id} className={`flex items-center gap-3 px-4 py-2.5 border-b border-gray-50 last:border-b-0 border-l-4 ${cs.border} ${cs.bg}`}>
-                                                                    <input type="checkbox" data-kirim-pilih={order.id} className="w-4 h-4 rounded border-gray-300 accent-blue-600 flex-shrink-0 cursor-pointer"
+                                                                    <input type="checkbox" className="w-4 h-4 rounded border-gray-300 accent-blue-600 flex-shrink-0 cursor-pointer"
                                                                         disabled={isDone || totalAvailOrder === 0}
                                                                         checked={!!selectedOrders[order.id]}
                                                                         onChange={() => setSelectedOrders(prev => ({...prev, [order.id]: !prev[order.id]}))} />
                                                                     <div className="flex-1 min-w-0">
                                                                         <div className="font-bold text-gray-900 text-xs">{order.id}</div>
                                                                         <div className="text-[10px] text-gray-500">{order.type} · Finishing setor: {finishingSetor}/{totalOrder}</div>
-                                                                        {order.paket && <div data-kirim-paket={order.id} className="text-[10px] font-bold text-violet-700">📦 {order.paket.nama} (isi: {labelIsiPaket(order)}) · jumlah = setel</div>}
                                                                     </div>
                                                                     <div className="text-right w-32 hidden sm:block flex-shrink-0">
                                                                         <div className="font-black text-gray-800 text-xs">{order.total} pcs</div>
@@ -14744,7 +11690,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                                     <button onClick={() => { const sel = {}; clientOrders.forEach(o => { const isFS=Object.keys(o.sizes||{}).every(sz=>(o.shipped?.[sz]||0)>=(o.sizes[sz]||0)); const done=o.status==='Terkirim'||isFS; const avail=Object.keys(o.sizes||{}).reduce((s,sz)=>s+getAvailableToShip(o,sz),0); if (!done && avail > 0) sel[o.id]=true; }); setSelectedOrders(prev=>({...prev,...sel})); }} className="text-xs text-blue-600 font-bold hover:underline">Pilih Semua</button>
                                                                     <button onClick={() => { const desel={}; clientOrders.forEach(o=>{ desel[o.id]=false; }); setSelectedOrders(prev=>({...prev,...desel})); }} className="text-xs text-gray-500 hover:underline">Batal Pilih</button>
                                                                 </div>
-                                                                <button data-kirim-buka disabled={selectedInClient.length === 0}
+                                                                <button disabled={selectedInClient.length === 0}
                                                                     onClick={() => { if (!selectedInClient.length) { showToast("Pilih minimal 1 order.", "error"); return; } setShipModalOrderId(clientName); }}
                                                                     className="text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white px-4 py-2 rounded-lg flex items-center gap-1.5">
                                                                     <IconPrinter /> Kirim{selectedInClient.length > 0 ? ` (${selectedInClient.length} Order)` : ' Order Terpilih'}
@@ -14789,7 +11735,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     return (
                                                         <div key={shipOrder.id} className="border border-gray-200 rounded-xl overflow-hidden">
                                                             <div className="px-4 py-2 bg-indigo-50 border-b border-indigo-100 flex items-center justify-between">
-                                                                <div><span className="font-black text-indigo-700 text-sm">{shipOrder.id}</span>{shipOrder.paket && <span data-kirim-paket-modal className="text-xs font-bold text-violet-700 ml-2">📦 {shipOrder.paket.nama} (isi: {labelIsiPaket(shipOrder)})</span>}<span className="text-xs text-gray-500 ml-2">{shipOrder.type} · {shipOrder.total} pcs</span></div>
+                                                                <div><span className="font-black text-indigo-700 text-sm">{shipOrder.id}</span><span className="text-xs text-gray-500 ml-2">{shipOrder.type} · {shipOrder.total} pcs</span></div>
                                                                 <span className="text-xs text-orange-600 font-bold">Avail: {totalAvailOrd} pcs</span>
                                                             </div>
                                                             <div className="p-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -14810,7 +11756,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                                                 <div className="flex justify-between text-[10px]"><span className="text-gray-400">Sudah kirim</span><span className="font-bold text-green-600">{shipped}</span></div>
                                                                                 <div className="flex justify-between text-[10px]"><span className="text-gray-400">Sisa target</span><span className={`font-bold ${target - shipped > 0 ? 'text-red-500' : 'text-green-600'}`}>{Math.max(0, target - shipped)}</span></div>
                                                                             </div>
-                                                                            <input type="number" data-kirim-input={`${shipOrder.id}|${size}`} min="0" max={avail} disabled={isCompleted || avail === 0}
+                                                                            <input type="number" min="0" max={avail} disabled={isCompleted || avail === 0}
                                                                                 placeholder={isCompleted ? 'Lengkap' : '0'}
                                                                                 className="w-full text-sm p-1.5 border rounded text-center font-bold focus:ring-2 focus:ring-blue-500 disabled:bg-gray-200 disabled:cursor-not-allowed"
                                                                                 value={shippingInputs[shipOrder.id]?.[size] || ''}
@@ -14835,7 +11781,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 </div>
                                                 <div className="flex justify-end gap-2">
                                                     <button onClick={() => { setShipModalOrderId(null); setShipNote(''); setShipDate(toLocalDateStr()); }} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl font-bold text-sm">Batal</button>
-                                                    <button data-kirim-ya onClick={() => { executeKirimGabungan(clientName, clientSelectedOrders, shipNote, shipDate); setShipModalOrderId(null); setSelectedOrders({}); setShipNote(''); setShipDate(toLocalDateStr()); }} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm flex items-center gap-2"><IconPrinter /> Cetak SJ & Kirim</button>
+                                                    <button onClick={() => { executeKirimGabungan(clientName, clientSelectedOrders, shipNote, shipDate); setShipModalOrderId(null); setSelectedOrders({}); setShipNote(''); setShipDate(toLocalDateStr()); }} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm flex items-center gap-2"><IconPrinter /> Cetak SJ & Kirim</button>
                                                 </div>
                                             </div>
                                         </div>
@@ -15127,12 +12073,11 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
   <table>
     <thead><tr><th style="width:34px" class="c">No.</th><th style="width:110px">ID Order</th><th style="width:100px">Jenis Produksi</th><th>Rincian Ukuran</th><th style="width:80px" class="c">Total (Pcs)</th></tr></thead>
     <tbody>
-      ${items.map((item, idx) => { const rows = (item.details||'').split(', ').map(p=>{const m=p.match(/^(.+?)\s*\((\d+)\)$/);return m?`<div class="sz-row"><span class="sz-lbl">${safe(m[1].trim())}</span><span class="sz-sep">:</span><span class="sz-qty">${m[2]} pcs</span></div>`:(p?`<div class="sz-row"><span class="sz-lbl">${safe(p)}</span></div>`:'');}).join(''); return `<tr><td class="c">${idx + 1}</td><td class="b">${safe(item.orderId)}</td><td>${sjTipeHtml(item, safe)}</td><td>${rows}</td><td class="c b">${sjTotalItem(item)}</td></tr>`; }).join('')}
-      <tr><td colspan="4" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px;text-align:right">Total Keseluruhan</td><td class="c b" style="background:#1e3a5f;color:#fff;padding:9px 10px">${sjTotalKeseluruhan(items)}</td></tr>
+      ${items.map((item, idx) => { const rows = (item.details||'').split(', ').map(p=>{const m=p.match(/^(.+?)\s*\((\d+)\)$/);return m?`<div class="sz-row"><span class="sz-lbl">${safe(m[1].trim())}</span><span class="sz-sep">:</span><span class="sz-qty">${m[2]} pcs</span></div>`:(p?`<div class="sz-row"><span class="sz-lbl">${safe(p)}</span></div>`:'');}).join(''); return `<tr><td class="c">${idx + 1}</td><td class="b">${safe(item.orderId)}</td><td>${safe(item.type)}</td><td>${rows}</td><td class="c b">${item.total}</td></tr>`; }).join('')}
+      <tr><td colspan="4" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px;text-align:right">Total Keseluruhan</td><td class="c b" style="background:#1e3a5f;color:#fff;padding:9px 10px">${totalBarang} pcs</td></tr>
     </tbody>
   </table>
 </div>
-${sjLampiranHtml(items, safe)}
 ${templates?.suratJalanNote ? `<div class="note-box"><div class="note-label">Catatan</div><div class="note-text">${safe(templates.suratJalanNote)}</div></div>` : ''}
 ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">Catatan Pengiriman</div><div class="note-text">${safe(note)}</div></div>` : ''}
 <div class="footer-section">
@@ -15178,9 +12123,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 
                 setOrders(prevOrders => {
                     const updatedOrders = [...(prevOrders || [])];
-                    // Paket: isi pasangan yang ikut terkirim juga dikembalikan
-                    const semuaItem = (riwayatToDelete.items || []).flatMap(item => [item, ...safeArray(item.paketIsi).filter(x => x && String(x.orderId) !== String(item.orderId))]);
-                    semuaItem.forEach(item => {
+                    (riwayatToDelete.items || []).forEach(item => {
                         const orderIndex = updatedOrders.findIndex(o => String(o.id) === String(item.orderId));
                         if (orderIndex > -1) {
                             const order = { ...updatedOrders[orderIndex] };
@@ -15208,7 +12151,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 
                             const newProgress = { ...order.progress };
                             const activeStages = getActiveProductionStageIds(order);
-                            const stageLabel = (stageId) => semuaTahapOptions.find(stage => stage.id === stageId)?.label || stageId;
+                            const stageLabel = (stageId) => productionStageOptions.find(stage => stage.id === stageId)?.label || stageId;
                             let overallStatus = 'Siap Kirim';
                             if (isFullyShipped) overallStatus = 'Terkirim';
                             else if (activeStages.length > 0) {
@@ -15425,7 +12368,6 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <IconPrinter /> Cetak Ulang
                                                 </button>
                                                 <button
-                                                    data-sj-batal={riwayat.id}
                                                     onClick={() => setDeleteConfirmId(riwayat.id)}
                                                     className="text-red-500 hover:text-white bg-white hover:bg-red-500 border border-red-200 p-2 rounded shadow-sm transition-colors flex items-center justify-center gap-1 text-xs font-bold"
                                                     title="Batalkan Surat Jalan & Pengiriman"
@@ -15502,7 +12444,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 <p className="text-gray-600 mb-6 text-sm">Surat Jalan ini akan dihapus dan barang akan dikembalikan ke antrean 'Pengiriman'. Apakah Anda yakin?</p>
                                 <div className="flex justify-end space-x-3">
                                     <button onClick={() => setDeleteConfirmId(null)} className="px-4 py-2 font-medium text-gray-600 hover:bg-gray-100 rounded-lg transition-colors text-sm">Tutup</button>
-                                    <button data-sj-batal-ya onClick={handleDeletePengiriman} className="px-4 py-2 font-medium bg-red-600 text-white hover:bg-red-700 rounded-lg transition-colors text-sm">Batalkan Kirim</button>
+                                    <button onClick={handleDeletePengiriman} className="px-4 py-2 font-medium bg-red-600 text-white hover:bg-red-700 rounded-lg transition-colors text-sm">Batalkan Kirim</button>
                                 </div>
                             </div>
                         </div>
@@ -17164,7 +14106,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     {bahanTab === 'harga'
                         ? <DaftarHargaPanel jenis="bahan" entri={entriHargaBahan} templates={templates} namaPencetak={namaPencetak} showToast={showToast} />
                         : bahanTab === 'database'
-                        ? <DatabaseBahanPanel purchaseNotes={purchaseNotes} orders={orders} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} setStokBahan={setStokBahan} showToast={showToast} templates={templates} />
+                        ? <DatabaseBahanPanel purchaseNotes={purchaseNotes} orders={orders} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} setStokBahan={setStokBahan} showToast={showToast} />
                         : bahanTab === 'belanja'
                         ? <DaftarBelanjaPanel orders={orders} purchaseNotes={purchaseNotes} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} templates={templates} showToast={showToast} />
                         : renderInputPembelian()}
@@ -23338,7 +20280,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         });
                         if (logs.length === 0) return;
                         const qty = logs.reduce((sum, log) => sum + getWorkLogSubmittedQty(log), 0);
-                        const stageLabel = semuaTahapOptions.find(opt => opt.id === stage)?.label || stage;
+                        const stageLabel = safeArray(productionStageOptions).find(opt => opt.id === stage)?.label || stage;
                         let unitPrice = 0;
                         try { unitPrice = safeNumber(getProductionUnitPrice(order, stage)); } catch (error) { unitPrice = 0; }
                         const refDate = logs[0]?.submittedAt || logs[0]?.takenAt;
@@ -28681,7 +25623,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             );
         };
 
-        const LaporanView = ({ orders, setOrders, employees, setEmployees, rekapKinerja, setRekapKinerja, invoices = [], setInvoices, showToast, templates, finishingHarian = [], absensiRawLogs = [], absensiEdits = [], danaOperasional = [], purchaseNotes = [], expenses = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, absensiRawSync = 'idle', onRetryAbsensiRaw = null, bukaRekapDana = null }) => {
+        const LaporanView = ({ orders, setOrders, employees, setEmployees, rekapKinerja, setRekapKinerja, invoices = [], setInvoices, showToast, templates, absensiRawLogs = [], absensiEdits = [], danaOperasional = [], purchaseNotes = [], expenses = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, absensiRawSync = 'idle', onRetryAbsensiRaw = null, bukaRekapDana = null }) => {
             const [modalData, setModalData] = useState(null);
             const [deleteRekapConfirmId, setDeleteRekapConfirmId] = useState(null);
             const [restoreRekapConfirmId, setRestoreRekapConfirmId] = useState(null);
@@ -28828,7 +25770,6 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 return map;
             }, [absensiEdits]);
 
-            const finSettingLK = getFinishingSetting(templates);
             const computeAutoAbsensiForEmp = (emp, { includeGaps = false } = {}) => {
                 const ttm = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + m; };
                 const pin = String(emp?.fingerPin || '').trim();
@@ -28934,14 +25875,6 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 const amount = selisihMenit > 0 ? Math.round((selisihMenit / 60) * rateLebih) : -Math.round((Math.abs(selisihMenit) / 60) * rateKurang);
                                 if (amount !== 0) { dayAdjAmt = amount; dayAdjDetails = [{ date, selisihMenit, selisihJam, amount }]; }
                             }
-                        }
-                        // Pembantu finishing hari itu: jam membantu (dibayar borongan) dipotong dari gaji harian
-                        const menitBantu = safeArray(finishingHarian).filter(r => r && !r.isDeleted && r.jenis === 'bantu' && r.status !== 'batal' && String(r.empId) === String(emp.id) && r.tanggal === date)
-                            .reduce((t, r) => t + menitDalamShift(r.mulaiAt, r.selesaiAt || null, date, emp, templates, finSettingLK), 0);
-                        if (menitBantu > 0) {
-                            const kerja = menitKerjaShift(emp, templates, finSettingLK);
-                            const pot = kerja > 0 ? Math.round(menitBantu / kerja * safeMoney(emp.dailySalary)) : 0;
-                            if (pot > 0) { dayAdjAmt -= pot; dayAdjDetails = [...dayAdjDetails, { date, selisihMenit: -menitBantu, selisihJam: -Math.round(menitBantu / 60 * 10) / 10, amount: -pot, ket: 'Bantu finishing' }]; }
                         }
                         const dayAdjFields = {};
                         if (dayAdjAmt !== 0) dayAdjFields.hourAdjustment = dayAdjAmt;
@@ -29065,7 +25998,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         const stageTotalQty = empLogs.reduce((sum, l) => sum + getWorkLogSubmittedQty(l), 0);
                         const unitPrice = getProductionUnitPrice(order, stage);
                         const wageTotal = stageTotalQty * unitPrice;
-                        const stageLabel = semuaTahapOptions.find(opt => opt.id === stage)?.label || stage;
+                        const stageLabel = productionStageOptions.find(opt => opt.id === stage)?.label || stage;
                         unsettledItems.push({
                             orderId: order.id, client: order.client, type: order.type,
                             stage: stage, stageLabel, sizes: sizesInfo, qty: stageTotalQty, unitPrice, wageTotal,
@@ -29134,7 +26067,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     });
                 });
                 return result;
-            }, [finishingHarian, visibleEmployees, visibleOrdersForPending, visibleInvoicesForPending, visibleRekapsBase, absensiRawLogs, absensiEdits, templates, invoices, lkTodayStr, lkMonthStr, koreksiKomisiPerEmp]);
+            }, [visibleEmployees, visibleOrdersForPending, visibleInvoicesForPending, visibleRekapsBase, absensiRawLogs, absensiEdits, templates, invoices, lkTodayStr, lkMonthStr, koreksiKomisiPerEmp]);
             const EMPTY_PENDING = { unsettledItems: [], totalUnsettled: 0, totalUnsettledWage: 0, prodWage: 0, manualProdWage: 0, totalProdWage: 0, dailyRows: [], overtimeRows: [], harian: 0, lembur: 0, isDireksi: false, mktRows: [], komisi: 0, hasAbsensiPending: false, previewHarian: 0, previewLembur: 0, bagiHasil: 0, bhBulanLama: [], total: 0, isPending: false, koreksiRows: [], koreksiTambah: 0, koreksiPotong: 0 };
             const getPendingOf = (emp) => pendingPerEmp.get(String(emp?.id)) || EMPTY_PENDING;
             const empIdsWithPendingSalary = React.useMemo(() => {
@@ -29689,11 +26622,6 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 }
                 const selectedTotal = selectedItems.reduce((sum, item) => sum + (parseInt(item.qty) || 0), 0);
                 const selectedWage = selectedItems.reduce((sum, item) => sum + (Math.round(item.wageTotal) || 0), 0);
-                const tanpaHarga = selectedItems.filter(itemRekapTanpaHarga);
-                if (tanpaHarga.length > 0 && !window.confirm(`${tanpaHarga.reduce((t, i) => t + (parseInt(i.qty) || 0), 0)} pcs belum ada harganya (Rp 0):\n${tanpaHarga.slice(0, 6).map(i => `• ${i.type || ''} ${i.client ? `(${i.client})` : ''} · ${i.stageLabel || i.stage} · ${i.qty} pcs`).join('\n')}${tanpaHarga.length > 6 ? `\n• … ${tanpaHarga.length - 6} lagi` : ''}\n\nSesudah direkap, upahnya tetap Rp 0 walau harga diisi nanti. Isi harga dulu di papan Finishing (💰 Harga) atau Edit Order.\n\nTetap rekap sekarang?`)) {
-                    setIsRekapProcessing(false);
-                    return;
-                }
 
                 const empForRekap = visibleEmployees.find(e => String(e.id) === String(modalData.empId));
                 if (!empForRekap) {
@@ -31112,7 +28040,6 @@ ${getRekapShareLink(rekap)}
                                             <div className="text-xs text-gray-500">{getEmployeeDivisions(emp).join(', ')}</div>
                                             {cardBagiHasil > 0 && <div data-bh-bulan-ini-info className="text-[11px] text-amber-700">Bagi hasil {formatBulanPendek(lkMonthStr, true)}: <b>{formatRupiah(cardBagiHasil)}</b></div>}
                                             {empPending.koreksiRows.length > 0 && <div data-koreksi-kartu className="text-[11px] font-semibold text-violet-700">Koreksi komisi:{empPending.koreksiTambah > 0 ? <span className="text-green-700"> +{formatRupiah(empPending.koreksiTambah)}</span> : null}{empPending.koreksiPotong > 0 ? <span className="text-rose-700"> −{formatRupiah(empPending.koreksiPotong)}</span> : null}</div>}
-                                            {(() => { const th = unsettledItems.filter(itemRekapTanpaHarga); return th.length > 0 && <div data-lk-harga-kosong-kartu className="text-[11px] font-semibold text-red-700">⚠ {th.reduce((t, i) => t + (parseInt(i.qty) || 0), 0)} pcs belum ada harganya (Rp 0) — isi harga sebelum rekap</div>; })()}
                                             {empPending.bhBulanLama.length > 0 && <div data-bh-lama-warn className="text-[11px] font-semibold text-amber-700">⚠ {empPending.bhBulanLama.length} bulan lama bagi hasil belum direkap ({empPending.bhBulanLama.length <= 4 ? empPending.bhBulanLama.map(m => formatBulanPendek(m)).join(', ') : `${formatBulanPendek(empPending.bhBulanLama[0])} – ${formatBulanPendek(empPending.bhBulanLama[empPending.bhBulanLama.length - 1])}`}) — tidak dicentang otomatis</div>}
                                         </div>
                                         <div className="text-right w-36 hidden sm:block flex-shrink-0">
@@ -31676,11 +28603,6 @@ ${getRekapShareLink(rekap)}
                                         </div>
                                     </div>
 
-                                    {(() => { const th = (modalData.allItems || []).filter(itemRekapTanpaHarga); return th.length > 0 && (
-                                        <div data-lk-harga-kosong-info className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-800">
-                                            ⚠ <b>{th.reduce((t, i) => t + (parseInt(i.qty) || 0), 0)} pcs belum ada harganya (Rp 0)</b>: {th.map(i => `${i.type || ''} · ${i.stageLabel || i.stage}`).join(', ')}. Bila direkap sekarang upahnya tetap Rp 0 walau harga diisi nanti — isi harga dulu di papan Finishing (💰 Harga) atau Edit Order.
-                                        </div>
-                                    ); })()}
                                     {/* Rincian Gaji Produksi */}
                                     {(modalData.allItems || []).length > 0 && (
                                         <div className="border border-green-200 rounded-lg overflow-hidden">
@@ -31705,13 +28627,13 @@ ${getRekapShareLink(rekap)}
                                                         {(modalData.allItems||[]).map((item,idx) => {
                                                             const isSelected = modalData.selectedKeys?.has(getRekapItemKey(item));
                                                             return (
-                                                                <tr key={`${item.orderId}-${item.stage}-${idx}`} {...(itemRekapTanpaHarga(item) ? { 'data-lk-baris-tanpa-harga': `${item.orderId}|${item.stage}` } : {})} className={`border-t ${itemRekapTanpaHarga(item) ? 'bg-red-50' : isSelected ? 'bg-green-50' : ''}`}>
+                                                                <tr key={`${item.orderId}-${item.stage}-${idx}`} className={`border-t ${isSelected?'bg-green-50':''}`}>
                                                                     <td className="py-2 px-3 text-center"><input type="checkbox" className="w-3.5 h-3.5 rounded" checked={!!isSelected} onChange={()=>toggleModalRekapItem(item)}/></td>
                                                                     <td className="py-2 px-3 font-bold text-blue-700">{item.orderId}<div className="text-gray-500 font-normal">{item.client} ({item.type})</div></td>
                                                                     <td className="py-2 px-3">{item.stageLabel||item.stage}</td>
                                                                     <td className="py-2 px-3">{item.sizes}</td>
                                                                     <td className="py-2 px-3 text-right font-bold">{item.qty} pcs</td>
-                                                                    <td className="py-2 px-3 text-right">{itemRekapTanpaHarga(item) ? <span className="font-bold text-red-700">⚠ belum diisi</span> : formatRupiah(item.unitPrice||0)}</td>
+                                                                    <td className="py-2 px-3 text-right">{formatRupiah(item.unitPrice||0)}</td>
                                                                     <td className="py-2 px-3 text-right font-black text-green-700">{formatRupiah(item.wageTotal||0)}</td>
                                                                 </tr>
                                                             );
@@ -32073,7 +28995,7 @@ ${getRekapShareLink(rekap)}
                                             const stageTotalQty = empLogs.reduce((sum, l) => sum + getWorkLogSubmittedQty(l), 0);
                                             const unitPrice = getProductionUnitPrice(order, stage);
                                             const wageTotal = stageTotalQty * unitPrice;
-                                            const stageLabel = semuaTahapOptions.find(opt => opt.id === stage)?.label || stage;
+                                            const stageLabel = productionStageOptions.find(opt => opt.id === stage)?.label || stage;
                                             dUnsettledItems.push({ orderId: order.id, client: order.client, type: order.type, stage, stageLabel, sizes: sizesInfo, qty: stageTotalQty, unitPrice, wageTotal, logIds: empLogs.map(l => ({ stageId: stage, logId: l.id })) });
                                             dTotalUnsettledWage += wageTotal;
                                         }
@@ -32560,7 +29482,7 @@ ${getRekapShareLink(rekap)}
                                                                                 <td className="p-2.5 text-gray-600">
                                                                                     <div>{log.note || 'Masuk kerja'}</div>
                                                                                     {selisih !== 0 && (rincianJam.length > 0
-                                                                                        ? rincianJam.map((d, di) => <div key={di} data-rinc-adj className={`text-[11px] font-semibold ${safeMoney(d.amount) > 0 ? 'text-green-700' : 'text-red-600'}`}>{rincianJam.length > 1 && d.date ? `${d.date} ` : ''}{d.ket || (safeMoney(d.amount) > 0 ? 'Lebih' : 'Kurang')} {String(formatSelisihJamLabel(d)).replace(/^[+\-−]\s*/, '')}: {safeMoney(d.amount) > 0 ? '+' : '−'}{formatRupiah(Math.abs(safeMoney(d.amount)))}</div>)
+                                                                                        ? rincianJam.map((d, di) => <div key={di} data-rinc-adj className={`text-[11px] font-semibold ${safeMoney(d.amount) > 0 ? 'text-green-700' : 'text-red-600'}`}>{rincianJam.length > 1 && d.date ? `${d.date} ` : ''}{safeMoney(d.amount) > 0 ? 'Lebih' : 'Kurang'} {String(formatSelisihJamLabel(d)).replace(/^[+\-−]\s*/, '')}: {safeMoney(d.amount) > 0 ? '+' : '−'}{formatRupiah(Math.abs(safeMoney(d.amount)))}</div>)
                                                                                         : <div data-rinc-adj className={`text-[11px] font-semibold ${selisih > 0 ? 'text-green-700' : 'text-red-600'}`}>Penyesuaian jam kerja: {selisih > 0 ? '+' : '−'}{formatRupiah(Math.abs(selisih))}</div>)}
                                                                                 </td>
                                                                                 <td className="p-2.5 text-right font-bold">{log.workDays || 0}</td>
@@ -33009,10 +29931,7 @@ ${getRekapShareLink(rekap)}
 
         // Ringkasan satu order dari catatan kerja: progres per tahap, rekap per karyawan, barang dibawa & kejanggalan.
         // Rumus sama dengan Proses Produksi (hitungTotalTahapPerUkuran / batasAmbilTahap) dan Tracking customer (persenProgresOrder).
-        const ringkasOrderProduksi = (order, namaEmpAsli, empAdaAsli, hariIni) => {
-            // Setoran "tanpa upah" (bypass admin) bukan milik karyawan mana pun
-            const namaEmp = (id) => String(id) === EMP_TANPA_UPAH ? 'Tanpa upah (dicatat admin)' : namaEmpAsli(id);
-            const empAda = (id) => String(id) === EMP_TANPA_UPAH || empAdaAsli(id);
+        const ringkasOrderProduksi = (order, namaEmp, empAda, hariIni) => {
             const stages = getActiveProductionStages(order);
             const sizesOrder = safeObject(order.sizes);
             const ukuranOrder = sortSizeKeys(Object.keys(sizesOrder));
@@ -33062,7 +29981,7 @@ ${getRekapShareLink(rekap)}
                     if (sizesOrder[z] === undefined) { if (!ukuranAsing.has(z)) { ukuranAsing.add(z); cek.push(`Ukuran ${z} ada catatan kerja (${t.label} ${q} pcs) tapi tidak ada di daftar ukuran order`); } return; }
                     const batas = batasAmbilTahap(order, t.id, z);
                     if (q <= batas) return;
-                    const namaSumber = semuaTahapOptions.find(x => x.id === sumber)?.label || sumber;
+                    const namaSumber = productionStageOptions.find(x => x.id === sumber)?.label || sumber;
                     if (sumber === null) cek.push(`Ukuran ${z}: ${t.label} sudah ${q} pcs, melebihi jumlah order ${batas} pcs (jumlah order dikurangi?)`);
                     else if (sumber) cek.push(`Ukuran ${z}: ${t.label} sudah ${q} pcs, lebih banyak dari setor ${namaSumber} yang baru ${batas} pcs (ada setor yang dibatalkan/dihapus?)`);
                     else cek.push(`Ukuran ${z}: ${t.label} sudah ${q} pcs, padahal tahap sebelumnya belum ada setoran`);
@@ -33076,27 +29995,10 @@ ${getRekapShareLink(rekap)}
             const deadline = String(order.deadline || '').slice(0, 10);
             const sisaHari = deadline ? Math.round((new Date(`${deadline}T00:00:00`) - new Date(`${hariIni}T00:00:00`)) / 864e5) : null;
             const terkirim = order.status === 'Terkirim';
-            // Biaya finishing (borongan per tahap): pcs disetor × harga tahap; setoran "tanpa upah" = Rp 0
-            const biayaFinishing = isFinishingBaru(order) ? (() => {
-                const baris = stages.filter(st => isTahapFinishing(st.id)).map(st => {
-                    const harga = getProductionUnitPrice(order, st.id);
-                    let pcs = 0, pcsTanpaUpah = 0;
-                    safeArray(order.progress?.[st.id]?.workLogs).forEach(l => {
-                        if (!l || l.isDeleted || !l.checkAfter) return;
-                        const q = getWorkLogSubmittedQty(l);
-                        if (isLogTanpaUpah(l)) pcsTanpaUpah += q; else pcs += q;
-                    });
-                    return { id: st.id, label: st.label, harga, pcs, pcsTanpaUpah, biaya: pcs * harga };
-                });
-                const totalBiaya = baris.reduce((t, b) => t + b.biaya, 0);
-                const pcsPacking = (baris.find(b => b.id === 'f_packing') || baris[baris.length - 1] || { pcs: 0, pcsTanpaUpah: 0 });
-                const jadi = pcsPacking.pcs + pcsPacking.pcsTanpaUpah;
-                return { baris, total: totalBiaya, perPcs: total > 0 ? Math.round(baris.reduce((t, b) => t + b.harga, 0)) : 0, jadi };
-            })() : null;
             return {
-                order, tahap, rekap, logs, dibawaList, cek, ukuranOrder, total, biayaFinishing,
+                order, tahap, rekap, logs, dibawaList, cek, ukuranOrder, total,
                 totalDibawa: dibawaList.reduce((s, x) => s + x.qty, 0),
-                karyawanTerlibat: new Set(logs.filter(x => !isLogTanpaUpah(x.l)).map(x => String(x.l.empId))).size,
+                karyawanTerlibat: new Set(logs.map(x => String(x.l.empId))).size,
                 persen: persenProgresOrder(order),
                 deadline, sisaHari, terkirim,
                 terlambat: !!deadline && !terkirim && sisaHari !== null && sisaHari < 0,
@@ -33408,28 +30310,6 @@ ${getRekapShareLink(rekap)}
                                             </div>
                                         )}
                                     </div>
-                                    {sm.biayaFinishing && (
-                                        <div data-lpo-biaya-finishing={sm.biayaFinishing.total}>
-                                            <div className="text-xs font-black text-slate-700 uppercase tracking-wide mb-2">🧵 Biaya finishing (borongan)</div>
-                                            <div className="overflow-x-auto rounded-xl border border-teal-200">
-                                                <table className="w-full text-sm min-w-[420px]">
-                                                    <thead className="bg-teal-50 text-teal-900 text-xs"><tr><th className="text-left px-3 py-2">Tahap</th><th className="text-right px-3 py-2">Pcs disetor</th><th className="text-right px-3 py-2">Harga/pcs</th><th className="text-right px-3 py-2">Biaya</th></tr></thead>
-                                                    <tbody>
-                                                        {sm.biayaFinishing.baris.map(b => (
-                                                            <tr key={b.id} data-lpo-bf-tahap={b.id} className="border-t border-gray-100">
-                                                                <td className="px-3 py-1.5">{b.label}{b.pcsTanpaUpah > 0 && <span className="block text-[11px] text-gray-500">+{b.pcsTanpaUpah} pcs tanpa upah (Rp 0)</span>}</td>
-                                                                <td className="px-3 py-1.5 text-right tabular-nums">{b.pcs}</td>
-                                                                <td className="px-3 py-1.5 text-right tabular-nums">{formatRupiah(b.harga)}</td>
-                                                                <td className="px-3 py-1.5 text-right tabular-nums font-bold">{formatRupiah(b.biaya)}</td>
-                                                            </tr>
-                                                        ))}
-                                                        <tr className="border-t-2 border-teal-300 bg-teal-50 font-black"><td className="px-3 py-2" colSpan={3}>Total biaya finishing</td><td data-lpo-bf-total className="px-3 py-2 text-right tabular-nums">{formatRupiah(sm.biayaFinishing.total)}</td></tr>
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                            <p className="text-[11px] text-gray-500 mt-1">Harga borongan seluruh tahap {formatRupiah(sm.biayaFinishing.perPcs)}/pcs. Ikut Harian dibayar per jam dan tidak terikat order, jadi tidak masuk di sini (lihat Laporan Kinerja).</p>
-                                        </div>
-                                    )}
                                     <div>
                                         <button type="button" onClick={() => setRincianBuka(v => !v)} className="text-sm font-bold text-blue-600" data-lpo-rincian-btn>📄 Rincian lengkap (semua catatan ambil/setor) {rincianBuka ? '▴' : '▾'}</button>
                                         {rincianBuka && (
@@ -34716,7 +31596,7 @@ ${getRekapShareLink(rekap)}
                     rinci.forEach(d => {
                         const amt = safeMoney(d.amount);
                         const lbl = String(formatSelisihJamLabel(d)).replace(/^[+\-−]\s*/, '');
-                        penyesuaianJam.push({ date: d.date || log.date || '', teks: `${d.ket ? String(d.ket).toLowerCase() : (amt < 0 ? 'kurang' : 'lebih')} ${lbl}`, amount: amt });
+                        penyesuaianJam.push({ date: d.date || log.date || '', teks: `${amt < 0 ? 'kurang' : 'lebih'} ${lbl}`, amount: amt });
                         tandai(d.date || log.date, amt, `${amt < 0 ? '−' : '+'}${lbl.replace(/\s*jam$/, 'j')}`);
                     });
                 } else {
@@ -35409,18 +32289,15 @@ ${getRekapShareLink(rekap)}
             const canManageGaji = bolehAturAkses(hasGajiSensitifEdit);
             const canManageDanaOps = bolehAturAkses(hasDanaOpsKelola);
             const canManageBiayaKunci = bolehAturAkses(hasBiayaKunciAccess);
-            const canManageFinishing = myAccount?.role === 'Admin' || authUser?.role === 'Admin';
             const AKSES_KHUSUS = [
                 { key: 'cekScanAsli', label: 'Cek Scan Asli', boleh: canManageCekScan },
                 { key: 'gajiSensitifLihat', label: 'Lihat Gaji Direksi & Marketing', boleh: canManageGaji },
                 { key: 'gajiSensitifEdit', label: 'Edit Gaji Direksi & Marketing', boleh: canManageGaji },
                 { key: 'danaOpsKelola', label: 'Kelola Dana Operasional', boleh: canManageDanaOps },
                 { key: 'biayaKunciLihat', label: '🔒 Lihat Biaya Terkunci', boleh: canManageBiayaKunci },
-                { key: 'finishingKelola', label: '🧵 Kelola Finishing (lepas ambilan, tanpa upah, lewati tahap, tandai laporan, pembantu)', boleh: canManageFinishing },
-                { key: 'finishingSetujui', label: '🧵 Setujui / tolak Ikut Harian', boleh: canManageFinishing },
             ];
             // Nilai centang dibuat tegas saat form dibuka (akun Admin lama: tercentang)
-            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc),  biayaKunciLihat: hasBiayaKunciAccess(acc), finishingKelola: hasFinishingKelola(acc), finishingSetujui: hasFinishingSetujui(acc) });
+            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc), biayaKunciLihat: hasBiayaKunciAccess(acc) });
             const AKSES_KUNCI = [
                 { has: hasCekScanAccess, pesan: 'Minimal satu akun harus tetap punya akses Cek Scan Asli.' },
                 { has: hasGajiSensitifEdit, pesan: 'Minimal satu akun harus tetap punya akses Edit Gaji Direksi & Marketing.' },
@@ -35433,9 +32310,8 @@ ${getRekapShareLink(rekap)}
             };
             const renderAksesKhususItems = (target, setTarget) => AKSES_KHUSUS.map(a => {
                 const editOn = target.gajiSensitifEdit === true;
-                const adminFin = (a.key === 'finishingKelola' || a.key === 'finishingSetujui') && target.role === 'Admin'; // Admin selalu punya
-                const checked = adminFin || (a.key === 'gajiSensitifLihat' ? (target.gajiSensitifLihat === true || editOn) : target[a.key] === true);
-                const disabled = adminFin || !a.boleh || (a.key === 'gajiSensitifLihat' && editOn);
+                const checked = a.key === 'gajiSensitifLihat' ? (target.gajiSensitifLihat === true || editOn) : target[a.key] === true;
+                const disabled = !a.boleh || (a.key === 'gajiSensitifLihat' && editOn);
                 return (
                     <label key={a.key} className={`flex items-center gap-2 text-xs border rounded p-2 ${disabled ? 'bg-gray-50 text-gray-500' : 'bg-white hover:bg-blue-50 cursor-pointer'}`}>
                         <input type="checkbox" disabled={disabled} checked={checked} onChange={() => setTarget({ ...target, [a.key]: !checked })} />
@@ -35462,7 +32338,7 @@ ${getRekapShareLink(rekap)}
                             {isAdminRole && <span className="text-[11px] font-bold text-green-700 bg-green-50 border border-green-100 px-2 py-1 rounded">Admin akses penuh</span>}
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            {menuAccessOptions.filter(menu => !disabledMenuIds.has(menu.id)).map(menu => (
+                            {menuAccessOptions.map(menu => (
                                 <label key={menu.id} className={`flex items-center gap-2 text-xs border rounded p-2 ${isAdminRole ? 'bg-gray-50 text-gray-500' : 'bg-white hover:bg-blue-50 cursor-pointer'}`}>
                                     <input type="checkbox" disabled={isAdminRole} checked={currentAccess.includes(menu.id)} onChange={() => toggleMenuAccess(target, setTarget, menu.id)} />
                                     <span className="font-semibold">{menu.label}</span>
@@ -35494,8 +32370,6 @@ ${getRekapShareLink(rekap)}
                     gajiSensitifEdit: canManageGaji && newAcc.gajiSensitifEdit === true,
                     danaOpsKelola: canManageDanaOps && newAcc.danaOpsKelola === true,
                     biayaKunciLihat: canManageBiayaKunci && newAcc.biayaKunciLihat === true,
-                    finishingKelola: canManageFinishing && newAcc.finishingKelola === true,
-                    finishingSetujui: canManageFinishing && newAcc.finishingSetujui === true,
                 };
                 setAccounts(prev => [...(prev||[]), { ...newAccRest, ...aksesBaru, ...makePasswordFields(newPlainPassword), id: genId('ACC-'), _syncUpdatedAt: now }]);
                 setShowForm(false);
@@ -35522,7 +32396,6 @@ ${getRekapShareLink(rekap)}
                 if (!canManageGaji) { editRest.gajiSensitifLihat = awalSebelum.gajiSensitifLihat; editRest.gajiSensitifEdit = awalSebelum.gajiSensitifEdit; }
                 if (!canManageDanaOps) editRest.danaOpsKelola = awalSebelum.danaOpsKelola;
                 if (!canManageBiayaKunci) editRest.biayaKunciLihat = awalSebelum.biayaKunciLihat;
-                if (!canManageFinishing) { editRest.finishingKelola = awalSebelum.finishingKelola; editRest.finishingSetujui = awalSebelum.finishingSetujui; }
                 if (editRest.gajiSensitifEdit === true) editRest.gajiSensitifLihat = true;
                 const pesanTerakhir = cekPemegangTerakhir(safeAccounts.map(a => String(a.id) === String(editAcc.id) ? { ...a, ...editRest } : a));
                 if (pesanTerakhir) { showToast(pesanTerakhir, "error"); return; }
@@ -44365,13 +41238,11 @@ ${getRekapShareLink(rekap)}
             const [cloudSync, setCloudSync] = useState(() => ({ saving: syncFailedRef.current.size > 0, failedKeys: [] }));
             const inMemorySessionRef = React.useRef(null);
             const [authUser, setAuthUser] = useState(null);
-            const hematKunciRef = useRef(null); // Set kunci data yang tidak diunduh di HP karyawan finishing (lihat kunciHematKaryawan)
             const [activeTab, setActiveTab] = useState('dashboard');
             const [mountedTabs, setMountedTabs] = React.useState(() => new Set(['dashboard']));
             // Data Master → Vendor → "Lihat nota vendor ini": buka Pembelian Bahan dengan pencarian nama vendor
             const [notaVendorReq, setNotaVendorReq] = React.useState(null);
             // Dana Operasional → "Lihat ›": buka catatan pemakaian dana di menu asalnya, lalu tombol "← Kembali ke Dana Operasional"
-            const [produksiBukaReq, setProduksiBukaReq] = React.useState(null); // { orderId, stageId, t }
             const [danaBukaReq, setDanaBukaReq] = React.useState(null); // { jenis, id, empName, t }
             const [danaKembali, setDanaKembali] = React.useState(null); // { empId, empName }
             const [danaPilihReq, setDanaPilihReq] = React.useState(null); // { empId, t }
@@ -44427,8 +41298,6 @@ ${getRekapShareLink(rekap)}
             const [stockItems, setStockItems] = useState([]);
             const [masterBahan, setMasterBahan] = useState([]);
             const [stokBahan, setStokBahan] = useState([]);
-            const [finishingLaporan, setFinishingLaporan] = useState([]); // Lapor ke admin dari HP karyawan finishing
-            const [finishingHarian, setFinishingHarian] = useState([]); // Ikut Harian & pembantu finishing (Bagian 4)
             const [absensiEdits, setAbsensiEdits] = useState([]);
             const [absensiRawLogs, setAbsensiRawLogs] = useState([]);
             const needsAbsensiRawRef = useRef(true);
@@ -44667,7 +41536,7 @@ ${getRekapShareLink(rekap)}
                     updatedO.productionPrices = { ...getDefaultProductionPrices(), ...(updatedO.productionPrices || {}) };
                     if (updatedO.processFlow.materials === false && updatedO.materialStatus === 'Belum') updatedO.materialStatus = 'Tidak Perlu';
                     
-                    const stagesOrder = ['cutting', 'sablon', 'jahit', 'kancing', 'finishing', ...(updatedO.finishingBaru ? FINISHING_IDS : [])];
+                    const stagesOrder = ['cutting', 'sablon', 'jahit', 'kancing', 'finishing'];
                     stagesOrder.forEach(stage => {
                         if (!updatedO.progress[stage] || typeof updatedO.progress[stage] !== 'object') {
                             updatedO.progress[stage] = { status: 'Belum', employees: [], workLogs: [] };
@@ -44876,37 +41745,16 @@ ${getRekapShareLink(rekap)}
                 invoices: 'simpati_invoices_sync', clients: 'simpati_clients_sync', templates: 'simpati_templates_sync',
                 manualPurchases: 'simpati_manual_purchases_sync', investors: 'simpati_investors_sync', investorBagiHasil: 'simpati_investor_bagi_hasil_sync',
                 drivers: 'simpati_drivers_sync', driverTarifs: 'simpati_driver_tarifs_sync', driverTransactions: 'simpati_driver_trx_sync',
-                driverRekapGaji: 'simpati_driver_rekap_gaji_sync', driverKasbon: 'simpati_driver_kasbon_sync', stockItems: 'simpati_stock_items_sync', masterBahan: 'simpati_master_bahan_sync', stokBahan: 'simpati_stok_bahan_sync', finishingLaporan: 'simpati_finishing_laporan_sync', finishingHarian: 'simpati_finishing_harian_sync',
+                driverRekapGaji: 'simpati_driver_rekap_gaji_sync', driverKasbon: 'simpati_driver_kasbon_sync', stockItems: 'simpati_stock_items_sync', masterBahan: 'simpati_master_bahan_sync', stokBahan: 'simpati_stok_bahan_sync',
                 absensiEdits: 'simpati_absensi_edits_sync', absensiRawLogs: 'simpati_absensiRawLogs_sync', kartu_kredit: 'simpati_kartu_kredit_sync',
                 transaksi_kartu: 'simpati_transaksi_kartu_sync', purchaseNotes: 'simpati_purchase_notes_sync', danaOperasional: 'simpati_dana_operasional_sync',
                 bagiHasilPromosi: 'simpati_bagi_hasil_promosi_sync'
             };
-            // HP karyawan finishing: data yang tidak dipakai menunya tidak diunduh/dikirim, salinan lamanya dihapus dari HP
-            const hematSetter = {
-                riwayatPengiriman: setRiwayatPengiriman, expenses: setExpenses, invoices: setInvoices, clients: setClients, manualPurchases: setManualPurchases,
-                investors: setInvestors, investorBagiHasil: setInvestorBagiHasil, drivers: setDrivers, driverTarifs: setDriverTarifs, driverTransactions: setDriverTransactions,
-                driverRekapGaji: setDriverRekapGaji, driverKasbon: setDriverKasbon, stockItems: setStockItems, kartu_kredit: setKartuKredit, transaksi_kartu: setTransaksiKartu,
-                purchaseNotes: setPurchaseNotes, danaOperasional: setDanaOperasional, bagiHasilPromosi: setBagiHasilPromosi, masterBahan: setMasterBahan, stokBahan: setStokBahan,
-                rekapKinerja: setRekapKinerja,
-            };
-            const terapkanHematKaryawan = (user) => {
-                const kunci = kunciHematKaryawan(user);
-                hematKunciRef.current = kunci;
-                if (!kunci) return;
-                kunci.forEach(k => {
-                    const lk = STORE_LOCAL_KEYS[k];
-                    if (lk) { try { dataCacheRemove(lk); } catch (e) {} }
-                    if (hematSetter[k]) hematSetter[k](prev => (Array.isArray(prev) && prev.length === 0) ? prev : []);
-                });
-            };
-            // Login / perubahan centang menu oleh admin → terapkan lagi (logout = kembali normal)
-            useEffect(() => { if (authUser) terapkanHematKaryawan(authUser); else hematKunciRef.current = null; }, [authUser]);
             const localCopyExists = (localKey) => dataCacheGet(localKey) !== null;
             // Data yang baru diunduh dari cloud pada refresh ini (untuk dicatat "sudah terbaru" setelah salinan tersimpan)
             const fetchedRemoteRef = useRef(new Map());
 
             const fetchStoreDataCached = async (key, defaultVal, remoteTsMap) => {
-                if (hematKunciRef.current && hematKunciRef.current.has(key)) return null;
                 const localTs = getTsCache()[key];
                 const remoteTs = remoteTsMap[key];
                 const localKey = STORE_LOCAL_KEYS[key];
@@ -45526,8 +42374,6 @@ ${getRekapShareLink(rekap)}
             };
             // Semua menu memakai order utama + arsip, jadi tampilan & laporan tetap lengkap
             const ordersTampil = React.useMemo(() => gabungArsip(orders, arsipOrders), [orders, arsipOrders]);
-            // Paket setelan: batas Packing order utama membaca order pasangannya dari daftar ini (dibangun ulang hanya bila order berubah)
-            if (paketRegistry.src !== ordersTampil) { setPaketRegistry(ordersTampil); paketRegistry.src = ordersTampil; }
 
             // Merge dua payment dict ({batchKey: [{id, amount, ...}]})
             // Union by id per batchKey — remote menang jika id duplikat.
@@ -45822,25 +42668,6 @@ ${getRekapShareLink(rekap)}
                     });
                 }
                 // Stok sisa bahan — dimuat terpisah seperti Database Bahan manual
-                // Lapor ke admin (Finishing Produksi) — dimuat terpisah seperti Database Bahan
-                const remoteFinLaporan = await fetchStoreDataCached('finishingLaporan', [], remoteTsMap);
-                if (Array.isArray(remoteFinLaporan)) {
-                    setFinishingLaporan(prev => {
-                        const merged = mergeRecordLists(prev || [], remoteFinLaporan);
-                        safeLocalSet('simpati_finishing_laporan_sync', JSON.stringify(merged));
-                        if (!sameJson(merged, remoteFinLaporan)) setTimeout(() => saveToSupabase('finishingLaporan', merged), 0);
-                        return merged;
-                    });
-                }
-                const remoteFinHarian = await fetchStoreDataCached('finishingHarian', [], remoteTsMap);
-                if (Array.isArray(remoteFinHarian)) {
-                    setFinishingHarian(prev => {
-                        const merged = mergeRecordLists(prev || [], remoteFinHarian);
-                        safeLocalSet('simpati_finishing_harian_sync', JSON.stringify(merged));
-                        if (!sameJson(merged, remoteFinHarian)) setTimeout(() => saveToSupabase('finishingHarian', merged), 0);
-                        return merged;
-                    });
-                }
                 const remoteStokBahan = await fetchStoreDataCached('stokBahan', [], remoteTsMap);
                 if (Array.isArray(remoteStokBahan)) {
                     setStokBahan(prev => {
@@ -45943,12 +42770,6 @@ ${getRekapShareLink(rekap)}
                     if (e.key === 'simpati_master_bahan_sync' && e.newValue) {
                         try { setMasterBahan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
                     }
-                    if (e.key === 'simpati_finishing_harian_sync' && e.newValue) {
-                        try { setFinishingHarian(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
-                    }
-                    if (e.key === 'simpati_finishing_laporan_sync' && e.newValue) {
-                        try { setFinishingLaporan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
-                    }
                     if (e.key === 'simpati_stok_bahan_sync' && e.newValue) {
                         try { setStokBahan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
                     }
@@ -45969,7 +42790,7 @@ ${getRekapShareLink(rekap)}
 
             useEffect(() => {
                 const savedUser = readValidAuthSession();
-                if (savedUser) { terapkanHematKaryawan(savedUser); setAuthUser(stripCredentials(savedUser)); saveAuthSession(savedUser); }
+                if (savedUser) { setAuthUser(stripCredentials(savedUser)); saveAuthSession(savedUser); }
 
                 const initData = async () => {
                     // Membuka link share = boleh langsung mencoba server sekali (jeda pengaman dari gangguan sebelumnya tidak menahan)
@@ -46288,30 +43109,6 @@ ${getRekapShareLink(rekap)}
                                     setStokBahan(lokalStokBahan);
                                 }
                             } catch (e) { setStokBahan(loadLocalData('simpati_stok_bahan_sync', [])); }
-                            // Lapor ke admin (Finishing Produksi): maks. 8 detik
-                            try {
-                                const remFinLap = await Promise.race([fetchStoreDataCached('finishingLaporan', [], initTsMap), new Promise(r => setTimeout(() => r(null), 8000))]);
-                                const lokalFinLap = loadLocalData('simpati_finishing_laporan_sync', []);
-                                if (Array.isArray(remFinLap)) {
-                                    const next = mergeRecordLists(lokalFinLap, remFinLap);
-                                    setFinishingLaporan(next); safeLocalSet('simpati_finishing_laporan_sync', JSON.stringify(next));
-                                    if (!sameJson(next, remFinLap)) setTimeout(() => saveToSupabase('finishingLaporan', next), 0);
-                                } else {
-                                    setFinishingLaporan(lokalFinLap);
-                                }
-                            } catch (e) { setFinishingLaporan(loadLocalData('simpati_finishing_laporan_sync', [])); }
-                            // Ikut Harian & pembantu finishing: maks. 8 detik
-                            try {
-                                const remFinHar = await Promise.race([fetchStoreDataCached('finishingHarian', [], initTsMap), new Promise(r => setTimeout(() => r(null), 8000))]);
-                                const lokalFinHar = loadLocalData('simpati_finishing_harian_sync', []);
-                                if (Array.isArray(remFinHar)) {
-                                    const next = mergeRecordLists(lokalFinHar, remFinHar);
-                                    setFinishingHarian(next); safeLocalSet('simpati_finishing_harian_sync', JSON.stringify(next));
-                                    if (!sameJson(next, remFinHar)) setTimeout(() => saveToSupabase('finishingHarian', next), 0);
-                                } else {
-                                    setFinishingHarian(lokalFinHar);
-                                }
-                            } catch (e) { setFinishingHarian(loadLocalData('simpati_finishing_harian_sync', [])); }
                             supabaseLoadedRef.current = true;
                             commitFetchedTimestamps();
                             setTimeout(() => seedRemoteTimestamps(['accounts','employees','orders','rekapKinerja','riwayatPengiriman','expenses','invoices','clients','templates','manualPurchases','investors','investorBagiHasil','drivers','driverTarifs','driverTransactions','driverRekapGaji','driverKasbon','stockItems','absensiEdits','absensiRawLogs','kartu_kredit','transaksi_kartu','purchaseNotes','danaOperasional','bagiHasilPromosi']), 2000);
@@ -46357,8 +43154,6 @@ ${getRekapShareLink(rekap)}
                     setStockItems(loadLocalData('simpati_stock_items_sync', []));
                     setMasterBahan(loadLocalData('simpati_master_bahan_sync', []));
                     setStokBahan(loadLocalData('simpati_stok_bahan_sync', []));
-                    setFinishingLaporan(loadLocalData('simpati_finishing_laporan_sync', []));
-                    setFinishingHarian(loadLocalData('simpati_finishing_harian_sync', []));
                     setAbsensiEdits(loadLocalData('simpati_absensi_edits_sync', []));
                     setAbsensiRawLogs(loadLocalData('simpati_absensiRawLogs_sync', []));
                     setKartuKredit(loadLocalData('simpati_kartu_kredit_sync', []));
@@ -46403,8 +43198,8 @@ ${getRekapShareLink(rekap)}
                     refresh();
                 };
                 // Perubahan pertama (setelah tenang) diproses cepat (±0,8 detik); perubahan beruntun sesudahnya digabung tiap 5 detik
-                const adaPerubahan = (payload) => {
-                    if (document.hidden) { tertunda = true; try { cekNotifLatarRef.current && cekNotifLatarRef.current(payload); } catch (e) {} return; }
+                const adaPerubahan = () => {
+                    if (document.hidden) { tertunda = true; return; }
                     if (timerGabung) return;
                     timerGabung = setTimeout(jalankanGabungan, Date.now() - terakhirGabung >= JEDA_GABUNG_MS ? JEDA_PERTAMA_MS : JEDA_GABUNG_MS);
                 };
@@ -46412,8 +43207,8 @@ ${getRekapShareLink(rekap)}
                 // Realtime: sync saat _timestamps berubah (ada data baru dari PC lain)
                 const channel = supabaseClient
                     .channel('app-timestamps-sync')
-                    .on('postgres_changes', { event: '*', schema: 'public', table: 'app_data', filter: "id=eq._timestamps" }, (payload) => {
-                        adaPerubahan(payload);
+                    .on('postgres_changes', { event: '*', schema: 'public', table: 'app_data', filter: "id=eq._timestamps" }, () => {
+                        adaPerubahan();
                     })
                     .subscribe();
 
@@ -46430,12 +43225,8 @@ ${getRekapShareLink(rekap)}
 
                 window.addEventListener('focus', handleFocus);
                 document.addEventListener('visibilitychange', handleVisibility);
-                // Uji otomatis: tiruan pesan realtime (server tiruan tidak punya realtime)
-                const ujiRealtime = (e) => adaPerubahan(e && e.detail);
-                window.addEventListener('simpati-uji-realtime', ujiRealtime);
 
                 return () => {
-                    window.removeEventListener('simpati-uji-realtime', ujiRealtime);
                     supabaseClient.removeChannel(channel);
                     clearInterval(intervalId);
                     if (timerGabung) clearTimeout(timerGabung);
@@ -46478,8 +43269,6 @@ ${getRekapShareLink(rekap)}
 
             const saveToSupabase = async (key, data) => {
                 if (!supabaseClient) return;
-                // HP karyawan finishing tidak memegang data ini (tidak diunduh) → jangan pernah mengirimnya ke cloud
-                if (hematKunciRef.current && hematKunciRef.current.has(key)) { syncFailedRef.current.delete(key); return; }
                 const seq = ++syncSeqRef.current;
                 beginSync(key);
                 let ok = false;
@@ -47310,255 +44099,6 @@ ${getRekapShareLink(rekap)}
                 });
             };
 
-            const updateFinishingLaporan = (updater) => {
-                setFinishingLaporan(prev => {
-                    const nextVal = typeof updater === 'function' ? updater(prev) : updater;
-                    // Jam HP karyawan bisa lebih cepat dari komputer admin: perubahan selalu diberi cap waktu sesudah versi sebelumnya
-                    const prevById = new Map(safeArray(prev).filter(Boolean).map(r => [String(r.id), r]));
-                    const valid = stampChangedRecords(prev || [], Array.isArray(nextVal) ? nextVal : []).map(r => {
-                        const lama = r && prevById.get(String(r.id));
-                        if (!lama || lama === r || !lama._syncUpdatedAt || String(r._syncUpdatedAt || '') > String(lama._syncUpdatedAt)) return r;
-                        return { ...r, _syncUpdatedAt: new Date(new Date(lama._syncUpdatedAt).getTime() + 1).toISOString() };
-                    });
-                    safeLocalSet('simpati_finishing_laporan_sync', JSON.stringify(valid));
-                    setTimeout(async () => {
-                        const merged = await mergeRemoteRecordsForSave('finishingLaporan', valid);
-                        safeLocalSet('simpati_finishing_laporan_sync', JSON.stringify(merged));
-                        saveToSupabase('finishingLaporan', merged);
-                        setFinishingLaporan(current => {
-                            const m = mergeRecordLists(current || [], merged);
-                            return JSON.stringify(m) !== JSON.stringify(current || []) ? m : current;
-                        });
-                    }, 0);
-                    return valid;
-                });
-            };
-
-            const updateFinishingHarian = (updater) => {
-                setFinishingHarian(prev => {
-                    const nextVal = typeof updater === 'function' ? updater(prev) : updater;
-                    // Jam HP karyawan bisa lebih cepat dari komputer admin: perubahan selalu diberi cap waktu sesudah versi sebelumnya
-                    const prevById = new Map(safeArray(prev).filter(Boolean).map(r => [String(r.id), r]));
-                    const valid = stampChangedRecords(prev || [], Array.isArray(nextVal) ? nextVal : []).map(r => {
-                        const lama = r && prevById.get(String(r.id));
-                        if (!lama || lama === r || !lama._syncUpdatedAt || String(r._syncUpdatedAt || '') > String(lama._syncUpdatedAt)) return r;
-                        return { ...r, _syncUpdatedAt: new Date(new Date(lama._syncUpdatedAt).getTime() + 1).toISOString() };
-                    });
-                    safeLocalSet('simpati_finishing_harian_sync', JSON.stringify(valid));
-                    setTimeout(async () => {
-                        const merged = await mergeRemoteRecordsForSave('finishingHarian', valid);
-                        safeLocalSet('simpati_finishing_harian_sync', JSON.stringify(merged));
-                        saveToSupabase('finishingHarian', merged);
-                        setFinishingHarian(current => {
-                            const m = mergeRecordLists(current || [], merged);
-                            return JSON.stringify(m) !== JSON.stringify(current || []) ? m : current;
-                        });
-                    }, 0);
-                    return valid;
-                });
-            };
-
-            // Pembantu dari bagian lain: menu Finishing Saya muncul di HP-nya hari itu saja (tanpa mengubah Master Akun)
-            const navAksesDenganBantu = (user) => {
-                const a = getAccountNavAccess(user);
-                if (user && user.role === 'Karyawan' && user.linkedEmpId && !a.includes('finishing_saya') && pembantuHariIni(finishingHarian, user.linkedEmpId, toLocalDateStr())) return ['finishing_saya', ...a];
-                return a;
-            };
-            // Komputer Admin: Ikut Harian yang selesai dicatat otomatis sebagai produksi manual karyawan (masuk rekap, slip, link HP & WA);
-            // Ikut Harian yang lupa diakhiri ditutup di jam pulang shift; pembantu hari sebelumnya ditutup.
-            const prosesHarianRef = useRef(null);
-            prosesHarianRef.current = () => {
-                if (!isReady || authUser?.role !== 'Admin') return;
-                const list = safeArray(finishingHarian);
-                if (!list.length) return;
-                const today = toLocalDateStr();
-                const now = new Date();
-                const nowIso = now.toISOString();
-                const nowMenit = now.getHours() * 60 + now.getMinutes();
-                const setting = getFinishingSetting(templates);
-                const empById = new Map(safeArray(employees).filter(Boolean).map(e => [String(e.id), e]));
-                const patch = new Map();
-                const logBaru = new Map(); // empId -> [log]
-                const isoJam = (tanggal, menit) => new Date(`${tanggal}T${String(Math.floor(menit / 60)).padStart(2, '0')}:${String(menit % 60).padStart(2, '0')}:00`).toISOString();
-                list.forEach(r0 => {
-                    if (!r0 || r0.isDeleted) return;
-                    let r = r0;
-                    const emp = empById.get(String(r.empId));
-                    if (r.jenis === 'harian' && r.status === 'berjalan') {
-                        const sh = jamShiftKaryawan(emp, templates);
-                        if (r.tanggal < today || (r.tanggal === today && nowMenit >= sh.pulang)) {
-                            const selesaiAt = isoJam(r.tanggal, sh.pulang);
-                            const p0 = { status: 'selesai', selesaiAt, selesaiOleh: 'otomatis (jam pulang)' };
-                            patch.set(r.id, p0); r = { ...r, ...p0 };
-                        }
-                    }
-                    if (r.jenis === 'harian' && r.status === 'selesai' && !r.logId && !r.dicatatAt && emp) {
-                        const tarif = tarifIkutHarian(emp);
-                        const menit = menitDalamShift(r.mulaiAt, r.selesaiAt, r.tanggal, emp, templates, setting);
-                        const fee = feeIkutHarian(menit, tarif);
-                        const logId = `IH-LOG-${r.id}`;
-                        if (fee > 0) {
-                            const j = (iso) => { const m = menitLokal(iso); return m == null ? '-' : menitKeJam(m); };
-                            const log = { id: logId, date: r.tanggal, description: `Ikut Harian ${j(r.mulaiAt)}–${j(r.selesaiAt)} (${menit} menit × ${formatRupiah(tarif)}/jam) · ${r.alasan || '-'} · disetujui ${r.disetujuiOleh || '-'}`, qty: 1, unitPrice: fee, isDeleted: false, rekapId: '', createdAt: nowIso, _syncUpdatedAt: nowIso, ikutHarianId: r.id };
-                            if (!logBaru.has(String(emp.id))) logBaru.set(String(emp.id), []);
-                            logBaru.get(String(emp.id)).push(log);
-                        }
-                        patch.set(r.id, { ...(patch.get(r.id) || {}), menit, tarif, fee, logId: fee > 0 ? logId : '', dicatatAt: nowIso, ...(fee > 0 ? {} : { tanpaUpah: tarif <= 0 ? 'tarif kosong' : 'di luar jam shift' }) });
-                    }
-                    if (r.jenis === 'bantu' && r.status === 'aktif' && r.tanggal < today) {
-                        const sh = jamShiftKaryawan(emp, templates);
-                        patch.set(r.id, { status: 'selesai', selesaiAt: isoJam(r.tanggal, sh.pulang), selesaiOleh: 'otomatis (jam pulang)' });
-                    }
-                });
-                if (!patch.size) return;
-                if (logBaru.size) {
-                    updateEmployees(prev => safeArray(prev).map(e => {
-                        const baru = e && logBaru.get(String(e.id));
-                        if (!baru) return e;
-                        const ada = new Set(safeArray(e.manualProductionLogs).map(l => String(l?.id)));
-                        const tambah = baru.filter(l => !ada.has(String(l.id)));
-                        return tambah.length ? { ...e, manualProductionLogs: [...safeArray(e.manualProductionLogs), ...tambah], _syncUpdatedAt: nowIso } : e;
-                    }));
-                }
-                updateFinishingHarian(prev => safeArray(prev).map(r => r && patch.has(r.id) && !(r.logId && patch.get(r.id).logId !== undefined) ? { ...r, ...patch.get(r.id) } : r));
-            };
-            useEffect(() => {
-                if (!isReady) return;
-                const jalan = () => { try { prosesHarianRef.current && prosesHarianRef.current(); } catch (e) { console.error(e); } };
-                jalan();
-                const t = setInterval(jalan, 60000);
-                return () => clearInterval(t);
-            }, [isReady]);
-            useEffect(() => { try { prosesHarianRef.current && prosesHarianRef.current(); } catch (e) { console.error(e); } }, [finishingHarian, authUser?.role]);
-            // Notifikasi permintaan Ikut Harian untuk akun yang boleh menyetujui (lonceng)
-            const jumlahMintaHarian = safeArray(finishingHarian).filter(r => r && !r.isDeleted && r.jenis === 'harian' && r.status === 'menunggu' && r.tanggal === toLocalDateStr()).length;
-            // ===== Notifikasi Finishing =====
-            // Tingkat 1: popup + bunyi di menu mana pun (Lapor ke admin & minta Ikut Harian), bisa Setujui/Tolak langsung.
-            // Tingkat 2: notifikasi sistem HP/PC saat aplikasi terbuka di latar (perlu "Izinkan" sekali per perangkat).
-            // Hemat kuota: memakai data yang memang sudah diunduh. Saat aplikasi di latar, hanya catatan kecil
-            // finishingHarian / finishingLaporan yang diambil — dan hanya di perangkat yang mengaktifkan notifikasi sistem.
-            const akunNotif = authUser ? findAccountOfUser(accounts, authUser) : null;
-            const notifBolehHarian = !!authUser && authUser.role !== 'Karyawan' && hasFinishingSetujui(akunNotif);
-            const notifBolehLapor = !!authUser && authUser.role !== 'Karyawan' && hasFinishingKelola(akunNotif);
-            const hariIniNotif = toLocalDateStr();
-            const notifDaftar = useMemo(() => {
-                const out = [];
-                if (notifBolehHarian) safeArray(finishingHarian).forEach(r => { if (r && !r.isDeleted && r.jenis === 'harian' && r.status === 'menunggu' && r.tanggal === hariIniNotif) out.push({ id: 'IH:' + r.id, jenis: 'harian', rec: r, at: r.diajukanAt || r.createdAt || '' }); });
-                if (notifBolehLapor) safeArray(finishingLaporan).forEach(r => { if (r && !r.isDeleted && r.status !== 'selesai' && toLocalDateStr(r.at || '') === hariIniNotif) out.push({ id: 'LAP:' + r.id, jenis: 'lapor', rec: r, at: r.at || '' }); });
-                return out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
-            }, [finishingHarian, finishingLaporan, notifBolehHarian, notifBolehLapor, hariIniNotif]);
-            const NOTIF_TUTUP_KEY = 'simpati_notif_finishing_tutup';
-            const NOTIF_BUNYI_KEY = 'simpati_notif_finishing_bunyi';
-            const bacaSetNotif = (k) => { try { const v = JSON.parse(localStorage.getItem(k) || '[]'); return new Set(Array.isArray(v) ? v : []); } catch (e) { return new Set(); } };
-            const simpanSetNotif = (k, set) => { try { localStorage.setItem(k, JSON.stringify([...set].slice(-300))); } catch (e) {} };
-            const [notifTutup, setNotifTutup] = useState(() => bacaSetNotif(NOTIF_TUTUP_KEY));
-            const notifBunyiRef = useRef(null);
-            const [notifTolak, setNotifTolak] = useState(null); // { id, alasan }
-            const notifSistemKey = authUser ? `simpati_notif_sistem::${authUser.username || authUser.name || ''}` : '';
-            const izinNotif = () => { try { return typeof Notification !== 'undefined' ? Notification.permission : 'tidak_didukung'; } catch (e) { return 'tidak_didukung'; } };
-            const [notifSistem, setNotifSistem] = useState(() => ({ izin: izinNotif(), aktif: false }));
-            useEffect(() => {
-                let aktif = false; try { aktif = !!notifSistemKey && localStorage.getItem(notifSistemKey) === 'on'; } catch (e) {}
-                setNotifSistem({ izin: izinNotif(), aktif });
-            }, [notifSistemKey]);
-            const notifSistemJalan = notifSistem.aktif && notifSistem.izin === 'granted' && (notifBolehHarian || notifBolehLapor);
-            const aturNotifSistem = async (nyalakan) => {
-                if (!notifSistemKey) return;
-                if (!nyalakan) { try { localStorage.setItem(notifSistemKey, 'off'); } catch (e) {} setNotifSistem({ izin: izinNotif(), aktif: false }); showToast('Notifikasi HP/PC dimatikan di perangkat ini.', 'success'); return; }
-                if (izinNotif() === 'tidak_didukung') { showToast('Browser ini tidak mendukung notifikasi. Popup di aplikasi tetap tampil.', 'error'); return; }
-                let izin = izinNotif();
-                try { if (izin === 'default') izin = await Notification.requestPermission(); } catch (e) {}
-                if (izin !== 'granted') { setNotifSistem({ izin, aktif: false }); showToast('Notifikasi diblokir browser. Buka pengaturan situs (ikon gembok di alamat) → Notifikasi → Izinkan.', 'error'); return; }
-                try { localStorage.setItem(notifSistemKey, 'on'); } catch (e) {}
-                setNotifSistem({ izin, aktif: true });
-                showToast('Notifikasi HP/PC aktif di perangkat ini.', 'success');
-            };
-            const bunyiNotif = () => {
-                try { const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return; const c = new Ctx(); const g = c.createGain(); g.gain.value = 0.09; g.connect(c.destination);
-                    [[880, 0], [1175, 0.18]].forEach(([f, t]) => { const o = c.createOscillator(); o.frequency.value = f; o.connect(g); o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.14); });
-                    setTimeout(() => { try { c.close(); } catch (e) {} }, 600); } catch (e) {}
-            };
-            const teksNotif = (n) => {
-                const r = n.rec || {};
-                if (n.jenis === 'harian') return { judul: `🙋 ${r.empName || 'Karyawan'} minta Ikut Harian`, isi: `Alasan: ${r.alasan || '-'}` };
-                return { judul: `📣 Laporan dari ${r.empName || 'karyawan'}`, isi: [r.jenisLabel || r.jenis || '', r.pesan || '', r.orderId ? `${r.orderId}${r.client ? ' · ' + r.client : ''}${r.ukuran ? ' · ' + r.ukuran : ''}` : '', r.qty ? `${r.qty} pcs` : ''].filter(Boolean).join(' — ') };
-            };
-            const tampilNotifSistem = (list) => {
-                list.slice(-3).forEach(n => {
-                    const { judul, isi } = teksNotif(n);
-                    const opsi = { body: isi, tag: n.id, icon: '/icon-192.png', badge: '/favicon-32.png', data: { tab: 'finishing_produksi' } };
-                    const biasa = () => { try { const x = new Notification(judul, opsi); x.onclick = () => { try { window.focus(); } catch (e) {} setActiveTab('finishing_produksi'); x.close(); }; } catch (e) {} };
-                    try {
-                        if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) navigator.serviceWorker.getRegistration().then(reg => { if (reg && reg.showNotification) reg.showNotification(judul, opsi).catch(biasa); else biasa(); }).catch(biasa);
-                        else biasa();
-                    } catch (e) { biasa(); }
-                });
-            };
-            useEffect(() => {
-                if (notifBunyiRef.current == null) notifBunyiRef.current = bacaSetNotif(NOTIF_BUNYI_KEY);
-                const baru = notifDaftar.filter(n => !notifBunyiRef.current.has(n.id));
-                if (!baru.length) return;
-                baru.forEach(n => notifBunyiRef.current.add(n.id));
-                simpanSetNotif(NOTIF_BUNYI_KEY, notifBunyiRef.current);
-                bunyiNotif();
-                let latar = false; try { latar = document.hidden || !document.hasFocus(); } catch (e) {}
-                if (latar && notifSistemJalan) tampilNotifSistem(baru);
-            }, [notifDaftar]);
-            // Klik notifikasi sistem (dari service worker) → buka papan Finishing
-            useEffect(() => {
-                if (!navigator.serviceWorker) return;
-                const h = (e) => { if (e && e.data && e.data.type === 'simpati-buka-tab' && e.data.tab) setActiveTab(e.data.tab); };
-                navigator.serviceWorker.addEventListener('message', h);
-                return () => navigator.serviceWorker.removeEventListener('message', h);
-            }, []);
-            // Aplikasi di latar + notifikasi sistem aktif: ambil HANYA catatan kecil yang berubah (bukan semua data)
-            const notifLatarRef = useRef({ ts: null, jalan: false });
-            const cekNotifLatar = async (payload) => {
-                if (!notifSistemJalan || !supabaseClient || cloudHealth.isBlocked()) return;
-                const st = notifLatarRef.current; if (st.jalan) return;
-                st.jalan = true;
-                try {
-                    let ts = payload && payload.new && payload.new.data;
-                    if (!ts || typeof ts !== 'object') {
-                        const { data } = await supabaseClient.from('app_data').select('h:data->>finishingHarian, l:data->>finishingLaporan').eq('id', '_timestamps').maybeSingle();
-                        ts = { finishingHarian: data && data.h, finishingLaporan: data && data.l };
-                    }
-                    if (!st.ts) st.ts = { finishingHarian: getTsCache().finishingHarian || '', finishingLaporan: getTsCache().finishingLaporan || '' };
-                    const kunci = [];
-                    if (notifBolehHarian && ts.finishingHarian && ts.finishingHarian !== st.ts.finishingHarian) kunci.push('finishingHarian');
-                    if (notifBolehLapor && ts.finishingLaporan && ts.finishingLaporan !== st.ts.finishingLaporan) kunci.push('finishingLaporan');
-                    for (const k of kunci) {
-                        const { data, error } = await supabaseClient.from('app_data').select('data').eq('id', k).maybeSingle();
-                        if (error || !data || !Array.isArray(data.data)) continue;
-                        st.ts[k] = ts[k];
-                        if (k === 'finishingHarian') setFinishingHarian(prev => mergeRecordLists(prev || [], data.data));
-                        else setFinishingLaporan(prev => mergeRecordLists(prev || [], data.data));
-                    }
-                } catch (e) { console.error('Notifikasi latar:', e); }
-                finally { st.jalan = false; }
-            };
-            const cekNotifLatarRef = useRef(cekNotifLatar);
-            cekNotifLatarRef.current = cekNotifLatar;
-            const tutupNotif = (id) => setNotifTutup(prev => { const n = new Set(prev); n.add(id); simpanSetNotif(NOTIF_TUTUP_KEY, n); return n; });
-            const namaPemutus = authUser?.name || authUser?.username || '-';
-            const putuskanHarianNotif = (rec, setuju, alasanTolak = '') => {
-                const cur = safeArray(finishingHarian).find(x => x && String(x.id) === String(rec.id));
-                if (!cur || cur.status !== 'menunggu') { showToast('Pengajuan ini sudah diputuskan / dibatalkan.', 'error'); return; }
-                if (!setuju && String(alasanTolak).trim().length < 3) { showToast('Tulis alasan penolakan (min. 3 huruf).', 'error'); return; }
-                const now = new Date().toISOString();
-                const emp = safeArray(employees).find(e => e && String(e.id) === String(rec.empId));
-                updateFinishingHarian(prev => safeArray(prev).map(r => r && String(r.id) === String(rec.id) ? { ...r, ...(setuju
-                    ? { status: 'berjalan', mulaiAt: now, disetujuiOleh: namaPemutus, diputusOleh: namaPemutus, diputusAt: now, tarif: tarifIkutHarian(emp) }
-                    : { status: 'ditolak', diputusOleh: namaPemutus, diputusAt: now, alasanTolak: String(alasanTolak).trim() }) } : r));
-                setNotifTolak(null);
-                showToast(setuju ? `Ikut Harian ${rec.empName || ''} disetujui mulai ${menitKeJam(new Date(now).getHours() * 60 + new Date(now).getMinutes())}.` : `Ikut Harian ${rec.empName || ''} ditolak.`, 'success');
-            };
-            const selesaikanLaporNotif = (rec) => {
-                const now = new Date().toISOString();
-                updateFinishingLaporan(prev => safeArray(prev).map(x => x && String(x.id) === String(rec.id) ? { ...x, status: 'selesai', selesaiOleh: namaPemutus, selesaiAt: now } : x));
-                showToast('Laporan ditandai selesai.', 'success');
-            };
-
             const updateStokBahan = (updater) => {
                 setStokBahan(prev => {
                     const nextVal = typeof updater === 'function' ? updater(prev) : updater;
@@ -47664,7 +44204,7 @@ ${getRekapShareLink(rekap)}
                     ['bagiHasilPromosi', 'Bagi Hasil Promosi', bagiHasilPromosi], ['manualPurchases', 'Pembelian Manual', manualPurchases], ['investors', 'Investor', investors],
                     ['investorBagiHasil', 'Bagi Hasil Investor', investorBagiHasil], ['drivers', 'Driver', drivers], ['driverTarifs', 'Tarif Driver', driverTarifs],
                     ['driverTransactions', 'Transaksi Driver', driverTransactions], ['driverRekapGaji', 'Rekap Gaji Driver', driverRekapGaji], ['driverKasbon', 'Kasbon Driver', driverKasbon],
-                    ['stockItems', 'Stock Barang', stockItems], ['masterBahan', 'Database Bahan (manual)', masterBahan], ['stokBahan', 'Stok Sisa Bahan', stokBahan], ['finishingLaporan', 'Lapor ke admin (Finishing)', finishingLaporan], ['finishingHarian', 'Ikut Harian & pembantu (Finishing)', finishingHarian], ['kartu_kredit', 'Kartu Kredit', kartuKredit], ['transaksi_kartu', 'Transaksi Kartu', transaksiKartu],
+                    ['stockItems', 'Stock Barang', stockItems], ['masterBahan', 'Database Bahan (manual)', masterBahan], ['stokBahan', 'Stok Sisa Bahan', stokBahan], ['kartu_kredit', 'Kartu Kredit', kartuKredit], ['transaksi_kartu', 'Transaksi Kartu', transaksiKartu],
                     ['accounts', 'Akun', accounts]
                 ];
                 const photoRe = /data:image\/[a-zA-Z+.-]+;base64,[A-Za-z0-9+/=]+/g;
@@ -47729,11 +44269,11 @@ ${getRekapShareLink(rekap)}
                     return;
                 }
                 if (!authUser || !isReady) return;
-                const allowedIds = navAksesDenganBantu(authUser);
+                const allowedIds = getAccountNavAccess(authUser);
                 if (allowedIds.length > 0 && !allowedIds.includes(activeTab)) {
                     setActiveTab(allowedIds[0]);
                 }
-            }, [activeTab, authUser, isReady, finishingHarian]);
+            }, [activeTab, authUser, isReady]);
             
             // Pengaturan disimpan per bagian: hanya kolom yang diubah di perangkat ini yang menimpa data cloud,
             // kolom lain diambil dari cloud (perubahan perangkat lain tidak tertimpa data lama).
@@ -47943,7 +44483,7 @@ ${getRekapShareLink(rekap)}
                 manualPurchases: updateManualPurchases, purchaseNotes: updatePurchaseNotes, danaOperasional: updateDanaOperasional,
                 investors: updateInvestors, investorBagiHasil: updateInvestorBagiHasil, bagiHasilPromosi: updateBagiHasilPromosi,
                 drivers: updateDrivers, driverTarifs: updateDriverTarifs, driverTransactions: updateDriverTransactions,
-                driverRekapGaji: updateDriverRekapGaji, driverKasbon: updateDriverKasbon, stockItems: updateStockItems, masterBahan: updateMasterBahan, stokBahan: updateStokBahan, finishingLaporan: updateFinishingLaporan, finishingHarian: updateFinishingHarian,
+                driverRekapGaji: updateDriverRekapGaji, driverKasbon: updateDriverKasbon, stockItems: updateStockItems, masterBahan: updateMasterBahan, stokBahan: updateStokBahan,
                 absensiEdits: updateAbsensiEdits, templates: updateTemplates, labelTemplates: updateTemplates
             };
             // Kirim ulang data yang belum tersimpan: satu jenis data per giliran (berikutnya baru dikirim setelah
@@ -48478,9 +45018,7 @@ ${getRekapShareLink(rekap)}
                 if (isReady) setTimeout(() => migrateAccountPasswords(accounts), 500);
                 showToast(`Selamat datang, ${user.name}!`, 'success');
                 const userAccess = getAccountNavAccess(user);
-                if (user.role === 'Karyawan' && userAccess.includes('finishing_saya')) {
-                    setActiveTab('finishing_saya');
-                } else if (user.role === 'Karyawan' && userAccess.includes('produksi')) {
+                if (user.role === 'Karyawan' && userAccess.includes('produksi')) {
                     setActiveTab('produksi');
                 } else {
                     setActiveTab(userAccess.includes('dashboard') ? 'dashboard' : (userAccess[0] || 'dashboard'));
@@ -48670,9 +45208,7 @@ ${getRekapShareLink(rekap)}
             const allNavItems = [
                 { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
                 { id: 'input_order', label: 'Input Order', icon: <IconPlusCircle /> },
-                { id: 'produksi', label: authUser?.role === 'Karyawan' ? 'Pekerjaan Saya' : 'Potong & Jahit', grup: authUser?.role === 'Karyawan' ? '' : 'PRODUKSI', icon: <IconScissors /> },
-                { id: 'finishing_saya', label: 'Finishing Saya', icon: <IconKemeja /> },
-                { id: 'finishing_produksi', label: 'Finishing', grup: 'PRODUKSI', icon: <IconKemeja /> },
+                { id: 'produksi', label: authUser?.role === 'Karyawan' ? 'Pekerjaan Saya' : 'Proses Produksi', icon: <IconScissors /> },
                 { id: 'antrean', label: 'Monitor Antrean', icon: <IconMonitor /> },
                 { id: 'pembelian_bahan', label: 'Pembelian Bahan', icon: <IconShoppingCart /> },
                 { id: 'pengiriman', label: 'Pengiriman', icon: <IconTruck /> },
@@ -48693,7 +45229,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'pengaturan', label: 'Pengaturan Cetak', icon: <IconPrinter className="w-5 h-5" /> },
                 { id: 'master_akun', label: 'Master Akun', icon: <IconShieldUser /> },
             ];
-            const allowedMenuIds = new Set(navAksesDenganBantu(authUser));
+            const allowedMenuIds = new Set(getAccountNavAccess(authUser));
             const canOpen = (menuId) => allowedMenuIds.has(menuId);
             const navItems = allNavItems.filter(item => canOpen(item.id));
             const activeMenuAllowed = navItems.some(item => item.id === activeTab);
@@ -48738,15 +45274,12 @@ ${getRekapShareLink(rekap)}
                         </div>
                         <nav className="flex-1 overflow-y-auto py-2">
                             <ul className={`space-y-1 ${sidebarCollapsed ? 'px-1' : 'px-3'}`}>
-                                {navItems.map((item, ni) => (
+                                {navItems.map(item => (
                                     <li key={item.id}>
-                                        {item.grup && navItems[ni - 1]?.grup !== item.grup && (sidebarCollapsed
-                                            ? <div className="mx-2 my-1 border-t border-slate-700" />
-                                            : <div data-nav-grup={item.grup} className="px-4 pt-2 pb-1 text-[10px] font-black tracking-widest text-slate-500">{item.grup}</div>)}
                                         <button
                                             onClick={() => setActiveTab(item.id)}
                                             title={sidebarCollapsed ? item.label : ''}
-                                            className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-2 py-3' : `space-x-3 ${item.grup ? 'pl-7 pr-4' : 'px-4'} py-3`} rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:bg-slate-800 hover:text-white'}`}
+                                            className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-2 py-3' : 'space-x-3 px-4 py-3'} rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:bg-slate-800 hover:text-white'}`}
                                         >
                                             {item.icon}
                                             {!sidebarCollapsed && <span>{item.label}</span>}
@@ -48794,15 +45327,12 @@ ${getRekapShareLink(rekap)}
                                         <button onClick={() => setShowMobileNav(false)} className="text-slate-400 p-1">✕</button>
                                     </div>
                                     <div className="overflow-y-auto max-h-[60vh] md:grid md:grid-cols-2" style={{ WebkitOverflowScrolling: 'touch' }}>
-                                        {navItems.map((item, ni) => (
-                                            <React.Fragment key={item.id}>
-                                            {item.grup && navItems[ni - 1]?.grup !== item.grup && <div data-nav-grup-hp={item.grup} className="px-5 pt-3 pb-1 text-[10px] font-black tracking-widest text-slate-500 md:col-span-2">{item.grup}</div>}
-                                            <button onClick={() => { setActiveTab(item.id); setShowMobileNav(false); }}
-                                                className={`w-full text-left flex items-center gap-3 ${item.grup ? 'pl-9 pr-5' : 'px-5'} py-3 text-sm transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>
+                                        {navItems.map(item => (
+                                            <button key={item.id} onClick={() => { setActiveTab(item.id); setShowMobileNav(false); }}
+                                                className={`w-full text-left flex items-center gap-3 px-5 py-3 text-sm transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>
                                                 <span className="shrink-0">{item.icon}</span>
                                                 <span>{item.label}</span>
                                             </button>
-                                            </React.Fragment>
                                         ))}
                                     </div>
                                     {APP_VERSI && <div data-versi-menu-hp className="border-t border-slate-700 px-4 py-2 text-center text-[11px] text-slate-500">Simpati Konveksi · {APP_VERSI}</div>}
@@ -48813,7 +45343,6 @@ ${getRekapShareLink(rekap)}
                             const bottomTabs = [
                                 { id: 'dashboard', label: 'Beranda', icon: <IconDashboard /> },
                                 { id: 'input_order', label: 'Order', icon: <IconPlusCircle /> },
-                                { id: 'finishing_saya', label: 'Finishing', icon: <IconKemeja /> },
                                 { id: 'produksi', label: 'Produksi', icon: <IconScissors /> },
                                 { id: 'invoice', label: 'Invoice', icon: <IconInvoiceRp /> },
                                 { id: 'laporan', label: 'Laporan', icon: <IconKinerja /> },
@@ -48872,60 +45401,6 @@ ${getRekapShareLink(rekap)}
                                 <button onClick={() => setTroubleSnoozeUntil(0)} className="bg-white text-red-700 px-3 py-1 rounded-lg text-xs">Detail</button>
                             </div>
                         )}
-                        {jumlahMintaHarian > 0 && activeTab !== 'finishing_produksi' && canOpen('finishing_produksi') && hasFinishingSetujui(findAccountOfUser(accounts, authUser)) && (
-                            <button type="button" data-notif-ikut-harian={jumlahMintaHarian} onClick={() => setActiveTab('finishing_produksi')} className="fixed z-[96] right-3 top-16 lg:top-4 lg:right-48 bg-violet-700 text-white text-sm font-bold rounded-full shadow-xl px-4 py-2 print:hidden">🔔 {jumlahMintaHarian} minta Ikut Harian</button>
-                        )}
-                        {(() => {
-                            // Di papan Finishing permintaan sudah tampil lengkap → popup tidak perlu menutupi papan
-                            const tampil = activeTab === 'finishing_produksi' ? [] : notifDaftar.filter(n => !notifTutup.has(n.id));
-                            if (!tampil.length) return null;
-                            const lihat = tampil.slice(-3).reverse();
-                            const sisa = tampil.length - lihat.length;
-                            const tanyaSistem = notifSistem.izin !== 'tidak_didukung' && notifSistem.izin !== 'denied' && !notifSistem.aktif;
-                            const jamDari = (iso) => { const d = new Date(iso || 0); return isNaN(d.getTime()) ? '' : menitKeJam(d.getHours() * 60 + d.getMinutes()); };
-                            return (
-                                <div data-notif-popup-wadah className="fixed z-[97] right-3 left-3 sm:left-auto top-28 lg:top-16 sm:w-[360px] space-y-2 print:hidden">
-                                    {lihat.map(n => {
-                                        const { judul, isi } = teksNotif(n);
-                                        const r = n.rec;
-                                        const tolakIni = notifTolak && notifTolak.id === n.id;
-                                        return (
-                                            <div key={n.id} data-notif-popup={n.jenis} data-notif-id={r.id} className={`rounded-2xl shadow-2xl border-2 bg-white p-3 ${n.jenis === 'harian' ? 'border-violet-400' : 'border-amber-400'}`}>
-                                                <div className="flex items-start gap-2">
-                                                    <div className="min-w-0 flex-1">
-                                                        <div className="font-black text-gray-900 text-sm leading-snug">{judul}</div>
-                                                        <div className="text-sm text-gray-700 mt-0.5 break-words">{isi}</div>
-                                                        <div className="text-[11px] text-gray-400 mt-0.5">{jamDari(n.at)}</div>
-                                                    </div>
-                                                    <button type="button" data-notif-tutup onClick={() => tutupNotif(n.id)} className="shrink-0 w-7 h-7 rounded-full text-gray-400 hover:bg-gray-100" aria-label="Tutup">✕</button>
-                                                </div>
-                                                {tolakIni ? (
-                                                    <div className="mt-2 flex gap-2">
-                                                        <input data-notif-tolak-alasan autoFocus value={notifTolak.alasan} onChange={e => setNotifTolak({ id: n.id, alasan: e.target.value })} placeholder="Alasan ditolak…" className="min-w-0 flex-1 border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
-                                                        <button type="button" data-notif-tolak-kirim onClick={() => putuskanHarianNotif(r, false, notifTolak.alasan)} className="shrink-0 px-3 py-1.5 rounded-lg bg-red-600 text-white text-sm font-bold">Tolak</button>
-                                                        <button type="button" onClick={() => setNotifTolak(null)} className="shrink-0 px-2 py-1.5 rounded-lg border border-gray-300 text-sm">Batal</button>
-                                                    </div>
-                                                ) : (
-                                                    <div className="mt-2 flex flex-wrap gap-2">
-                                                        {n.jenis === 'harian' && <button type="button" data-notif-setujui onClick={() => putuskanHarianNotif(r, true)} className="px-3 py-1.5 rounded-lg bg-violet-700 text-white text-sm font-bold">Setujui</button>}
-                                                        {n.jenis === 'harian' && <button type="button" data-notif-tolak onClick={() => setNotifTolak({ id: n.id, alasan: '' })} className="px-3 py-1.5 rounded-lg border border-red-300 text-red-700 text-sm font-bold">Tolak</button>}
-                                                        {n.jenis === 'lapor' && <button type="button" data-notif-selesai onClick={() => selesaikanLaporNotif(r)} className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-sm font-bold">Tandai selesai</button>}
-                                                        {canOpen('finishing_produksi') && <button type="button" data-notif-lihat onClick={() => { setActiveTab('finishing_produksi'); tutupNotif(n.id); }} className="px-3 py-1.5 rounded-lg border border-gray-300 text-gray-700 text-sm font-bold">Lihat</button>}
-                                                    </div>
-                                                )}
-                                            </div>
-                                        );
-                                    })}
-                                    {sisa > 0 && <button type="button" data-notif-sisa={sisa} onClick={() => canOpen('finishing_produksi') && setActiveTab('finishing_produksi')} className="w-full rounded-xl bg-slate-800 text-white text-sm font-bold py-2 shadow-xl">+{sisa} notifikasi lain · buka papan Finishing</button>}
-                                    {tanyaSistem && (
-                                        <div data-notif-tanya-sistem className="rounded-xl bg-slate-800 text-white text-xs p-2.5 shadow-xl flex items-center gap-2">
-                                            <span className="min-w-0 flex-1">Tampilkan juga di notifikasi HP/PC saat aplikasi di latar?</span>
-                                            <button type="button" data-notif-izinkan onClick={() => aturNotifSistem(true)} className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-300 text-amber-950 font-black">Izinkan</button>
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })()}
                         {danaKembali && activeTab !== 'dana_operasional' && canOpen('dana_operasional') && (
                             <div data-dana-kembali className="fixed z-[95] left-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] lg:left-auto lg:right-6 lg:bottom-24 flex items-center gap-0.5 bg-slate-800 text-white rounded-full shadow-xl p-1 print:hidden">
                                 <button type="button" data-dana-kembali-btn onClick={() => { setDanaPilihReq({ empId: danaKembali.empId, t: Date.now() }); setActiveTab('dana_operasional'); }} className="px-3 py-1.5 text-sm font-bold rounded-full hover:bg-slate-700">← Kembali ke Dana Operasional ({danaKembali.empName})</button>
@@ -48938,12 +45413,10 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
-                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} /></div>}
+                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
-                                {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} bukaReq={produksiBukaReq} /></div>}
-                                {tabMounted('finishing_saya', canOpen('finishing_saya')) && <div hidden={!tabVisible('finishing_saya')}><FinishingSayaView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} harian={finishingHarian} setHarian={updateFinishingHarian} /></div>}
-                                {tabMounted('finishing_produksi', canOpen('finishing_produksi')) && <div hidden={!tabVisible('finishing_produksi')}><FinishingProduksiView orders={ordersTampil} setOrders={updateOrders} authUser={authUser} showToast={showToast} templates={templates} setTemplates={updateTemplates} employees={employees} laporan={finishingLaporan} setLaporan={updateFinishingLaporan} bolehKelola={hasFinishingKelola(findAccountOfUser(accounts, authUser))} harian={finishingHarian} setHarian={updateFinishingHarian} bolehSetujui={hasFinishingSetujui(findAccountOfUser(accounts, authUser))} notifPerangkat={(notifBolehHarian || notifBolehLapor) ? { ...notifSistem, atur: aturNotifSistem } : null} onBukaProses={canOpen('produksi') ? (orderId, stageId) => { setProduksiBukaReq({ orderId, stageId, t: Date.now() }); setActiveTab('produksi'); } : null} /></div>}
-                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} finishingHarian={finishingHarian} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
+                                {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
+                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView isAdmin={authUser?.role === 'Admin'} templates={templates} setTemplates={updateTemplates} showToast={showToast} izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
