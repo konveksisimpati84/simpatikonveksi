@@ -1,0 +1,171 @@
+# Serah Terima — Aplikasi Konveksi Simpati
+
+Dibuat 13 Des 2026. Cabang kerja: `claude/material-purchase-flow-audit-u4155z`.
+Isi di sini dirangkum dari riwayat commit, `README.md`, dan percakapan dengan pemilik.
+Bagian yang tidak bisa dipastikan diberi tanda **(belum pasti)**.
+
+---
+
+## 1. Fitur yang sudah selesai & versi yang dipakai
+
+### Versi yang dipakai di Netlify
+
+- **Dasar yang dipakai sekarang:** v2026.12.10-3 (commit `e7cf9d4`), ditambah perbaikan di bawah ini.
+  Dasar ini dipakai mulai 12 Des 2026.
+- **Versi kode terakhir:** **v2026.12.12-6** (commit `498f449`).
+  - File zip deploy terakhir yang dikirim ke pemilik adalah versi ini (12 Des 2026).
+  - **Sudah pasti (13 Des 2026):** pemilik mengirim zip yang di-deploy ke Netlify; `index.html` & `sw.js` di dalamnya
+    sama persis dengan commit `498f449` (v2026.12.12-6).
+- **Versi baru yang disimpan (tidak dipakai sekarang):** **v2026.12.12-1** (commit `e9df34a`,
+  penanda permanen/tag **`simpan-finishing-5-tahap`**).
+  Cara memakainya lagi ada di `docs/versi-tersimpan.md`.
+
+### Ditambahkan di atas dasar v2026.12.10-3
+
+| Versi | Commit | Isi |
+|---|---|---|
+| v2026.12.12-3 | `ec2169f` | Tahap **Sablon** & **Bordir** dipisah jadi 2 tahap. Upah per titik (🎯 Rinci titik + tarif standar di Pengaturan). **Pasang Kancing** disembunyikan dari order baru. Order lama tetap tampil "Sablon / Bordir". |
+| v2026.12.12-4 | `bd3dc5d` | Tab **🧺 Di Finishing** di Proses Produksi: order & ukuran yang sudah setor jahit, tanda lengkap/belum lengkap, centang, target tanggal, cetak Daftar Kerja Finishing, kirim WA. |
+| v2026.12.12-5 | `fcc9a7f` | Cetak Daftar Kerja Finishing: kolom tanda tangan tanpa garis. |
+| v2026.12.12-6 | `498f449` | Database Bahan: ✏️ edit penulisan per bahan, 🏷️ cetak stiker stok bahan (logo + nama + subjudul). Menu **Stock Barang** disembunyikan. |
+
+### Fitur besar yang sudah ada sebelumnya (ikut di dasar v2026.12.10-3)
+
+Rincian lengkap ada di `README.md` → "Changelog Versi Terbaru".
+
+- **Pembukuan Tahap 1–4:**
+  - Tahap 1: kategori wajib, Laba Rugi akrual.
+  - Tahap 2: Kas Tunai / Bank BCA / Dana Op.
+  - Tahap 3: jurnal otomatis, Neraca, Arus Kas, Buku Besar, Aset Tetap, Investor, Jurnal Manual, Tutup Buku.
+  - Tahap 4: Export Excel/PDF, Paket Akuntan.
+- **Laporan Keuangan baru:** Ringkasan, Pusat Laporan, Umur Piutang/Hutang, 🔒 Kunci Biaya.
+- **Bahan:** 1 kartu = Nama · Kode · Warna, Pilih bahan, Rapikan data lama, input bahan sederhana.
+- **Daftar Belanja:** harga terakhir, subtotal & estimasi, bahan manual.
+- **SIJEK:** paket gaya Gojek, banyak tujuan, catatan di titik Dari, pekerjaan di luar SIJEK, rekap gaji & kasbon.
+- **Lain-lain:**
+  - Komisi marketing berubah sesudah rekap → masuk Input Kinerja.
+  - Share Link Marketing.
+  - Kalkulator HPP dengan Tempat Sampah 30 hari.
+  - Export Excel di beberapa menu.
+
+### Hanya ada di v2026.12.12-1 (tidak ada di versi yang dipakai sekarang)
+
+- Finishing Produksi borongan Bagian 1–5B:
+  - papan admin, HP karyawan, absen/jam kerja, Ikut Harian;
+  - notifikasi, Monitor/TV, paket setelan/toga, template harga finishing;
+  - papan rapi, 📊 Kemampuan karyawan, pengaman paket (v-11).
+- Di versi lama, proses finishing kembali memakai tahap **Finishing** biasa di Proses Produksi.
+
+---
+
+## 2. Belum selesai / masih bermasalah
+
+### Masalah yang masih terbuka
+
+1. **Push ke GitHub ditolak (HTTP 403) di akun lama — sudah teratasi (13 Des 2026).**
+   - Pekerjaan dilanjutkan di akun baru; push ke cabang kerja berhasil.
+   - File yang **hilang** (tidak sempat naik): `docs/rencana-so-setelan.html` (commit `f692345`) dan preview
+     `di-finishing-gambar.html`. Bila dibutuhkan, buat ulang dari catatan di dokumen ini.
+   - Kode aplikasi v2026.12.12-6 aman di GitHub.
+2. **Tab Di Finishing: order yang sudah dikirim kadang masih muncul.**
+   - Penyebab: setor finishing tidak dicatat, atau datanya dibuat di versi 5 tahap (v2026.12.12-1).
+   - Usulan perbaikan (menunggu jawaban pemilik): hitungan selesai = nilai terbesar dari setor finishing, setor packing, atau yang sudah dikirim.
+   - Usulan lain (preview `di-finishing-gambar.html`), menunggu jawaban:
+     - gambar produk ikut di cetakan;
+     - tombol ✅ Siap kirim.
+3. **Uji otomatis "kategori"** selalu gagal, juga di build lama. Ujinya sudah usang, bukan bug aplikasi.
+4. **Bank BCA di Neraca (sudah diaudit, bukan bug).**
+   - Kartu "Mulai Pembukuan" hanya menampilkan saldo awal.
+   - Pembayaran invoice ke BCA masuk ke Neraca & Buku Besar Bank BCA.
+   - Pembayaran bertanggal **sebelum** tanggal mulai pembukuan tidak dihitung.
+   - Ditawarkan (belum dikerjakan): catatan penjelasan di kartu Mulai Pembukuan.
+
+### Rencana yang ditunda pemilik
+
+Lanjutkan hanya bila diminta.
+
+- **Sales Order** + Master Instansi + Input Order dari SO + Siap Ditagih.
+  - Dokumen: `docs/rencana-sales-order.md/.html`.
+  - Kata kunci: "lanjutkan rencana Sales Order".
+  - Keputusan yang belum dijawab:
+    - 3 tahap;
+    - sub-tab instansi;
+    - SO tidak wajib;
+    - invoice per SJ atau gabung;
+    - akses Admin/Marketing/Keuangan;
+    - nomor `SO-2612-0001`.
+- **Setelan di Sales Order** (dipesan 1, diproduksi jadi beberapa order, dikirim & ditagih per setel).
+  - Dokumen: `docs/rencana-so-setelan.html`.
+  - Pertanyaan yang belum dijawab:
+    1. Jumlah tiap isi wajib sama?
+    2. Kirim satuan boleh (khusus Admin)?
+    3. Harga per setel + pembagian perkiraan ke tiap isi?
+- **Absen Selfie** (kamera, GPS, persetujuan admin, masuk Absensi Finger).
+- **SIJEK Driver** (akun driver, tawaran tugas berdering, posisi di peta) dan **SIJEK Customer** (pesan sendiri seperti Gojek/Grab). Pertanyaan konsep belum dijawab.
+- **HPP Ukuran** & kebutuhan bahan per ukuran. Kode lama ada di commit `4ed5831`.
+- **Performa absensi:** unduhan dipecah per bulan, Biaya diringankan.
+- **Target harian multi-tim.** Dibatalkan; kode lama ada di commit `e76ea5c`.
+- **Helper membantu borongan.** Dokumen: `docs/rencana-helper-borongan.md`.
+- **Finishing Produksi.** Sudah dibuat di v2026.12.12-1. Bisa dibawa kembali bila pemilik meminta versi baru lagi.
+
+---
+
+## 3. Permintaan & aturan pemilik yang harus selalu diingat
+
+### Cara kerja
+
+- **Preview dulu.** Bila pemilik minta "penjelasan / preview dulu", buat gambaran tampilan nyata di aplikasi dan **jangan mengerjakan** sebelum ada persetujuan ("kerjakan", "sesuai saran", "aman, lanjut").
+- **Kerjakan dengan hati-hati.** Setelah selesai, cek & audit menyeluruh: bug dan kesalahan perhitungan.
+- **Aplikasi tidak boleh jadi lemot** di HP karyawan maupun PC.
+- **Biaya Supabase (egress / compute) tidak boleh naik.**
+- **Jawab singkat, bahasa Indonesia, mudah dipahami.** Pemilik bukan orang teknis.
+- **Laporan selesai** berisi: apa yang berubah, hasil uji, tingkat risiko, nomor versi, pengingat *refresh* semua perangkat. Lalu kirim file zip deploy + tangkapan layar.
+- **Jujur.** Bila ada yang gagal atau belum dicek, katakan.
+
+### Aturan teknis (lihat juga `CLAUDE.md`)
+
+- `index.html` adalah hasil build; jangan diedit langsung.
+  - Yang diedit: `src/app.jsx` / `src/index.template.html`.
+  - Lalu jalankan `node scripts/build.cjs`; nomor versi naik otomatis.
+- Commit `src/`, `index.html`, `README.md`, lalu push ke cabang kerja.
+- README diperbarui setiap ada fitur baru (bagian fitur + changelog).
+- Setiap fitur punya uji otomatis baru. Uji itu harus gagal di build sebelumnya dan lulus di build baru, lalu uji regresi lama dijalankan.
+- Zip deploy berisi `index.html` + `sw.js`, untuk diunggah lewat Netlify Drop.
+- Jangan memanggil database Supabase asli saat uji.
+- **Jangan pernah meminta service_role key.** Google API key tidak dikirim lewat chat.
+- **Data pribadi** (email pemilik, nomor HP) tidak ditulis di dokumen atau dikirim ke layanan luar. Pakai contoh / placeholder.
+- Hindari kelas Tailwind yang bertabrakan. jsPDF, Chart.js, Font Awesome dimuat saat dibutuhkan.
+
+### Keputusan pemilik yang masih berlaku
+
+- Pasang Kancing **disembunyikan** dari order baru. Order lama yang memakainya tetap tampil.
+- Sablon & Bordir **dua tahap terpisah**, upah dihitung per titik.
+- Menu **Stock Barang disembunyikan**.
+- Stiker stok bahan memakai format: logo + nama perusahaan + subjudul.
+- Kolom tanda tangan di cetakan **tanpa garis**.
+- v2026.12.12-1 "sudah bagus" dan **harus tetap disimpan**. Pemilik akan memintanya lagi suatu saat.
+
+---
+
+## 4. Alasan kembali ke v2026.12.10-3 setelah v2026.12.12-1
+
+- **Keputusan pemilik, 12 Des 2026, bersifat sementara.**
+  - Kata pemilik: *"versi baru sudah bagus suatu saat saya minta lagi ya, tolong di simpan data terakhir versinya … sekarang saya sementara mau pakai versi yang lama ini"*.
+  - Bukan karena versi baru rusak.
+  - **Alasan rinci tidak disebutkan pemilik.**
+- **Latar belakang dari percakapan 11 Des 2026.** Ini catatan Claude, bukan alasan yang dinyatakan pemilik.
+  - v2026.12.12-1 mengganti tahap Finishing dengan Finishing Produksi borongan 5 tahap. Perubahan ini besar untuk alur kerja karyawan dan admin.
+  - Selama uji coba ditemukan beberapa kendala, lalu diperbaiki di v-9 dan v-11:
+    - paket setelan/toga tidak muncul di HP saat packing;
+    - tahap yang dilewati;
+    - catatan tanpa upah;
+    - order cara lama tidak muncul di cara baru.
+- **Yang dilakukan:**
+  1. Kode v2026.12.12-1 disimpan di commit `e9df34a`, tag `simpan-finishing-5-tahap` (lihat `docs/versi-tersimpan.md`).
+  2. Cabang dikembalikan ke dasar `e7cf9d4` (commit `eb62c0f`).
+  3. Permintaan baru pemilik dikerjakan di atas dasar lama: Sablon/Bordir, Di Finishing, Database Bahan.
+- **Bila nanti kembali ke v2026.12.12-1:**
+  - Perubahan sesudah 12 Des harus dibawa ke sana: Sablon/Bordir terpisah + upah titik, tab Di Finishing, edit bahan & stiker, tanda tangan tanpa garis.
+  - Data order yang dibuat di versi lama perlu dicek, terutama tahap finishing.
+  - Cek apakah fungsi server Supabase `finishing_ambil` / tabel `finishing_klaim` dan fungsi cek absen
+    (README v2026.12.12-1, bagian "Fungsi server Finishing Produksi") masih terpasang; bila belum, pasang lagi.
