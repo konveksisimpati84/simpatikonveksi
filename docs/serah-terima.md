@@ -94,8 +94,8 @@ Lanjutkan hanya bila diminta.
     - invoice per SJ atau gabung;
     - akses Admin/Marketing/Keuangan;
     - nomor `SO-2612-0001`.
-- **Setelan di Sales Order** (dipesan 1, diproduksi jadi beberapa order, dikirim & ditagih per setel).
-  - Dokumen: `docs/rencana-so-setelan.html`.
+- **Setelan / Paket di Sales Order** (dipesan 1, diproduksi jadi beberapa order, dikirim & ditagih per paket).
+  - Dokumen: `docs/rencana-so-paket.html` (disusun ulang 13 Des 2026; file lama `rencana-so-setelan.html` hilang). Sebutan "Setelan" bisa diganti "Paket" lewat Pengaturan.
   - Pertanyaan yang belum dijawab:
     1. Jumlah tiap isi wajib sama?
     2. Kirim satuan boleh (khusus Admin)?
