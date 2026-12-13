@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Setelan di Sales Order</title>
+<style>
+:root{--bg:#f3f5f7;--card:#fff;--ink:#1f2937;--muted:#5b6472;--line:#dde3ea;--blue-soft:#eaf0ff;--amber:#92400e;--amber-soft:#fff7e6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161c;--card:#1b2129;--ink:#e6ebf1;--muted:#a1abb8;--line:#2d3540;--blue-soft:#172338;--amber:#fcd34d;--amber-soft:#2e2611;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12161c;--card:#1b2129;--ink:#e6ebf1;--muted:#a1abb8;--line:#2d3540;--blue-soft:#172338;--amber:#fcd34d;--amber-soft:#2e2611;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;margin:0;padding-inline:16px;padding-block:20px 48px}
+.wrap{max-width:1060px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1{font-size:1.4rem;margin:0;text-wrap:balance}h2{font-size:1.06rem;margin:0}p{margin:0}
+.lead,.mini{color:var(--muted)}.mini{font-size:.82rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.jawab{border-left:5px solid #7c3aed;background:var(--blue-soft)}
+ul,ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.note{background:var(--amber-soft);color:var(--amber);border-radius:10px;padding:10px 12px;font-size:.88rem}
+.tanya{border-left:5px solid #f59e0b}
+.step{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:#7c3aed;color:#fff;font-weight:900;font-size:.8rem;margin-right:6px}
+/* alur */
+.alur{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
+.ab{flex:1;min-width:150px;border:1.5px solid var(--line);border-radius:12px;padding:10px;background:var(--card);font-size:.84rem}
+.ab b{display:block;font-size:.9rem}
+.ab.satu{border-color:#a78bfa}.ab.dua{border-color:#2dd4bf}
+.ar{align-self:center;font-weight:900;color:var(--muted)}
+/* tiruan aplikasi */
+.app{background:#fff;color:#1f2937;border:1px solid #e5e7eb;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;overflow-x:auto}
+.apph{font-weight:800;font-size:.95rem;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.tg{display:flex;gap:4px}
+.t{border:1px solid #d1d5db;border-radius:999px;padding:2px 10px;font-size:.75rem;font-weight:700;color:#374151;background:#fff}
+.t.on{background:#7c3aed;border-color:#7c3aed;color:#fff}
+.setel{border:2px solid #c4b5fd;background:#faf5ff;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:560px}
+.isi{display:grid;grid-template-columns:140px minmax(0,1fr) 70px;gap:8px;align-items:center;font-size:.85rem;background:#fff;border:1px solid #e9d5ff;border-radius:8px;padding:6px 8px}
+.chips{display:flex;gap:4px;flex-wrap:wrap}
+.c{border:1px solid #cbd5e1;border-radius:6px;padding:0 6px;font-size:.78rem;font-weight:700;background:#fff}
+.c.t2{border-color:#99f6e4;color:#134e4a}
+.c.v{border-color:#c4b5fd;color:#5b21b6}
+.c.w{border-color:#fcd34d;background:#fffbeb;color:#92400e}
+.harga{display:flex;justify-content:space-between;align-items:center;font-size:.88rem;flex-wrap:wrap;gap:6px}
+.harga b{font-size:1rem}
+.badge{display:inline-block;background:#ede9fe;color:#6d28d9;border-radius:999px;padding:0 8px;font-size:.7rem;font-weight:800}
+.dua{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:760px){.dua{grid-template-columns:minmax(0,1fr)}}
+.ord{border:1px solid #e5e7eb;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:5px;background:#fff;font-size:.85rem}
+.ord .judul{display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap}
+.bar{display:flex;height:6px;border-radius:999px;overflow:hidden;background:#e5e7eb}
+.bar span{background:#2dd4bf}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.84rem;min-width:520px}
+th,td{border-bottom:1px solid #e5e7eb;padding:7px 8px;text-align:left;vertical-align:top}
+th{font-size:.68rem;text-transform:uppercase;letter-spacing:.05em;color:#6b7280;background:#f9fafb}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+.btn{display:inline-block;border-radius:8px;padding:6px 12px;font-weight:800;font-size:.8rem;background:#2563eb;color:#fff}
+.sj{border:1px solid #d1d5db;border-radius:6px;padding:12px;font-size:.82rem;background:#fff;min-width:460px}
+.sj h4{margin:0 0 6px;font-size:.9rem;letter-spacing:.04em}
+.ok{color:#166534;font-weight:800}.kurang{color:#b45309;font-weight:800}
+</style></head>
+<body><div class="wrap">
+
+<header style="display:flex;flex-direction:column;gap:6px">
+  <h1>📦 Setelan di Sales Order: dipesan 1, diproduksi terpisah, dikirim &amp; ditagih lagi jadi 1</h1>
+  <p class="lead">Tambahan untuk rencana Sales Order. Gambar = contoh tampilan dengan data contoh. Belum dikerjakan.</p>
+</header>
+
+<section class="card jawab">
+  <h2>Bisa. Begini alurnya</h2>
+  <div class="alur">
+    <div class="ab satu"><b>📝 Sales Order</b>1 baris "Setelan PDH" · 100 setel · harga per setel</div><span class="ar">→</span>
+    <div class="ab dua"><b>🧵 Input Order</b>otomatis jadi 2 order: Kemeja &amp; Celana (saling terhubung)</div><span class="ar">→</span>
+    <div class="ab dua"><b>✂️ Produksi</b>masing-masing jalan sendiri (potong, jahit, finishing, upah)</div><span class="ar">→</span>
+    <div class="ab satu"><b>🚚 Pengiriman</b>dikirim per <b>setel</b>: hanya sebanyak pasangan yang sudah lengkap</div><span class="ar">→</span>
+    <div class="ab satu"><b>🧾 Invoice</b>"Setelan PDH · N setel × harga setel"</div>
+  </div>
+  <p class="mini">Ungu = tampil sebagai 1 setelan (untuk customer). Hijau = dipecah per barang (untuk produksi).</p>
+</section>
+
+<section class="card">
+  <h2><span class="step">1</span>Sales Order: 1 baris setelan, isinya 2 barang</h2>
+  <div class="app">
+    <div class="apph"><span>📝 SO-2612-0007 · Pak Budi → SMAN 1 Bantul</span><span class="tg"><span class="t">Satuan</span><span class="t on">📦 Setelan</span></span></div>
+    <div class="setel">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><b>📦 Setelan PDH</b><span class="badge">isi 2 barang</span></div>
+      <div class="isi"><b>Kemeja PDH</b><div class="chips"><span class="c">S 20</span><span class="c">M 40</span><span class="c">L 40</span></div><span class="n">100 pcs</span></div>
+      <div class="isi"><b>Celana PDH</b><div class="chips"><span class="c">28 20</span><span class="c">30 40</span><span class="c">32 40</span></div><span class="n">100 pcs</span></div>
+      <div style="font-size:.78rem;color:#7c3aed">＋ Tambah isi (mis. Dasi, Topi)</div>
+      <div class="harga"><span>Jumlah setel: <b>100 setel</b> · Harga per setel <b>Rp 150.000</b></span><span>Jumlah <b>Rp 15.000.000</b></span></div>
+    </div>
+    <p class="mini">Ukuran kemeja &amp; celana diisi sendiri-sendiri (ukuran celana boleh beda, mis. 28/30/32). Jumlah setel = jumlah isi (100). Konfirmasi pesanan ke customer tertulis "Setelan PDH 100 setel", tidak dipecah.</p>
+  </div>
+</section>
+
+<section class="card">
+  <h2><span class="step">2</span>Input Order "Dari SO": setelan otomatis jadi 2 order</h2>
+  <div class="app">
+    <div class="apph"><span>🧵 Input Order · Dari Sales Order</span><span class="mini">SO-2612-0007 · 📦 Setelan PDH</span></div>
+    <div style="font-size:.86rem">Setelan ini akan dibuat menjadi <b>2 order</b> (ukuran &amp; jumlah terisi dari SO, masing-masing punya alur proses, harga produksi, bahan, desain sendiri):</div>
+    <div class="dua">
+      <div class="ord"><div class="judul"><b>ORD-501 · Kemeja PDH</b><span class="badge">📦 Setelan PDH</span></div><div class="chips"><span class="c">S 20</span><span class="c">M 40</span><span class="c">L 40</span></div><span class="mini">Alur: Cutting · Bordir · Jahit · Finishing</span></div>
+      <div class="ord"><div class="judul"><b>ORD-502 · Celana PDH</b><span class="badge">📦 Setelan PDH</span></div><div class="chips"><span class="c">28 20</span><span class="c">30 40</span><span class="c">32 40</span></div><span class="mini">Alur: Cutting · Jahit · Finishing</span></div>
+    </div>
+    <span class="btn" style="align-self:flex-start;background:#16a34a">Simpan 2 order</span>
+  </div>
+</section>
+
+<section class="card">
+  <h2><span class="step">3</span>Produksi: masing-masing jalan sendiri</h2>
+  <div class="app">
+    <div class="dua">
+      <div class="ord"><div class="judul"><b>ORD-501 · Kemeja PDH</b><span class="badge">📦 Setelan PDH · pasangan ORD-502</span></div><span class="mini">SMAN 1 Bantul · 100 pcs · Proses Finishing</span><div class="bar"><span style="width:80%"></span></div><span class="mini">Selesai finishing 80 pcs</span></div>
+      <div class="ord"><div class="judul"><b>ORD-502 · Celana PDH</b><span class="badge">📦 Setelan PDH · pasangan ORD-501</span></div><span class="mini">SMAN 1 Bantul · 100 pcs · Proses Finishing</span><div class="bar"><span style="width:60%"></span></div><span class="mini">Selesai finishing 60 pcs</span></div>
+    </div>
+    <p class="mini">Upah, SPK, Monitor, Di Finishing tetap per order seperti sekarang. Tanda 📦 hanya penanda pasangan.</p>
+  </div>
+</section>
+
+<section class="card">
+  <h2><span class="step">4</span>Pengiriman: dikirim per setel</h2>
+  <div class="app">
+    <div class="tbl"><table>
+      <tr><th>Barang</th><th>Siap kirim</th><th class="n">Bisa dikirim</th><th></th></tr>
+      <tr><td><b>📦 Setelan PDH</b> · SMAN 1 Bantul<br><span class="mini">isi: Kemeja PDH (ORD-501) + Celana PDH (ORD-502)</span></td>
+        <td>Kemeja <span class="ok">80</span> · Celana <span class="kurang">60</span><br><span class="mini">pasangan lengkap = 60</span></td>
+        <td class="n"><b>60 setel</b></td><td><span class="btn">Kirim</span></td></tr>
+    </table></div>
+    <div class="dua">
+      <div>
+        <div style="font-weight:800;font-size:.86rem;margin-bottom:6px">Isi kiriman 60 setel (terisi otomatis, bisa diubah)</div>
+        <div class="isi" style="grid-template-columns:110px minmax(0,1fr) 60px"><b>Kemeja</b><div class="chips"><span class="c t2">S 12</span><span class="c t2">M 24</span><span class="c t2">L 24</span></div><span class="n">60</span></div>
+        <div class="isi" style="grid-template-columns:110px minmax(0,1fr) 60px;margin-top:6px"><b>Celana</b><div class="chips"><span class="c t2">28 12</span><span class="c t2">30 24</span><span class="c t2">32 24</span></div><span class="n">60</span></div>
+        <p class="mini" style="margin-top:6px">Jumlah kemeja &amp; celana wajib sama (60 = 60). Sisa 20 kemeja menunggu celananya selesai.</p>
+      </div>
+      <div class="sj">
+        <h4>SURAT JALAN · SJ-0990</h4>
+        <div>Kepada: Pak Budi / SMAN 1 Bantul</div>
+        <table style="min-width:0;margin-top:6px"><tr><th>Barang</th><th class="n">Jumlah</th></tr><tr><td><b>Setelan PDH</b><br><span class="mini">isi: Kemeja PDH + Celana PDH</span></td><td class="n"><b>60 setel</b></td></tr></table>
+        <div class="mini" style="margin-top:6px"><b>Lampiran ukuran:</b> Kemeja S12 · M24 · L24 &nbsp;|&nbsp; Celana 28:12 · 30:24 · 32:24</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="card">
+  <h2><span class="step">5</span>Siap Ditagih → Invoice: tetap 1 setelan</h2>
+  <div class="app">
+    <div class="tbl"><table>
+      <tr><th>Barang</th><th class="n">Jumlah</th><th class="n">Harga</th><th class="n">Subtotal</th></tr>
+      <tr><td><b>Setelan PDH</b> (Kemeja + Celana) · SJ-0990</td><td class="n">60 setel</td><td class="n">150.000</td><td class="n">9.000.000</td></tr>
+      <tr><td colspan="3" class="n">DP SO dipotong</td><td class="n">− 5.000.000</td></tr>
+      <tr><td colspan="3" class="n"><b>Sisa tagihan</b></td><td class="n"><b>4.000.000</b></td></tr>
+    </table></div>
+    <p class="mini">Untuk laporan laba per order, harga setel dibagi ke kemeja &amp; celana sesuai perkiraan (bisa diisi di SO, mis. kemeja 90.000 + celana 60.000). Customer tetap melihat 1 harga setel.</p>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Catatan</h2>
+  <ul>
+    <li>Isi setelan boleh lebih dari 2 (mis. Kemeja + Celana + Dasi), aturannya sama.</li>
+    <li>Pesanan satuan (bukan setelan) tetap seperti biasa: 1 jenis = 1 order.</li>
+    <li>Data lama tidak berubah. Biaya Supabase hampir tidak bertambah (hanya penanda pasangan di order &amp; baris setelan di SO).</li>
+    <li>Dikerjakan bersama rencana Sales Order (Tahap 1: setelan di SO · Tahap 2: pecah jadi 2 order · Tahap 3: kirim &amp; tagih per setel).</li>
+  </ul>
+  <div class="note">Mirip fitur "paket setelan/toga" di v2026.12.12-1, tapi kali ini dimulai dari Sales Order sehingga pasangan &amp; harga setel sudah jelas sejak awal.</div>
+</section>
+
+<section class="card tanya">
+  <h2>Yang perlu dipilih</h2>
+  <ol>
+    <li><b>Jumlah tiap isi</b> wajib sama (100 kemeja = 100 celana)? <span class="mini">Saran: ya. Bila ada tambahan (mis. 5 kemeja cadangan), dicatat sebagai baris satuan terpisah.</span></li>
+    <li><b>Kirim satuan</b> (mis. kemeja saja dulu) boleh? <span class="mini">Saran: boleh khusus Admin, dengan tanda "kirim sebagian setelan" di Surat Jalan &amp; ditagih belakangan saat pasangannya dikirim.</span></li>
+    <li><b>Harga</b> cukup per setel, dengan perkiraan pembagian ke tiap isi untuk laporan laba? <span class="mini">Saran: ya.</span></li>
+  </ol>
+</section>
+
+</div></body></html>
