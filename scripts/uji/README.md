@@ -1,0 +1,30 @@
+# Alat uji & preview (tanpa database asli)
+
+Menjalankan **aplikasi asli** (`index.html` hasil build) di browser otomatis dengan **data contoh**.
+Semua permintaan ke Supabase dijawab data contoh dari `app.cjs`; host lain diblokir. Database asli tidak tersentuh.
+
+## Persiapan (sekali per sesi)
+```
+bash scripts/uji/siapkan.sh        # pasang react, react-dom, supabase-js (versi sama dgn CDN) ke scripts/uji/.libs
+```
+Butuh Playwright + Chromium (sudah ada di lingkungan Claude Code cloud: `require('playwright')`).
+
+## Uji dasar (jalankan sesudah setiap build)
+```
+node scripts/uji/cek-dasar.cjs
+```
+Membuka menu utama satu per satu, gagal bila ada error halaman / menu hilang / data contoh tidak tampil.
+
+## Preview bergambar
+```
+node scripts/uji/preview-so-paket.cjs          # 6 gambar alur Sales Order + Paket  -> scripts/uji/hasil/preview-so-paket/
+node scripts/uji/preview-invoice-sebutan.cjs   # invoice lama, invoice terkait SO, sebutan saat input
+```
+Bagian baru ditempel ke layar aplikasi asli (garis biru putus-putus + label BARU). Aplikasi & kode tidak diubah.
+
+## File
+- `app.cjs` – pembuka aplikasi + data contoh (order ORD-412/413/414, SMA Negeri 3 (contoh)). Tambah data contoh di `DATA`.
+- `help.js` – fungsi bantu untuk menempel tampilan baru (gaya, label BARU, menu Sales Order).
+- `hasil/` & `.libs/` tidak disimpan ke GitHub.
+
+Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.

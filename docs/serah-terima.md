@@ -73,7 +73,8 @@ Rincian lengkap ada di `README.md` → "Changelog Versi Terbaru".
    - Usulan lain (preview `di-finishing-gambar.html`), menunggu jawaban:
      - gambar produk ikut di cetakan;
      - tombol ✅ Siap kirim.
-3. **Uji otomatis "kategori"** selalu gagal, juga di build lama. Ujinya sudah usang, bukan bug aplikasi.
+3. **Uji otomatis lama tidak ada di GitHub** (dulu hanya di sesi akun lama, termasuk uji "kategori" yang sudah usang).
+   - Pengganti mulai 13 Des 2026: `scripts/uji/` (lihat bagian 5). Uji fitur baru disimpan di sana.
 4. **Bank BCA di Neraca (sudah diaudit, bukan bug).**
    - Kartu "Mulai Pembukuan" hanya menampilkan saldo awal.
    - Pembayaran invoice ke BCA masuk ke Neraca & Buku Besar Bank BCA.
@@ -130,6 +131,7 @@ Lanjutkan hanya bila diminta.
 - Commit `src/`, `index.html`, `README.md`, lalu push ke cabang kerja.
 - README diperbarui setiap ada fitur baru (bagian fitur + changelog).
 - Setiap fitur punya uji otomatis baru. Uji itu harus gagal di build sebelumnya dan lulus di build baru, lalu uji regresi lama dijalankan.
+  - Simpan uji di `scripts/uji/` (bukan hanya di sesi), lalu jalankan `node scripts/uji/cek-dasar.cjs` sesudah setiap build.
 - Zip deploy berisi `index.html` + `sw.js`, untuk diunggah lewat Netlify Drop.
 - Jangan memanggil database Supabase asli saat uji.
 - **Jangan pernah meminta service_role key.** Google API key tidak dikirim lewat chat.
@@ -169,3 +171,46 @@ Lanjutkan hanya bila diminta.
   - Data order yang dibuat di versi lama perlu dicek, terutama tahap finishing.
   - Cek apakah fungsi server Supabase `finishing_ambil` / tabel `finishing_klaim` dan fungsi cek absen
     (README v2026.12.12-1, bagian "Fungsi server Finishing Produksi") masih terpasang; bila belum, pasang lagi.
+
+---
+
+## 5. Cara pindah akun Claude (pemilik memakai 2 akun)
+
+GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu waktu.**
+
+### Sebelum pindah (di akun yang sedang dipakai)
+- Pemilik mengetik: **"simpan semua ke GitHub dan perbarui serah terima"**.
+- Claude lalu:
+  1. commit & push semua perubahan ke cabang `claude/material-purchase-flow-audit-u4155z`;
+  2. memperbarui dokumen ini: pekerjaan yang sedang berjalan, yang belum selesai, keputusan pemilik terbaru, nomor versi terakhir & zip yang sudah dikirim;
+  3. memastikan preview/uji baru tersimpan di `docs/` atau `scripts/uji/`, bukan hanya di sesi.
+- Sebaiknya minta "simpan" setiap satu bagian selesai, jangan menunggu token habis.
+
+### Saat mulai di akun lain
+- Pemilik mengetik: **"lanjutkan aplikasi Simpati, baca docs/serah-terima.md di cabang claude/material-purchase-flow-audit-u4155z"**.
+- Claude lalu:
+  1. sambungkan repo `konveksisimpati84/simpatikonveksi`, ambil cabang kerja terbaru (bukan `main`);
+  2. baca dokumen ini + `CLAUDE.md`;
+  3. `bash scripts/uji/siapkan.sh` lalu `node scripts/uji/cek-dasar.cjs` → harus LULUS dan versi = versi terakhir di dokumen ini;
+  4. bila push ditolak (HTTP 403): minta pemilik menyambungkan ulang GitHub di claude.ai/connect-github.
+
+### Aturan
+- Jangan bekerja di 2 akun bersamaan pada cabang yang sama.
+- Zip deploy selalu dibuat dari kode yang sudah di-push, supaya Netlify = GitHub.
+- Data aplikasi ada di Supabase; ganti akun Claude tidak mengubah data.
+- Bila akun lama ternyata sempat push perubahan, ambil dulu (`git fetch`) sebelum mengerjakan apa pun.
+
+### Alat uji & preview (`scripts/uji/`, lihat README di sana)
+- Menjalankan aplikasi asli (`index.html`) dengan data contoh; permintaan ke Supabase dijawab data contoh dan sambungan langsung ke Supabase asli diputus.
+- `cek-dasar.cjs`: buka semua menu utama, gagal bila ada error / menu hilang / data contoh tidak tampil.
+- `preview-so-paket.cjs`, `preview-invoice-sebutan.cjs`: contoh cara membuat preview bergambar di layar aplikasi asli (bagian baru ditandai garis biru + BARU).
+
+### Status terakhir (13 Des 2026)
+- Versi dipakai di Netlify: **v2026.12.12-6** (pasti; zip dari pemilik sama dengan GitHub).
+- Sedang menunggu jawaban pemilik: **Sales Order + Paket/Setel**.
+  - Preview: `docs/preview-so-paket-aplikasi.html`, `docs/preview-invoice-sebutan.html` (konsep awal: `docs/rencana-so-paket.html`).
+  - Usulan terbaru:
+    - invoice lama tetap di menu Invoice (tidak dipindah); SO hanya menautkan invoicenya;
+    - sebutan (Paket/Setel/Set/Stel/tulis sendiri) dipilih per paket saat input; **tidak** lewat Pengaturan.
+  - Keputusan yang belum dijawab: jumlah isi per paket, kirim satuan khusus Admin, harga per paket, keputusan SO lama (3 tahap, SO tidak wajib, dll).
+

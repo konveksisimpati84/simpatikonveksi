@@ -1,0 +1,43 @@
+// Menjalankan aplikasi ASLI (index.html) dengan data contoh, tanpa menyentuh database asli.
+// Semua permintaan ke Supabase dijawab data contoh di bawah; host lain diblokir.
+const { chromium } = require('playwright');
+const path = require('path');
+// Lokasi pustaka (react, react-dom, supabase-js) & index.html bisa diganti lewat UJI_LIBS / UJI_APP
+const L = (process.env.UJI_LIBS || path.join(__dirname, '.libs', 'node_modules')) + '/';
+const APP = process.env.UJI_APP || path.join(__dirname, '..', '..', 'index.html');
+const libs = { 'react.production.min.js': L+'react/umd/react.production.min.js', 'react-dom.production.min.js': L+'react-dom/umd/react-dom.production.min.js', 'supabase.js': L+'@supabase/supabase-js/dist/umd/supabase.js' };
+const now = new Date().toISOString();
+const log = (size, qty, i) => ({ id: 'wl-' + size + i, empId: 'E1', size, qty, isReported: false, checkBefore: true, checkAfter: true, createdAt: now, _syncUpdatedAt: now });
+const logs = (sizes) => Object.entries(sizes).map(([s, q], i) => log(s, q, i));
+const flow = { materials: true, cutting: true, sablon: false, bordir: false, jahit: true, kancing: false, finishing: true };
+const mk = (id, type, sizes, prog, extra = {}) => ({ id, date: '2026-12-13', client: 'SMA Negeri 3 (contoh)', type, deadline: '2027-01-20', sizes, total: Object.values(sizes).reduce((a, b) => a + b, 0), marketing: 'Rina', processFlow: flow, tahapPisah: true, status: 'Pending', materialStatus: 'Sudah', shipped: {}, progress: prog, _syncUpdatedAt: now, ...extra });
+const kem = { S: 6, M: 12, L: 14, XL: 6, XXL: 2 }, cel = { '28': 4, '30': 10, '32': 14, '34': 8, '36': 4 }, kaos = { S: 20, M: 40, L: 40, XL: 20 };
+const DATA = {
+  orders: [
+    mk('ORD-412', 'Kemeja PDH lengan panjang', kem, { cutting: { status: 'Selesai', workLogs: logs(kem) }, jahit: { status: 'Selesai', workLogs: logs(kem) }, finishing: { status: 'Selesai', workLogs: logs(kem) } }, { status: 'Siap Kirim' }),
+    mk('ORD-413', 'Celana Bahan', cel, { cutting: { status: 'Selesai', workLogs: logs(cel) }, jahit: { status: 'Selesai', workLogs: logs(cel) }, finishing: { status: 'Proses', workLogs: logs({ '28': 4, '30': 10, '32': 14, '34': 7, '36': 3 }) } }, { status: 'Proses Finishing' }),
+    mk('ORD-414', 'Kaos Olahraga', kaos, { cutting: { status: 'Selesai', workLogs: logs(kaos) }, jahit: { status: 'Proses', workLogs: logs({ S: 20, M: 30 }) }, finishing: { status: 'Belum', workLogs: [] } }, { status: 'Proses Jahit' }),
+  ],
+  employees: [{ id: 'E1', name: 'Karyawan Contoh', divisions: ['Jahit'] }],
+};
+module.exports = async function buka(opts = {}) {
+  const b = await chromium.launch({ args: ['--host-resolver-rules=MAP *.supabase.co ~NOTFOUND'] }); /* sambungan langsung (preconnect dll) ke Supabase asli diputus */ const p = await b.newPage({ viewport: opts.viewport || { width: 1366, height: 900 }, deviceScaleFactor: opts.dpr || 1, isMobile: !!opts.mobile, hasTouch: !!opts.mobile });
+  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.route('**/*', async r => {
+    const u = r.request().url();
+    if (u.startsWith('http://app.local/')) return r.fulfill({ path: APP, contentType: 'text/html' });
+    if (u.includes('cdn.jsdelivr.net')) { const k = Object.keys(libs).find(k => u.endsWith(k)); if (k) return r.fulfill({ path: libs[k], contentType: 'application/javascript' }); }
+    if (u.includes('supabase.co')) {
+      const m = u.match(/[?&]id=eq\.([^&]+)/); const key = m ? decodeURIComponent(m[1]) : null;
+      const obj = String(r.request().headers()['accept'] || '').includes('vnd.pgrst.object');
+      const val = key && DATA[key];
+      if (r.request().method() !== 'GET') return r.fulfill({ status: 201, contentType: 'application/json', body: '[]' });
+      if (obj) return val ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: key, data: val }) }) : r.fulfill({ status: 406, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST116', message: 'no rows' }) });
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(val ? [{ id: key, data: val }] : []) });
+    }
+    return r.abort();
+  });
+  await p.addInitScript(() => { const s = JSON.stringify({ user: { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); });
+  await p.goto('http://app.local/index.html'); await p.waitForTimeout(4500);
+  return { b, p, errs };
+};
