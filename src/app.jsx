@@ -16019,11 +16019,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             // Kata pencarian: setiap kata harus ada (urutan bebas, huruf besar/kecil sama saja)
             const kataCari = String(searchTerm || '').toLowerCase().split(/\s+/).map(w => w.trim()).filter(Boolean);
             const cocokSemua = (teks) => { const t = String(teks || '').toLowerCase(); return kataCari.every(w => t.includes(w)); };
-            // Hasil cocok per transaksi: semua (kata ada di judul/kategori/penerima/catatan) atau per baris rincian
+            // Hasil cocok per transaksi: semua (kata ada di nomor EXP/judul/kategori/penerima/catatan) atau per baris rincian
             const cocokBiaya = (item) => {
                 const rinci = rincianBiaya(item);
                 if (!kataCari.length) return { ok: true, semua: true, baris: rinci.map((_, i) => i) };
-                const kepala = collectSearchText([item.date, item.type, item.category, item.amount, item.method, item.party, item.note]);
+                const kepala = collectSearchText([item.id, item.date, item.type, item.category, item.amount, item.method, item.party, item.note]);
                 if (cocokSemua(kepala)) return { ok: true, semua: true, baris: rinci.map((_, i) => i) };
                 const baris = safeArray(item.items).map((it, i) => cocokSemua(`${kepala} ${it?.desc || ''} ${it?.unit || ''}`) ? i : -1).filter(i => i >= 0);
                 return { ok: baris.length > 0, semua: false, baris };
@@ -16828,7 +16828,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     })()}
                     <Card>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-3">
-                            <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari rincian, kategori, penerima..." />
+                            <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari no. EXP, rincian, kategori, penerima..." />
                             <div><label className="block text-xs font-bold text-gray-600 mb-1">Jenis</label><select className="w-full p-3 border rounded-lg" value={typeFilter} onChange={e => setTypeFilter(e.target.value)}><option>Semua</option><option>Uang Masuk</option><option>Uang Keluar</option></select></div>
                             <div><label className="block text-xs font-bold text-gray-600 mb-1">Status Bayar</label><select className="w-full p-3 border rounded-lg" value={payStatusFilter} onChange={e => setPayStatusFilter(e.target.value)}><option>Semua</option><option>Belum Dibayar</option><option>Dibayar Sebagian</option><option>Lunas</option></select></div>
                             <div><label className="block text-xs font-bold text-gray-600 mb-1">Periode</label><select data-biaya-periode className="w-full p-3 border rounded-lg" value={monthFilter} onChange={e => setMonthFilter(e.target.value)}><option value="">Semua Periode</option>{expenseMonths.map(m => <option key={m} value={m}>{namaBulan(m)}</option>)}<option value="rentang">Pilih tanggal…</option></select></div>
@@ -16876,7 +16876,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         {ringkasCari.bulanList.map(([b, v]) => <div key={b} data-biaya-ringkas-bulan={b} className="flex justify-between gap-3 border-t border-dashed border-blue-200 pt-0.5"><span>{namaBulan(b)}</span><b>{formatRupiah(v)}</b></div>)}
                                     </div>
                                 )}
-                                <div className="text-[11px] text-gray-500">{kataCari.length ? 'Yang dihitung hanya baris rincian yang cocok (qty × harga, diskon dibagi rata). Bila kata ada di judul/kategori/penerima/catatan, seluruh transaksi dihitung.' : ''}{sumberAktif ? ' Hanya bagian yang dibayar dari sumber dana terpilih yang dihitung.' : ''}</div>
+                                <div className="text-[11px] text-gray-500">{kataCari.length ? 'Yang dihitung hanya baris rincian yang cocok (qty × harga, diskon dibagi rata). Bila kata ada di nomor EXP/judul/kategori/penerima/catatan, seluruh transaksi dihitung.' : ''}{sumberAktif ? ' Hanya bagian yang dibayar dari sumber dana terpilih yang dihitung.' : ''}</div>
                             </div>
                         )}
                         {visibleExpenses.length === 0 ? (

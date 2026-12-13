@@ -30,7 +30,7 @@ module.exports = async function buka(opts = {}) {
     if (u.includes('supabase.co')) {
       const m = u.match(/[?&]id=eq\.([^&]+)/); const key = m ? decodeURIComponent(m[1]) : null;
       const obj = String(r.request().headers()['accept'] || '').includes('vnd.pgrst.object');
-      const val = key && DATA[key];
+      const val = key && ({ ...DATA, ...(opts.data || {}) })[key];
       if (r.request().method() !== 'GET') return r.fulfill({ status: 201, contentType: 'application/json', body: '[]' });
       if (obj) return val ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: key, data: val }) }) : r.fulfill({ status: 406, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST116', message: 'no rows' }) });
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(val ? [{ id: key, data: val }] : []) });
