@@ -28,3 +28,4 @@ Bagian baru ditempel ke layar aplikasi asli (garis biru putus-putus + label BARU
 - `hasil/` & `.libs/` tidak disimpan ke GitHub.
 
 Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
+- `preview-cetak-so-vs-invoice.cjs`: tampilan & cetak Sales Order dibanding Invoice (cetak invoice & kwitansi memakai fungsi cetak asli dari src/app.jsx).
