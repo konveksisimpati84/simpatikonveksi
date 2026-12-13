@@ -17,7 +17,7 @@ Bagian yang tidak bisa dipastikan diberi tanda **(belum pasti)**.
   - **Sudah pasti (13 Des 2026):** pemilik mengirim zip yang di-deploy ke Netlify; `index.html` & `sw.js` di dalamnya
     sama persis dengan commit `498f449` (v2026.12.12-6).
 - **Versi baru yang disimpan (tidak dipakai sekarang):** **v2026.12.12-1** (commit `e9df34a`,
-  penanda permanen/tag **`simpan-finishing-5-tahap`**).
+  penanda permanen: cabang **`claude/simpan-finishing-5-tahap`**).
   Cara memakainya lagi ada di `docs/versi-tersimpan.md`.
 
 ### Ditambahkan di atas dasar v2026.12.10-3
@@ -161,7 +161,7 @@ Lanjutkan hanya bila diminta.
     - catatan tanpa upah;
     - order cara lama tidak muncul di cara baru.
 - **Yang dilakukan:**
-  1. Kode v2026.12.12-1 disimpan di commit `e9df34a`, tag `simpan-finishing-5-tahap` (lihat `docs/versi-tersimpan.md`).
+  1. Kode v2026.12.12-1 disimpan di commit `e9df34a`, cabang `claude/simpan-finishing-5-tahap` (lihat `docs/versi-tersimpan.md`).
   2. Cabang dikembalikan ke dasar `e7cf9d4` (commit `eb62c0f`).
   3. Permintaan baru pemilik dikerjakan di atas dasar lama: Sablon/Bordir, Di Finishing, Database Bahan.
 - **Bila nanti kembali ke v2026.12.12-1:**
