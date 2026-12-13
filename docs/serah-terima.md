@@ -1,3 +1,5 @@
+- **v2026.12.13-1** (13 Des): menu Biaya, kotak Cari bisa memakai nomor EXP-... Zip sudah dikirim ke pemilik; deploy dilakukan pemilik.
+- Menunggu jawaban: **Paket tanpa Sales Order** (pilihan B: paket = pengikat beberapa order biasa). Preview: `docs/preview-paket-tanpa-so.html`.
 - **Sales Order + Paket/Setel: DITUNDA (pending) oleh pemilik, 13 Des 2026.** Jangan dikerjakan sebelum pemilik membuka lagi ("lanjutkan rencana Sales Order").
   - Preview (urut terbaru): `docs/preview-cetak-so-vs-invoice.html`, `docs/panduan-alur-sales-order.html`, `docs/preview-input-dari-so.html`, `docs/preview-input-paket.html`, `docs/preview-invoice-sebutan.html`, `docs/preview-so-paket-aplikasi.html` (konsep awal: `docs/rencana-so-paket.html`).
   - Konsep terakhir yang dibahas:
