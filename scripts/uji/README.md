@@ -30,3 +30,4 @@ Bagian baru ditempel ke layar aplikasi asli (garis biru putus-putus + label BARU
 Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `preview-cetak-so-vs-invoice.cjs`: tampilan & cetak Sales Order dibanding Invoice (cetak invoice & kwitansi memakai fungsi cetak asli dari src/app.jsx).
 - `uji-cari-biaya-exp.cjs`: uji pencarian nomor EXP di menu Biaya (gagal di v2026.12.12-6, lulus mulai v2026.12.13-1). `buka({ data: { kunci: [...] } })` menambah data contoh lain.
+- `preview-paket-tanpa-so.cjs`: masukan produk Paket/Setelan di aplikasi sekarang tanpa Sales Order (Input Order, Proses Produksi, Pengiriman, Invoice).
