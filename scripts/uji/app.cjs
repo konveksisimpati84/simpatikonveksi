@@ -21,7 +21,7 @@ const DATA = {
   employees: [{ id: 'E1', name: 'Karyawan Contoh', divisions: ['Jahit'] }],
 };
 module.exports = async function buka(opts = {}) {
-  const b = await chromium.launch({ args: ['--host-resolver-rules=MAP *.supabase.co ~NOTFOUND'] }); /* sambungan langsung (preconnect dll) ke Supabase asli diputus */ const p = await b.newPage({ viewport: opts.viewport || { width: 1366, height: 900 }, deviceScaleFactor: opts.dpr || 1, isMobile: !!opts.mobile, hasTouch: !!opts.mobile });
+  const b = await chromium.launch({ proxy: { server: 'http://127.0.0.1:9' }, args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] }); /* browser uji tidak punya jalan ke internet sama sekali (preconnect dll ke Supabase asli ikut terputus); semua jawaban dari route di bawah */ const p = await b.newPage({ viewport: opts.viewport || { width: 1366, height: 900 }, deviceScaleFactor: opts.dpr || 1, isMobile: !!opts.mobile, hasTouch: !!opts.mobile });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.route('**/*', async r => {
     const u = r.request().url();
