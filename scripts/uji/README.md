@@ -45,3 +45,5 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `preview-nomor-dokumen.cjs`: preview nomor satu induk SO/ORD/SJ/INV.
 - `uji-sales-order-tahap1.cjs`: uji Sales Order Tahap 1 (menu, nomor SO-YYMM-NNNN, form satuan + paket, DP, simpan, ubah, batalkan, Price List, hak akses, HP).
 - `screenshot-so-tahap1.cjs`: screenshot hasil Sales Order Tahap 1 (daftar, form, detail, Master Akun, HP).
+- `uji-sales-order-tahap2.cjs`: uji Sales Order Tahap 2 (ajukan, angka Super Admin, panel persetujuan, revisi, setujui, cetak SO, approval diulang).
+- `screenshot-so-tahap2.cjs`: screenshot hasil Sales Order Tahap 2.

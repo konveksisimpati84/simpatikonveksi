@@ -218,7 +218,10 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   - **15 Des: SO TAHAP 1 SELESAI (v2026.12.15-1)**, pemilik setuju semua saran ("Sesuai saran semua, kerjakan dengan hati hati"): format SO-2612-0001 (urutan per bulan), 1 invoice = 1 SO, order langsung yang belum disetujui Super Admin tidak masuk Proses Produksi/SPK.
     - Isi Tahap 1: menu Sales Order, data `salesOrders`, form satuan + paket + DP, saran Price List, daftar/filter/cari, detail, Ubah, Batalkan (tidak menghapus), akses menu SO (Admin, Kasir, akun Marketing) + akses "Cek bukti DP" (Kasir + Super Admin). Rincian di README "Sales Order — Tahap 1".
     - Uji: `scripts/uji/uji-sales-order-tahap1.cjs` (33 cek). Screenshot: `docs/so-tahap1/`.
-    - MENUNGGU "aman, lanjut" untuk Tahap 2 (Approval Super Admin + Cetak SO).
+    - Pemilik: "aman, lanjut" (15 Des).
+  - **15 Des: SO TAHAP 2 SELESAI (v2026.12.15-2)**: Ajukan approval, angka + banner untuk Super Admin, panel persetujuan (harga vs Price List, DP, deadline), Setujui / Minta revisi (wajib alasan), Cetak SO terkunci sampai disetujui, approval diulang bila harga/jumlah/DP berubah. Uji `scripts/uji/uji-sales-order-tahap2.cjs` (39 cek). Screenshot `docs/so-tahap2/`.
+    - Belum: "Izinkan produksi tanpa DP" (khusus Super Admin, wajib alasan) dikerjakan bersama Tahap 4 (Input Order dari SO).
+    - MENUNGGU "aman, lanjut" untuk Tahap 3 (link customer + upload bukti DP + Cek bukti DP; perlu 1 fungsi kecil di Supabase).
   - Jawaban: Input Order langsung boleh tapi perlu approval Super Admin (usul: status menunggu, belum masuk produksi/SPK); pembuat SO = Marketing, Admin, Kasir; rekening dari Pengaturan Cetak.
   - Usul nomor satu induk: SO-2612-0001 → ORD-2612-0001-A/B → SJ-2612-0001-1/2 → INV-2612-0001 (-2) → KW-2612-0001-1; order langsung ikut urutan yang sama (ORD-2612-0002); data lama tidak diubah. Preview `docs/preview-nomor-dokumen.html` (skrip `scripts/uji/preview-nomor-dokumen.cjs`). Menunggu: format bulan vs berjalan, invoice gabungan beda SO, konfirmasi order langsung belum masuk produksi.
   - Catatan teknis: logika nomor ORD sekarang `/ORD-(\d+)/` → format baru ORD-2612-… akan terbaca 2612; wajib disesuaikan. SJ & INV sekarang genId acak (nomor tidak tampil di daftar invoice).

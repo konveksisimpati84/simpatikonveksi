@@ -884,10 +884,21 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - SO tidak masuk jurnal / laporan keuangan; order, invoice, dan data lama tidak berubah.
 - Uji: `node scripts/uji/uji-sales-order-tahap1.cjs` (33 cek; gagal di versi lama). Screenshot: `node scripts/uji/screenshot-so-tahap1.cjs`.
 
+## Sales Order — Tahap 2 (approval Super Admin + Cetak SO)
+
+- Tombol **📤 Ajukan approval** (SO Draf / Perlu revisi) → status **Menunggu approval** (dicatat siapa & jam).
+- **Super Admin** (akun `admin`) mendapat **angka** di menu Sales Order (sidebar & menu HP, titik di tombol ☰) dan **banner** di daftar SO.
+- Panel **Persetujuan Super Admin** di detail SO (`soCekApproval`): harga dibanding **Price List customer** (lebih murah = ⚠️ diskon %; isi paket dibanding harga terendah Price List; harga per setel diubah manual lebih murah juga ditandai), DP (kosong = ⚠️ "sesuai customer"), deadline (lewat / kurang dari 14 hari = ⚠️). Pilihan **✅ Setujui** (catatan opsional) atau **↩ Minta revisi** (alasan wajib → tampil untuk marketing).
+- **🖨 Cetak SO** terkunci 🔒 sampai disetujui. Cetakan (`htmlCetakSO`) bergaya invoice: cap "KONFIRMASI PESANAN · BUKAN TAGIHAN", barang satuan + paket (isi per setel, ukuran tiap isi), total, DP diminta & sisa, rekening dari Pengaturan Cetak, 2 tanda tangan (Pemesan + Hormat Kami, tanda tangan gambar bila diaktifkan).
+- SO yang sudah disetujui lalu diubah harga / jumlah / DP-nya kembali ke Menunggu approval (dicatat di riwayat); ubah catatan/deadline saja tetap disetujui.
+- Riwayat SO mencatat Dibuat, Diubah, Diajukan approval, Disetujui, Minta revisi, Dibatalkan (siapa & jam). Cetak tidak menyimpan apa pun (tanpa tambahan simpan ke cloud).
+- Uji: `node scripts/uji/uji-sales-order-tahap2.cjs` (39 cek; data simpanan satu akun dipakai akun berikutnya seperti dua perangkat). Screenshot: `node scripts/uji/screenshot-so-tahap2.cjs`.
+
 ## Changelog Versi Terbaru
 
 - ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)
 - ✅ Dana Operasional: tombol "🕐 Baru diinput" + tanda waktu input, khusus Super Admin (v2026.12.14-2)
+- ✅ Sales Order Tahap 2: Ajukan approval, angka notifikasi & panel persetujuan Super Admin (harga vs Price List, DP, deadline), Minta revisi, Cetak SO "Konfirmasi Pesanan · Bukan Tagihan" (v2026.12.15-2)
 - ✅ Sales Order Tahap 1: menu baru di atas Input Order — nomor SO-YYMM-NNNN, barang satuan + paket, saran harga Price List, DP, daftar/detail/ubah/batalkan, akses Master Akun (v2026.12.15-1)
 - ✅ Database Bahan: ✏ edit penulisan per bahan, 🏷 cetak stiker stok bahan 60×40 (logo + nama + subjudul), menu Stock Barang disembunyikan; cetak Daftar Kerja Finishing tanpa garis tanda tangan
 - ✅ Proses Produksi: tab 🧺 Di Finishing — order & ukuran yang sudah setor jahit, tanda lengkap/belum lengkap (masih di jahit), centang + target tanggal, cetak Daftar Kerja Finishing & kirim WA
