@@ -42,3 +42,4 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `preview-driver-transport-harian.cjs`: preview divisi Driver (transport harian ke Rekap Gaji SIJEK) & cara absen Marketing.
 - `preview-shift-marketing.cjs`: preview shift Marketing + upah per jam (gaji harian, kurang/lebih jam otomatis).
 - `preview-shift-jam-khusus.cjs`: preview Shift Jam Khusus + tipe gaji Per Jam (umum semua divisi); Log Absensi hanya jam.
+- `preview-nomor-dokumen.cjs`: preview nomor satu induk SO/ORD/SJ/INV.
