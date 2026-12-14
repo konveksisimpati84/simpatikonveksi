@@ -41,3 +41,4 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `preview-absen-selfie-lokasi.cjs`: preview absen selfie dengan nama tempat dari Daftar Lokasi, halaman Absen di HP, Log Absensi gabungan.
 - `preview-driver-transport-harian.cjs`: preview divisi Driver (transport harian ke Rekap Gaji SIJEK) & cara absen Marketing.
 - `preview-shift-marketing.cjs`: preview shift Marketing + upah per jam (gaji harian, kurang/lebih jam otomatis).
+- `preview-shift-jam-khusus.cjs`: preview Shift Jam Khusus + tipe gaji Per Jam (umum semua divisi); Log Absensi hanya jam.
