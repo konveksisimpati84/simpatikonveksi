@@ -216,6 +216,7 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   - Audit 14 Des: saldo dana cepat = hitung langsung (`uji-saldo-dana-konsisten.cjs`), rumus invoice/biaya/nota dibaca ulang, tanggal pakai WIB, polling lama ringan & berhenti saat tab tersembunyi.
 - **Absen selfie: menunggu keputusan pemilik (14 Des).** Preview: `docs/preview-absen-selfie.html` (skrip `scripts/uji/preview-absen-selfie.cjs`).
   - Konsep LAMA (catatan serah terima): "kamera, GPS, persetujuan admin, masuk Absensi Finger" = absen menunggu disetujui admin. Perbandingan: `docs/preview-absen-selfie-lama-vs-baru.html` (skrip `scripts/uji/preview-absen-selfie-banding.cjs`). Saran: gabungan (di lokasi langsung masuk, di luar lokasi menunggu persetujuan).
+  - 14 Des (lanjutan): nama tempat otomatis dari Daftar Lokasi SIJEK (gratis), HP karyawan pakai halaman sendiri "📸 Absen" (menu bawah), laporan admin di Absensi Finger (Log Absensi semua karyawan + tab Persetujuan Selfie). Preview: `docs/preview-absen-selfie-lokasi.html` (skrip `scripts/uji/preview-absen-selfie-lokasi.cjs`).
   - Konsep: absen dari HP karyawan (kamera langsung, jam server, GPS + jarak), cara absen per karyawan (Finger/Selfie/keduanya),
     data selfie bentuknya sama dengan log mesin (source 'selfie') → Log Absensi & gaji ikut; simpan TERPISAH dari absensiRawLogs (mesin menulis ke sana).
   - Tab Foto Selfie (Sesuai/Tolak), foto ±30 KB dihapus otomatis 60 hari. netlify.toml Permissions-Policy perlu camera=(self), geolocation=(self).

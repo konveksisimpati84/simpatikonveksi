@@ -38,3 +38,4 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `uji-saldo-dana-konsisten.cjs`: audit — saldo dana operasional versi cepat harus sama dengan hitung langsung (data acak).
 - `preview-absen-selfie.cjs`: konsep absen selfie (HP karyawan + admin). `buka({ mobile: true, user: { role: "Karyawan", linkedEmpId } })` untuk layar HP karyawan.
 - `preview-absen-selfie-banding.cjs`: preview konsep absen selfie lama (persetujuan admin) untuk dibandingkan.
+- `preview-absen-selfie-lokasi.cjs`: preview absen selfie dengan nama tempat dari Daftar Lokasi, halaman Absen di HP, Log Absensi gabungan.
