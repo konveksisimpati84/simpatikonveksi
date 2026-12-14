@@ -32,3 +32,4 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `uji-cari-biaya-exp.cjs`: uji pencarian nomor EXP di menu Biaya (gagal di v2026.12.12-6, lulus mulai v2026.12.13-1). `buka({ data: { kunci: [...] } })` menambah data contoh lain.
 - `preview-paket-tanpa-so.cjs`: masukan produk Paket/Setelan di aplikasi sekarang tanpa Sales Order (Input Order, Proses Produksi, Pengiriman, Invoice).
 - `preview-so-approval-dp.cjs`: SO dengan approval Admin Super, link customer + upload bukti DP, cek bukti, Input Order terkunci sampai DP diterima. `buka({ tamu: true, hash: "#..." })` membuka halaman link share tanpa login.
+- `preview-so-rincian.cjs`: isian DP di form SO & akses Sales Order di Master Akun (dipakai di docs/rincian-konsep-sales-order.html).
