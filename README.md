@@ -220,6 +220,7 @@ Kelola akun lain di: **Master Akun**. Admin juga bisa mengunduh **Backup Data** 
 | Menu | Admin | Mandor | Kasir | Karyawan |
 |------|:-----:|:------:|:-----:|:--------:|
 | Dashboard | ✅ | ✅ | ✅ | ✅ |
+| Sales Order | ✅ | — | ✅ | Marketing** |
 | Input Order | ✅ | ✅ | ✅ | — |
 | Monitor Antrean | ✅ | ✅ | ✅ | ✅ |
 | Pembelian Bahan | ✅ | ✅ | ✅ | — |
@@ -234,6 +235,7 @@ Kelola akun lain di: **Master Akun**. Admin juga bisa mengunduh **Backup Data** 
 | Master Akun | ✅ | — | — | — |
 
 *Karyawan hanya melihat rekap gaji mereka sendiri
+**Akun Karyawan yang terhubung ke karyawan divisi Marketing (bisa diubah di Master Akun)
 
 ---
 
@@ -867,10 +869,26 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Disimpan di `<meta name="app-versi">` dan tampil di bawah menu samping, menu ☰ HP, dan layar login.
 - Saat dibuka dari hosting, aplikasi mengecek bagian awal `index.html` di hosting tiap 30 menit & saat dibuka kembali; bila nomornya lebih baru muncul pita **"Versi baru tersedia"** + tombol **Muat ulang** (tidak muncul saat ada jendela/form terbuka).
 
+## Sales Order — Tahap 1 (buat, simpan, daftar, akses)
+
+- Menu **Sales Order** (`sales_order`) di atas Input Order. Data baru `salesOrders` di `app_data`, dimuat terpisah seperti Database Bahan: hanya diunduh bila versinya di `_timestamps` berubah; belum ada di cloud = tidak ada permintaan tambahan.
+- **Nomor** `SO-YYMM-NNNN` dari tanggal SO, urutan mulai 0001 tiap bulan. Nomor terbesar dihitung dari semua SO (termasuk yang dibatalkan/dihapus) dan nanti order langsung `ORD-YYMM-NNNN` (Tahap 4), jadi nomor tidak dipakai ulang. Sebelum simpan, SO terbaru dari perangkat lain dicek dulu (permintaan kecil) agar nomor tidak dobel.
+- **Form**: pemesan (yang ditagih, dari Data Master Klien; No. HP terisi otomatis), instansi, marketing, tanggal, deadline, No. HP, catatan.
+  - Barang satuan: jenis + jumlah & harga per ukuran. Saran harga dari **Price List customer** (invoice terakhir pemesan, `susunPriceList`) + tombol "pakai harga ini".
+  - Paket: judul bebas, jumlah, satuan (setel/paket/set/stel), isi satu per satu (jenis, isi per setel, harga per pcs, ukuran boleh menyusul). Harga per setel = jumlah harga isi, bisa diubah manual ("hitung ulang").
+  - DP diminta: kosong (sesuai customer) / 10 / 20 / 30% / persen lain / nominal.
+- **Daftar** dengan filter status (Aktif = selain Selesai & Dibatalkan) dan pencarian; **Detail** dengan rincian, total, DP, riwayat.
+- **Ubah** (status Draf / Menunggu / Perlu revisi / Disetujui·tunggu DP; setelah disetujui, perubahan harga/jumlah/DP mengembalikan status ke Menunggu approval). **Batalkan** wajib alasan, SO tidak dihapus.
+- Status disiapkan: Draf → Menunggu approval → Disetujui·tunggu DP → Bukti DP dicek → Siap produksi → Produksi → Sebagian dikirim → Selesai, plus Perlu revisi & Dibatalkan. Di Tahap 1 SO baru selalu **Draf**.
+- **Akses**: menu SO bawaan Admin, Kasir, dan akun Karyawan yang terhubung ke karyawan divisi Marketing (akun lama juga mendapatkannya sampai Admin mengatur centangnya; `soMenuDiatur`). Akses khusus **🧾 Cek bukti DP** (`cekBuktiDp`, dipakai Tahap 3) bawaan Kasir + Super Admin (akun `admin`), diatur Admin di Master Akun.
+- SO tidak masuk jurnal / laporan keuangan; order, invoice, dan data lama tidak berubah.
+- Uji: `node scripts/uji/uji-sales-order-tahap1.cjs` (33 cek; gagal di versi lama). Screenshot: `node scripts/uji/screenshot-so-tahap1.cjs`.
+
 ## Changelog Versi Terbaru
 
 - ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)
 - ✅ Dana Operasional: tombol "🕐 Baru diinput" + tanda waktu input, khusus Super Admin (v2026.12.14-2)
+- ✅ Sales Order Tahap 1: menu baru di atas Input Order — nomor SO-YYMM-NNNN, barang satuan + paket, saran harga Price List, DP, daftar/detail/ubah/batalkan, akses Master Akun (v2026.12.15-1)
 - ✅ Database Bahan: ✏ edit penulisan per bahan, 🏷 cetak stiker stok bahan 60×40 (logo + nama + subjudul), menu Stock Barang disembunyikan; cetak Daftar Kerja Finishing tanpa garis tanda tangan
 - ✅ Proses Produksi: tab 🧺 Di Finishing — order & ukuran yang sudah setor jahit, tanda lengkap/belum lengkap (masih di jahit), centang + target tanggal, cetak Daftar Kerja Finishing & kirim WA
 - ✅ Proses Produksi: Sablon & Bordir jadi 2 tahap, upah per titik (🎯 Rinci titik + tarif standar), Pasang Kancing disembunyikan dari order baru, nomor tahap tidak melompat (dasar v2026.12.10-3; versi terbaru tersimpan)

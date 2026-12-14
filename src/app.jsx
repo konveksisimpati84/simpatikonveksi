@@ -83,6 +83,7 @@
 
         const menuAccessOptions = [
             { id: 'dashboard', label: 'Dashboard' },
+            { id: 'sales_order', label: 'Sales Order' },
             { id: 'input_order', label: 'Input Order' },
             { id: 'antrean', label: 'Monitor Antrean' },
             { id: 'pembelian_bahan', label: 'Pembelian Bahan (+ tab Vendor)' },
@@ -110,14 +111,29 @@
         const getDefaultMenuAccess = (role) => {
             if (role === 'Admin') return menuAccessOptions.map(menu => menu.id);
             if (role === 'Karyawan') return ['produksi', 'laporan'];
-            if (role === 'Kasir') return ['dashboard', 'pembelian_bahan', 'pengiriman', 'biaya', 'invoice', 'klien_instansi', 'tracking_instansi', 'laporan_keuangan', 'laporan_order', 'investor', 'label_maker'];
+            if (role === 'Kasir') return ['dashboard', 'sales_order', 'pembelian_bahan', 'pengiriman', 'biaya', 'invoice', 'klien_instansi', 'tracking_instansi', 'laporan_keuangan', 'laporan_order', 'investor', 'label_maker'];
             return ['dashboard', 'input_order', 'antrean', 'pembelian_bahan', 'produksi', 'tracking_instansi', 'laporan', 'laporan_order', 'karyawan', 'label_maker', 'hpp_kalkulator'];
         };
 
-        const getAccountMenuAccess = (account) => {
+        // Menu Sales Order (baru): bawaan untuk akun Kasir & akun yang terhubung ke karyawan divisi Marketing.
+        // Akun lama yang daftar menunya sudah tersimpan tetap mendapatkannya, sampai Admin mengatur centangnya di Master Akun
+        // (soMenuDiatur: true). `employees` opsional — tanpa daftar karyawan, akun Marketing tidak dikenali.
+        const soMenuBawaan = (account, employees = null) => {
+            if (!account || account.soMenuDiatur === true) return false;
+            if (account.role === 'Kasir') return true;
+            if (!account.linkedEmpId || !Array.isArray(employees)) return false;
+            const emp = employees.find(e => e && !e.isDeleted && String(e.id) === String(account.linkedEmpId));
+            return !!emp && getEmployeeDivisions(emp).includes('Marketing');
+        };
+        // Daftar menu tersimpan + Sales Order bawaan (dipakai form Master Akun agar centang yang tampil = yang tersimpan)
+        const menuAksesDenganSO = (account, employees = null) => {
+            const access = Array.isArray(account?.menuAccess) && account.menuAccess.length > 0 ? account.menuAccess : getDefaultMenuAccess(account?.role);
+            return soMenuBawaan(account, employees) && !access.includes('sales_order') ? [...access, 'sales_order'] : access;
+        };
+        const getAccountMenuAccess = (account, employees = null) => {
             if (!account) return [];
             if (account.role === 'Admin') return filterDisabledMenus(getDefaultMenuAccess('Admin'));
-            const access = Array.isArray(account.menuAccess) && account.menuAccess.length > 0 ? account.menuAccess : getDefaultMenuAccess(account.role);
+            const access = menuAksesDenganSO(account, employees);
             const normalizedAccess = [...new Set(access.map(menuId => {
                 if (menuId === 'riwayat_rekap_kinerja') return 'laporan';
                 if (menuId === 'riwayat_pengiriman') return 'pengiriman';
@@ -138,8 +154,8 @@
         // Menu lama yang sekarang menjadi tab di Data Master (tidak tampil lagi sebagai menu sendiri)
         const MENU_PINDAH_KE_DATA_MASTER = ['karyawan', 'klien_instansi'];
         // Menu yang tampil di sidebar / menu HP untuk akun ini (dipakai navigasi & pengaman pindah menu)
-        const getAccountNavAccess = (account) => {
-            const access = getAccountMenuAccess(account);
+        const getAccountNavAccess = (account, employees = null) => {
+            const access = getAccountMenuAccess(account, employees);
             const nav = access.filter(id => !MENU_PINDAH_KE_DATA_MASTER.includes(id));
             return access.some(id => DATA_MASTER_IZIN.includes(id)) ? [...nav, 'data_master'] : nav;
         };
@@ -297,6 +313,9 @@
         const hasCekScanAccess = (account) => !!account && !account.isDeleted && (account.cekScanAsli === true || (account.cekScanAsli == null && account.role === 'Admin'));
         // Akses khusus "Lihat Biaya Terkunci": melihat & mengunci transaksi Biaya 🔒 (bawaan: akun Admin)
         const hasBiayaKunciAccess = (account) => !!account && !account.isDeleted && (account.biayaKunciLihat === true || (account.biayaKunciLihat == null && account.role === 'Admin'));
+        // Akses khusus "Cek bukti DP" Sales Order (dipakai mulai Tahap 3). Bawaan: akun Kasir & Super Admin (akun 'admin').
+        const isSuperAdmin = (account) => !!account && !account.isDeleted && String(account.username || '') === 'admin';
+        const hasCekBuktiDp = (account) => !!account && !account.isDeleted && (account.cekBuktiDp === true || (account.cekBuktiDp == null && (account.role === 'Kasir' || isSuperAdmin(account))));
         const LABEL_BIAYA_TERKUNCI = '🔒 Biaya terkunci';
         const biayaTerkunci = (e) => !!(e && e.terkunci === true);
         // Untuk akun tanpa akses: nominal, tanggal, akun kas & kategori (agar laporan tetap benar) dipertahankan; rincian dibuang
@@ -413,6 +432,8 @@
 
         const IconDashboard = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>;
         const IconUsers = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>;
+        // Papan klip berisi daftar (Sales Order)
+        const IconSalesOrder = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2M9 12h6M9 16h4"></path></svg>;
         const IconPlusCircle = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>;
         // Gunting (dulu gambarnya rusak berupa garis zig-zag)
         const IconScissors = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="6" cy="6.5" r="2.8" strokeWidth="2"/><circle cx="6" cy="17.5" r="2.8" strokeWidth="2"/><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.4 8L20 18.5M8.4 16L20 5.5"/></svg>;
@@ -10080,6 +10101,563 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                             </div>
                         </div>
                     )}
+                </div>
+            );
+        };
+
+        // ===== SALES ORDER — Tahap 1: buat, simpan, daftar, detail, ubah, batalkan =====
+        // Data 'salesOrders'. Nomor SO-YYMM-NNNN: urutan per bulan (YYMM dari tanggal SO), dimulai lagi dari 0001 tiap bulan,
+        // dan dipakai bersama order langsung bernomor baru (ORD-YYMM-NNNN, menyusul di Tahap 4). Nomor yang pernah dipakai
+        // (termasuk SO yang dibatalkan) tidak dipakai ulang. SO tidak masuk jurnal / laporan keuangan.
+        const SO_STATUS = {
+            draf: { label: 'Draf', icon: '✍️', cls: 'bg-gray-100 text-gray-700 border-gray-200' },
+            menunggu: { label: 'Menunggu approval', icon: '⏳', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+            revisi: { label: 'Perlu revisi', icon: '↩', cls: 'bg-orange-50 text-orange-800 border-orange-200' },
+            tungguDp: { label: 'Disetujui · tunggu DP', icon: '✅', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+            dpDicek: { label: 'Bukti DP dicek', icon: '🧾', cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+            siap: { label: 'Siap produksi', icon: '🟢', cls: 'bg-green-50 text-green-800 border-green-200' },
+            produksi: { label: 'Produksi', icon: '🏭', cls: 'bg-blue-50 text-blue-800 border-blue-200' },
+            sebagian: { label: 'Sebagian dikirim', icon: '🚚', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+            selesai: { label: 'Selesai', icon: '✔', cls: 'bg-green-100 text-green-900 border-green-300' },
+            batal: { label: 'Dibatalkan', icon: '✖', cls: 'bg-red-50 text-red-700 border-red-200' },
+        };
+        const SO_STATUS_URUT = ['draf', 'menunggu', 'revisi', 'tungguDp', 'dpDicek', 'siap', 'produksi', 'sebagian', 'selesai', 'batal'];
+        // Status yang masih boleh diubah isinya (setelah disetujui, perubahan harga/jumlah/DP mengulang approval)
+        const SO_BISA_UBAH = new Set(['draf', 'menunggu', 'revisi', 'tungguDp']);
+        const SO_SATUAN_PAKET = ['setel', 'paket', 'set', 'stel'];
+        const soStatusInfo = (st) => SO_STATUS[st] || SO_STATUS.draf;
+        const SoStatusBadge = ({ status }) => {
+            const s = soStatusInfo(status);
+            return <span data-so-status={status || 'draf'} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-xs font-bold whitespace-nowrap ${s.cls}`}><span>{s.icon}</span>{s.label}</span>;
+        };
+        const soAngka = (v) => Math.max(0, safeMoney(v));
+        const soBulat = (v) => Math.max(0, Math.round(safeMoney(v)));
+        const soYymm = (tgl) => {
+            const m = String(tgl || '').match(/^\d{2}(\d{2})-(\d{2})/);
+            if (m) return m[1] + m[2];
+            const t = toLocalDateStr();
+            return t.slice(2, 4) + t.slice(5, 7);
+        };
+        // Urutan berikutnya bulan itu: dihitung dari SO (termasuk yang dihapus/dibatalkan) dan order bernomor baru
+        const soUrutBerikut = (yymm, salesOrders, orders) => {
+            const rx = new RegExp(`^(?:SO|ORD)-${yymm}-(\\d{4,})`);
+            let max = 0;
+            safeArray(salesOrders).forEach(so => { const m = String((so && so.nomor) || '').match(rx); if (m) max = Math.max(max, parseInt(m[1], 10) || 0); });
+            safeArray(orders).forEach(o => { const m = String((o && o.id) || '').match(rx); if (m) max = Math.max(max, parseInt(m[1], 10) || 0); });
+            return max + 1;
+        };
+        const buatNomorSO = (tgl, salesOrders, orders) => {
+            const yymm = soYymm(tgl);
+            return `SO-${yymm}-${String(soUrutBerikut(yymm, salesOrders, orders)).padStart(4, '0')}`;
+        };
+        const soQtyUkuran = (sizes) => safeArray(sizes).reduce((t, z) => t + soBulat(z && z.qty), 0);
+        const soTotalSatuan = (it) => safeArray(it && it.sizes).reduce((t, z) => t + soBulat(z && z.qty) * soAngka(z && z.harga), 0);
+        const soPerSetel = (x) => Math.max(1, soBulat(x && x.perSetel) || 1);
+        const soHargaSetelOtomatis = (it) => safeArray(it && it.isi).reduce((t, x) => t + soAngka(x && x.harga) * soPerSetel(x), 0);
+        const soHargaSetel = (it) => (it && it.hargaSetelManual) ? soAngka(it.hargaSetel) : soHargaSetelOtomatis(it);
+        const soTotalItem = (it) => (it && it.tipe === 'paket') ? soBulat(it.jumlahSetel) * soHargaSetel(it) : soTotalSatuan(it);
+        const soTotal = (so) => safeArray(so && so.items).reduce((t, it) => t + soTotalItem(it), 0);
+        const soDpDiminta = (so, total = soTotal(so)) => {
+            if (!so) return 0;
+            if (so.dpMode === 'persen') return Math.round(total * Math.min(100, soAngka(so.dpPersen)) / 100);
+            if (so.dpMode === 'nominal') return soBulat(so.dpNominal);
+            return 0;
+        };
+        const soTeksDp = (so) => {
+            if (!so || !so.dpMode) return 'Sesuai customer';
+            if (so.dpMode === 'persen') return `${soAngka(so.dpPersen)}% · ${formatRupiah(soDpDiminta(so))}`;
+            return formatRupiah(soDpDiminta(so));
+        };
+        const soPcsItem = (it) => (it && it.tipe === 'paket') ? safeArray(it.isi).reduce((t, x) => t + soBulat(it.jumlahSetel) * soPerSetel(x), 0) : soQtyUkuran(it && it.sizes);
+        const soRingkasItem = (it) => (it && it.tipe === 'paket')
+            ? `📦 ${it.judul || 'Paket'} · ${soBulat(it.jumlahSetel)} ${it.satuan || 'setel'}`
+            : `👕 ${(it && it.jenis) || '-'} · ${soQtyUkuran(it && it.sizes)} pcs`;
+        // Pencarian: nomor, pemesan, instansi, marketing, jenis/judul barang
+        const soTeksCari = (so) => [so.nomor, so.pemesan, so.instansi, so.marketing, so.hpCustomer, ...safeArray(so.items).flatMap(it => [it.jenis, it.judul, ...safeArray(it.isi).map(x => x.jenis)])];
+        // Sudah punya DP / order / invoice → tidak boleh dihapus (hanya dibatalkan). Order & invoice terkait mulai ada di Tahap 4–5.
+        const soPunyaKaitan = (so, orders, invoices) => !!so && (
+            soAngka(so.dpDiterima) > 0
+            || safeArray(orders).some(o => o && !o.isDeleted && String(o.soId || '') === String(so.id))
+            || safeArray(invoices).some(i => i && !i.isDeleted && String(i.soId || '') === String(so.id))
+        );
+        const SO_UKURAN_AWAL = ['S', 'M', 'L', 'XL'];
+        const soBarisUkuran = (labels = SO_UKURAN_AWAL, pakaiHarga = true) => labels.map((l, i) => pakaiHarga ? { id: genId('UK-') + i, size: l, qty: '', harga: '' } : { id: genId('UK-') + i, size: l, qty: '' });
+        const soItemSatuanBaru = () => ({ id: genId('SOI-'), tipe: 'satuan', jenis: '', sizes: soBarisUkuran() });
+        const soIsiPaketBaru = () => ({ id: genId('SOP-'), jenis: '', perSetel: 1, harga: '', sizes: soBarisUkuran(SO_UKURAN_AWAL, false) });
+        const soItemPaketBaru = () => ({ id: genId('SOI-'), tipe: 'paket', judul: '', satuan: 'setel', jumlahSetel: '', hargaSetel: '', hargaSetelManual: false, isi: [soIsiPaketBaru(), soIsiPaketBaru()] });
+        const soFormKosong = (marketing = '') => ({ tanggal: toLocalDateStr(), deadline: '', pemesan: '', clientId: '', instansi: '', marketing, hpCustomer: '', catatan: '', items: [soItemSatuanBaru()], dpMode: '', dpPersen: '', dpNominal: '' });
+        // Saran harga dari Price List customer (invoice terakhir customer itu): Map ukuran → harga, plus daftar teks
+        const soSaranHarga = (priceList, pemesan, jenis) => {
+            const ck = plNorm(pemesan), jk = plNorm(jenis);
+            if (!ck || !jk) return null;
+            const c = safeArray(priceList).find(x => x.key === ck);
+            const j = c && c.jenis.find(x => x.key === jk);
+            if (!j) return null;
+            const peta = new Map();
+            j.baris.forEach(b => b.ukuran.forEach(u => peta.set(u.key, b.harga)));
+            return { peta, baris: j.baris, nama: c.nama, terakhir: j.terakhir };
+        };
+
+        // Kolom ukuran: label ukuran, jumlah, dan (barang satuan) harga per pcs
+        const SoUkuranEditor = ({ sizes, onChange, pakaiHarga, saran }) => {
+            const ubah = (idx, field, val) => onChange(safeArray(sizes).map((z, i) => i === idx ? { ...z, [field]: val } : z));
+            return (
+                <div>
+                    <div className="flex flex-wrap gap-2">
+                        {safeArray(sizes).map((z, idx) => {
+                            const hSaran = saran ? saran.peta.get(plUkuranKey(z.size)) : null;
+                            return (
+                                <div key={z.id || idx} className={`${pakaiHarga ? 'w-[120px]' : 'w-[68px]'} bg-white border border-gray-200 rounded-lg p-1.5`}>
+                                    <div className="flex items-center gap-1">
+                                        <input data-so-ukuran-label type="text" className="w-full text-xs text-center font-bold text-gray-700 bg-transparent border-b border-gray-300 focus:border-blue-500 focus:outline-none" value={z.size} onChange={e => ubah(idx, 'size', e.target.value)} />
+                                        {safeArray(sizes).length > 1 && <button type="button" title="Hapus ukuran" onClick={() => onChange(safeArray(sizes).filter((_, i) => i !== idx))} className="text-gray-400 hover:text-red-500 text-xs leading-none">×</button>}
+                                    </div>
+                                    <input data-so-ukuran-qty type="number" min="0" inputMode="numeric" placeholder="pcs" className="w-full mt-1 p-1 text-center text-sm border border-gray-300 rounded" value={z.qty} onChange={e => ubah(idx, 'qty', e.target.value)} />
+                                    {pakaiHarga && <input data-so-ukuran-harga type="number" min="0" inputMode="numeric" placeholder={hSaran ? String(hSaran) : 'harga/pcs'} className="w-full mt-1 p-1 text-center text-xs border border-gray-300 rounded" value={z.harga} onChange={e => ubah(idx, 'harga', e.target.value)} />}
+                                </div>
+                            );
+                        })}
+                        <button type="button" onClick={() => onChange([...safeArray(sizes), pakaiHarga ? { id: genId('UK-'), size: '', qty: '', harga: '' } : { id: genId('UK-'), size: '', qty: '' }])} className="self-stretch px-3 rounded-lg border border-dashed border-blue-300 text-blue-700 text-xs font-bold hover:bg-blue-50">＋ Ukuran</button>
+                    </div>
+                </div>
+            );
+        };
+
+        const SalesOrderView = ({ salesOrders = [], updateSalesOrders, ambilSalesOrders = null, clients = [], employees = [], orders = [], invoices = [], showToast, authUser }) => {
+            const semua = safeArray(salesOrders);
+            const daftarTampil = semua.filter(isVisibleRecord);
+            const [mode, setMode] = useState('daftar'); // daftar | form | detail
+            const [editId, setEditId] = useState(null);
+            const [detailId, setDetailId] = useState(null);
+            const [form, setForm] = useState(null);
+            const [filterStatus, setFilterStatus] = useState('aktif');
+            const [cari, setCari] = useState('');
+            const [batalSo, setBatalSo] = useState(null);
+            const [alasanBatal, setAlasanBatal] = useState('');
+            const [menyimpan, setMenyimpan] = useState(false);
+            const namaPengguna = authUser?.name || authUser?.username || '-';
+
+            const klienAktif = useMemo(() => safeArray(clients).filter(isVisibleRecord).filter(c => c && c.name), [clients]);
+            const daftarMarketing = useMemo(() => [...new Set([
+                ...safeArray(employees).filter(isVisibleRecord).filter(e => getEmployeeDivisions(e).includes('Marketing') && e.isActive !== false).map(e => e.name),
+                ...safeArray(orders).map(o => o && o.marketing),
+            ].map(n => String(n || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [employees, orders]);
+            const daftarInstansi = useMemo(() => [...new Set(safeArray(orders).filter(isVisibleOrder).map(o => String(o.client || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [orders]);
+            const daftarJenis = useMemo(() => [...new Set(['Kaos', 'Kemeja', 'Jaket', 'Wearpack', 'Wangki / Polo Shirt', 'Celana', 'Topi', ...safeArray(orders).filter(isVisibleOrder).map(o => String(o.type || '').trim())].filter(Boolean))].sort((a, b) => a.localeCompare(b)), [orders]);
+            // Price List hanya disusun saat form terbuka (membaca invoice)
+            const priceList = useMemo(() => mode === 'form' ? susunPriceList(invoices, clients) : [], [mode, invoices, clients]);
+            // Marketing bawaan: akun yang terhubung ke karyawan divisi Marketing
+            const marketingSaya = useMemo(() => {
+                const emp = authUser?.linkedEmpId ? safeArray(employees).find(e => String(e.id) === String(authUser.linkedEmpId)) : null;
+                return emp && getEmployeeDivisions(emp).includes('Marketing') ? emp.name : '';
+            }, [authUser, employees]);
+
+            const jumlahPerStatus = useMemo(() => {
+                const m = {};
+                daftarTampil.forEach(so => { const k = so.status || 'draf'; m[k] = (m[k] || 0) + 1; });
+                return m;
+            }, [salesOrders]);
+            const tersaring = useMemo(() => daftarTampil
+                .filter(so => filterStatus === 'semua' ? true : filterStatus === 'aktif' ? !['batal', 'selesai'].includes(so.status || 'draf') : (so.status || 'draf') === filterStatus)
+                .filter(so => matchesSearch(soTeksCari(so), cari))
+                .sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')) || String(b.nomor || '').localeCompare(String(a.nomor || ''))), [salesOrders, filterStatus, cari]);
+            const { page, setPage, totalPages, paged, total } = usePagination(tersaring, 20, `${filterStatus}|${cari}`);
+
+            const bukaBaru = () => { setForm(soFormKosong(marketingSaya)); setEditId(null); setMode('form'); };
+            const bukaUbah = (so) => {
+                setForm({
+                    tanggal: so.tanggal || toLocalDateStr(), deadline: so.deadline || '', pemesan: so.pemesan || '', clientId: so.clientId || '', instansi: so.instansi || '',
+                    marketing: so.marketing || '', hpCustomer: so.hpCustomer || '', catatan: so.catatan || '',
+                    items: JSON.parse(JSON.stringify(safeArray(so.items))).map(it => it.tipe === 'paket'
+                        ? { ...it, jumlahSetel: String(it.jumlahSetel ?? ''), hargaSetel: it.hargaSetelManual ? String(it.hargaSetel ?? '') : '', isi: safeArray(it.isi).map(x => ({ ...x, harga: String(x.harga ?? ''), sizes: safeArray(x.sizes).map(z => ({ ...z, qty: z.qty ? String(z.qty) : '' })) })) }
+                        : { ...it, sizes: safeArray(it.sizes).map(z => ({ ...z, qty: z.qty ? String(z.qty) : '', harga: z.harga ? String(z.harga) : '' })) }),
+                    dpMode: so.dpMode || '', dpPersen: so.dpPersen ? String(so.dpPersen) : '', dpNominal: so.dpNominal ? String(so.dpNominal) : '',
+                    dpPersenLain: so.dpMode === 'persen' && ![10, 20, 30].includes(soAngka(so.dpPersen)),
+                });
+                setEditId(so.id); setMode('form');
+            };
+            const bukaDetail = (so) => { setDetailId(so.id); setMode('detail'); };
+            const kembali = () => { setMode(detailId && mode === 'form' && editId ? 'detail' : 'daftar'); setForm(null); setEditId(null); };
+
+            const setF = (field, val) => setForm(prev => ({ ...prev, [field]: val }));
+            const setItem = (idx, patch) => setForm(prev => ({ ...prev, items: prev.items.map((it, i) => i === idx ? { ...it, ...patch } : it) }));
+            const setIsi = (idx, isiIdx, patch) => setForm(prev => ({ ...prev, items: prev.items.map((it, i) => i === idx ? { ...it, isi: it.isi.map((x, j) => j === isiIdx ? { ...x, ...patch } : x) } : it) }));
+            const pilihPemesan = (nama) => {
+                const k = klienAktif.find(c => plNorm(c.name) === plNorm(nama));
+                setForm(prev => ({ ...prev, pemesan: nama, clientId: k ? k.id : '', hpCustomer: (!prev.hpCustomer && k && k.phone) ? k.phone : prev.hpCustomer }));
+            };
+
+            // Bersihkan isian form → data tersimpan (angka jadi angka, baris kosong dibuang)
+            const rapikanForm = (f) => ({
+                tanggal: f.tanggal, deadline: f.deadline, pemesan: String(f.pemesan || '').trim(), clientId: f.clientId || '', instansi: String(f.instansi || '').trim(),
+                marketing: String(f.marketing || '').trim(), hpCustomer: String(f.hpCustomer || '').trim(), catatan: String(f.catatan || '').trim(),
+                items: safeArray(f.items).map(it => it.tipe === 'paket' ? {
+                    id: it.id, tipe: 'paket', judul: String(it.judul || '').trim(), satuan: String(it.satuan || 'setel').trim() || 'setel', jumlahSetel: soBulat(it.jumlahSetel),
+                    hargaSetelManual: !!it.hargaSetelManual, hargaSetel: it.hargaSetelManual ? soBulat(it.hargaSetel) : soHargaSetelOtomatis(it),
+                    isi: safeArray(it.isi).filter(x => String(x.jenis || '').trim() || soAngka(x.harga) > 0).map(x => ({ id: x.id, jenis: String(x.jenis || '').trim(), perSetel: soPerSetel(x), harga: soBulat(x.harga),
+                        sizes: safeArray(x.sizes).filter(z => String(z.size || '').trim() && soBulat(z.qty) > 0).map(z => ({ id: z.id, size: String(z.size).trim(), qty: soBulat(z.qty) })) })),
+                } : {
+                    id: it.id, tipe: 'satuan', jenis: String(it.jenis || '').trim(),
+                    sizes: safeArray(it.sizes).filter(z => soBulat(z.qty) > 0).map(z => ({ id: z.id, size: String(z.size || '').trim() || 'All size', qty: soBulat(z.qty), harga: soBulat(z.harga) })),
+                }),
+                dpMode: f.dpMode || '', dpPersen: f.dpMode === 'persen' ? soAngka(f.dpPersen) : 0, dpNominal: f.dpMode === 'nominal' ? soBulat(f.dpNominal) : 0,
+            });
+            const cekForm = (d) => {
+                if (!d.pemesan) return 'Isi nama pemesan (yang ditagih).';
+                if (!d.instansi) return 'Isi nama instansi / sekolah (boleh sama dengan pemesan).';
+                if (!d.tanggal) return 'Isi tanggal SO.';
+                if (!d.deadline) return 'Isi deadline.';
+                if (d.deadline < d.tanggal) return 'Deadline tidak boleh sebelum tanggal SO.';
+                if (!d.items.length) return 'Tambahkan minimal 1 barang.';
+                for (let i = 0; i < d.items.length; i++) {
+                    const it = d.items[i]; const no = `Barang ke-${i + 1}`;
+                    if (it.tipe === 'paket') {
+                        if (!it.judul) return `${no}: isi judul paket.`;
+                        if (!(it.jumlahSetel > 0)) return `${no} (${it.judul}): isi jumlah ${it.satuan}.`;
+                        if (!it.isi.length) return `${no} (${it.judul}): tambahkan isi paket.`;
+                        const isiKosong = it.isi.find(x => !x.jenis || !(x.harga > 0));
+                        if (isiKosong) return `${no} (${it.judul}): setiap isi paket wajib punya jenis dan harga per pcs.`;
+                        if (!(it.hargaSetel > 0)) return `${no} (${it.judul}): harga per ${it.satuan} belum diisi.`;
+                    } else {
+                        if (!it.jenis) return `${no}: isi jenis barang.`;
+                        if (!it.sizes.length) return `${no} (${it.jenis}): isi jumlah per ukuran.`;
+                        if (it.sizes.some(z => !(z.harga > 0))) return `${no} (${it.jenis}): setiap ukuran yang ada jumlahnya wajib diisi harga per pcs.`;
+                    }
+                }
+                const total = soTotal(d);
+                if (d.dpMode === 'persen' && !(d.dpPersen > 0 && d.dpPersen <= 100)) return 'Persen DP harus 1–100.';
+                if (d.dpMode === 'nominal' && !(d.dpNominal > 0)) return 'Isi nominal DP.';
+                if (d.dpMode === 'nominal' && d.dpNominal > total) return 'Nominal DP melebihi total SO.';
+                return null;
+            };
+
+            const simpan = async (e) => {
+                if (e) e.preventDefault();
+                if (menyimpan || !form) return;
+                const d = rapikanForm(form);
+                const salah = cekForm(d);
+                if (salah) { showToast(salah, 'error'); return; }
+                setMenyimpan(true);
+                try {
+                    // Ambil SO terbaru dari perangkat lain dulu (permintaan kecil) supaya nomor tidak dobel
+                    if (!editId && appSinkron.cek) {
+                        try { await Promise.race([appSinkron.cek(null, ['salesOrders']), new Promise(r => setTimeout(() => r(false), 6000))]); } catch (err) {}
+                    }
+                    const now = new Date().toISOString();
+                    if (editId) {
+                        const nomorLama = (semua.find(s => String(s.id) === String(editId)) || {}).nomor || 'Sales Order';
+                        updateSalesOrders(prev => safeArray(prev).map(so => {
+                            if (String(so.id) !== String(editId)) return so;
+                            const st = so.status || 'draf';
+                            // Setelah disetujui: perubahan harga, jumlah, atau DP → approval diulang
+                            const berubahPenting = soTotal(so) !== soTotal(d) || soDpDiminta(so) !== soDpDiminta(d) || safeArray(so.items).map(soPcsItem).join(',') !== d.items.map(soPcsItem).join(',');
+                            const ulangApproval = st === 'tungguDp' && berubahPenting;
+                            const riwayat = [...safeArray(so.riwayat), { at: now, oleh: namaPengguna, aksi: 'Diubah', ket: ulangApproval ? 'harga / jumlah / DP berubah → approval diulang' : '' }];
+                            return { ...so, ...d, status: ulangApproval ? 'menunggu' : st, riwayat, diubahOleh: namaPengguna, diubahAt: now, _syncUpdatedAt: now };
+                        }));
+                        showToast(`${nomorLama} diperbarui.`, 'success');
+                        setMode('detail'); setDetailId(editId);
+                    } else {
+                        const id = genId('SO-');
+                        // Nomor dari data terbaru (sesudah dicek ke cloud); diperiksa lagi saat disimpan agar tidak dobel
+                        const terbaru = typeof ambilSalesOrders === 'function' ? ambilSalesOrders() : semua;
+                        const nomorBaru = buatNomorSO(d.tanggal, terbaru, orders);
+                        updateSalesOrders(prev => {
+                            const list = safeArray(prev);
+                            const nomor = list.some(x => x && x.nomor === nomorBaru) ? buatNomorSO(d.tanggal, list, orders) : nomorBaru;
+                            return [{ id, nomor, ...d, status: 'draf', dibuatOleh: namaPengguna, dibuatOlehUser: authUser?.username || '', createdAt: now,
+                                riwayat: [{ at: now, oleh: namaPengguna, aksi: 'Dibuat', ket: '' }], isDeleted: false, _syncUpdatedAt: now }, ...list];
+                        });
+                        showToast(`Sales Order ${nomorBaru} disimpan (Draf).`, 'success');
+                        setMode('detail'); setDetailId(id);
+                    }
+                    setForm(null); setEditId(null);
+                } finally {
+                    setMenyimpan(false);
+                }
+            };
+
+            const konfirmasiBatal = () => {
+                const alasan = String(alasanBatal || '').trim();
+                if (!alasan) { showToast('Tulis alasan pembatalan.', 'error'); return; }
+                const now = new Date().toISOString();
+                const target = batalSo;
+                updateSalesOrders(prev => safeArray(prev).map(so => String(so.id) === String(target.id)
+                    ? { ...so, status: 'batal', statusSebelumBatal: so.status || 'draf', batalAlasan: alasan, batalOleh: namaPengguna, batalAt: now,
+                        riwayat: [...safeArray(so.riwayat), { at: now, oleh: namaPengguna, aksi: 'Dibatalkan', ket: alasan }], _syncUpdatedAt: now }
+                    : so));
+                showToast(`${target.nomor} dibatalkan. Data tetap tersimpan.`, 'success');
+                setBatalSo(null); setAlasanBatal('');
+            };
+
+            const inp = 'w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm';
+            const lbl = 'block text-xs font-bold text-gray-600 mb-1';
+
+            // ---------- FORM ----------
+            if (mode === 'form' && form) {
+                const dRapi = rapikanForm(form);
+                const total = soTotal(dRapi);
+                const dp = soDpDiminta(dRapi, total);
+                const soLama = editId ? semua.find(s => String(s.id) === String(editId)) : null;
+                const nomorTampil = soLama ? soLama.nomor : `${buatNomorSO(form.tanggal, semua, orders)} (perkiraan)`;
+                const chip = (aktif) => `px-3 py-1.5 rounded-full text-sm font-bold border ${aktif ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300 hover:bg-blue-50'}`;
+                return (
+                    <form data-so-form onSubmit={simpan} className="space-y-4 max-w-5xl">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 className="text-2xl font-bold text-gray-800">{editId ? 'Ubah Sales Order' : 'Sales Order Baru'} <span data-so-nomor-form className="ml-1 align-middle text-sm font-bold bg-blue-50 text-blue-800 border border-blue-200 rounded-full px-3 py-1">{nomorTampil}</span></h2>
+                                <p className="text-sm text-gray-500 mt-1">Diisi Marketing / Kasir / Admin. Disimpan sebagai <b>Draf</b>. Approval Super Admin, cetak, dan link customer menyusul di tahap berikutnya.</p>
+                            </div>
+                            <button type="button" onClick={kembali} className="px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-sm font-bold text-gray-700">← Kembali</button>
+                        </div>
+
+                        <Card className="p-4">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                <div><label className={lbl}>Pemesan (yang ditagih) *</label>
+                                    <input data-so-pemesan list="so-klien-list" className={inp} placeholder="Nama klien / pemesan" value={form.pemesan} onChange={e => pilihPemesan(e.target.value)} />
+                                    <datalist id="so-klien-list">{klienAktif.map(c => <option key={c.id} value={c.name} />)}</datalist>
+                                    {form.pemesan && !form.clientId && <p className="text-[11px] text-amber-700 mt-1">Belum ada di Data Master Klien (tetap bisa disimpan).</p>}
+                                </div>
+                                <div><label className={lbl}>Instansi / Sekolah *</label>
+                                    <input data-so-instansi list="so-instansi-list" className={inp} placeholder="Pemilik pesanan" value={form.instansi} onChange={e => setF('instansi', e.target.value)} />
+                                    <datalist id="so-instansi-list">{daftarInstansi.map(n => <option key={n} value={n} />)}</datalist>
+                                    {form.pemesan && !form.instansi && <button type="button" onClick={() => setF('instansi', form.pemesan)} className="text-[11px] text-blue-700 font-bold mt-1">= sama dengan pemesan</button>}
+                                </div>
+                                <div><label className={lbl}>Marketing</label>
+                                    <input data-so-marketing list="so-marketing-list" className={inp} placeholder="Nama marketing" value={form.marketing} onChange={e => setF('marketing', e.target.value)} />
+                                    <datalist id="so-marketing-list">{daftarMarketing.map(n => <option key={n} value={n} />)}</datalist>
+                                </div>
+                                <div><label className={lbl}>Tanggal *</label><input data-so-tanggal type="date" className={inp} value={form.tanggal} onChange={e => setF('tanggal', e.target.value)} disabled={!!editId} /></div>
+                                <div><label className={lbl}>Deadline *</label><input data-so-deadline type="date" className={inp} value={form.deadline} onChange={e => setF('deadline', e.target.value)} /></div>
+                                <div><label className={lbl}>No. HP customer (untuk WA)</label><input data-so-hp type="tel" className={inp} placeholder="08xx" value={form.hpCustomer} onChange={e => setF('hpCustomer', e.target.value)} /></div>
+                            </div>
+                        </Card>
+
+                        <Card className="p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                <b className="text-gray-800">Rincian Pesanan</b>
+                                <div className="flex gap-2">
+                                    <button data-so-tambah-satuan type="button" onClick={() => setF('items', [...form.items, soItemSatuanBaru()])} className="px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 text-sm font-bold hover:bg-blue-50">＋ Barang satuan</button>
+                                    <button data-so-tambah-paket type="button" onClick={() => setF('items', [...form.items, soItemPaketBaru()])} className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold">📦 ＋ Paket</button>
+                                </div>
+                            </div>
+                            <div className="space-y-3">
+                                {form.items.map((it, idx) => {
+                                    const hapus = form.items.length > 1 ? <button type="button" onClick={() => setF('items', form.items.filter((_, i) => i !== idx))} className="text-xs font-bold text-red-600 hover:text-red-800">Hapus</button> : null;
+                                    if (it.tipe === 'paket') {
+                                        const otomatis = soHargaSetelOtomatis(it);
+                                        const hSetel = soHargaSetel(it);
+                                        const nSetel = soBulat(it.jumlahSetel);
+                                        return (
+                                            <div key={it.id} data-so-item="paket" className="border-2 border-violet-300 bg-violet-50/60 rounded-xl p-3">
+                                                <div className="flex flex-wrap items-end gap-2">
+                                                    <div className="flex-1 min-w-[180px]"><label className={lbl}>📦 Judul paket (bebas) *</label><input data-so-paket-judul className={inp} placeholder="mis. Setelan PDH Guru" value={it.judul} onChange={e => setItem(idx, { judul: e.target.value })} /></div>
+                                                    <div className="w-24"><label className={lbl}>Jumlah *</label><input data-so-paket-jumlah type="number" min="0" inputMode="numeric" className={inp} value={it.jumlahSetel} onChange={e => setItem(idx, { jumlahSetel: e.target.value })} /></div>
+                                                    <div className="w-24"><label className={lbl}>Satuan</label>
+                                                        <select data-so-paket-satuan className={inp} value={it.satuan || 'setel'} onChange={e => setItem(idx, { satuan: e.target.value })}>{SO_SATUAN_PAKET.map(s => <option key={s} value={s}>{s}</option>)}</select></div>
+                                                    <div className="w-40"><label className={lbl}>Harga per {it.satuan || 'setel'}</label>
+                                                        <input data-so-paket-harga type="number" min="0" inputMode="numeric" className={inp} placeholder={String(otomatis || '')} value={it.hargaSetelManual ? it.hargaSetel : (otomatis || '')} onChange={e => setItem(idx, { hargaSetel: e.target.value, hargaSetelManual: true })} /></div>
+                                                    {hapus}
+                                                </div>
+                                                <p className="text-[11px] text-gray-500 mt-1">Harga per {it.satuan || 'setel'} = jumlah harga isi ({formatRupiah(otomatis)}).{it.hargaSetelManual && <> Diubah manual · <button type="button" onClick={() => setItem(idx, { hargaSetelManual: false, hargaSetel: '' })} className="text-blue-700 font-bold">hitung ulang</button></>}</p>
+                                                <div className="space-y-2 mt-2">
+                                                    {safeArray(it.isi).map((x, j) => {
+                                                        const saran = soSaranHarga(priceList, form.pemesan, x.jenis);
+                                                        const target = nSetel * soPerSetel(x);
+                                                        const qUk = soQtyUkuran(x.sizes);
+                                                        return (
+                                                            <div key={x.id} data-so-isi className="bg-white border border-violet-200 rounded-lg p-2.5">
+                                                                <div className="flex flex-wrap items-end gap-2">
+                                                                    <span className="text-sm font-black text-violet-700 pb-2">{j + 1}.</span>
+                                                                    <div className="flex-1 min-w-[160px]"><label className={lbl}>Jenis *</label><input data-so-isi-jenis list="so-jenis-list" className={inp} placeholder="mis. Kemeja PDH" value={x.jenis} onChange={e => setIsi(idx, j, { jenis: e.target.value })} /></div>
+                                                                    <div className="w-24"><label className={lbl}>Isi per {it.satuan || 'setel'}</label><input type="number" min="1" inputMode="numeric" className={inp} value={x.perSetel} onChange={e => setIsi(idx, j, { perSetel: e.target.value })} /></div>
+                                                                    <div className="w-36"><label className={lbl}>Harga per pcs *</label><input data-so-isi-harga type="number" min="0" inputMode="numeric" className={inp} placeholder={saran ? String(saran.baris[0].harga) : ''} value={x.harga} onChange={e => setIsi(idx, j, { harga: e.target.value })} /></div>
+                                                                    {safeArray(it.isi).length > 1 && <button type="button" onClick={() => setItem(idx, { isi: it.isi.filter((_, k) => k !== j) })} className="text-xs font-bold text-red-600 pb-2">Hapus</button>}
+                                                                </div>
+                                                                {saran && <div className="text-[11px] text-emerald-800 bg-emerald-50 rounded px-2 py-1 mt-1.5">💡 Price List {saran.nama}: {saran.baris.map(b => `${b.label} ${formatRupiah(b.harga)}`).join(' · ')} {!soAngka(x.harga) && <button type="button" onClick={() => setIsi(idx, j, { harga: String(saran.baris[0].harga) })} className="ml-1 font-bold text-emerald-700 underline">pakai</button>}</div>}
+                                                                <div className="mt-2"><SoUkuranEditor sizes={x.sizes} pakaiHarga={false} onChange={(sz) => setIsi(idx, j, { sizes: sz })} /></div>
+                                                                <p className={`text-[11px] mt-1 ${qUk > 0 && target > 0 && qUk !== target ? 'text-amber-700 font-bold' : 'text-gray-500'}`}>
+                                                                    Ukuran {qUk} dari {target} pcs{qUk > 0 && target > 0 && qUk !== target ? ' — belum sama dengan jumlah × isi' : qUk === 0 ? ' (ukuran boleh diisi menyusul)' : ' ✓'}
+                                                                </p>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                    <button type="button" onClick={() => setItem(idx, { isi: [...safeArray(it.isi), soIsiPaketBaru()] })} className="px-3 py-1.5 rounded-lg border border-violet-300 text-violet-700 text-xs font-bold bg-white hover:bg-violet-50">＋ Isi paket</button>
+                                                </div>
+                                                <div className="text-right text-sm mt-2">{nSetel} {it.satuan || 'setel'} × {formatRupiah(hSetel)} = <b data-so-item-total>{formatRupiah(nSetel * hSetel)}</b></div>
+                                            </div>
+                                        );
+                                    }
+                                    const saran = soSaranHarga(priceList, form.pemesan, it.jenis);
+                                    const qty = soQtyUkuran(it.sizes);
+                                    return (
+                                        <div key={it.id} data-so-item="satuan" className="border border-gray-200 bg-gray-50 rounded-xl p-3">
+                                            <div className="flex flex-wrap items-end gap-2">
+                                                <div className="flex-1 min-w-[180px]"><label className={lbl}>👕 Jenis barang *</label><input data-so-jenis list="so-jenis-list" className={inp} placeholder="mis. Kaos Olahraga" value={it.jenis} onChange={e => setItem(idx, { jenis: e.target.value })} /></div>
+                                                {hapus}
+                                            </div>
+                                            {saran && <div data-so-saran className="text-[11px] text-emerald-800 bg-emerald-50 rounded px-2 py-1 mt-1.5">💡 Price List {saran.nama}: {saran.baris.map(b => `${b.label} ${formatRupiah(b.harga)}`).join(' · ')}
+                                                <button data-so-pakai-saran type="button" onClick={() => setItem(idx, { sizes: safeArray(it.sizes).map(z => { const h = saran.peta.get(plUkuranKey(z.size)); return h && !soAngka(z.harga) ? { ...z, harga: String(h) } : z; }) })} className="ml-1 font-bold text-emerald-700 underline">pakai harga ini</button></div>}
+                                            <div className="mt-2"><SoUkuranEditor sizes={it.sizes} pakaiHarga={true} saran={saran} onChange={(sz) => setItem(idx, { sizes: sz })} /></div>
+                                            <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-sm">
+                                                <span className="text-xs text-gray-500">Baris atas: jumlah pcs · baris bawah: harga per pcs.
+                                                    <button type="button" onClick={() => { const h = window.prompt('Harga per pcs untuk SEMUA ukuran (angka saja):', ''); const n = soBulat(String(h || '').replace(/\D/g, '')); if (n > 0) setItem(idx, { sizes: safeArray(it.sizes).map(z => ({ ...z, harga: String(n) })) }); }} className="ml-1 font-bold text-blue-700">isi harga semua ukuran</button></span>
+                                                <span>{qty} pcs · <b data-so-item-total>{formatRupiah(soTotalSatuan(dRapi.items[idx] || it))}</b></span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                            <datalist id="so-jenis-list">{daftarJenis.map(n => <option key={n} value={n} />)}</datalist>
+                        </Card>
+
+                        <Card className="p-4">
+                            <b className="text-gray-800">DP yang diminta</b> <span className="text-xs text-gray-500">· boleh dikosongkan</span>
+                            <div className="flex flex-wrap items-center gap-2 mt-3">
+                                <button data-so-dp="kosong" type="button" className={chip(!form.dpMode)} onClick={() => setForm(p => ({ ...p, dpMode: '', dpPersen: '', dpNominal: '' }))}>Kosong — sesuai customer</button>
+                                {[10, 20, 30].map(n => <button key={n} data-so-dp={n} type="button" className={chip(form.dpMode === 'persen' && soAngka(form.dpPersen) === n && !form.dpPersenLain)} onClick={() => setForm(p => ({ ...p, dpMode: 'persen', dpPersen: String(n), dpPersenLain: false }))}>{n}%</button>)}
+                                <button data-so-dp="lain" type="button" className={chip(form.dpMode === 'persen' && (form.dpPersenLain || ![10, 20, 30].includes(soAngka(form.dpPersen))))} onClick={() => setForm(p => ({ ...p, dpMode: 'persen', dpPersen: '', dpPersenLain: true }))}>% lain…</button>
+                                <button data-so-dp="nominal" type="button" className={chip(form.dpMode === 'nominal')} onClick={() => setForm(p => ({ ...p, dpMode: 'nominal' }))}>Nominal Rp…</button>
+                                {form.dpMode === 'persen' && (form.dpPersenLain || ![10, 20, 30].includes(soAngka(form.dpPersen))) && <input data-so-dp-persen type="number" min="1" max="100" className="w-24 p-2 border border-gray-300 rounded-lg text-sm" placeholder="%" value={form.dpPersen} onChange={e => setF('dpPersen', e.target.value)} />}
+                                {form.dpMode === 'nominal' && <input data-so-dp-nominal type="number" min="0" inputMode="numeric" className="w-40 p-2 border border-gray-300 rounded-lg text-sm" placeholder="Rp" value={form.dpNominal} onChange={e => setF('dpNominal', e.target.value)} />}
+                            </div>
+                            <p className="text-sm mt-3">{form.dpMode ? <>DP diminta <b data-so-dp-hasil className="text-blue-700">{formatRupiah(dp)}</b>{form.dpMode === 'persen' && <span className="text-gray-500"> ({soAngka(form.dpPersen)}% × {formatRupiah(total)})</span>}</> : <span className="text-gray-600">DP menyesuaikan customer (customer menulis sendiri nominal yang ditransfer).</span>}</p>
+                        </Card>
+
+                        <Card className="p-4">
+                            <label className={lbl}>Catatan (opsional)</label>
+                            <textarea rows="2" className={inp} value={form.catatan} onChange={e => setF('catatan', e.target.value)} placeholder="Catatan untuk tim / customer" />
+                        </Card>
+
+                        <div className="flex items-center justify-between gap-2 bg-white border border-gray-200 rounded-xl px-3 py-2 lg:p-4 sticky bottom-16 lg:bottom-2 shadow-lg z-10">
+                            <div className="text-xs sm:text-sm leading-tight min-w-0">Total <b data-so-total className="text-base sm:text-lg">{formatRupiah(total)}</b>{form.dpMode && <span className="block sm:inline text-gray-600"><span className="hidden sm:inline"> · </span>DP {formatRupiah(dp)} · Sisa <b>{formatRupiah(Math.max(0, total - dp))}</b></span>}</div>
+                            <div className="flex gap-2 shrink-0">
+                                <button type="button" onClick={kembali} className="hidden sm:inline-block px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 font-bold text-gray-700">Batal</button>
+                                <button data-so-simpan type="submit" disabled={menyimpan} className="px-4 sm:px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-sm sm:text-base">{menyimpan ? 'Menyimpan…' : (editId ? 'Simpan Perubahan' : 'Simpan SO')}</button>
+                            </div>
+                        </div>
+                    </form>
+                );
+            }
+
+            // ---------- DETAIL ----------
+            const detail = mode === 'detail' ? semua.find(s => String(s.id) === String(detailId)) : null;
+            const modalBatal = batalSo && (
+                <div className="fixed inset-0 z-[300] bg-black/50 flex items-center justify-center p-4" onClick={() => setBatalSo(null)}>
+                    <div data-so-modal-batal className="bg-white rounded-xl shadow-2xl w-full max-w-md p-5" onClick={e => e.stopPropagation()}>
+                        <h3 className="text-lg font-bold text-gray-800">Batalkan {batalSo.nomor}?</h3>
+                        <p className="text-sm text-gray-600 mt-1">SO <b>tidak dihapus</b>: tetap tersimpan dengan status Dibatalkan, dan nomornya tidak dipakai lagi.{soPunyaKaitan(batalSo, orders, invoices) && <b className="text-red-700"> SO ini sudah punya DP / order / invoice.</b>}</p>
+                        <label className={`${lbl} mt-3`}>Alasan pembatalan *</label>
+                        <textarea data-so-alasan-batal rows="2" className={inp} value={alasanBatal} onChange={e => setAlasanBatal(e.target.value)} placeholder="mis. customer membatalkan pesanan" />
+                        <div className="flex justify-end gap-2 mt-4">
+                            <button type="button" onClick={() => setBatalSo(null)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-gray-700">Tidak</button>
+                            <button data-so-konfirmasi-batal type="button" onClick={konfirmasiBatal} className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold">Ya, batalkan</button>
+                        </div>
+                    </div>
+                </div>
+            );
+            if (mode === 'detail' && detail) {
+                const total = soTotal(detail);
+                const dp = soDpDiminta(detail, total);
+                const st = detail.status || 'draf';
+                return (
+                    <div data-so-detail={detail.nomor} className="space-y-4 max-w-5xl">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button type="button" onClick={() => { setMode('daftar'); setDetailId(null); }} className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-sm font-bold text-gray-700">← Daftar SO</button>
+                                <h2 className="text-2xl font-bold text-gray-800">{detail.nomor}</h2>
+                                <SoStatusBadge status={st} />
+                            </div>
+                            <div className="flex gap-2">
+                                {SO_BISA_UBAH.has(st) && <button data-so-ubah type="button" onClick={() => bukaUbah(detail)} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">✏️ Ubah</button>}
+                                {!['batal', 'selesai'].includes(st) && <button data-so-batalkan type="button" onClick={() => { setBatalSo(detail); setAlasanBatal(''); }} className="px-4 py-2 rounded-lg border border-red-300 text-red-700 hover:bg-red-50 text-sm font-bold">✖ Batalkan</button>}
+                            </div>
+                        </div>
+                        {st === 'batal' && <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-800">Dibatalkan oleh {detail.batalOleh || '-'}{detail.batalAt ? ` · ${fmtTglStruk(detail.batalAt)}` : ''} — {detail.batalAlasan || '-'}</div>}
+                        <Card className="p-4">
+                            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+                                {[['Pemesan (yang ditagih)', detail.pemesan], ['Instansi / Sekolah', detail.instansi], ['Marketing', detail.marketing || '-'], ['Tanggal', fmtTglStruk(detail.tanggal)], ['Deadline', fmtTglStruk(detail.deadline)], ['No. HP customer', detail.hpCustomer || '-']].map(([k, v]) => (
+                                    <div key={k}><div className="text-xs font-bold text-gray-500">{k}</div><div className="font-semibold text-gray-800 break-words">{v || '-'}</div></div>
+                                ))}
+                            </div>
+                            {detail.catatan && <p className="text-sm text-gray-600 mt-3 bg-gray-50 rounded p-2">📝 {detail.catatan}</p>}
+                        </Card>
+                        <Card className="p-0 overflow-hidden">
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <thead className="bg-gray-50 text-xs text-gray-500 uppercase"><tr><th className="text-left p-3">Barang</th><th className="text-left p-3">Ukuran</th><th className="text-right p-3">Jumlah</th><th className="text-right p-3">Harga</th><th className="text-right p-3">Subtotal</th></tr></thead>
+                                    <tbody>
+                                        {safeArray(detail.items).map(it => it.tipe === 'paket' ? (
+                                            <React.Fragment key={it.id}>
+                                                <tr className="border-t bg-violet-50/60"><td className="p-3 font-bold text-violet-800" colSpan={2}>📦 {it.judul}</td><td className="p-3 text-right font-bold">{soBulat(it.jumlahSetel)} {it.satuan || 'setel'}</td><td className="p-3 text-right">{formatRupiah(soHargaSetel(it))}</td><td className="p-3 text-right font-bold">{formatRupiah(soTotalItem(it))}</td></tr>
+                                                {safeArray(it.isi).map((x, j) => (
+                                                    <tr key={x.id || j} className="border-t border-violet-100 text-gray-600"><td className="p-2 pl-8">{j + 1}. {x.jenis}{soPerSetel(x) > 1 ? ` (${soPerSetel(x)} per ${it.satuan || 'setel'})` : ''}</td><td className="p-2 text-xs">{safeArray(x.sizes).map(z => `${z.size}:${z.qty}`).join(' · ') || <span className="text-amber-700">ukuran menyusul</span>}</td><td className="p-2 text-right">{soBulat(it.jumlahSetel) * soPerSetel(x)} pcs</td><td className="p-2 text-right">{formatRupiah(x.harga)}/pcs</td><td></td></tr>
+                                                ))}
+                                            </React.Fragment>
+                                        ) : (
+                                            <tr key={it.id} className="border-t"><td className="p-3 font-bold">👕 {it.jenis}</td><td className="p-3 text-xs">{safeArray(it.sizes).map(z => `${z.size}:${z.qty}`).join(' · ')}</td><td className="p-3 text-right font-bold">{soQtyUkuran(it.sizes)} pcs</td>
+                                                <td className="p-3 text-right text-xs">{[...new Set(safeArray(it.sizes).map(z => soAngka(z.harga)))].map(h => formatRupiah(h)).join(' / ')}</td><td className="p-3 text-right font-bold">{formatRupiah(soTotalItem(it))}</td></tr>
+                                        ))}
+                                    </tbody>
+                                    <tfoot className="bg-gray-50"><tr className="border-t-2"><td className="p-3 font-bold" colSpan={4}>Total SO</td><td data-so-detail-total className="p-3 text-right font-black text-lg">{formatRupiah(total)}</td></tr>
+                                        <tr><td className="p-3 text-gray-600" colSpan={4}>DP diminta</td><td className="p-3 text-right font-bold text-blue-700">{detail.dpMode ? formatRupiah(dp) : 'Sesuai customer'}{detail.dpMode === 'persen' ? ` (${soAngka(detail.dpPersen)}%)` : ''}</td></tr></tfoot>
+                                </table>
+                            </div>
+                        </Card>
+                        <Card className="p-4">
+                            <b className="text-sm text-gray-800">Riwayat</b>
+                            <ul className="mt-2 space-y-1 text-sm">
+                                {safeArray(detail.riwayat).slice().reverse().map((r, i) => (
+                                    <li key={i} className="text-gray-600"><span className="text-gray-400 text-xs">{new Date(r.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span> · <b className="text-gray-800">{r.aksi}</b> oleh {r.oleh}{r.ket ? ` — ${r.ket}` : ''}</li>
+                                ))}
+                            </ul>
+                        </Card>
+                        {modalBatal}
+                    </div>
+                );
+            }
+
+            // ---------- DAFTAR ----------
+            const jumlahAktif = daftarTampil.filter(so => !['batal', 'selesai'].includes(so.status || 'draf')).length;
+            const filterChips = [['aktif', 'Aktif', jumlahAktif], ...SO_STATUS_URUT.filter(k => jumlahPerStatus[k]).map(k => [k, `${SO_STATUS[k].icon} ${SO_STATUS[k].label}`, jumlahPerStatus[k]]), ['semua', 'Semua', daftarTampil.length]];
+            return (
+                <div data-so-daftar className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-2xl font-bold text-gray-800">Sales Order</h2>
+                            <p className="text-sm text-gray-500">Pesanan klien dicatat di sini dulu, sebelum Input Order.</p>
+                        </div>
+                        <button data-so-baru type="button" onClick={bukaBaru} className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold shadow">＋ Sales Order Baru</button>
+                    </div>
+                    <Card className="p-4 space-y-3">
+                        <div className="flex flex-wrap gap-2">
+                            {filterChips.map(([k, label, n]) => (
+                                <button key={k} data-so-filter={k} type="button" onClick={() => setFilterStatus(k)} className={`px-3 py-1.5 rounded-full text-xs font-bold border ${filterStatus === k ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'}`}>{label} <span className="opacity-70">({n})</span></button>
+                            ))}
+                        </div>
+                        <SearchField value={cari} onChange={setCari} placeholder="Cari nomor SO, pemesan, instansi, marketing, jenis..." />
+                    </Card>
+                    {tersaring.length === 0 ? (
+                        <Card className="p-8 text-center text-gray-500">{daftarTampil.length === 0 ? <>Belum ada Sales Order. Klik <b>＋ Sales Order Baru</b> untuk mulai.</> : 'Tidak ada SO yang cocok dengan filter / pencarian.'}</Card>
+                    ) : (
+                        <div className="space-y-2">
+                            {paged.map(so => {
+                                const total = soTotal(so);
+                                return (
+                                    <button key={so.id} data-so-baris={so.nomor} type="button" onClick={() => bukaDetail(so)} className="w-full text-left bg-white border border-gray-200 hover:border-blue-300 hover:shadow rounded-xl p-3 transition">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="flex flex-wrap items-center gap-2"><b className="text-blue-800">{so.nomor}</b><SoStatusBadge status={so.status} /><span className="text-xs text-gray-500">{fmtTglStruk(so.tanggal)} · DL {fmtTglStruk(so.deadline)}</span></div>
+                                            <b className="text-gray-800">{formatRupiah(total)}</b>
+                                        </div>
+                                        <div className="text-sm text-gray-700 mt-1"><b>{so.pemesan}</b>{so.instansi && so.instansi !== so.pemesan ? <> · {so.instansi}</> : null}{so.marketing ? <span className="text-gray-500"> · {so.marketing}</span> : null}</div>
+                                        <div className="text-xs text-gray-500 mt-0.5 truncate">{safeArray(so.items).map(soRingkasItem).join('  ·  ')} · DP {soTeksDp(so)}</div>
+                                    </button>
+                                );
+                            })}
+                            <Paginator page={page} setPage={setPage} totalPages={totalPages} total={total} pageSize={20} label="SO" />
+                        </div>
+                    )}
+                    {modalBatal}
                 </div>
             );
         };
@@ -32888,15 +33466,18 @@ ${getRekapShareLink(rekap)}
             const canManageGaji = bolehAturAkses(hasGajiSensitifEdit);
             const canManageDanaOps = bolehAturAkses(hasDanaOpsKelola);
             const canManageBiayaKunci = bolehAturAkses(hasBiayaKunciAccess);
+            // Cek bukti DP Sales Order: diatur oleh Admin
+            const canManageCekDp = myAccount?.role === 'Admin' || authUser?.role === 'Admin';
             const AKSES_KHUSUS = [
                 { key: 'cekScanAsli', label: 'Cek Scan Asli', boleh: canManageCekScan },
                 { key: 'gajiSensitifLihat', label: 'Lihat Gaji Direksi & Marketing', boleh: canManageGaji },
                 { key: 'gajiSensitifEdit', label: 'Edit Gaji Direksi & Marketing', boleh: canManageGaji },
                 { key: 'danaOpsKelola', label: 'Kelola Dana Operasional', boleh: canManageDanaOps },
                 { key: 'biayaKunciLihat', label: '🔒 Lihat Biaya Terkunci', boleh: canManageBiayaKunci },
+                { key: 'cekBuktiDp', label: '🧾 Cek bukti DP (Sales Order)', boleh: canManageCekDp },
             ];
             // Nilai centang dibuat tegas saat form dibuka (akun Admin lama: tercentang)
-            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc), biayaKunciLihat: hasBiayaKunciAccess(acc) });
+            const aksesKhususAwal = (acc) => ({ cekScanAsli: hasCekScanAccess(acc), gajiSensitifLihat: hasGajiSensitifLihat(acc), gajiSensitifEdit: hasGajiSensitifEdit(acc), danaOpsKelola: hasDanaOpsKelola(acc), biayaKunciLihat: hasBiayaKunciAccess(acc), cekBuktiDp: hasCekBuktiDp(acc) });
             const AKSES_KUNCI = [
                 { has: hasCekScanAccess, pesan: 'Minimal satu akun harus tetap punya akses Cek Scan Asli.' },
                 { has: hasGajiSensitifEdit, pesan: 'Minimal satu akun harus tetap punya akses Edit Gaji Direksi & Marketing.' },
@@ -32909,7 +33490,8 @@ ${getRekapShareLink(rekap)}
             };
             const renderAksesKhususItems = (target, setTarget) => AKSES_KHUSUS.map(a => {
                 const editOn = target.gajiSensitifEdit === true;
-                const checked = a.key === 'gajiSensitifLihat' ? (target.gajiSensitifLihat === true || editOn) : target[a.key] === true;
+                const checked = a.key === 'gajiSensitifLihat' ? (target.gajiSensitifLihat === true || editOn)
+                    : a.key === 'cekBuktiDp' ? hasCekBuktiDp(target) : target[a.key] === true;
                 const disabled = !a.boleh || (a.key === 'gajiSensitifLihat' && editOn);
                 return (
                     <label key={a.key} className={`flex items-center gap-2 text-xs border rounded p-2 ${disabled ? 'bg-gray-50 text-gray-500' : 'bg-white hover:bg-blue-50 cursor-pointer'}`}>
@@ -32920,15 +33502,15 @@ ${getRekapShareLink(rekap)}
             });
             const toggleMenuAccess = (target, setTarget, menuId) => {
                 if (target.role === 'Admin') return;
-                const current = Array.isArray(target.menuAccess) ? target.menuAccess : getDefaultMenuAccess(target.role);
+                const current = menuAksesDenganSO(target, safeEmployees);
                 const nextAccess = current.includes(menuId) ? current.filter(id => id !== menuId) : [...current, menuId];
-                setTarget({ ...target, menuAccess: nextAccess });
+                setTarget({ ...target, menuAccess: nextAccess, soMenuDiatur: true });
             };
             const handleRoleChange = (target, setTarget, role) => {
-                setTarget({ ...target, role, linkedEmpId: '', menuAccess: getDefaultMenuAccess(role) });
+                setTarget({ ...target, role, linkedEmpId: '', menuAccess: getDefaultMenuAccess(role), soMenuDiatur: false });
             };
             const renderMenuAccessControls = (target, setTarget) => {
-                const currentAccess = getAccountMenuAccess(target);
+                const currentAccess = getAccountMenuAccess(target, safeEmployees);
                 const isAdminRole = target.role === 'Admin';
                 return (
                     <div className="md:col-span-2 bg-white/80 border border-blue-100 rounded-lg p-3">
@@ -32969,6 +33551,8 @@ ${getRekapShareLink(rekap)}
                     gajiSensitifEdit: canManageGaji && newAcc.gajiSensitifEdit === true,
                     danaOpsKelola: canManageDanaOps && newAcc.danaOpsKelola === true,
                     biayaKunciLihat: canManageBiayaKunci && newAcc.biayaKunciLihat === true,
+                    // Cek bukti DP: tidak dicentang/diubah = ikut bawaan role (Kasir)
+                    ...(canManageCekDp && typeof newAcc.cekBuktiDp === 'boolean' ? { cekBuktiDp: newAcc.cekBuktiDp } : {}),
                 };
                 setAccounts(prev => [...(prev||[]), { ...newAccRest, ...aksesBaru, ...makePasswordFields(newPlainPassword), id: genId('ACC-'), _syncUpdatedAt: now }]);
                 setShowForm(false);
@@ -32995,6 +33579,9 @@ ${getRekapShareLink(rekap)}
                 if (!canManageGaji) { editRest.gajiSensitifLihat = awalSebelum.gajiSensitifLihat; editRest.gajiSensitifEdit = awalSebelum.gajiSensitifEdit; }
                 if (!canManageDanaOps) editRest.danaOpsKelola = awalSebelum.danaOpsKelola;
                 if (!canManageBiayaKunci) editRest.biayaKunciLihat = awalSebelum.biayaKunciLihat;
+                if (!canManageCekDp) { if (accBefore && accBefore.cekBuktiDp != null) editRest.cekBuktiDp = accBefore.cekBuktiDp; else delete editRest.cekBuktiDp; }
+                // Daftar menu yang tampil di form (termasuk Sales Order bawaan) disimpan apa adanya
+                if (editRest.role !== 'Admin') { editRest.menuAccess = menuAksesDenganSO(editRest, safeEmployees); editRest.soMenuDiatur = true; }
                 if (editRest.gajiSensitifEdit === true) editRest.gajiSensitifLihat = true;
                 const pesanTerakhir = cekPemegangTerakhir(safeAccounts.map(a => String(a.id) === String(editAcc.id) ? { ...a, ...editRest } : a));
                 if (pesanTerakhir) { showToast(pesanTerakhir, "error"); return; }
@@ -41897,6 +42484,11 @@ ${getRekapShareLink(rekap)}
             const [stockItems, setStockItems] = useState([]);
             const [masterBahan, setMasterBahan] = useState([]);
             const [stokBahan, setStokBahan] = useState([]);
+            // Sales Order (data 'salesOrders')
+            const [salesOrders, setSalesOrders] = useState([]);
+            const salesOrdersRef = useRef([]);
+            salesOrdersRef.current = salesOrders;
+            const ambilSalesOrders = React.useCallback(() => salesOrdersRef.current, []);
             const [absensiEdits, setAbsensiEdits] = useState([]);
             const [absensiRawLogs, setAbsensiRawLogs] = useState([]);
             const needsAbsensiRawRef = useRef(true);
@@ -42344,7 +42936,7 @@ ${getRekapShareLink(rekap)}
                 invoices: 'simpati_invoices_sync', clients: 'simpati_clients_sync', templates: 'simpati_templates_sync',
                 manualPurchases: 'simpati_manual_purchases_sync', investors: 'simpati_investors_sync', investorBagiHasil: 'simpati_investor_bagi_hasil_sync',
                 drivers: 'simpati_drivers_sync', driverTarifs: 'simpati_driver_tarifs_sync', driverTransactions: 'simpati_driver_trx_sync',
-                driverRekapGaji: 'simpati_driver_rekap_gaji_sync', driverKasbon: 'simpati_driver_kasbon_sync', stockItems: 'simpati_stock_items_sync', masterBahan: 'simpati_master_bahan_sync', stokBahan: 'simpati_stok_bahan_sync',
+                driverRekapGaji: 'simpati_driver_rekap_gaji_sync', driverKasbon: 'simpati_driver_kasbon_sync', stockItems: 'simpati_stock_items_sync', masterBahan: 'simpati_master_bahan_sync', stokBahan: 'simpati_stok_bahan_sync', salesOrders: 'simpati_sales_orders_sync',
                 absensiEdits: 'simpati_absensi_edits_sync', absensiRawLogs: 'simpati_absensiRawLogs_sync', kartu_kredit: 'simpati_kartu_kredit_sync',
                 transaksi_kartu: 'simpati_transaksi_kartu_sync', purchaseNotes: 'simpati_purchase_notes_sync', danaOperasional: 'simpati_dana_operasional_sync',
                 bagiHasilPromosi: 'simpati_bagi_hasil_promosi_sync'
@@ -43276,6 +43868,17 @@ ${getRekapShareLink(rekap)}
                         return merged;
                     });
                 }
+                // Sales Order — dimuat terpisah seperti Database Bahan (hanya diunduh bila versinya berubah;
+                // belum pernah disimpan di cloud = tidak ada yang diunduh, tanpa permintaan tambahan)
+                const remoteSalesOrders = remoteTsMap.salesOrders ? await fetchStoreDataCached('salesOrders', [], remoteTsMap) : null;
+                if (Array.isArray(remoteSalesOrders)) {
+                    setSalesOrders(prev => {
+                        const merged = mergeRecordLists(prev || [], remoteSalesOrders);
+                        safeLocalSet('simpati_sales_orders_sync', JSON.stringify(merged));
+                        if (!sameJson(merged, remoteSalesOrders)) setTimeout(() => saveToSupabase('salesOrders', merged), 0);
+                        return merged;
+                    });
+                }
                 commitFetchedTimestamps();
             };
 
@@ -43368,6 +43971,9 @@ ${getRekapShareLink(rekap)}
                     }
                     if (e.key === 'simpati_master_bahan_sync' && e.newValue) {
                         try { setMasterBahan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
+                    }
+                    if (e.key === 'simpati_sales_orders_sync' && e.newValue) {
+                        try { setSalesOrders(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
                     }
                     if (e.key === 'simpati_stok_bahan_sync' && e.newValue) {
                         try { setStokBahan(prev => mergeRecordLists(prev || [], JSON.parse(e.newValue))); } catch(err) {}
@@ -43708,6 +44314,18 @@ ${getRekapShareLink(rekap)}
                                     setStokBahan(lokalStokBahan);
                                 }
                             } catch (e) { setStokBahan(loadLocalData('simpati_stok_bahan_sync', [])); }
+                            // Sales Order: dimuat terpisah, maks. 8 detik (tidak menahan aplikasi bila lambat)
+                            try {
+                                const remSalesOrders = (initTsMap && initTsMap.salesOrders) ? await Promise.race([fetchStoreDataCached('salesOrders', [], initTsMap), new Promise(r => setTimeout(() => r(null), 8000))]) : null;
+                                const lokalSalesOrders = loadLocalData('simpati_sales_orders_sync', []);
+                                if (Array.isArray(remSalesOrders)) {
+                                    const next = mergeRecordLists(lokalSalesOrders, remSalesOrders);
+                                    setSalesOrders(next); safeLocalSet('simpati_sales_orders_sync', JSON.stringify(next));
+                                    if (!sameJson(next, remSalesOrders)) setTimeout(() => saveToSupabase('salesOrders', next), 0);
+                                } else {
+                                    setSalesOrders(lokalSalesOrders);
+                                }
+                            } catch (e) { setSalesOrders(loadLocalData('simpati_sales_orders_sync', [])); }
                             supabaseLoadedRef.current = true;
                             commitFetchedTimestamps();
                             setTimeout(() => seedRemoteTimestamps(['accounts','employees','orders','rekapKinerja','riwayatPengiriman','expenses','invoices','clients','templates','manualPurchases','investors','investorBagiHasil','drivers','driverTarifs','driverTransactions','driverRekapGaji','driverKasbon','stockItems','absensiEdits','absensiRawLogs','kartu_kredit','transaksi_kartu','purchaseNotes','danaOperasional','bagiHasilPromosi']), 2000);
@@ -43753,6 +44371,7 @@ ${getRekapShareLink(rekap)}
                     setStockItems(loadLocalData('simpati_stock_items_sync', []));
                     setMasterBahan(loadLocalData('simpati_master_bahan_sync', []));
                     setStokBahan(loadLocalData('simpati_stok_bahan_sync', []));
+                    setSalesOrders(loadLocalData('simpati_sales_orders_sync', []));
                     setAbsensiEdits(loadLocalData('simpati_absensi_edits_sync', []));
                     setAbsensiRawLogs(loadLocalData('simpati_absensiRawLogs_sync', []));
                     setKartuKredit(loadLocalData('simpati_kartu_kredit_sync', []));
@@ -44697,6 +45316,24 @@ ${getRekapShareLink(rekap)}
                     return valid;
                 });
             };
+            const updateSalesOrders = (updater) => {
+                setSalesOrders(prev => {
+                    const nextVal = typeof updater === 'function' ? updater(prev) : updater;
+                    const valid = stampChangedRecords(prev || [], Array.isArray(nextVal) ? nextVal : []);
+                    // Simpan ke perangkat seketika, jangan tunggu data cloud (bisa lama saat sinyal jelek)
+                    safeLocalSet('simpati_sales_orders_sync', JSON.stringify(valid));
+                    setTimeout(async () => {
+                        const merged = await mergeRemoteRecordsForSave('salesOrders', valid);
+                        safeLocalSet('simpati_sales_orders_sync', JSON.stringify(merged));
+                        saveToSupabase('salesOrders', merged);
+                        setSalesOrders(current => {
+                            const m = mergeRecordLists(current || [], merged);
+                            return JSON.stringify(m) !== JSON.stringify(current || []) ? m : current;
+                        });
+                    }, 0);
+                    return valid;
+                });
+            };
 
             const updateStokBahan = (updater) => {
                 setStokBahan(prev => {
@@ -44803,7 +45440,7 @@ ${getRekapShareLink(rekap)}
                     ['bagiHasilPromosi', 'Bagi Hasil Promosi', bagiHasilPromosi], ['manualPurchases', 'Pembelian Manual', manualPurchases], ['investors', 'Investor', investors],
                     ['investorBagiHasil', 'Bagi Hasil Investor', investorBagiHasil], ['drivers', 'Driver', drivers], ['driverTarifs', 'Tarif Driver', driverTarifs],
                     ['driverTransactions', 'Transaksi Driver', driverTransactions], ['driverRekapGaji', 'Rekap Gaji Driver', driverRekapGaji], ['driverKasbon', 'Kasbon Driver', driverKasbon],
-                    ['stockItems', 'Stock Barang', stockItems], ['masterBahan', 'Database Bahan (manual)', masterBahan], ['stokBahan', 'Stok Sisa Bahan', stokBahan], ['kartu_kredit', 'Kartu Kredit', kartuKredit], ['transaksi_kartu', 'Transaksi Kartu', transaksiKartu],
+                    ['stockItems', 'Stock Barang', stockItems], ['masterBahan', 'Database Bahan (manual)', masterBahan], ['stokBahan', 'Stok Sisa Bahan', stokBahan], ['salesOrders', 'Sales Order', salesOrders], ['kartu_kredit', 'Kartu Kredit', kartuKredit], ['transaksi_kartu', 'Transaksi Kartu', transaksiKartu],
                     ['accounts', 'Akun', accounts]
                 ];
                 const photoRe = /data:image\/[a-zA-Z+.-]+;base64,[A-Za-z0-9+/=]+/g;
@@ -44868,11 +45505,11 @@ ${getRekapShareLink(rekap)}
                     return;
                 }
                 if (!authUser || !isReady) return;
-                const allowedIds = getAccountNavAccess(authUser);
+                const allowedIds = getAccountNavAccess(authUser, employees);
                 if (allowedIds.length > 0 && !allowedIds.includes(activeTab)) {
                     setActiveTab(allowedIds[0]);
                 }
-            }, [activeTab, authUser, isReady]);
+            }, [activeTab, authUser, isReady, employees]);
             
             // Pengaturan disimpan per bagian: hanya kolom yang diubah di perangkat ini yang menimpa data cloud,
             // kolom lain diambil dari cloud (perubahan perangkat lain tidak tertimpa data lama).
@@ -45082,7 +45719,7 @@ ${getRekapShareLink(rekap)}
                 manualPurchases: updateManualPurchases, purchaseNotes: updatePurchaseNotes, danaOperasional: updateDanaOperasional,
                 investors: updateInvestors, investorBagiHasil: updateInvestorBagiHasil, bagiHasilPromosi: updateBagiHasilPromosi,
                 drivers: updateDrivers, driverTarifs: updateDriverTarifs, driverTransactions: updateDriverTransactions,
-                driverRekapGaji: updateDriverRekapGaji, driverKasbon: updateDriverKasbon, stockItems: updateStockItems, masterBahan: updateMasterBahan, stokBahan: updateStokBahan,
+                driverRekapGaji: updateDriverRekapGaji, driverKasbon: updateDriverKasbon, stockItems: updateStockItems, masterBahan: updateMasterBahan, stokBahan: updateStokBahan, salesOrders: updateSalesOrders,
                 absensiEdits: updateAbsensiEdits, templates: updateTemplates, labelTemplates: updateTemplates
             };
             // Kirim ulang data yang belum tersimpan: satu jenis data per giliran (berikutnya baru dikirim setelah
@@ -45616,7 +46253,7 @@ ${getRekapShareLink(rekap)}
                 // Migrasi password lama hanya setelah semua data termuat (efek di atas juga menjalankannya saat siap)
                 if (isReady) setTimeout(() => migrateAccountPasswords(accounts), 500);
                 showToast(`Selamat datang, ${user.name}!`, 'success');
-                const userAccess = getAccountNavAccess(user);
+                const userAccess = getAccountNavAccess(user, employees);
                 if (user.role === 'Karyawan' && userAccess.includes('produksi')) {
                     setActiveTab('produksi');
                 } else {
@@ -45806,6 +46443,7 @@ ${getRekapShareLink(rekap)}
             // Urutan dari yang paling sering dipakai (harian) sampai yang jarang (pengaturan)
             const allNavItems = [
                 { id: 'dashboard', label: 'Dashboard', icon: <IconDashboard /> },
+                { id: 'sales_order', label: 'Sales Order', icon: <IconSalesOrder /> },
                 { id: 'input_order', label: 'Input Order', icon: <IconPlusCircle /> },
                 { id: 'produksi', label: authUser?.role === 'Karyawan' ? 'Pekerjaan Saya' : 'Proses Produksi', icon: <IconScissors /> },
                 { id: 'antrean', label: 'Monitor Antrean', icon: <IconMonitor /> },
@@ -45828,7 +46466,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'pengaturan', label: 'Pengaturan Cetak', icon: <IconPrinter className="w-5 h-5" /> },
                 { id: 'master_akun', label: 'Master Akun', icon: <IconShieldUser /> },
             ];
-            const allowedMenuIds = new Set(getAccountNavAccess(authUser));
+            const allowedMenuIds = new Set(getAccountNavAccess(authUser, employees));
             const canOpen = (menuId) => allowedMenuIds.has(menuId);
             const navItems = allNavItems.filter(item => canOpen(item.id));
             const activeMenuAllowed = navItems.some(item => item.id === activeTab);
@@ -46012,6 +46650,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} superAdmin={String(authUser?.username || '') === 'admin'} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
+                                {tabMounted('sales_order', canOpen('sales_order')) && <div hidden={!tabVisible('sales_order')}><SalesOrderView salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} ambilSalesOrders={ambilSalesOrders} clients={clients} employees={employees} orders={ordersTampil} invoices={invoices} showToast={showToast} authUser={authUser} /></div>}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}

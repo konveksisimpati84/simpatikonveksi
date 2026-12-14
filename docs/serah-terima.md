@@ -215,6 +215,10 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   - Pemilik meluruskan: "filter nota di Biaya" = cari nomor EXP (v2026.12.13-1). Preview lama: `docs/preview-dana-baru-diinput.html`.
   - Audit 14 Des: saldo dana cepat = hitung langsung (`uji-saldo-dana-konsisten.cjs`), rumus invoice/biaya/nota dibaca ulang, tanggal pakai WIB, polling lama ringan & berhenti saat tab tersembunyi.
 - **SO 5 tahap DIDAHULUKAN (keputusan 14 Des)**, sebelum absen selfie/jam khusus/driver.
+  - **15 Des: SO TAHAP 1 SELESAI (v2026.12.15-1)**, pemilik setuju semua saran ("Sesuai saran semua, kerjakan dengan hati hati"): format SO-2612-0001 (urutan per bulan), 1 invoice = 1 SO, order langsung yang belum disetujui Super Admin tidak masuk Proses Produksi/SPK.
+    - Isi Tahap 1: menu Sales Order, data `salesOrders`, form satuan + paket + DP, saran Price List, daftar/filter/cari, detail, Ubah, Batalkan (tidak menghapus), akses menu SO (Admin, Kasir, akun Marketing) + akses "Cek bukti DP" (Kasir + Super Admin). Rincian di README "Sales Order — Tahap 1".
+    - Uji: `scripts/uji/uji-sales-order-tahap1.cjs` (33 cek). Screenshot: `docs/so-tahap1/`.
+    - MENUNGGU "aman, lanjut" untuk Tahap 2 (Approval Super Admin + Cetak SO).
   - Jawaban: Input Order langsung boleh tapi perlu approval Super Admin (usul: status menunggu, belum masuk produksi/SPK); pembuat SO = Marketing, Admin, Kasir; rekening dari Pengaturan Cetak.
   - Usul nomor satu induk: SO-2612-0001 → ORD-2612-0001-A/B → SJ-2612-0001-1/2 → INV-2612-0001 (-2) → KW-2612-0001-1; order langsung ikut urutan yang sama (ORD-2612-0002); data lama tidak diubah. Preview `docs/preview-nomor-dokumen.html` (skrip `scripts/uji/preview-nomor-dokumen.cjs`). Menunggu: format bulan vs berjalan, invoice gabungan beda SO, konfirmasi order langsung belum masuk produksi.
   - Catatan teknis: logika nomor ORD sekarang `/ORD-(\d+)/` → format baru ORD-2612-… akan terbaca 2612; wajib disesuaikan. SJ & INV sekarang genId acak (nomor tidak tampil di daftar invoice).

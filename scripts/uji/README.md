@@ -43,3 +43,5 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `preview-shift-marketing.cjs`: preview shift Marketing + upah per jam (gaji harian, kurang/lebih jam otomatis).
 - `preview-shift-jam-khusus.cjs`: preview Shift Jam Khusus + tipe gaji Per Jam (umum semua divisi); Log Absensi hanya jam.
 - `preview-nomor-dokumen.cjs`: preview nomor satu induk SO/ORD/SJ/INV.
+- `uji-sales-order-tahap1.cjs`: uji Sales Order Tahap 1 (menu, nomor SO-YYMM-NNNN, form satuan + paket, DP, simpan, ubah, batalkan, Price List, hak akses, HP).
+- `screenshot-so-tahap1.cjs`: screenshot hasil Sales Order Tahap 1 (daftar, form, detail, Master Akun, HP).
