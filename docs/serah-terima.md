@@ -207,11 +207,11 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
 
 ### Status terakhir (14 Des 2026)
 - Versi terakhir: **v2026.12.13-1** (13 Des): menu Biaya, kotak Cari bisa memakai nomor EXP-... Zip sudah dikirim ke pemilik; deploy dilakukan pemilik.
-- **Sedang menunggu jawaban pemilik (14 Des): Dana Operasional "🕐 Baru diinput".** Preview: `docs/preview-dana-baru-diinput.html` (skrip `scripts/uji/preview-filter-baru-diinput.cjs`).
-  - Pemilik meluruskan: "filter nota di Biaya" = cari nomor EXP (sudah jadi v2026.12.13-1, zip dikirim ulang); Biaya TIDAK perlu filter baru.
-  - Dana Operasional: tombol "🕐 Baru diinput ▾" meniru "💳 Baru dibayar" Pembelian Bahan (Semua / hari ini / 7 hari / bulan ini + jumlah, ✕, keterangan kecil),
-    di Riwayat Dana (masuk) dan di baris chip Penggunaan Dana (keluar); lencana "🕐 Diinput 14/12 09.30" per baris.
-  - Waktu input dari nomor transaksi (DO-/EXP-/BPAY-/PAY-<waktu>), cadangan `_syncUpdatedAt`; tanpa data baru di Supabase.
+- **v2026.12.14-2 (14 Des): Dana Operasional "🕐 Baru diinput", khusus Super Admin (akun `admin`)** — pilihan A dari pemilik.
+  - Tombol di Riwayat Dana & Penggunaan Dana + tanda "🕐 Diinput dd/mm jj.mm"; akun lain tidak melihat apa pun yang baru. Uji `uji-dana-baru-diinput.cjs`.
+  - Waktu input dihitung hanya saat dibutuhkan (diukur: +10–15 ms pada 3.600 data, hanya Super Admin). Tanpa data baru di Supabase.
+  - Pemilik meluruskan: "filter nota di Biaya" = cari nomor EXP (v2026.12.13-1). Preview lama: `docs/preview-dana-baru-diinput.html`.
+  - Audit 14 Des: saldo dana cepat = hitung langsung (`uji-saldo-dana-konsisten.cjs`), rumus invoice/biaya/nota dibaca ulang, tanggal pakai WIB, polling lama ringan & berhenti saat tab tersembunyi.
 - **Paket tanpa Sales Order: DITUNDA (pending) oleh pemilik, 14 Des 2026.** Preview: `docs/preview-paket-tanpa-so.html` (pilihan B: paket = pengikat beberapa order biasa).
 - **Sales Order + Paket/Setel: DITUNDA lagi (pending) oleh pemilik, 14 Des 2026.** Jangan dikerjakan sebelum pemilik membuka lagi ("lanjutkan rencana Sales Order").
   - Preview (urut terbaru): `docs/rincian-konsep-sales-order.html`, `docs/preview-so-approval-dp.html`, `docs/preview-cetak-so-vs-invoice.html`, `docs/panduan-alur-sales-order.html`, `docs/preview-input-dari-so.html`, `docs/preview-input-paket.html`, `docs/preview-invoice-sebutan.html`, `docs/preview-so-paket-aplikasi.html` (konsep awal: `docs/rencana-so-paket.html`).

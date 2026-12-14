@@ -15032,13 +15032,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const label = (RENTANG_INPUT.find(x => x.id === nilai) || {}).label || '';
             return (
                 <div ref={ref} data-input-dd={kunci} className="relative inline-flex items-center gap-1">
-                    <button type="button" data-input-dd-tombol onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setKanan(r.left + 240 > window.innerWidth); setBuka(b => !b); }}
+                    <button type="button" data-input-dd-tombol onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setKanan(r.left + 272 > window.innerWidth); setBuka(b => !b); }}
                         className={`px-3 py-1.5 text-[11px] font-bold rounded-xl border transition-all whitespace-nowrap ${aktif ? 'bg-emerald-700 border-emerald-700 text-white' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
                         🕐 {aktif ? `Diinput ${label} (${hitung(nilai)})` : 'Baru diinput'} ▾
                     </button>
                     {aktif && <button type="button" data-input-dd-hapus onClick={() => { onPilih('semua'); setBuka(false); }} title="Tampilkan semua" className="w-7 h-7 rounded-full text-emerald-800 hover:bg-emerald-50 font-black text-xs">✕</button>}
                     {buka && (
-                        <div data-input-dd-menu className={`absolute top-full mt-1 z-30 w-60 max-w-[calc(100vw-2rem)] bg-white border border-gray-200 rounded-xl shadow-xl p-1 ${kanan ? 'right-0' : 'left-0'}`}>
+                        <div data-input-dd-menu className={`absolute top-full mt-1 z-30 w-[17rem] max-w-[calc(100vw-2rem)] bg-white border border-gray-200 rounded-xl shadow-xl p-1 ${kanan ? 'right-0' : 'left-0'}`}>
                             {[{ id: 'semua', label: 'Semua (tidak disaring)' }, ...RENTANG_INPUT.map(x => ({ id: x.id, label: `Diinput ${x.label}`, n: hitung(x.id) }))].map((o, i) => (
                                 <button key={o.id} type="button" data-input-pilih={o.id} onClick={() => { onPilih(o.id); setBuka(false); }}
                                     className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left text-[13px] ${i === 0 ? 'mb-1 border-b border-gray-100' : ''} ${nilai === o.id ? 'bg-emerald-50 text-emerald-800 font-black' : 'text-gray-700 hover:bg-gray-50'}`}>
@@ -15249,18 +15249,20 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const [saringPakai, setSaringPakai] = useState('semua');
             useEffect(() => { setSaringPakai('semua'); }, [selectedEmpId]);
             const pemakaianDana = [
-                ...linkedPN.map(p => ({ jenis: 'nota', key: 'pn-' + p.notaId + '-' + p.id, tgl: p.date || p.notaDate || '', amount: p.amount, judul: p.vendor || '-', ket: p.namaBahan, refId: p.notaId, inp: lihatInput ? waktuInputDari(p) : '' })),
-                ...linkedExp.map(p => ({ jenis: 'biaya', key: 'ex-' + p.expId + '-' + p.id, tgl: p.date || p.expDate || '', amount: p.amount, judul: p.category || '-', ket: '', refId: p.expId, inp: lihatInput ? waktuInputDari(p, p.expId) : '' })),
-                ...linkedRekap.map(p => ({ jenis: 'gaji', key: 'rk-' + p.rekapId + '-' + p.id, tgl: p.date || '', amount: p.amount, judul: p.empName || '-', ket: '', refId: p.rekapId === '-' ? '' : p.rekapId, disembunyikan: p.rekapId === '-', inp: lihatInput ? waktuInputDari(p) : '' })),
-                ...linkedBHP.map(p => ({ jenis: 'bh', key: 'bh-' + p.bhpId + '-' + p.id, tgl: p.date || '', amount: p.amount, judul: p.bhpNama || '-', ket: '', refId: p.bhpId, inp: lihatInput ? waktuInputDari(p) : '' })),
-                ...pemakaianDanaLain(DANA_LAIN).filter(x => x.empId === String(selectedEmpId)).map(x => ({ jenis: x.jenis, key: x.jenis + '-' + x.refId + '-' + (x.payId || ''), tgl: x.tgl, amount: x.amount, judul: x.judul, ket: x.jenis === 'gajidrv' ? '' : x.ket, refId: x.refId, inp: lihatInput ? waktuInputDari(x.jenis === 'gajidrv' ? x.payId : x.refId) : '' })),
+                ...linkedPN.map(p => ({ jenis: 'nota', key: 'pn-' + p.notaId + '-' + p.id, tgl: p.date || p.notaDate || '', amount: p.amount, judul: p.vendor || '-', ket: p.namaBahan, refId: p.notaId, inpDari: [p] })),
+                ...linkedExp.map(p => ({ jenis: 'biaya', key: 'ex-' + p.expId + '-' + p.id, tgl: p.date || p.expDate || '', amount: p.amount, judul: p.category || '-', ket: '', refId: p.expId, inpDari: [p, p.expId] })),
+                ...linkedRekap.map(p => ({ jenis: 'gaji', key: 'rk-' + p.rekapId + '-' + p.id, tgl: p.date || '', amount: p.amount, judul: p.empName || '-', ket: '', refId: p.rekapId === '-' ? '' : p.rekapId, disembunyikan: p.rekapId === '-', inpDari: [p] })),
+                ...linkedBHP.map(p => ({ jenis: 'bh', key: 'bh-' + p.bhpId + '-' + p.id, tgl: p.date || '', amount: p.amount, judul: p.bhpNama || '-', ket: '', refId: p.bhpId, inpDari: [p] })),
+                ...pemakaianDanaLain(DANA_LAIN).filter(x => x.empId === String(selectedEmpId)).map(x => ({ jenis: x.jenis, key: x.jenis + '-' + x.refId + '-' + (x.payId || ''), tgl: x.tgl, amount: x.amount, judul: x.judul, ket: x.jenis === 'gajidrv' ? '' : x.ket, refId: x.refId, inpDari: [x.jenis === 'gajidrv' ? x.payId : x.refId] })),
             ].sort((a, b) => String(b.tgl).localeCompare(String(a.tgl)));
             const pemakaianJenis = saringPakai === 'semua' ? pemakaianDana : pemakaianDana.filter(x => x.jenis === saringPakai);
+            // Waktu input dihitung hanya saat dibutuhkan (filter aktif / menu dibuka / baris yang tampil) agar tetap ringan
+            const inpPakai = (x) => waktuInputDari(...x.inpDari);
             const pakaiInputAktif = lihatInput && pakaiInput !== 'semua';
             const pemakaianTersaring = pakaiInputAktif
-                ? pemakaianJenis.filter(x => diinputDalam(x.inp, pakaiInput)).sort((a, b) => String(b.inp).localeCompare(String(a.inp)))
+                ? pemakaianJenis.map(x => ({ x, w: inpPakai(x) })).filter(o => diinputDalam(o.w, pakaiInput)).sort((a, b) => b.w.localeCompare(a.w)).map(o => o.x)
                 : pemakaianJenis;
-            const hitungPakaiInput = (r) => pemakaianJenis.filter(x => diinputDalam(x.inp, r)).length;
+            const hitungPakaiInput = (r) => pemakaianJenis.filter(x => diinputDalam(inpPakai(x), r)).length;
             // ===== Export Excel Dana Operasional: saldo per pemegang & mutasi (aturan sama dengan rincian di layar) =====
             const XL_JENIS_PAKAI = { nota: 'Nota bahan', biaya: 'Biaya', gaji: 'Gaji karyawan', bh: 'Bagi hasil promosi', gajidrv: 'Gaji driver', kasbondrv: 'Kasbon driver', kasbon: 'Kasbon karyawan' };
             const xlMutasiDana = (eid) => {
@@ -15720,7 +15722,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <div className={`font-bold text-sm ${J.amt}`}>{formatRupiah(x.amount)}</div>
                                                     <div className="text-xs text-gray-500">{J.label} · {x.tgl || '-'} · <b className="font-semibold text-gray-700">{x.judul}</b>{x.ket ? ` · ${x.ket}` : ''}</div>
                                                     {x.refId && <div className="font-mono text-gray-400 text-[10px]">{x.refId}</div>}
-                                                    {lihatInput && <TandaDiinput w={x.inp} />}
+                                                    {lihatInput && <TandaDiinput w={inpPakai(x)} />}
                                                 </div>
                                                 <div className="ml-11 sm:ml-0 shrink-0 text-right">
                                                     {x.disembunyikan ? <span className="text-[11px] text-gray-400">rincian disembunyikan</span>
