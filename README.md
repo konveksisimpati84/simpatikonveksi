@@ -157,6 +157,10 @@ Hasil fungsi tetap disaring ulang oleh aplikasi dengan aturan yang sama seperti 
 
 ## Deploy ke Netlify
 
+### Zip deploy (dipakai pemilik)
+- Buat dengan `bash scripts/buat-zip-deploy.sh` → `simpati-deploy-<versi>.zip` berisi **13 file**: index.html, sw.js, _redirects, netlify.toml, manifest.webmanifest, favicon.ico, favicon-32.png, apple-touch-icon.png, icon-192/512.png, icon-maskable-192/512.png, kartu-wa.jpg.
+- Jangan kirim zip yang hanya berisi index.html + sw.js: Netlify Drop mengganti seluruh situs, jadi ikon, manifest, _redirects, netlify.toml & kartu-wa.jpg ikut hilang.
+
 ### Cara Termudah: Netlify Drop
 
 1. Buka **[netlify.com/drop](https://netlify.com/drop)**

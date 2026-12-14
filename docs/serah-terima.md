@@ -207,6 +207,8 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
 
 ### Status terakhir (14 Des 2026)
 - Versi terakhir: **v2026.12.13-1** (13 Des): menu Biaya, kotak Cari bisa memakai nomor EXP-... Zip sudah dikirim ke pemilik; deploy dilakukan pemilik.
+- **Zip deploy WAJIB lengkap 13 file** — buat dengan `bash scripts/buat-zip-deploy.sh` (skrip menolak bila ada file kurang).
+  Zip v2026.12.13-1 & versi pertama v2026.12.14-2 hanya berisi index.html + sw.js (kesalahan Claude, 14 Des); diganti zip lengkap.
 - **v2026.12.14-2 (14 Des): Dana Operasional "🕐 Baru diinput", khusus Super Admin (akun `admin`)** — pilihan A dari pemilik.
   - Tombol di Riwayat Dana & Penggunaan Dana + tanda "🕐 Diinput dd/mm jj.mm"; akun lain tidak melihat apa pun yang baru. Uji `uji-dana-baru-diinput.cjs`.
   - Waktu input dihitung hanya saat dibutuhkan (diukur: +10–15 ms pada 3.600 data, hanya Super Admin). Tanpa data baru di Supabase.
