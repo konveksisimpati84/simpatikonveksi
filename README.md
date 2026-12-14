@@ -842,6 +842,15 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
   sebagian (mis. ujungnya `a1b2c3`), huruf besar/kecil sama saja. Nomor ini yang tampil di detail transaksi & cetak Bukti Transaksi.
 - Pencarian tetap di perangkat (tanpa panggilan Supabase tambahan). Uji: `scripts/uji/uji-cari-biaya-exp.cjs`.
 
+## Dana Operasional: "🕐 Baru diinput" (khusus Super Admin)
+
+- Hanya akun Super Admin (`admin`, bertanda Protected di Master Akun) yang melihat tombol **🕐 Baru diinput ▾** dan tanda **🕐 Diinput dd/mm jj.mm**. Akun lain melihat tampilan seperti sebelumnya.
+- Tombol ada di **Riwayat Dana** (dana masuk) dan di baris saringan **Penggunaan Dana** (pengeluaran). Pilihannya: Semua / diinput hari ini / 7 hari terakhir / bulan ini, dengan jumlah transaksi. Bentuknya sama seperti "💳 Baru dibayar" di Pembelian Bahan.
+- Saat aktif, hanya transaksi yang **dicatat** pada rentang itu yang tampil, termasuk yang tanggal transaksinya lama, dan urutannya terbaru diinput di atas. Tombol ✕ mengembalikan semua.
+- Waktu input dibaca dari nomor transaksi (DO-, PAY-, BPAY-, KASBON-… berisi jam dibuat). Tidak ada kolom atau data baru di Supabase. Transaksi yang nomornya tidak berisi jam tidak diberi tanda.
+- Saldo, total, dan Excel tidak berubah (filter hanya mengatur tampilan).
+- Uji: `node scripts/uji/uji-dana-baru-diinput.cjs`.
+
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
@@ -857,6 +866,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 ## Changelog Versi Terbaru
 
 - ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)
+- ✅ Dana Operasional: tombol "🕐 Baru diinput" + tanda waktu input, khusus Super Admin (v2026.12.14-1)
 - ✅ Database Bahan: ✏ edit penulisan per bahan, 🏷 cetak stiker stok bahan 60×40 (logo + nama + subjudul), menu Stock Barang disembunyikan; cetak Daftar Kerja Finishing tanpa garis tanda tangan
 - ✅ Proses Produksi: tab 🧺 Di Finishing — order & ukuran yang sudah setor jahit, tanda lengkap/belum lengkap (masih di jahit), centang + target tanggal, cetak Daftar Kerja Finishing & kirim WA
 - ✅ Proses Produksi: Sablon & Bordir jadi 2 tahap, upah per titik (🎯 Rinci titik + tarif standar), Pasang Kancing disembunyikan dari order baru, nomor tahap tidak melompat (dasar v2026.12.10-3; versi terbaru tersimpan)

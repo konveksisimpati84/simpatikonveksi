@@ -14981,7 +14981,76 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             kasbondrv: { label: 'Kasbon Driver', tab: 'ekspedisi', menu: 'SIJEK', bg: 'bg-amber-50 border-amber-200', ic: 'bg-amber-100 text-amber-700', amt: 'text-amber-800' },
             kasbon: { label: 'Kasbon Karyawan', tab: 'data_master', menu: 'Data Master', bg: 'bg-rose-50 border-rose-200', ic: 'bg-rose-100 text-rose-700', amt: 'text-rose-800' },
         };
-        const DanaOperasionalView = ({ employees, danaOperasional, setDanaOperasional, purchaseNotes, expenses, rekapKinerja = [], bagiHasilPromosi = [], showToast, gajiSensitif = null, bolehKelola = false, namaPencatat = '', onLihatPemakaian = null, bisaBukaMenu = null, pilihKaryawanReq = null, posisiMulai = null }) => {
+        // ===== "🕐 Baru diinput" (khusus Super Admin = akun `admin`) — meniru "💳 Baru dibayar" di Pembelian Bahan =====
+        // Waktu input dibaca dari nomor transaksi (DO-/PAY-/BPAY-/KASBON-… berisi jam dibuat), jadi data lama ikut terbaca
+        // tanpa kolom / data baru di database. Nomor tanpa jam → waktu input tidak diketahui (tidak masuk rentang, tanpa tanda).
+        const RENTANG_INPUT = [{ id: 'hari', label: 'hari ini' }, { id: 'tujuh', label: '7 hari terakhir' }, { id: 'bulan', label: 'bulan ini' }];
+        const awalRentangInput = (r) => {
+            const hari = toLocalDateStr();
+            if (r === 'hari') return hari;
+            if (r === 'tujuh') { const d = new Date(); d.setDate(d.getDate() - 6); return toLocalDateStr(d); }
+            if (r === 'bulan') return hari.slice(0, 7) + '-01';
+            return '';
+        };
+        const waktuInputDari = (...calon) => {
+            for (const c of calon) {
+                if (!c) continue;
+                const w = typeof c === 'string' ? waktuDariIdGen(c) : (c.createdAt || c.dibuatAt || c.at || waktuDariIdGen(c.id));
+                if (!w) continue;
+                const d = new Date(w);
+                if (!isNaN(d.getTime())) return d.toISOString();
+            }
+            return '';
+        };
+        const diinputDalam = (w, r) => {
+            const awal = awalRentangInput(r);
+            if (!awal) return true;
+            if (!w) return false;
+            const d = new Date(w);
+            if (isNaN(d.getTime())) return false;
+            const t = toLocalDateStr(d);
+            return t >= awal && t <= toLocalDateStr();
+        };
+        const labelWaktuInput = (w) => {
+            const d = new Date(w);
+            if (!w || isNaN(d.getTime())) return '';
+            const p = (n) => String(n).padStart(2, '0');
+            return `${p(d.getDate())}/${p(d.getMonth() + 1)} ${p(d.getHours())}.${p(d.getMinutes())}`;
+        };
+        const TandaDiinput = ({ w }) => { const t = labelWaktuInput(w); return t ? <div><span data-dana-diinput className="inline-block mt-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-md px-2 py-0.5">🕐 Diinput {t}</span></div> : null; };
+        const DdBaruDiinput = ({ kunci, nilai, onPilih, hitung }) => {
+            const [buka, setBuka] = useState(false);
+            const [kanan, setKanan] = useState(false);
+            const ref = useRef(null);
+            useEffect(() => {
+                if (!buka) return undefined;
+                const luar = (e) => { if (ref.current && !ref.current.contains(e.target)) setBuka(false); };
+                document.addEventListener('mousedown', luar); document.addEventListener('touchstart', luar);
+                return () => { document.removeEventListener('mousedown', luar); document.removeEventListener('touchstart', luar); };
+            }, [buka]);
+            const aktif = nilai !== 'semua';
+            const label = (RENTANG_INPUT.find(x => x.id === nilai) || {}).label || '';
+            return (
+                <div ref={ref} data-input-dd={kunci} className="relative inline-flex items-center gap-1">
+                    <button type="button" data-input-dd-tombol onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setKanan(r.left + 240 > window.innerWidth); setBuka(b => !b); }}
+                        className={`px-3 py-1.5 text-[11px] font-bold rounded-xl border transition-all whitespace-nowrap ${aktif ? 'bg-emerald-700 border-emerald-700 text-white' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'}`}>
+                        🕐 {aktif ? `Diinput ${label} (${hitung(nilai)})` : 'Baru diinput'} ▾
+                    </button>
+                    {aktif && <button type="button" data-input-dd-hapus onClick={() => { onPilih('semua'); setBuka(false); }} title="Tampilkan semua" className="w-7 h-7 rounded-full text-emerald-800 hover:bg-emerald-50 font-black text-xs">✕</button>}
+                    {buka && (
+                        <div data-input-dd-menu className={`absolute top-full mt-1 z-30 w-60 max-w-[calc(100vw-2rem)] bg-white border border-gray-200 rounded-xl shadow-xl p-1 ${kanan ? 'right-0' : 'left-0'}`}>
+                            {[{ id: 'semua', label: 'Semua (tidak disaring)' }, ...RENTANG_INPUT.map(x => ({ id: x.id, label: `Diinput ${x.label}`, n: hitung(x.id) }))].map((o, i) => (
+                                <button key={o.id} type="button" data-input-pilih={o.id} onClick={() => { onPilih(o.id); setBuka(false); }}
+                                    className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left text-[13px] ${i === 0 ? 'mb-1 border-b border-gray-100' : ''} ${nilai === o.id ? 'bg-emerald-50 text-emerald-800 font-black' : 'text-gray-700 hover:bg-gray-50'}`}>
+                                    <span>{o.label}</span>{o.n !== undefined && <span className="text-xs font-bold text-gray-500 shrink-0 whitespace-nowrap">{o.n} transaksi</span>}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+        const DanaOperasionalView = ({ employees, danaOperasional, setDanaOperasional, purchaseNotes, expenses, rekapKinerja = [], bagiHasilPromosi = [], showToast, gajiSensitif = null, bolehKelola = false, namaPencatat = '', onLihatPemakaian = null, bisaBukaMenu = null, pilihKaryawanReq = null, posisiMulai = null, superAdmin = false }) => {
             // Tanpa akses "Kelola Dana Operasional" menu ini hanya lihat: semua penyimpanan ditolak
             const tolakTanpaAkses = () => { if (bolehKelola) return false; showToast('Hanya Admin (akses Kelola Dana Operasional) yang dapat menambah atau mengubah dana operasional.', 'error'); return true; };
             const canViewSensDana = gajiSensitif ? !!gajiSensitif.lihat : false;
@@ -15164,19 +15233,34 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             })).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
             const linkedBHP = safeArray(bagiHasilPromosi).filter(b => !b.isDeleted).flatMap(b => safeArray(b.payments).filter(p => String(p.operasionalKaryawanId || '') === selectedEmpId).map(p => ({ ...p, bhpId: b.id, bhpNama: b.nama }))).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
             const stats = selectedEmp ? getDanaSaldoKaryawan(selectedEmp.id, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi) : null;
+            // "🕐 Baru diinput" (khusus Super Admin): saring dana masuk & penggunaan dana menurut waktu input, terbaru di atas
+            const lihatInput = !!superAdmin;
+            const [masukInput, setMasukInput] = useState('semua');
+            const [pakaiInput, setPakaiInput] = useState('semua');
+            useEffect(() => { setMasukInput('semua'); setPakaiInput('semua'); }, [selectedEmpId]);
+            const masukInputAktif = lihatInput && masukInput !== 'semua';
+            const empDanaTampil = masukInputAktif
+                ? empDana.map(d => ({ d, w: waktuInputDari(d) })).filter(x => diinputDalam(x.w, masukInput)).sort((a, b) => b.w.localeCompare(a.w)).map(x => x.d)
+                : empDana;
+            const hitungMasukInput = (r) => empDana.filter(d => diinputDalam(waktuInputDari(d), r)).length;
             // Riwayat uang masuk: 10 per halaman (kembali ke halaman 1 saat ganti karyawan)
-            const { page: masukPage, setPage: setMasukPage, totalPages: masukTotalPages, paged: masukPaged, total: masukTotal } = usePagination(empDana, 10, selectedEmpId);
+            const { page: masukPage, setPage: setMasukPage, totalPages: masukTotalPages, paged: masukPaged, total: masukTotal } = usePagination(empDanaTampil, 10, `${selectedEmpId}|${masukInput}`);
             // Penggunaan dana (uang keluar) dari semua menu: digabung, urut tanggal terbaru, bisa disaring per jenis
             const [saringPakai, setSaringPakai] = useState('semua');
             useEffect(() => { setSaringPakai('semua'); }, [selectedEmpId]);
             const pemakaianDana = [
-                ...linkedPN.map(p => ({ jenis: 'nota', key: 'pn-' + p.notaId + '-' + p.id, tgl: p.date || p.notaDate || '', amount: p.amount, judul: p.vendor || '-', ket: p.namaBahan, refId: p.notaId })),
-                ...linkedExp.map(p => ({ jenis: 'biaya', key: 'ex-' + p.expId + '-' + p.id, tgl: p.date || p.expDate || '', amount: p.amount, judul: p.category || '-', ket: '', refId: p.expId })),
-                ...linkedRekap.map(p => ({ jenis: 'gaji', key: 'rk-' + p.rekapId + '-' + p.id, tgl: p.date || '', amount: p.amount, judul: p.empName || '-', ket: '', refId: p.rekapId === '-' ? '' : p.rekapId, disembunyikan: p.rekapId === '-' })),
-                ...linkedBHP.map(p => ({ jenis: 'bh', key: 'bh-' + p.bhpId + '-' + p.id, tgl: p.date || '', amount: p.amount, judul: p.bhpNama || '-', ket: '', refId: p.bhpId })),
-                ...pemakaianDanaLain(DANA_LAIN).filter(x => x.empId === String(selectedEmpId)).map(x => ({ jenis: x.jenis, key: x.jenis + '-' + x.refId + '-' + (x.payId || ''), tgl: x.tgl, amount: x.amount, judul: x.judul, ket: x.jenis === 'gajidrv' ? '' : x.ket, refId: x.refId })),
+                ...linkedPN.map(p => ({ jenis: 'nota', key: 'pn-' + p.notaId + '-' + p.id, tgl: p.date || p.notaDate || '', amount: p.amount, judul: p.vendor || '-', ket: p.namaBahan, refId: p.notaId, inp: lihatInput ? waktuInputDari(p) : '' })),
+                ...linkedExp.map(p => ({ jenis: 'biaya', key: 'ex-' + p.expId + '-' + p.id, tgl: p.date || p.expDate || '', amount: p.amount, judul: p.category || '-', ket: '', refId: p.expId, inp: lihatInput ? waktuInputDari(p, p.expId) : '' })),
+                ...linkedRekap.map(p => ({ jenis: 'gaji', key: 'rk-' + p.rekapId + '-' + p.id, tgl: p.date || '', amount: p.amount, judul: p.empName || '-', ket: '', refId: p.rekapId === '-' ? '' : p.rekapId, disembunyikan: p.rekapId === '-', inp: lihatInput ? waktuInputDari(p) : '' })),
+                ...linkedBHP.map(p => ({ jenis: 'bh', key: 'bh-' + p.bhpId + '-' + p.id, tgl: p.date || '', amount: p.amount, judul: p.bhpNama || '-', ket: '', refId: p.bhpId, inp: lihatInput ? waktuInputDari(p) : '' })),
+                ...pemakaianDanaLain(DANA_LAIN).filter(x => x.empId === String(selectedEmpId)).map(x => ({ jenis: x.jenis, key: x.jenis + '-' + x.refId + '-' + (x.payId || ''), tgl: x.tgl, amount: x.amount, judul: x.judul, ket: x.jenis === 'gajidrv' ? '' : x.ket, refId: x.refId, inp: lihatInput ? waktuInputDari(x.jenis === 'gajidrv' ? x.payId : x.refId) : '' })),
             ].sort((a, b) => String(b.tgl).localeCompare(String(a.tgl)));
-            const pemakaianTersaring = saringPakai === 'semua' ? pemakaianDana : pemakaianDana.filter(x => x.jenis === saringPakai);
+            const pemakaianJenis = saringPakai === 'semua' ? pemakaianDana : pemakaianDana.filter(x => x.jenis === saringPakai);
+            const pakaiInputAktif = lihatInput && pakaiInput !== 'semua';
+            const pemakaianTersaring = pakaiInputAktif
+                ? pemakaianJenis.filter(x => diinputDalam(x.inp, pakaiInput)).sort((a, b) => String(b.inp).localeCompare(String(a.inp)))
+                : pemakaianJenis;
+            const hitungPakaiInput = (r) => pemakaianJenis.filter(x => diinputDalam(x.inp, r)).length;
             // ===== Export Excel Dana Operasional: saldo per pemegang & mutasi (aturan sama dengan rincian di layar) =====
             const XL_JENIS_PAKAI = { nota: 'Nota bahan', biaya: 'Biaya', gaji: 'Gaji karyawan', bh: 'Bagi hasil promosi', gajidrv: 'Gaji driver', kasbondrv: 'Kasbon driver', kasbon: 'Kasbon karyawan' };
             const xlMutasiDana = (eid) => {
@@ -15205,7 +15289,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'Pemegang', w: 16 }, { h: 'Jenis', w: 22 }, { h: 'Keterangan', w: 30 }, { h: 'No Ref', w: 16 }, { h: 'Masuk', t: 'uang', w: 14, sum: true }, { h: 'Keluar', t: 'uang', w: 14, sum: true }, { h: 'Saldo', t: 'uang', w: 14 }],
                     baris: rows.flatMap(emp => xlMutasiDana(emp.id).map(x => [x.tgl, emp.name || '-', x.jenis, x.ket, x.ref, x.masuk, x.keluar, x.saldo])) }) }
             ];
-            const { page: pakaiPage, setPage: setPakaiPage, totalPages: pakaiTotalPages, paged: pakaiPaged, total: pakaiTotal } = usePagination(pemakaianTersaring, 10, `${selectedEmpId}|${saringPakai}`);
+            const { page: pakaiPage, setPage: setPakaiPage, totalPages: pakaiTotalPages, paged: pakaiPaged, total: pakaiTotal } = usePagination(pemakaianTersaring, 10, `${selectedEmpId}|${saringPakai}|${pakaiInput}`);
             // Dari tombol "← Kembali ke Dana Operasional": buka lagi karyawan yang sama
             useEffect(() => { if (pilihKaryawanReq && pilihKaryawanReq.empId) setSelectedEmpId(String(pilihKaryawanReq.empId)); }, [pilihKaryawanReq && pilihKaryawanReq.t]);
 
@@ -15551,15 +15635,21 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             </div>
                         )}
                         <Card>
-                            <div className="flex items-center justify-between mb-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                                 <div className="flex items-center gap-2">
                                     <div className="w-1 h-4 rounded-full bg-blue-500"></div>
-                                    <span className="text-xs font-black text-gray-500 tracking-widest uppercase">Riwayat Dana Operasional — {selectedEmp.name}{empDana.length > 0 ? ` (${empDana.length})` : ''}</span>
+                                    <span className="text-xs font-black text-gray-500 tracking-widest uppercase">Riwayat Dana Operasional — {selectedEmp.name}{empDana.length > 0 ? (masukInputAktif ? ` (${empDanaTampil.length} dari ${empDana.length})` : ` (${empDana.length})`) : ''}</span>
                                 </div>
-                                {bolehKelola && <button onClick={bukaFormTransfer} className="text-xs font-bold text-blue-600 hover:text-blue-800 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-100">+ Transfer Baru</button>}
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {lihatInput && empDana.length > 0 && <DdBaruDiinput kunci="masuk" nilai={masukInput} onPilih={setMasukInput} hitung={hitungMasukInput} />}
+                                    {bolehKelola && <button onClick={bukaFormTransfer} className="text-xs font-bold text-blue-600 hover:text-blue-800 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-100">+ Transfer Baru</button>}
+                                </div>
                             </div>
+                            {masukInputAktif && <div data-input-info="masuk" className="text-[11px] text-emerald-800 px-1 mb-2">🕐 Menampilkan dana masuk yang <b>diinput {(RENTANG_INPUT.find(x => x.id === masukInput) || {}).label}</b> menurut waktu input (termasuk yang bertanggal lama), terbaru di atas.</div>}
                             {empDana.length === 0 ? (
                                 <p className="text-sm text-gray-400 italic text-center py-4">Belum ada transfer dana untuk {selectedEmp.name}.</p>
+                            ) : masukInputAktif && empDanaTampil.length === 0 ? (
+                                <p data-input-kosong="masuk" className="text-sm text-gray-400 italic text-center py-4">Tidak ada dana masuk yang diinput {(RENTANG_INPUT.find(x => x.id === masukInput) || {}).label}.</p>
                             ) : (
                                 <div className="space-y-2" data-dana-masuk>
                                     {masukPaged.map(d => {
@@ -15583,6 +15673,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     {d.bukti && <button type="button" data-dana-bukti onClick={() => bukaPenampilGambar({ gambar: [{ label: isTalangan ? 'Nota' : 'Bukti', src: d.bukti }], awal: 0, judul: `Bukti · ${d.karyawanNama || selectedEmp?.name || '-'} · ${String(d.tanggal || '').split('-').reverse().join('/')} · ${formatRupiah(d.nominal)}` })} className="text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-1.5 py-0.5 hover:bg-blue-100">📎 Lihat bukti</button>}
                                                 </div>
                                                 <div className="text-xs text-gray-500">{d.tanggal}{d.keterangan ? ` · ${d.keterangan}` : ''}</div>
+                                                {lihatInput && <TandaDiinput w={waktuInputDari(d)} />}
                                                 <div data-dana-pencatat className="text-[11px] text-gray-500 mt-0.5">✍ Dicatat oleh: <b className="font-semibold">{d.dicatatOleh || '—'}</b>{d.diubahOleh ? <span> · diubah oleh {d.diubahOleh}</span> : null}</div>
                                             </div>
                                             {bolehKelola && <div data-hp-aksi className="basis-full md:basis-auto flex flex-wrap md:flex-nowrap gap-1 md:flex-shrink-0 [&_svg]:w-4 [&_svg]:h-4 md:[&_svg]:w-5 md:[&_svg]:h-5">
@@ -15601,7 +15692,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             <Card>
                                 <div className="flex items-center gap-2 mb-3">
                                     <div className="w-1 h-4 rounded-full bg-red-400"></div>
-                                    <span className="text-xs font-black text-gray-500 tracking-widest uppercase">Penggunaan Dana — {selectedEmp.name} ({pemakaianDana.length})</span>
+                                    <span className="text-xs font-black text-gray-500 tracking-widest uppercase">Penggunaan Dana — {selectedEmp.name} ({pakaiInputAktif ? `${pemakaianTersaring.length} dari ${pemakaianDana.length}` : pemakaianDana.length})</span>
                                 </div>
                                 <div className="flex flex-wrap gap-1.5 mb-3" data-dana-saring>
                                     {['semua', 'nota', 'biaya', 'gaji', 'bh', 'gajidrv', 'kasbondrv', 'kasbon'].map(j => {
@@ -15614,7 +15705,10 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                             </button>
                                         );
                                     })}
+                                    {lihatInput && <DdBaruDiinput kunci="pakai" nilai={pakaiInput} onPilih={setPakaiInput} hitung={hitungPakaiInput} />}
                                 </div>
+                                {pakaiInputAktif && <div data-input-info="pakai" className="text-[11px] text-emerald-800 px-1 -mt-1 mb-2">🕐 Menampilkan penggunaan dana yang <b>diinput {(RENTANG_INPUT.find(x => x.id === pakaiInput) || {}).label}</b> menurut waktu input (termasuk yang bertanggal lama), terbaru di atas.</div>}
+                                {pakaiInputAktif && pemakaianTersaring.length === 0 && <p data-input-kosong="pakai" className="text-sm text-gray-400 italic text-center py-4">Tidak ada penggunaan dana yang diinput {(RENTANG_INPUT.find(x => x.id === pakaiInput) || {}).label}.</p>}
                                 <div className="space-y-2" data-dana-pakai>
                                     {pakaiPaged.map(x => {
                                         const J = DANA_PAKAI_JENIS[x.jenis];
@@ -15626,6 +15720,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <div className={`font-bold text-sm ${J.amt}`}>{formatRupiah(x.amount)}</div>
                                                     <div className="text-xs text-gray-500">{J.label} · {x.tgl || '-'} · <b className="font-semibold text-gray-700">{x.judul}</b>{x.ket ? ` · ${x.ket}` : ''}</div>
                                                     {x.refId && <div className="font-mono text-gray-400 text-[10px]">{x.refId}</div>}
+                                                    {lihatInput && <TandaDiinput w={x.inp} />}
                                                 </div>
                                                 <div className="ml-11 sm:ml-0 shrink-0 text-right">
                                                     {x.disembunyikan ? <span className="text-[11px] text-gray-400">rincian disembunyikan</span>
@@ -45914,7 +46009,7 @@ ${getRekapShareLink(rekap)}
                             <div className={`max-w-6xl mx-auto print:max-w-none print:mx-0 pb-12 ${activeTab === 'label_maker' ? 'hidden' : ''}`}>
                                 {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
-                                {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
+                                {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} superAdmin={String(authUser?.username || '') === 'admin'} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}

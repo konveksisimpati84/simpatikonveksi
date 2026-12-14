@@ -43,7 +43,7 @@ module.exports = async function buka(opts = {}) {
     }
     return r.abort();
   });
-  if (!opts.tamu) await p.addInitScript(() => { const s = JSON.stringify({ user: { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); });
+  if (!opts.tamu) await p.addInitScript((u) => { const s = JSON.stringify({ user: u || { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); }, opts.user || null);
   await p.goto('http://app.local/index.html' + (opts.hash || '')); await p.waitForTimeout(4500);
   return { b, p, errs };
 };
