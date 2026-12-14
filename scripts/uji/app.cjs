@@ -31,13 +31,19 @@ module.exports = async function buka(opts = {}) {
       const m = u.match(/[?&]id=eq\.([^&]+)/); const key = m ? decodeURIComponent(m[1]) : null;
       const obj = String(r.request().headers()['accept'] || '').includes('vnd.pgrst.object');
       const val = key && ({ ...DATA, ...(opts.data || {}) })[key];
+      const semua = { ...DATA, ...(opts.data || {}) };
+      if (u.includes('/rpc/share_cocok') || u.includes('/rpc/share_ids')) { /* fungsi link share: saring data contoh seperti fungsi SQL aslinya */
+        let a = {}; try { a = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
+        const isi = Array.isArray(semua[a.koleksi]) ? semua[a.koleksi] : [];
+        const hasil = u.includes('share_ids') ? isi.filter(e => (a.ids || []).includes(String(e.id))) : isi.filter(e => String(e[a.kolom]) === String(a.nilai));
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(hasil) }); }
       if (r.request().method() !== 'GET') return r.fulfill({ status: 201, contentType: 'application/json', body: '[]' });
       if (obj) return val ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: key, data: val }) }) : r.fulfill({ status: 406, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST116', message: 'no rows' }) });
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(val ? [{ id: key, data: val }] : []) });
     }
     return r.abort();
   });
-  await p.addInitScript(() => { const s = JSON.stringify({ user: { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); });
-  await p.goto('http://app.local/index.html'); await p.waitForTimeout(4500);
+  if (!opts.tamu) await p.addInitScript(() => { const s = JSON.stringify({ user: { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); });
+  await p.goto('http://app.local/index.html' + (opts.hash || '')); await p.waitForTimeout(4500);
   return { b, p, errs };
 };
