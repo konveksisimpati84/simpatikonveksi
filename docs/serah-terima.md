@@ -214,6 +214,12 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   - Waktu input dihitung hanya saat dibutuhkan (diukur: +10–15 ms pada 3.600 data, hanya Super Admin). Tanpa data baru di Supabase.
   - Pemilik meluruskan: "filter nota di Biaya" = cari nomor EXP (v2026.12.13-1). Preview lama: `docs/preview-dana-baru-diinput.html`.
   - Audit 14 Des: saldo dana cepat = hitung langsung (`uji-saldo-dana-konsisten.cjs`), rumus invoice/biaya/nota dibaca ulang, tanggal pakai WIB, polling lama ringan & berhenti saat tab tersembunyi.
+- **Absen selfie: menunggu keputusan pemilik (14 Des).** Preview: `docs/preview-absen-selfie.html` (skrip `scripts/uji/preview-absen-selfie.cjs`).
+  - Konsep: absen dari HP karyawan (kamera langsung, jam server, GPS + jarak), cara absen per karyawan (Finger/Selfie/keduanya),
+    data selfie bentuknya sama dengan log mesin (source 'selfie') → Log Absensi & gaji ikut; simpan TERPISAH dari absensiRawLogs (mesin menulis ke sana).
+  - Tab Foto Selfie (Sesuai/Tolak), foto ±30 KB dihapus otomatis 60 hari. netlify.toml Permissions-Policy perlu camera=(self), geolocation=(self).
+  - 5 pertanyaan: siapa pakai selfie, di luar lokasi boleh?, lama simpan foto, jarak, urutan vs Sales Order 5 tahap.
+- **Sales Order 5 tahap**: pemilik bertanya "langsung 5 tahap?" → saran berurutan dalam satu rangkaian; menunggu "sesuai saran, kerjakan 5 tahap" + 3 jawaban.
 - **Paket tanpa Sales Order: DITUNDA (pending) oleh pemilik, 14 Des 2026.** Preview: `docs/preview-paket-tanpa-so.html` (pilihan B: paket = pengikat beberapa order biasa).
 - **Sales Order + Paket/Setel: DITUNDA lagi (pending) oleh pemilik, 14 Des 2026.** Jangan dikerjakan sebelum pemilik membuka lagi ("lanjutkan rencana Sales Order").
   - Preview (urut terbaru): `docs/rincian-konsep-sales-order.html`, `docs/preview-so-approval-dp.html`, `docs/preview-cetak-so-vs-invoice.html`, `docs/panduan-alur-sales-order.html`, `docs/preview-input-dari-so.html`, `docs/preview-input-paket.html`, `docs/preview-invoice-sebutan.html`, `docs/preview-so-paket-aplikasi.html` (konsep awal: `docs/rencana-so-paket.html`).

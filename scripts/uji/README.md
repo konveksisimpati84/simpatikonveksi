@@ -36,3 +36,4 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `preview-filter-baru-diinput.cjs`: cari EXP di Biaya + usulan "Baru diinput" di Dana Operasional (hasil di `docs/preview-dana-baru-diinput.html`).
 - `uji-dana-baru-diinput.cjs`: Dana Operasional "Baru diinput" hanya untuk Super Admin; `buka({ user: {...} })` masuk sebagai akun lain.
 - `uji-saldo-dana-konsisten.cjs`: audit — saldo dana operasional versi cepat harus sama dengan hitung langsung (data acak).
+- `preview-absen-selfie.cjs`: konsep absen selfie (HP karyawan + admin). `buka({ mobile: true, user: { role: "Karyawan", linkedEmpId } })` untuk layar HP karyawan.
