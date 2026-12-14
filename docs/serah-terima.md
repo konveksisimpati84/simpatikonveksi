@@ -207,11 +207,11 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
 
 ### Status terakhir (14 Des 2026)
 - Versi terakhir: **v2026.12.13-1** (13 Des): menu Biaya, kotak Cari bisa memakai nomor EXP-... Zip sudah dikirim ke pemilik; deploy dilakukan pemilik.
-- **Sedang menunggu jawaban pemilik (14 Des): filter "terbaru" di Biaya & Dana Operasional.** Preview: `docs/preview-filter-terbaru-biaya-dana.html` (skrip `scripts/uji/preview-filter-baru-diinput.cjs`).
-  - Biaya: "💳 Baru dibayar" (sama seperti Nota Pembelian) + "🕐 Baru diinput" (hari ini / 7 hari / bulan ini) + urut Tanggal transaksi / Terakhir dibayar / Terakhir diinput; tanda "🕐 diinput 14/12" pada baris yang tanggalnya lebih lama.
-  - Dana Operasional: baris pilihan "Diinput hari ini / 7 hari / bulan ini" + urut "Terakhir diinput" untuk Riwayat Dana (masuk) dan Penggunaan Dana (keluar).
-  - Waktu input dibaca dari nomor transaksi (EXP-/BPAY-/PAY-/DO-<waktu>), cadangan `_syncUpdatedAt`; tanpa kolom/data baru di Supabase.
-  - Tafsiran "share kembali filter nota untuk biaya" = samakan filter Baru dibayar dari Nota ke Biaya; minta pemilik konfirmasi.
+- **Sedang menunggu jawaban pemilik (14 Des): Dana Operasional "🕐 Baru diinput".** Preview: `docs/preview-dana-baru-diinput.html` (skrip `scripts/uji/preview-filter-baru-diinput.cjs`).
+  - Pemilik meluruskan: "filter nota di Biaya" = cari nomor EXP (sudah jadi v2026.12.13-1, zip dikirim ulang); Biaya TIDAK perlu filter baru.
+  - Dana Operasional: tombol "🕐 Baru diinput ▾" meniru "💳 Baru dibayar" Pembelian Bahan (Semua / hari ini / 7 hari / bulan ini + jumlah, ✕, keterangan kecil),
+    di Riwayat Dana (masuk) dan di baris chip Penggunaan Dana (keluar); lencana "🕐 Diinput 14/12 09.30" per baris.
+  - Waktu input dari nomor transaksi (DO-/EXP-/BPAY-/PAY-<waktu>), cadangan `_syncUpdatedAt`; tanpa data baru di Supabase.
 - **Paket tanpa Sales Order: DITUNDA (pending) oleh pemilik, 14 Des 2026.** Preview: `docs/preview-paket-tanpa-so.html` (pilihan B: paket = pengikat beberapa order biasa).
 - **Sales Order + Paket/Setel: DITUNDA lagi (pending) oleh pemilik, 14 Des 2026.** Jangan dikerjakan sebelum pemilik membuka lagi ("lanjutkan rencana Sales Order").
   - Preview (urut terbaru): `docs/rincian-konsep-sales-order.html`, `docs/preview-so-approval-dp.html`, `docs/preview-cetak-so-vs-invoice.html`, `docs/panduan-alur-sales-order.html`, `docs/preview-input-dari-so.html`, `docs/preview-input-paket.html`, `docs/preview-invoice-sebutan.html`, `docs/preview-so-paket-aplikasi.html` (konsep awal: `docs/rencana-so-paket.html`).

@@ -33,4 +33,4 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `preview-paket-tanpa-so.cjs`: masukan produk Paket/Setelan di aplikasi sekarang tanpa Sales Order (Input Order, Proses Produksi, Pengiriman, Invoice).
 - `preview-so-approval-dp.cjs`: SO dengan approval Admin Super, link customer + upload bukti DP, cek bukti, Input Order terkunci sampai DP diterima. `buka({ tamu: true, hash: "#..." })` membuka halaman link share tanpa login.
 - `preview-so-rincian.cjs`: isian DP di form SO & akses Sales Order di Master Akun (dipakai di docs/rincian-konsep-sales-order.html).
-- `preview-filter-baru-diinput.cjs`: preview filter Baru dibayar / Baru diinput di Biaya & Dana Operasional (hasil di `docs/preview-filter-terbaru-biaya-dana.html`).
+- `preview-filter-baru-diinput.cjs`: cari EXP di Biaya + usulan "Baru diinput" di Dana Operasional (hasil di `docs/preview-dana-baru-diinput.html`).
