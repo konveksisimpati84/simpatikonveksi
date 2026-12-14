@@ -68,9 +68,9 @@ const foto = async (p, b, nama, clip) => { await p.waitForTimeout(400); await p.
     await p.evaluate(() => {
       const isi = {
         'Marketing A': ['Pagi 07–12', '4j 48m', 'kurang 12 m', 'merah'],
-        'Marketing B': ['Siang 12–17', '5j 24m', 'lebih 24 m', 'hijau'],
+        'Marketing B': ['Siang 12–17', '5j 22m (dihitung dari 12.00)', 'lebih 22 m', 'hijau'],
         'Admin Toko C': ['Malam 18–21', '2j 57m', 'kurang 3 m · di bawah toleransi', 'abu'],
-        'Marketing D': ['Pagi + Malam', 'Pagi 5j 3m · Malam 3j 8m', 'lebih 8 m (Malam)', 'hijau'],
+        'Marketing D': ['Pagi + Malam', 'Pagi 5j 1m · Malam 3j 5m (dari 07.00 & 18.00)', 'lebih 5 m (Malam)', 'hijau'],
       };
       const tab = [...document.querySelectorAll('main table')].find(t => t.getClientRects().length); const ths = [...tab.querySelectorAll('th')].map(t => t.innerText.trim().toUpperCase());
       const iStatus = ths.indexOf('STATUS'), iKerja = ths.indexOf('JAM KERJA'), iLembur = ths.indexOf('LEMBUR'), iMasuk = ths.indexOf('JAM MASUK'), iPulang = ths.indexOf('JAM PULANG');
