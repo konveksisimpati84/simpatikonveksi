@@ -64,7 +64,8 @@
                 ['#invoice-share=', 'invoices', 'invoiceShareToken', false],
                 ['#promosi-share=', 'bagiHasilPromosi', 'shareToken', false],
                 ['#investor-share=', 'investors', 'shareToken', false],
-                ['#marketing-share=', 'employees', 'marketingShareToken', false]
+                ['#marketing-share=', 'employees', 'marketingShareToken', false],
+                ['#so=', 'salesOrders', 'shareToken', false]
             ];
             for (var j = 0; j < jenis.length; j++) {
                 if (h.indexOf(jenis[j][0]) === 0) { id = h.slice(jenis[j][0].length); koleksi = jenis[j][1]; kol = jenis[j][2]; pakaiTpl = jenis[j][3]; break; }
@@ -255,7 +256,7 @@
         try {
             // Tulisan saat memuat sesuai jenis link yang dibuka (aplikasi utama tetap "Memuat aplikasi...")
             var h = location.hash || '', el = document.getElementById('boot-teks'), t = '';
-            var daftar = [['#invoice-share=', 'Memuat tagihan invoice...'], ['#rekap-gaji=', 'Memuat slip gaji...'], ['#driver-rekap-gaji=', 'Memuat slip gaji...'], ['#driver-confirm=', 'Memuat order pengiriman...'], ['#dana=', 'Memuat bukti dana...'], ['#nota-vendor=', 'Memuat nota pembelian...'], ['#biaya=', 'Memuat bukti pembayaran...'], ['#promosi-share=', 'Memuat bagi hasil promosi...'], ['#investor-share=', 'Memuat laporan investasi...'], ['#marketing-share=', 'Memuat laporan marketing...'], ['#customer-tracking=', 'Memuat status pesanan...']];
+            var daftar = [['#invoice-share=', 'Memuat tagihan invoice...'], ['#rekap-gaji=', 'Memuat slip gaji...'], ['#driver-rekap-gaji=', 'Memuat slip gaji...'], ['#driver-confirm=', 'Memuat order pengiriman...'], ['#dana=', 'Memuat bukti dana...'], ['#nota-vendor=', 'Memuat nota pembelian...'], ['#biaya=', 'Memuat bukti pembayaran...'], ['#promosi-share=', 'Memuat bagi hasil promosi...'], ['#investor-share=', 'Memuat laporan investasi...'], ['#marketing-share=', 'Memuat laporan marketing...'], ['#customer-tracking=', 'Memuat status pesanan...'], ['#so=', 'Memuat pesanan...']];
             for (var i = 0; i < daftar.length; i++) if (h.indexOf(daftar[i][0]) === 0) { t = daftar[i][1]; break; }
             if (el && t) el.textContent = t;
         } catch (e) {}

@@ -47,3 +47,6 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `screenshot-so-tahap1.cjs`: screenshot hasil Sales Order Tahap 1 (daftar, form, detail, Master Akun, HP).
 - `uji-sales-order-tahap2.cjs`: uji Sales Order Tahap 2 (ajukan, angka Super Admin, panel persetujuan, revisi, setujui, cetak SO, approval diulang).
 - `screenshot-so-tahap2.cjs`: screenshot hasil Sales Order Tahap 2.
+- `uji-sales-order-tahap3.cjs`: uji Sales Order Tahap 3 (link customer buat/ganti/cabut, halaman link HP, upload bukti DP lewat fungsi uji so_kirim_bukti, cek bukti DP tolak/terima → Saldo DP + Kwitansi, catat DP manual).
+- `screenshot-so-tahap3.cjs`: screenshot hasil Sales Order Tahap 3.
+- `app.cjs` mendukung `rpc: { namaFungsi: (argumen, data) => hasil }` untuk mengganti fungsi Supabase lain saat uji, dan `select=kolom:data->kolom`.

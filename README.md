@@ -153,6 +153,74 @@ grant execute on function public.share_invoice_marketing(text, text) to anon, au
 
 Hasil fungsi tetap disaring ulang oleh aplikasi dengan aturan yang sama seperti sebelumnya, jadi isi halaman share tidak berubah.
 
+### 5. Fungsi Upload Bukti DP dari Link Customer (Sales Order Tahap 3)
+
+Customer mengirim foto bukti transfer DP lewat link Sales Order (`#so=…`) **tanpa login**. Fungsi kecil di bawah ini hanya bisa
+**menambah bukti** untuk SO yang kode link-nya cocok dan statusnya "Disetujui · tunggu DP" (maks. 3 foto JPEG ± 300 KB, maks. 10 kiriman
+per SO). Data lain tidak bisa diubah lewat fungsi ini. Jalankan **sekali** di Supabase → **SQL Editor** → tempel semua teks di bawah →
+**Run**. Aman dijalankan ulang. Tidak perlu kunci rahasia apa pun. Sebelum fungsi ini dipasang, link customer tetap bisa dibuka
+(rincian pesanan, DP, rekening), tetapi tombol kirim bukti menampilkan "Upload bukti belum aktif — kirim lewat WhatsApp"; Kasir tetap
+bisa mencatat DP lewat **＋ Catat DP diterima** di detail SO.
+
+```sql
+-- Sales Order: customer mengirim bukti transfer DP lewat link (#so=…) tanpa login.
+-- Hanya menambah bukti untuk SO yang kode link-nya cocok & statusnya "Disetujui · tunggu DP" (maks. 3 foto JPEG, maks. 10 kiriman per SO).
+-- Foto disimpan di baris sendiri (img:sob:…), daftar bukti di baris 'soBukti'. Data lain tidak bisa diubah lewat fungsi ini.
+create or replace function public.so_kirim_bukti(token text, nominal numeric, catatan text, foto text[], kunci text default '')
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare
+  so jsonb; ada jsonb; so_id text; jml int; refs text[] := '{}'; f text; i int := 0; sekarang text; bid text;
+begin
+  if token is null or token !~ '^SOL-[0-9a-f]{20}$' then return jsonb_build_object('ok', false, 'alasan', 'link'); end if;
+  select e into so from app_data a
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
+    where a.id = 'salesOrders' and e ->> 'shareToken' = token and coalesce(e ->> 'isDeleted', 'false') <> 'true' limit 1;
+  if so is null then return jsonb_build_object('ok', false, 'alasan', 'link'); end if;
+  if coalesce(so ->> 'status', '') <> 'tungguDp' then return jsonb_build_object('ok', false, 'alasan', 'status'); end if;
+  if nominal is null or nominal <= 0 or nominal > 100000000000 then return jsonb_build_object('ok', false, 'alasan', 'nominal'); end if;
+  if foto is null or coalesce(array_length(foto, 1), 0) < 1 or array_length(foto, 1) > 3 then return jsonb_build_object('ok', false, 'alasan', 'foto'); end if;
+  foreach f in array foto loop
+    if f is null or left(f, 23) <> 'data:image/jpeg;base64,' or length(f) > 700000 then return jsonb_build_object('ok', false, 'alasan', 'foto'); end if;
+  end loop;
+  so_id := so ->> 'id';
+  insert into app_data (id, data) values ('soBukti', '[]'::jsonb) on conflict (id) do nothing;
+  perform 1 from app_data where id = 'soBukti' for update; -- kiriman bersamaan diproses satu per satu
+  -- Tombol kirim ditekan ulang (sinyal putus): kiriman yang sama tidak dicatat dua kali
+  if coalesce(kunci, '') <> '' then
+    select e into ada from app_data a
+      cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
+      where a.id = 'soBukti' and e ->> 'kunci' = kunci limit 1;
+    if ada is not null then return jsonb_build_object('ok', true, 'id', ada ->> 'id', 'at', ada ->> 'at'); end if;
+  end if;
+  select count(*) into jml from app_data a
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
+    where a.id = 'soBukti' and e ->> 'soId' = so_id;
+  if jml >= 10 then return jsonb_build_object('ok', false, 'alasan', 'batas'); end if;
+  sekarang := to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+  bid := 'SOB-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint || '-' || substr(md5(random()::text), 1, 8);
+  foreach f in array foto loop
+    i := i + 1;
+    insert into app_data (id, data) values ('img:sob:' || bid || ':' || i, to_jsonb(f)) on conflict (id) do update set data = excluded.data;
+    refs := refs || ('img:sob:' || bid || ':' || i);
+  end loop;
+  update app_data set data = (case when jsonb_typeof(data) = 'array' then data else '[]'::jsonb end)
+    || jsonb_build_array(jsonb_build_object('id', bid, 'soId', so_id, 'nominal', round(nominal), 'catatan', left(coalesce(catatan, ''), 300),
+       'foto', to_jsonb(refs), 'kunci', left(coalesce(kunci, ''), 40), 'at', sekarang, '_syncUpdatedAt', sekarang))
+    where id = 'soBukti';
+  -- Catatan perubahan: aplikasi admin tahu ada bukti baru tanpa mengunduh ulang semua data
+  update app_data set data = (case when jsonb_typeof(data) = 'object' then data else '{}'::jsonb end) || jsonb_build_object('soBukti', sekarang)
+    where id = '_timestamps';
+  return jsonb_build_object('ok', true, 'id', bid, 'at', sekarang);
+end;
+$$;
+revoke all on function public.so_kirim_bukti(text, numeric, text, text[], text) from public;
+grant execute on function public.so_kirim_bukti(text, numeric, text, text[], text) to anon, authenticated;
+```
+
+> **Bila RLS dengan daftar id dipakai** (contoh di bagian 2): fungsi ini tetap bisa menulis (berjalan sebagai pemilik database), tetapi
+> agar link customer & aplikasi bisa **membaca**, tambahkan `'salesOrders'`, `'soBukti'` ke daftar id policy, dan izinkan baris foto
+> `id like 'img:%'` (foto nota, desain, dan bukti DP disimpan di baris `img:…`).
+
 ---
 
 ## Deploy ke Netlify
@@ -894,8 +962,20 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Riwayat SO mencatat Dibuat, Diubah, Diajukan approval, Disetujui, Minta revisi, Dibatalkan (siapa & jam). Cetak tidak menyimpan apa pun (tanpa tambahan simpan ke cloud).
 - Uji: `node scripts/uji/uji-sales-order-tahap2.cjs` (39 cek; data simpanan satu akun dipakai akun berikutnya seperti dua perangkat). Screenshot: `node scripts/uji/screenshot-so-tahap2.cjs`.
 
+## Sales Order — Tahap 3 (link customer + upload bukti DP + Cek bukti DP)
+
+- Setelah SO disetujui Super Admin, detail SO punya kartu **🔗 Link customer**: **Buat link customer** (kode acak `SOL-…`), **Salin**, pesan WhatsApp siap kirim (nomor SO, total, DP diminta / "sesuai kesepakatan", link), **💬 Kirim via WhatsApp** langsung ke No. HP customer, **🔄 Ganti link** (link lama mati) dan **⛔ Cabut link**. Sebelum disetujui link terkunci 🔒; SO yang diubah lagi (kembali Menunggu approval) tampil "pesanan sedang diperbarui" di link tanpa tombol upload.
+- **Halaman link customer di HP** (`#so=<kode>`, `SoShareView`): dibuka tanpa memuat aplikasi utama dan hanya mengunduh **1 SO** (+ bukti DP SO itu, + nama usaha & rekening). Tampilan: 4 langkah (Pesanan → Bayar DP → Produksi → Dikirim), status, DP yang harus ditransfer, rekening Bank 1 / Bank 2 dari Pengaturan Cetak dengan tombol **Salin**, tombol besar **📷 Foto / Upload Bukti Transfer** (maks. 3 foto, dikecilkan di HP ± 300 KB), nominal yang ditransfer (wajib; terisi otomatis bila DP diminta), catatan opsional, dan teks "Pesanan mulai kami produksi setelah bukti DP kami cek". Sesudah kirim: "Terima kasih — sedang dicek"; ditolak: alasan tampil + upload ulang; diterima: "🎉 DP Rp … diterima" + tombol **🧾 Kwitansi DP**.
+- Bukti dikirim lewat fungsi Supabase **`so_kirim_bukti`** (teks SQL di Setup Supabase bagian 5, dipasang sekali). Bukti disimpan di data terpisah **`soBukti`** (hanya ditambah lewat fungsi itu, tidak pernah ditimpa aplikasi) dan fotonya di baris `img:sob:…` (diunduh hanya saat dilihat). Keputusan Kasir disimpan di SO (`dpKeputusan`), jadi kiriman customer tidak bisa hilang tertimpa perubahan SO.
+- **Cek bukti DP** (akses 🧾 Cek bukti DP: bawaan Kasir + Super Admin): angka di menu Sales Order + banner "… Sales Order punya bukti transfer DP yang perlu dicek"; status SO tampil **🧾 Bukti DP dicek**. Di detail SO: foto (ketuk untuk perbesar), nominal yang ditulis customer, isian **Nominal diterima / Tanggal / Masuk ke (Kas Tunai / Bank BCA)**, lalu **✅ DP diterima** atau **✖ Tolak** (alasan wajib, dilihat customer). Akun tanpa akses hanya melihat "Menunggu dicek Kasir".
+- **DP diterima** → masuk **Saldo DP** klien (Data Klien, No. Order = nomor SO; klien baru dibuat otomatis bila pemesan belum ada di Data Master Klien), **Kwitansi Saldo** langsung bisa dicetak dari SO, status SO → **Siap produksi**, riwayat dicatat. Pembukuan memakai Saldo DP yang sudah ada (Uang Muka Pelanggan), SO sendiri tetap tidak dijurnal.
+- **＋ Catat DP diterima** (tanpa upload customer): untuk DP tunai di toko atau bukti yang dikirim lewat WA.
+- Hemat: data `soBukti` hanya diunduh bila catatan perubahannya berubah; link customer memberi sinyal ringan ke aplikasi admin yang sedang terbuka (tanpa lewat database). Cetak Kwitansi Saldo di Data Klien tidak berubah (kodenya dipakai bersama: `htmlKwitansiSaldo`).
+- Uji: `node scripts/uji/uji-sales-order-tahap3.cjs` (53 cek; fungsi `so_kirim_bukti` diganti fungsi uji dengan aturan yang sama; gagal di versi lama). Screenshot: `node scripts/uji/screenshot-so-tahap3.cjs`.
+
 ## Changelog Versi Terbaru
 
+- ✅ Sales Order Tahap 3: link customer (buat/kirim WA/ganti/cabut), halaman HP dengan rekening + upload bukti DP, Cek bukti DP (terima → Saldo DP klien + Kwitansi Saldo + Siap produksi; tolak wajib alasan), Catat DP manual; perlu fungsi Supabase `so_kirim_bukti` (v2026.12.15-3)
 - ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)
 - ✅ Dana Operasional: tombol "🕐 Baru diinput" + tanda waktu input, khusus Super Admin (v2026.12.14-2)
 - ✅ Sales Order Tahap 2: Ajukan approval, angka notifikasi & panel persetujuan Super Admin (harga vs Price List, DP, deadline), Minta revisi, Cetak SO "Konfirmasi Pesanan · Bukan Tagihan" (v2026.12.15-2)
