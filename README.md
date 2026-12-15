@@ -978,8 +978,48 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Hemat: data `soBukti` hanya diunduh bila catatan perubahannya berubah; link customer memberi sinyal ringan ke aplikasi admin yang sedang terbuka (tanpa lewat database). Cetak Kwitansi Saldo di Data Klien tidak berubah (kodenya dipakai bersama: `htmlKwitansiSaldo`).
 - Uji: `node scripts/uji/uji-sales-order-tahap3.cjs` (53 cek; fungsi `so_kirim_bukti` diganti fungsi uji dengan aturan yang sama; gagal di versi lama). Screenshot: `node scripts/uji/screenshot-so-tahap3.cjs`.
 
+## Sales Order — Bagian C (rincian harga per ukuran, harga setelan per ukuran, cetak SO = invoice)
+
+- **Barang satuan**: harga dikelompokkan per ukuran (`kelompokHargaUkuran`), mis. "S·M·L 15 pcs × Rp 10.000 · XL 10 pcs × Rp 40.000", di Detail SO (baris "↳ Harga n"), link customer, dan Cetak SO.
+- **Setelan/paket**: customer & cetakan hanya melihat harga per setel ("30 setel × Rp …", isi tanpa harga). Admin tetap melihat harga isi di Detail SO.
+- **☑ Harga beda per ukuran** untuk setelan (`hargaPerUkuran`, `ukuranSetel`): jumlah setel per ukuran + harga per setel; ukuran isi otomatis mengikuti (× isi per setel) kecuali diubah sendiri. Diskon dicek per kelompok harga di panel approval.
+- **Cetak SO** memakai kerangka & CSS yang sama dengan Cetak Invoice (`cssCetakDokumen`, `htmlBarisCetakBarang`): kolom Jenis Produksi · Rincian Ukuran · Qty Total · Harga/Pcs · Subtotal, judul SALES ORDER + "Konfirmasi Pesanan · Bukan Tagihan", tanda tangan Pemesan.
+- **Cetak Invoice**: tidak lagi menampilkan harga rata-rata bila harga per ukuran berbeda (dikelompokkan seperti SO); paket tertulis "30 setel". Data invoice lama tidak berubah, hanya tampilan cetaknya.
+- Uji: `node scripts/uji/uji-sales-order-rincian-harga.cjs` (33 cek; gagal di versi lama).
+
+## Sales Order — Bagian D (DP bertahap)
+
+- Form SO: pilihan **🪜 Bertahap** (`dpMode: 'bertahap'`, `dpTahap`): DP 1, DP 2, ＋DP 3 (maks. 5), tiap tahap persen atau nominal. DP 1 ditagih sebelum produksi; DP 2 dst. sebelum kirim atau pada tanggal tertentu. Total tahap tidak boleh melebihi total SO.
+- Detail SO: kartu **🪜 DP bertahap** (status tiap tahap: lunas / ditagih / kurang / belum), tombol **📲 Tagih DP n lewat WA** & **Salin pesan** (dicatat "DP n ditagih"). Daftar SO: banner + filter "Waktunya tagih DP" untuk tahap bertanggal yang sudah jatuh tempo.
+- DP yang diterima mengisi tahap berurutan (catatan Saldo DP "DP n SO-…", riwayat "DP n diterima"). Kasir, Saldo DP, Kwitansi Saldo, dan jurnal tidak berubah.
+- Link customer: status tiap tahap, nominal tahap yang sedang ditagih, upload bukti untuk tahap itu.
+- **Fungsi SQL `so_kirim_bukti` diperbarui** (Setup Supabase bagian 5): upload bukti juga boleh untuk SO bertahap berstatus siap/produksi/sebagian; batas 20 kiriman. **Jalankan ulang sekali** di Supabase. Fungsi lama tetap jalan, tetapi upload DP 2 dari link customer ditolak (customer diminta kirim lewat WhatsApp).
+- Uji: `node scripts/uji/uji-sales-order-dp-bertahap.cjs` (38 cek).
+
+## Nama tidak dobel — Bagian A (Marketing, Pemesan, Instansi)
+
+- **Data Master → tab 📣 Marketing** (`MarketingPanel`, akses sama dengan tab Karyawan): daftar dari Data Karyawan divisi / jenis gaji Marketing (bukan data baru), jumlah order/invoice/SO, tanda Nonaktif. Kotak "nama marketing belum terdaftar" dari order (data utama), invoice, dan SO, dengan saran **mirip** (gelar & sapaan diabaikan, `mktKanon`).
+  - **Gabungkan** (popup konfirmasi): tulisan nama di order data utama, invoice yang **belum direkap komisi**, dan SO diganti ke nama resmi (`marketingLama` menyimpan tulisan lama); nama lama jadi "nama lain" karyawan (`namaLain`). Invoice yang komisinya sudah direkap tidak diubah. Order arsip tidak diubah (tidak dipindah kembali ke data utama). Bisa **dibatalkan** per nama lain.
+  - **＋ Tambah**: nama jadi karyawan divisi Marketing (komisi diatur di tab Karyawan). Gabungkan/Tambah hanya untuk akun dengan akses Edit Gaji Direksi & Marketing.
+- **Klien & Instansi**: filter **Semua | 🏫 Instansi | 👤 Pemesan**; label jenis tiap nama (ditebak dari data lama: hanya dipakai sebagai pemesan SO → Pemesan; klik label untuk mengoreksi, disimpan di `jenis`). Kotak **nama ganda** (ejaan baku sama atau No. HP sama): belum pernah dipakai → dihapus; hanya dipakai di order/SO → jadi "nama lain" (SO yang tersambung dipindah ke nama utama, tulisan lama tidak diubah); sudah ada invoice / Saldo DP / piutang → 🔒 terkunci. Tombol ⇄ tukar utama & "Bukan dobel" (`bukanGanda`).
+- Kolom **Marketing** di Sales Order, Input Order, Edit Order, dan Invoice dipilih dari daftar marketing aktif (`PilihMarketing`); nama lama yang belum terdaftar tetap tampil "· belum terdaftar".
+- Form SO: Pemesan & Instansi dicocokkan ke Data Master (termasuk nama lain); nama **MIRIP** (ejaan, sapaan, No. HP) diperingatkan dan SO tidak bisa disimpan sebelum dijawab "Pakai" / "Bukan, nama baru". Nama baru otomatis masuk Data Master (jenis Pemesan / Instansi).
+- Tidak ada data / permintaan cloud tambahan selain saat menyimpan perubahan.
+- Uji: `node scripts/uji/uji-nama-tidak-dobel.cjs` (37 cek; gagal di versi lama).
+
+## Sales Order — Bagian B / Tahap 4 (Input Order dari SO, order langsung + approval)
+
+- **Input Order**: pilihan **📄 Dari Sales Order** / **✍️ Langsung (tanpa SO)**. Dari SO: hanya SO **Siap produksi / Produksi / Sebagian dikirim** (DP diterima atau diizinkan tanpa DP); SO lain tampil 🔒. Barang satuan = 1 order, paket = 1 order per isi. Instansi, jenis, marketing, deadline, dan ukuran terisi otomatis (tanpa harga jual); tanda "⚠ Beda dari SO" bila diubah. Order menyimpan `soId`, `soNomor`, `soItemId`, `soIsiId`, `soBarang`, `paketJudul`. SO pertama kali dibuat order → status **Produksi** + riwayat "Order dibuat".
+- **Nomor**: dari SO `ORD-YYMM-NNNN-A`, `-B`, … (mengikuti nomor SO); langsung `ORD-YYMM-NNNN` dari urutan bulan yang sama dengan SO. Duplikat order juga memakai nomor baru. Nomor lama (ORD-415) tidak diubah. **Perbaikan**: urutan order (`orderInputSeq`) dan nomor berikutnya tidak lagi membaca "ORD-2612-…" sebagai 2612.
+- **Order langsung** (dan duplikat) dari akun selain Super Admin: `approval: 'menunggu'` → panel **⏳ menunggu approval** di Dashboard (Super Admin: ✅ Setujui / Tolak dengan alasan). Sebelum disetujui order tidak tampil di Monitor Antrean, Proses Produksi, Pembelian Bahan, Laporan Kinerja, Pengiriman, Tracking Instansi, dan **SPK tidak bisa dicetak**. Order dari Super Admin langsung disetujui. Order lama (tanpa `approval`) tidak terpengaruh.
+- **Detail SO**: kartu **🏭 Order produksi** (barang mana yang sudah/belum jadi order) + **＋ Buat order** (membuka Input Order terisi). **🟢 Izinkan produksi tanpa DP** khusus Super Admin, alasan wajib (`izinTanpaDp`, dicatat di riwayat) → status Siap produksi.
+- **Pengiriman**: order dari SO dengan DP bertahap "sebelum kirim" yang belum lunas → peringatan **"DP n belum masuk"** di jendela kirim dan kirim ditahan. Super Admin bisa mencentang **Izinkan kirim** + alasan wajib (tercatat di catatan surat jalan).
+- Uji: `node scripts/uji/uji-input-order-dari-so.cjs` (35 cek; gagal di versi lama).
+- Belum (Tahap 5): pengiriman per setel, Invoice "Siap Ditagih", nomor SJ/INV/KW mengikuti SO.
+
 ## Changelog Versi Terbaru
 
+- ✅ Sales Order A–D (v2026.12.15-7): nama tidak dobel (tab 📣 Marketing, Klien & Instansi + nama ganda, marketing dipilih dari daftar, peringatan nama mirip), Input Order dari SO (ORD-YYMM-NNNN-A) + order langsung perlu approval Super Admin + izin produksi tanpa DP + peringatan DP sebelum kirim, rincian harga per ukuran & cetak SO = invoice, DP bertahap; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`
 - ✅ Sales Order Tahap 3: link customer (buat/kirim WA/ganti/cabut), halaman HP dengan rekening + upload bukti DP, Cek bukti DP (terima → Saldo DP klien + Kwitansi Saldo + Siap produksi; tolak wajib alasan), Catat DP manual; perlu fungsi Supabase `so_kirim_bukti` (v2026.12.15-3)
 - ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)
 - ✅ Dana Operasional: tombol "🕐 Baru diinput" + tanda waktu input, khusus Super Admin (v2026.12.14-2)
