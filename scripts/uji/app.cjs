@@ -52,6 +52,8 @@ module.exports = async function buka(opts = {}) {
     }
     return r.abort();
   });
+  /* Panduan (sambutan/tawaran tur) dimatikan saat uji lain agar tidak menutupi layar; uji panduan memakai opts.panduan */
+  if (!opts.panduan) await p.addInitScript(() => { try { localStorage.setItem('simpati_panduan_uji_mati', '1'); } catch (e) {} });
   if (!opts.tamu) await p.addInitScript((u) => { const s = JSON.stringify({ user: u || { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); }, opts.user || null);
   await p.goto('http://app.local/index.html' + (opts.hash || '')); await p.waitForTimeout(4500);
   return { b, p, errs };

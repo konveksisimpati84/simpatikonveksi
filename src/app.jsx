@@ -14286,7 +14286,7 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                     {tabBarProduksi}
                     <Card>
                         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-                            <div className="flex-1 min-w-0"><SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari ID order, klien, barang, status, deadline..." /></div>
+                            <div className="flex-1 min-w-0" data-panduan="prod-cari"><SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari ID order, klien, barang, status, deadline..." /></div>
                             <label className="block sm:w-52 shrink-0">
                                 <span className="block text-xs font-bold text-gray-500 mb-1">Urutkan</span>
                                 <select data-prod-sort="1" value={prodSort} onChange={e => setProdSort(e.target.value)} className={`w-full border rounded-lg px-3 py-2.5 text-sm ${prodSort !== 'terbaru' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-gray-300 bg-white text-gray-700'}`}>
@@ -14431,7 +14431,7 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                                             )}
                                         </div>
                                         <div className="flex gap-2 mt-auto z-10">
-                                            <button onClick={() => setSelectedOrder(order.id)} className="flex-1 bg-white hover:bg-blue-600 hover:text-white text-blue-700 py-2.5 rounded-lg font-bold text-sm transition-all border border-blue-200 shadow-sm">
+                                            <button data-panduan="prod-update" onClick={() => setSelectedOrder(order.id)} className="flex-1 bg-white hover:bg-blue-600 hover:text-white text-blue-700 py-2.5 rounded-lg font-bold text-sm transition-all border border-blue-200 shadow-sm">
                                                 {authUser?.role === 'Karyawan' ? 'Mulai Kerjakan / Setor' : 'Update Pengerjaan'}
                                             </button>
                                         </div>
@@ -14827,7 +14827,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     </div>
                     <div className="flex gap-4 border-b border-gray-200 pb-2">
                         <button onClick={() => setActiveShippingTab('manajemen')} className={`pb-2 px-1 font-bold text-sm border-b-2 transition-colors ${activeShippingTab === 'manajemen' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Manajemen Pengiriman</button>
-                        <button onClick={() => setActiveShippingTab('riwayat')} className={`pb-2 px-1 font-bold text-sm border-b-2 transition-colors ${activeShippingTab === 'riwayat' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Riwayat Pengiriman</button>
+                        <button data-panduan="kirim-tab-riwayat" onClick={() => setActiveShippingTab('riwayat')} className={`pb-2 px-1 font-bold text-sm border-b-2 transition-colors ${activeShippingTab === 'riwayat' ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>Riwayat Pengiriman</button>
                     </div>
 
                     {activeShippingTab === 'riwayat' ? (
@@ -14879,7 +14879,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 );
                             })()}
 
-                            <Card>
+                            <Card data-panduan="kirim-cari">
                                 <SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari ID order, klien, tipe produksi..." />
                             </Card>
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-[11px] text-gray-500 shadow-sm">
@@ -14898,7 +14898,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     <div className="font-bold text-gray-500">{shipColorFilter ? 'Tidak ada order dengan warna ini.' : searchTerm ? 'Tidak ada order yang cocok.' : 'Belum ada order produksi aktif.'}</div>
                                 </div>
                             ) : (
-                                <div className="space-y-2">
+                                <div className="space-y-2" data-panduan="kirim-daftar">
                                     {pagedShipClientGroups.map(([clientName, clientOrders]) => {
                                         const isExpanded = !!expandedClients[clientName];
                                         let hasRed = false, hasYellow = false, hasGreen = false, allDone = true;
@@ -18192,7 +18192,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             <p className="text-sm text-gray-500 mt-1">Transfer dana perusahaan ke karyawan dan pantau penggunaannya di pembelian bahan &amp; biaya.</p>
                         </div>
                         {bolehKelola ? (
-                            <button onClick={bukaFormTransfer} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm flex items-center gap-2">
+                            <button data-panduan="dana-transfer" onClick={bukaFormTransfer} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm flex items-center gap-2">
                                 <span>+</span> Transfer Dana
                             </button>
                         ) : (
@@ -18334,7 +18334,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         </div>
                     )}
 
-                    <Card>
+                    <Card data-panduan="dana-karyawan">
                         <div className="flex items-center gap-2 mb-3">
                             <div className="w-1 h-4 rounded-full bg-emerald-500"></div>
                             <span className="text-xs font-black text-gray-500 tracking-widest uppercase">Karyawan Dana Operasional</span>
@@ -22741,7 +22741,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
 
                     {/* Tab Nav */}
                     <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
-                        <button onClick={() => setActiveInvoiceTab('invoice')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'invoice' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Daftar Invoice</button>
+                        <button data-inv-tab="invoice" onClick={() => setActiveInvoiceTab('invoice')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'invoice' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Daftar Invoice</button>
                         {(siapDitagih.length > 0 || activeInvoiceTab === 'siap_tagih') && <button data-inv-tab="siap_tagih" onClick={() => setActiveInvoiceTab('siap_tagih')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'siap_tagih' ? 'bg-white text-amber-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>📦 Siap Ditagih{siapDitagih.length > 0 && <span className="ml-1 bg-amber-500 text-white rounded-full px-1.5 text-[11px]">{siapDitagih.length}</span>}</button>}
                         <button data-inv-tab="pricelist" onClick={() => setActiveInvoiceTab('pricelist')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'pricelist' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Price List</button>
                         <button onClick={() => setActiveInvoiceTab('marketing')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'marketing' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Laporan Marketing</button>
@@ -36147,7 +36147,7 @@ ${getRekapShareLink(rekap)}
                 }
             };
             return (
-                <div className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center gap-3 ${overdue ? 'bg-red-50 border-red-200' : 'bg-emerald-50 border-emerald-200'}`}>
+                <div data-panduan="backup" className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center gap-3 ${overdue ? 'bg-red-50 border-red-200' : 'bg-emerald-50 border-emerald-200'}`}>
                     <div className="flex-1 min-w-0">
                         <div className={`font-bold text-sm ${overdue ? 'text-red-800' : 'text-emerald-800'}`}>💾 Backup Data</div>
                         <div className={`text-xs mt-0.5 ${overdue ? 'text-red-700' : 'text-emerald-700'}`}>
@@ -45093,6 +45093,487 @@ ${getRekapShareLink(rekap)}
         // Isinya tetap tersimpan, dan langsung diperbarui dengan data terbaru saat menu dibuka lagi.
         const MenuBeku = React.memo(({ children }) => children, (prev, next) => !prev.aktif && !next.aktif);
 
+        // ===== Paket 2: Panduan (tur sorotan + 💬 Tanya) =====
+        // Tanpa pustaka & tanpa data cloud: status "tur selesai", sambutan, suka/tidak & pertanyaan belum terjawab disimpan di perangkat (localStorage, per akun).
+        // Isi tur & tanya-jawab baru dibentuk saat Panduan dibuka (fungsi), jadi tidak memberatkan saat aplikasi dipakai biasa.
+        const PANDUAN_KUNCI = 'simpati_panduan_v1';
+        const panduanUjiMati = () => { try { return window.localStorage.getItem('simpati_panduan_uji_mati') === '1'; } catch (e) { return false; } };
+        const panduanBaca = (user) => { try { const s = JSON.parse(window.localStorage.getItem(PANDUAN_KUNCI) || '{}'); return (s && s[user]) || {}; } catch (e) { return {}; } };
+        const panduanSimpan = (user, ubah) => {
+            try {
+                const s = JSON.parse(window.localStorage.getItem(PANDUAN_KUNCI) || '{}') || {};
+                const lama = s[user] || {};
+                s[user] = { ...lama, ...(typeof ubah === 'function' ? ubah(lama) : ubah) };
+                window.localStorage.setItem(PANDUAN_KUNCI, JSON.stringify(s));
+                return s[user];
+            } catch (e) { return {}; }
+        };
+        const panduanBuka = (detail) => { try { window.dispatchEvent(new CustomEvent('simpati-panduan', { detail: detail || { tab: 'tanya' } })); } catch (e) {} };
+        const TombolPanduan = ({ hp = false }) => (
+            <button type="button" data-panduan-tombol onClick={() => panduanBuka({ tab: 'tanya' })} title="Panduan: tanya & tur"
+                className={hp ? 'text-sky-300 p-2 bg-slate-800 rounded border border-slate-700 font-black text-sm leading-none w-9 h-9' : 'flex items-center gap-1.5 text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-lg text-xs font-bold border border-blue-200'}>
+                {hp ? '❓' : <><span>❓</span><span>Panduan</span></>}
+            </button>
+        );
+        // Teks dengan **tebal** (tanpa HTML)
+        const teksTebal = (t) => String(t || '').split('**').map((x, i) => i % 2 ? <b key={i}>{x}</b> : <React.Fragment key={i}>{x}</React.Fragment>);
+        // Cari elemen yang terlihat: 'NAV:menu' = tombol menu (PC: sidebar, HP: tombol bawah atau ☰ Menu)
+        const panduanCariEl = (sel, hp) => {
+            if (!sel) return null;
+            const daftar = Array.isArray(sel) ? sel : [sel];
+            for (const s of daftar) {
+                let kandidat = [];
+                if (typeof s === 'function') { const el = s(hp); kandidat = el ? [el] : []; }
+                else if (String(s).startsWith('NAV:')) {
+                    const id = String(s).slice(4);
+                    kandidat = hp ? [...document.querySelectorAll(`[data-nav-bawah="${id}"]`), ...document.querySelectorAll('[data-nav-menu-hp]')] : [...document.querySelectorAll(`[data-nav="${id}"]`)];
+                } else kandidat = [...document.querySelectorAll(s)];
+                const el = kandidat.find(e => { if (!e || !e.isConnected) return false; const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && window.getComputedStyle(e).visibility !== 'hidden'; });
+                if (el) return el;
+            }
+            return null;
+        };
+        // Langkah: { menu, sel, judul, isi, klik } — langkah yang menunya tidak dimiliki akun dilewati
+        const panduanSaring = (langkah, punya) => safeArray(langkah).filter(l => l && (!l.menu || punya(l.menu)) && !(typeof l.sel === 'string' && l.sel.startsWith('NAV:') && !punya(l.sel.slice(4))));
+        const panduanDaftarTur = (ctx) => {
+            const { hp, karyawan } = ctx;
+            return [
+                { id: 'kenal', ikon: '🚀', judul: 'Tur pengenalan aplikasi', langkah: [
+                    { sel: hp ? '[data-nav-menu-hp]' : '[data-panduan="nav-pc"]', judul: '🧭 Pindah menu', isi: hp ? 'Menu yang sering dipakai ada di **bawah layar**. Menu lainnya ada di **☰ Menu**.' : 'Semua menu ada di **sebelah kiri**. Tekan nama menu untuk pindah.' },
+                    { sel: 'NAV:sales_order', judul: '📄 Sales Order', isi: 'Mulai dari sini setiap ada **pesanan baru**: catat barang, ukuran & harga, minta approval, lalu kirim link ke customer untuk bayar DP.' },
+                    { sel: 'NAV:input_order', judul: '➕ Input Order', isi: 'SO yang sudah siap produksi dijadikan **order produksi** di sini (pilih 📄 Dari Sales Order).' },
+                    { sel: 'NAV:produksi', judul: karyawan ? '✂️ Pekerjaan Saya' : '✂️ Proses Produksi', isi: karyawan ? 'Lihat order Anda lalu tekan **Mulai Kerjakan / Setor** untuk mencatat jumlah per ukuran.' : 'Pantau & catat pengerjaan tiap tahap (potong, jahit, finishing) **per ukuran**.' },
+                    { sel: 'NAV:pengiriman', judul: '🚚 Pengiriman', isi: 'Buat **surat jalan** saat barang dikirim. Barang dari SO dikirim per setel.' },
+                    { sel: 'NAV:invoice', judul: '🧾 Invoice', isi: 'Tagih barang yang sudah dikirim (**📦 Siap Ditagih**) dan catat pembayaran customer.' },
+                    { sel: '[data-panduan-tombol]', judul: '❓ Panduan', isi: 'Lupa caranya? Tekan tombol ini untuk **bertanya** atau mengulang tur kapan saja.' },
+                ] },
+                { id: 'so', ikon: '📄', judul: 'Sales Order', menuTawar: 'sales_order', langkah: [
+                    { menu: 'sales_order', sel: '[data-so-baru]', judul: '➕ Buat Sales Order', isi: 'Tekan saat customer memesan. Isi pemesan, instansi, marketing, barang, ukuran & harga, lalu **Simpan SO**. Nomor SO dibuat otomatis.' },
+                    { menu: 'sales_order', sel: ['[data-so-kelompok="perlu"]', '[data-so-ringkas-perlu]'], judul: '⚡ Perlu tindakan', isi: 'SO yang menunggu Anda (approval, cek bukti DP, kirim, tagih) selalu **paling atas**. Kolom **Tindakan** memberi tahu langkah berikutnya.' },
+                    { menu: 'sales_order', sel: 'input[placeholder^="Cari nomor SO"]', judul: '🔎 Cari & saring', isi: 'Ketik nomor SO, pemesan, atau instansi. Di sebelahnya bisa **diurutkan** dan disaring per **marketing**.' },
+                    { menu: 'sales_order', sel: '[data-so-baris]', judul: '📋 Detail SO', isi: 'Ketuk satu baris untuk membuka detail: **📤 Ajukan approval**, **🔗 Link customer**, DP, **🏭 Order produksi**, dan **📦 Pengiriman & tagihan** (5 angka).' },
+                    { menu: 'sales_order', sel: null, judul: '💰 Pembayaran dalam 1 daftar', isi: 'Di detail SO, kartu **🧾 Pembayaran & bukti transfer**: cek bukti dari customer, **＋ Catat pembayaran**, cetak **🖨 Kwitansi**. DP 1, DP 2 … sampai **Pelunasan** ada di satu daftar, sama dengan yang dilihat di Invoice & link customer.' },
+                ] },
+                { id: 'produksi', ikon: '🏭', judul: 'Input Order & Proses Produksi', menuTawar: ['input_order', 'produksi'], langkah: [
+                    { menu: 'input_order', sel: '[data-io-sumber]', judul: '📄 Dari SO atau ✍️ Langsung', isi: 'Pilih **Dari Sales Order** (data terisi otomatis) atau **Langsung**. Order langsung dari akun selain Super Admin menunggu **approval** dulu sebelum masuk produksi.' },
+                    { menu: 'input_order', sel: '[data-io-pilih-so]', klik: '[data-io-sumber-btn="so"]', judul: '📋 Pilih SO', isi: 'Hanya SO yang sudah disetujui dan **DP diterima** (atau diizinkan tanpa DP) yang bisa dipilih. Nomor order mengikuti SO: ORD-…-A, -B.' },
+                    { menu: 'produksi', sel: '[data-panduan="prod-cari"]', judul: '🔎 Cari order', isi: 'Ketik ID order, klien, barang, atau status.' },
+                    { menu: 'produksi', sel: '[data-panduan="prod-update"]', judul: karyawan ? '✅ Mulai Kerjakan / Setor' : '✅ Update Pengerjaan', isi: 'Tekan, lalu isi **jumlah per ukuran** yang sudah dikerjakan. Progres order langsung bertambah.' },
+                    { menu: 'produksi', sel: '[data-prod-tab-difin]', judul: '🧺 Di Finishing', isi: 'Barang yang sudah setor jahit & sedang di finishing, lengkap/belum lengkapnya, cetak daftar kerja & kirim WA.' },
+                ] },
+                { id: 'kirim', ikon: '🚚', judul: 'Pengiriman per setel', baru: true, menuTawar: 'pengiriman', langkah: [
+                    { menu: 'pengiriman', sel: '[data-panduan="kirim-cari"]', judul: '🔎 Cari order siap kirim', isi: 'Ketik ID order, klien, atau jenis barang.' },
+                    { menu: 'pengiriman', sel: '[data-panduan="kirim-daftar"]', judul: '☑ Pilih order', isi: 'Ketuk nama instansi, centang order, lalu tekan **Kirim**. **1 surat jalan hanya untuk 1 Sales Order.**' },
+                    { menu: 'pengiriman', sel: null, judul: '📦 Kirim per setel', isi: 'Untuk paket/setelan cukup isi **jumlah setel per ukuran**; pcs tiap isi terisi otomatis. Setel tidak lengkap hanya bisa dikirim **Admin** dengan centang izin + alasan.' },
+                    { menu: 'pengiriman', sel: '[data-panduan="kirim-tab-riwayat"]', judul: '📜 Riwayat Pengiriman', isi: 'Nomor surat jalan mengikuti SO: **SJ-…-1, -2**. Cetak ulang atau batalkan di sini (untuk SO hanya kiriman terakhir, dan yang belum ditagih).' },
+                ] },
+                { id: 'invoice', ikon: '🧾', judul: 'Invoice & pembayaran SO', baru: true, menuTawar: 'invoice', langkah: [
+                    { menu: 'invoice', sel: ['[data-inv-tab="siap_tagih"]', '[data-inv-tab="invoice"]'], judul: '📦 Siap Ditagih', isi: 'Setiap barang SO dikirim, kirimannya muncul di tab **Siap Ditagih** (tab ini tampil bila ada kiriman yang belum ditagih).' },
+                    { menu: 'invoice', klik: '[data-inv-tab="siap_tagih"]', sel: '[data-inv-tagihkan]', judul: '🧾 Tagihkan', isi: 'Tekan **Tagihkan** berurutan (kiriman ke-1 dulu). Harga diambil dari SO dan DP yang sudah masuk otomatis memotong tagihan.' },
+                    { menu: 'invoice', klik: '[data-inv-tab="invoice"]', sel: '[data-inv-cetak]', judul: '🖨 Cetak invoice', isi: 'Untuk tagihan SO, cetakannya **1 nomor INV untuk 1 SO**, dikelompokkan per kiriman. Barang yang belum dikirim tampil abu-abu "belum ditagih".' },
+                    { menu: 'invoice', sel: '[data-inv-bayar-buka]', judul: '💵 Catat pembayaran', isi: 'Tekan tombol bayar lalu isi nominal & tanggal. Untuk tagihan SO, uang otomatis melunasi **kiriman paling lama dulu**; kelebihannya jadi **uang muka** kiriman berikutnya.' },
+                    { menu: 'invoice', sel: null, judul: '🏷 DP 1, DP 2, Pelunasan', isi: 'Pembayaran SO dari Invoice, detail SO, maupun bukti customer masuk ke **1 daftar** di SO dengan sebutan otomatis **DP n / Pelunasan** dan kwitansi **KW-…-n**. Hapus pembayaran hanya **Super Admin**.' },
+                ] },
+                { id: 'keuangan', ikon: '📊', judul: 'Laporan Keuangan', menuTawar: 'laporan_keuangan', langkah: [
+                    { menu: 'laporan_keuangan', sel: '[data-keu-kpi]', judul: '📊 Ringkasan', isi: '**Pendapatan** = barang yang sudah dikirim & ditagih, **Kas & bank** = uang yang sudah diterima, **Piutang** = tagihan yang belum dibayar.' },
+                    { menu: 'laporan_keuangan', sel: '[data-keu-pesanan-berjalan]', judul: '📋 Pesanan berjalan', isi: 'Nilai SO yang sudah disetujui tetapi barangnya **belum dikirim**. Info saja, **bukan** pendapatan / laba.' },
+                    { menu: 'master_akun', sel: '[data-panduan="backup"]', judul: '💾 Backup Data', isi: 'Tekan **Unduh Backup** minimal seminggu sekali (dan selalu sebelum memasang versi baru). Simpan filenya di Google Drive / flashdisk.' },
+                ] },
+                { id: 'dana', ikon: '💰', judul: 'Dana Operasional', menuTawar: 'dana_operasional', langkah: [
+                    { menu: 'dana_operasional', sel: '[data-panduan="dana-transfer"]', judul: '➕ Transfer Dana', isi: 'Catat dana perusahaan yang diberikan ke karyawan (dikirim dari Bank BCA / Kas Tunai).' },
+                    { menu: 'dana_operasional', sel: '[data-panduan="dana-karyawan"]', judul: '👤 Saldo per karyawan', isi: 'Ketuk nama karyawan untuk melihat **riwayat dana** & **penggunaan dana**-nya.' },
+                    { menu: 'dana_operasional', sel: null, judul: '🧾 Dipakai untuk belanja', isi: 'Saat mencatat Pembelian Bahan atau Biaya, pilih **Dibayar dari: 💼 Dana Op.** → sisa dana karyawan otomatis berkurang.' },
+                ] },
+            ];
+        };
+        // ----- 💬 Tanya: daftar tanya-jawab bawaan -----
+        // { id, t: pertanyaan, k: kata kunci, m: menu terkait, j: penjelasan, l: langkah, tip, buka: menu, tunjuk: langkah sorotan, terkait }
+        const panduanDaftarTanya = () => {
+            const N = (menu, sel, judul, isi, klik) => ({ menu, sel, judul, isi, klik });
+            return [
+                // Umum
+                { id: 'alur', t: 'Bagaimana alur lengkap dari pesanan sampai lunas?', k: 'alur urutan proses langkah mulai awal akhir semua', m: [], j: 'Urutan kerja di aplikasi:', l: ['**Sales Order**: catat pesanan, ajukan approval ke Super Admin.', 'Kirim **link customer** → customer upload bukti **DP** → Kasir cek → status **Siap produksi**.', '**Input Order** → pilih Dari Sales Order → order masuk **Proses Produksi**.', 'Barang jadi → **Pengiriman** → buat surat jalan (per setel untuk paket).', '**Invoice → 📦 Siap Ditagih → Tagihkan** → kirim invoice ke customer.', 'Catat **pembayaran** sampai **Pelunasan**.'], tip: 'Ketuk tahap di "Alur lengkap" untuk penjelasan tiap tahap.' },
+                { id: 'pindah-menu', t: 'Bagaimana cara pindah menu?', k: 'menu pindah buka cari halaman navigasi hp', m: [], j: 'Di komputer semua menu ada di sebelah kiri. Di HP:', l: ['Menu yang sering dipakai ada di **bawah layar** (Beranda, Order, Produksi, Invoice, Laporan).', 'Menu lainnya ada di **☰ Menu** (pojok kanan bawah).', 'Menu yang tidak tampil berarti belum diberi akses untuk akun Anda.'], tunjuk: [N(null, '[data-nav-menu-hp]', '☰ Menu', 'Semua menu lain ada di sini.'), N(null, '[data-panduan="nav-pc"]', '🧭 Daftar menu', 'Tekan nama menu untuk pindah.')] },
+                { id: 'menu-hilang', t: 'Kenapa menu tertentu tidak ada di akun saya?', k: 'menu hilang tidak ada akses hak izin role', m: [], j: 'Menu yang tampil mengikuti **hak akses** akun Anda.', l: ['Hak akses diatur Admin di menu **Master Akun**.', 'Minta Admin mencentang menu yang Anda butuhkan.'], tip: 'Contoh: Sales Order bawaan untuk Admin, Kasir, dan akun Marketing.' },
+                { id: 'refresh', t: 'Data dari perangkat lain belum muncul, bagaimana?', k: 'refresh muat ulang data belum muncul beda sinkron sync tersimpan perangkat lain', m: [], j: 'Data disimpan ke server lalu dibagikan ke perangkat lain.', l: ['Pastikan tulisan di atas sudah **✓ Tersimpan** (bukan sedang menyimpan).', 'Di perangkat lain tekan **Refresh** (HP: tombol 🔄 di atas).', 'Bila masih berbeda, cek internet perangkat itu.'] },
+                { id: 'versi-baru', t: 'Muncul tulisan "Versi baru sudah tersedia", harus apa?', k: 'versi baru update perbarui muat ulang', m: [], j: 'Aplikasi sudah diperbarui.', l: ['Simpan dulu isian yang sedang diketik.', 'Tekan **Muat ulang** pada kotak biru itu.', 'Versi terpasang terlihat di bawah menu kiri (HP: di ☰ Menu).'] },
+                { id: 'offline', t: 'Muncul banner merah "Internet terputus"?', k: 'internet putus offline koneksi server terganggu merah', m: [], j: 'Perangkat sedang tidak tersambung ke server.', l: ['**Tunda input data baru** sampai banner hilang.', 'Data yang sudah diinput tetap aman di perangkat ini dan dikirim saat tersambung lagi.'] },
+                { id: 'tutup-buku', t: 'Kenapa transaksi ditolak karena bulan sudah ditutup?', k: 'tutup buku bulan terkunci ditolak kunci tidak bisa simpan hapus tanggal lama', m: [], j: 'Bulan itu sudah **Tutup Buku**, jadi transaksi bertanggal bulan itu (atau sebelumnya) tidak bisa ditambah, diubah, atau dihapus.', l: ['Pakai tanggal di bulan yang masih terbuka, atau', 'Minta Admin membuka Tutup Buku di **Laporan Keuangan → Neraca & Laporan → Tutup Buku**.'], tip: 'Ini menjaga laporan bulan lalu tidak berubah.' },
+                { id: 'backup', t: 'Bagaimana cara download backup data?', k: 'backup cadangan unduh download simpan data aman', m: ['master_akun'], j: 'Backup = salinan seluruh data ke 1 file (khusus Admin).', l: ['Buka menu **Master Akun**.', 'Di kotak **💾 Backup Data** tekan **Unduh Backup**.', 'Simpan file di Google Drive / flashdisk.'], tip: 'Lakukan minimal seminggu sekali dan **selalu sebelum memasang versi baru**.', buka: 'master_akun', tunjuk: [N('master_akun', '[data-panduan="backup"]', '💾 Backup Data', 'Tekan **Unduh Backup** di kotak ini.')] },
+                // Sales Order
+                { id: 'so-buat', t: 'Bagaimana membuat Sales Order baru?', k: 'buat so sales order baru pesanan order customer input catat', m: ['sales_order'], j: 'SO dibuat setiap ada pesanan dari customer.', l: ['Buka **Sales Order** → tekan **＋ Sales Order Baru**.', 'Isi **pemesan** (yang ditagih), instansi, marketing, deadline, No. HP.', 'Tambah barang: **satuan** (jumlah & harga per ukuran) atau **paket/setelan**.', 'Pilih DP yang diminta (persen, nominal, atau 🪜 bertahap).', 'Tekan **Simpan SO** → status **Draf**.'], tip: 'Saran harga muncul dari Price List customer (invoice terakhirnya).', buka: 'sales_order', tunjuk: [N('sales_order', '[data-so-baru]', '➕ Sales Order Baru', 'Tekan tombol ini untuk mulai.')], terkait: ['so-ajukan', 'so-paket'] },
+                { id: 'so-paket', t: 'Bagaimana mencatat pesanan setelan / paket di SO?', k: 'paket setelan setel isi seragam set kemeja celana', m: ['sales_order'], j: 'Paket = beberapa barang yang dijual per setel (mis. kemeja + celana).', l: ['Di form SO tambah barang **Paket**.', 'Isi judul, jumlah setel, satuan (setel/paket/set).', 'Tambahkan isinya satu per satu (jenis, isi per setel, harga per pcs, ukuran boleh menyusul).', 'Harga per setel = jumlah harga isi; bisa diubah manual.'], tip: 'Centang **Harga beda per ukuran** bila harga setel S/M/L berbeda.', terkait: ['so-harga-ukuran', 'kirim-setel'] },
+                { id: 'so-harga-ukuran', t: 'Harga beda per ukuran, bagaimana mengisinya?', k: 'harga beda ukuran size xl jumbo mahal', m: ['sales_order'], j: 'Isi harga di tiap ukuran.', l: ['Barang satuan: isi **jumlah & harga per ukuran** (mis. XL lebih mahal).', 'Paket: centang **☑ Harga beda per ukuran**, isi jumlah setel & harga per setel tiap ukuran.', 'Cetakan & link customer mengelompokkan ukuran per harga (Harga 1, Harga 2).'] },
+                { id: 'so-ajukan', t: 'Bagaimana mengajukan approval SO?', k: 'ajukan approval persetujuan setuju super admin kirim', m: ['sales_order'], j: 'SO harus disetujui **Super Admin** sebelum link customer & cetak SO terbuka.', l: ['Buka detail SO (status Draf / Perlu revisi).', 'Tekan **📤 Ajukan approval**.', 'Super Admin mendapat angka di menu Sales Order lalu memilih **✅ Setujui** atau **↩ Minta revisi** (dengan alasan).'], terkait: ['so-ubah', 'so-link'] },
+                { id: 'so-setujui', t: 'Saya Super Admin, bagaimana menyetujui SO?', k: 'setujui approve super admin revisi tolak periksa', m: ['sales_order'], j: 'SO yang menunggu tampil di **⚡ Perlu tindakan** dengan tombol **Periksa**.', l: ['Buka SO → lihat panel **Persetujuan** (harga dibanding Price List, DP, deadline; ⚠️ = perlu dicek).', 'Tekan **✅ Setujui** (catatan boleh kosong), atau **↩ Minta revisi** dengan alasan.'], buka: 'sales_order', tunjuk: [N('sales_order', ['[data-so-kelompok="perlu"]', '[data-so-baris]'], '⚡ Perlu tindakan', 'SO yang menunggu persetujuan Anda ada di sini.')] },
+                { id: 'so-ubah', t: 'SO sudah disetujui, bisakah diubah?', k: 'ubah edit ganti so disetujui harga jumlah', m: ['sales_order'], j: 'Bisa lewat **✏️ Ubah** di detail SO.', l: ['Ubah harga, jumlah, atau DP → SO **kembali ke Menunggu approval** (dicatat di riwayat).', 'Ubah catatan / deadline saja → tetap disetujui.'], tip: 'Link customer menampilkan "pesanan sedang diperbarui" sampai disetujui lagi.' },
+                { id: 'so-batal', t: 'Bagaimana membatalkan SO?', k: 'batal batalkan hapus so cancel', m: ['sales_order'], j: 'SO **tidak dihapus**, hanya diberi status Dibatalkan.', l: ['Buka detail SO → tekan **✖ Batalkan**.', 'Tulis alasan → **Ya, batalkan**.'], tip: 'Nomor SO yang dibatalkan tidak dipakai lagi.' },
+                { id: 'so-link', t: 'Bagaimana mengirim link SO ke customer?', k: 'link customer kirim wa whatsapp bagikan share upload bukti', m: ['sales_order'], j: 'Link berisi rincian pesanan, rekening, dan tombol upload bukti transfer.', l: ['SO harus sudah **disetujui**.', 'Di detail SO, kartu **🔗 Link customer** → **Buat link customer**.', 'Tekan **💬 Kirim via WhatsApp** (atau Salin).', 'Link bisa **🔄 Ganti** (link lama mati) atau **⛔ Cabut**.'], terkait: ['so-cek-dp'] },
+                { id: 'so-cek-dp', t: 'Customer sudah upload bukti transfer, bagaimana mengeceknya?', k: 'cek bukti dp transfer terima tolak upload customer verifikasi', m: ['sales_order'], j: 'Bukti tampil di detail SO (akun dengan akses **🧾 Cek bukti DP**: bawaan Kasir & Super Admin).', l: ['Buka SO yang ada tanda **🧾 Bukti DP dicek** (juga di ⚡ Perlu tindakan).', 'Ketuk foto untuk memperbesar, cocokkan dengan rekening.', 'Isi **Nominal diterima**, tanggal, masuk ke (Kas Tunai / Bank BCA) → **✅ DP diterima**.', 'Bila salah → **✖ Tolak** dengan alasan (customer melihatnya & bisa upload ulang).'], tip: 'DP pertama yang diterima membuat status SO **Siap produksi**.' },
+                { id: 'so-catat-bayar', t: 'Customer bayar tunai / kirim bukti lewat WA, bagaimana mencatatnya?', k: 'catat pembayaran dp tunai cash wa manual bayar langsung toko', m: ['sales_order'], j: 'Catat langsung di detail SO tanpa menunggu upload customer.', l: ['Buka detail SO → kartu **🧾 Pembayaran & bukti transfer**.', 'Tekan **＋ Catat DP diterima** (sebelum produksi) atau **＋ Catat pembayaran**.', 'Isi nominal, tanggal, masuk ke → **✅ DP diterima**.'], tip: 'Nominal otomatis terisi tagihan yang sedang berjalan.', terkait: ['so-sebutan', 'inv-bayar-so'] },
+                { id: 'so-bertahap', t: 'Bagaimana DP bertahap (DP 1, DP 2)?', k: 'dp bertahap termin dp2 dp 2 tagih cicil', m: ['sales_order'], j: 'Pilih **🪜 Bertahap** di form SO.', l: ['Atur DP 1 (sebelum produksi), DP 2 dst. (sebelum kirim atau tanggal tertentu), persen atau nominal.', 'Di detail SO kartu **🪜 DP bertahap** menampilkan status tiap tahap.', 'Tekan **📲 Tagih DP n lewat WA** saat waktunya; link customer otomatis menampilkan DP itu.'], tip: 'Barang dengan DP "sebelum kirim" yang belum lunas ditahan di Pengiriman (Super Admin bisa mengizinkan dengan alasan).' },
+                { id: 'so-perlu', t: 'Apa arti "⚡ Perlu tindakan" di daftar SO?', k: 'perlu tindakan kolom tindakan periksa langkah berikutnya kelompok', m: ['sales_order'], j: 'Daftar SO dibagi: **⚡ Perlu tindakan** (menunggu Anda), **🏭 Sedang berjalan**, dan yang sudah selesai.', l: ['Kolom **Tindakan** memberi tahu langkah berikutnya (mis. Periksa, Cek bukti, Kirim, Tagih).', 'Garis warna di kiri = status; titik-titik = tahap SO.', 'Deadline merah = ≤ 3 hari, oranye = ≤ 7 hari.'], buka: 'sales_order', tunjuk: [N('sales_order', ['[data-so-kelompok="perlu"]', '[data-so-ringkas-perlu]'], '⚡ Perlu tindakan', 'SO yang menunggu Anda ada di sini.')] },
+                { id: 'so-status', t: 'Apa saja arti status Sales Order?', k: 'status arti draf menunggu approval tunggu dp siap produksi sebagian selesai revisi', m: ['sales_order'], j: 'Urutan status SO:', l: ['**Draf** → **Menunggu approval** → **Disetujui · tunggu DP** → **Bukti DP dicek** → **Siap produksi** → **Produksi** → **Sebagian dikirim** → **Selesai**.', '**Perlu revisi** = dikembalikan Super Admin. **Dibatalkan** = tidak dilanjutkan.'] },
+                { id: 'so-5angka', t: 'Apa arti 5 angka di "Pengiriman & tagihan"?', k: '5 angka lima total pesanan sudah dikirim dibayar tagihan sekarang sisa', m: ['sales_order'], j: 'Di detail SO:', l: ['**Total pesanan** = nilai seluruh SO.', '**Sudah dikirim** = nilai barang yang sudah dikirim (= isi invoice).', '**Sudah dibayar** = semua pembayaran (DP s.d. pelunasan).', '**Tagihan sekarang** = sudah dikirim − sudah dibayar.', '**Sisa seluruh pesanan** = total pesanan − sudah dibayar.'], terkait: ['so-tagihan-kecil'] },
+                { id: 'so-tagihan-kecil', t: 'Kenapa tagihan sekarang lebih kecil dari total SO?', k: 'tagihan kecil beda total so invoice beda selisih kurang', m: ['sales_order', 'invoice'], j: 'Karyawan hanya menagih **barang yang sudah dikirim**.', l: ['Total SO = seluruh pesanan; tagihan hanya untuk kiriman yang sudah terjadi.', 'Tagihan sekarang = sudah dikirim − sudah dibayar.', 'Sisa barang ditagih saat dikirim. Di akhir, total SO = total invoice.'] },
+                { id: 'so-sebutan', t: 'Kenapa pembayaran tertulis DP 1, DP 2, Pelunasan? Bisa diganti?', k: 'sebutan dp 1 dp 2 pelunasan nama label ganti ubah kwitansi', m: ['sales_order'], j: 'Sebutan dibuat otomatis berurutan tanggal: DP 1, DP 2, …; pembayaran yang membuat total = total SO disebut **Pelunasan**.', l: ['Untuk mengganti: detail SO → pada pembayaran tekan **✏️ Sebutan** → tulis → **Simpan**.', 'Kosongkan untuk kembali otomatis.'] },
+                { id: 'so-kwitansi', t: 'Bagaimana mencetak kwitansi pembayaran SO?', k: 'kwitansi cetak bukti bayar print kw', m: ['sales_order'], j: 'Setiap pembayaran punya kwitansi **KW-…-n**.', l: ['Detail SO → kartu **🧾 Pembayaran & bukti transfer**.', 'Tekan **🖨 Kwitansi** pada pembayaran itu.'], tip: 'Customer juga bisa mencetak kwitansinya dari link SO.' },
+                { id: 'so-hapus-bayar', t: 'Salah mencatat pembayaran SO, bagaimana menghapusnya?', k: 'hapus pembayaran salah catat batal bayar dp hapus', m: ['sales_order'], j: 'Hanya **Super Admin** yang bisa menghapus pembayaran, dan tidak di bulan yang sudah Tutup Buku.', l: ['Detail SO → pada pembayaran tekan **🗑 Hapus** → **Ya, hapus**.', 'Bagian di invoice & Saldo DP ikut dikoreksi; catatannya tetap terlihat (dicoret).'], tip: 'Bila uang mukanya sudah dipakai tagihan kiriman, hapus dulu tagihan kiriman terakhir di menu Invoice.' },
+                { id: 'so-cetak', t: 'Bagaimana mencetak SO untuk customer?', k: 'cetak so print konfirmasi pesanan pdf', m: ['sales_order'], j: 'Cetak SO = **konfirmasi pesanan, bukan tagihan**.', l: ['SO harus sudah disetujui (sebelumnya tombol terkunci 🔒).', 'Detail SO → **🖨 Cetak SO**.'] },
+                { id: 'so-tanpa-dp', t: 'Customer belum bayar DP tapi harus segera diproduksi?', k: 'tanpa dp produksi izin dulu belum bayar', m: ['sales_order'], j: 'Khusus **Super Admin**.', l: ['Detail SO → **🟢 Izinkan produksi tanpa DP**.', 'Tulis alasan → status jadi **Siap produksi** (dicatat di riwayat).'] },
+                { id: 'so-mirip', t: 'SO tidak bisa disimpan karena nama "MIRIP"?', k: 'mirip nama dobel sama pemesan instansi tidak bisa simpan', m: ['sales_order'], j: 'Aplikasi menemukan nama yang mirip di Data Master (ejaan, sapaan, atau No. HP sama).', l: ['Pilih **Pakai "nama lama"** bila orangnya sama, atau', '**Bukan, nama baru** bila memang berbeda.', 'Setelah dijawab, SO bisa disimpan.'], tip: 'Ini mencegah 1 customer tercatat dengan 2 nama.' },
+                // Input Order & Produksi
+                { id: 'io-dari-so', t: 'Bagaimana membuat order produksi dari SO?', k: 'order produksi dari so buat order input order spk', m: ['input_order', 'sales_order'], j: 'Order dibuat setelah SO **Siap produksi**.', l: ['Buka **Input Order** → pilih **📄 Dari Sales Order**.', 'Pilih SO → barang terisi otomatis (paket = 1 order per isi).', 'Lengkapi alur tahap produksi → simpan.', 'Atau dari detail SO kartu **🏭 Order produksi** → **＋ Buat order**.'], tip: 'Nomor order mengikuti SO: ORD-…-A, -B.', buka: 'input_order', tunjuk: [N('input_order', '[data-io-sumber]', '📄 Dari Sales Order', 'Pilih sumber order di sini.'), N('input_order', '[data-io-pilih-so]', '📋 Pilih SO', 'Lalu pilih SO-nya.', '[data-io-sumber-btn="so"]')] },
+                { id: 'io-so-kunci', t: 'Kenapa SO tidak bisa dipilih di Input Order (🔒)?', k: 'so tidak bisa dipilih kunci gembok input order', m: ['input_order'], j: 'Yang bisa dipilih hanya SO **Siap produksi / Produksi / Sebagian dikirim**.', l: ['SO belum disetujui → ajukan approval dulu.', 'DP belum diterima → cek bukti / catat DP, atau Super Admin **Izinkan produksi tanpa DP**.'] },
+                { id: 'io-langsung', t: 'Bisakah membuat order tanpa SO?', k: 'order langsung tanpa so manual approval', m: ['input_order'], j: 'Bisa: Input Order → **✍️ Langsung**.', l: ['Order dari akun selain Super Admin berstatus **menunggu approval**.', 'Sebelum disetujui order belum masuk Monitor Antrean, Proses Produksi, Pengiriman, dan **SPK belum bisa dicetak**.', 'Super Admin menyetujui di **Dashboard** (panel ⏳ menunggu approval).'] },
+                { id: 'prod-update', t: 'Bagaimana mencatat hasil pengerjaan produksi?', k: 'update pengerjaan setor catat kerja produksi jumlah ukuran progres', m: ['produksi'], j: 'Catat per order, per tahap, per ukuran.', l: ['Buka **Proses Produksi** (karyawan: **Pekerjaan Saya**).', 'Cari order → tekan **Update Pengerjaan** (karyawan: **Mulai Kerjakan / Setor**).', 'Isi jumlah per ukuran yang sudah dikerjakan → simpan.'], buka: 'produksi', tunjuk: [N('produksi', '[data-panduan="prod-cari"]', '🔎 Cari order', 'Ketik ID order atau klien.'), N('produksi', '[data-panduan="prod-update"]', '✅ Update Pengerjaan', 'Tekan lalu isi jumlah per ukuran.')] },
+                { id: 'prod-finishing', t: 'Bagaimana melihat barang yang sedang di finishing?', k: 'finishing di finishing lengkap belum lengkap daftar kerja', m: ['produksi'], j: 'Proses Produksi → tab **🧺 Di Finishing**.', l: ['Tampil order & ukuran yang sudah setor jahit, dengan tanda lengkap / belum lengkap.', 'Centang + target tanggal, lalu **cetak Daftar Kerja Finishing** atau kirim WA.'], buka: 'produksi', tunjuk: [N('produksi', '[data-prod-tab-difin]', '🧺 Di Finishing', 'Tab ini berisi barang di finishing.')] },
+                { id: 'antrean', t: 'Bagaimana menampilkan antrean produksi di TV?', k: 'antrean tv layar monitor urutan deadline', m: ['antrean'], j: 'Menu **Monitor Antrean** menampilkan order urut deadline.', l: ['Buka **Monitor Antrean**.', 'Tekan **Mode Layar TV** untuk tampilan penuh di TV.'], buka: 'antrean' },
+                // Pengiriman
+                { id: 'kirim-buat', t: 'Bagaimana membuat surat jalan?', k: 'surat jalan sj kirim barang pengiriman buat cetak', m: ['pengiriman'], j: 'Surat jalan dibuat dari menu Pengiriman.', l: ['Buka **Pengiriman** → cari / ketuk nama instansi.', 'Centang order yang dikirim → tekan **Kirim**.', 'Isi jumlah (atau jumlah setel untuk paket) → **Proses** → surat jalan tercetak.'], buka: 'pengiriman', tunjuk: [N('pengiriman', '[data-panduan="kirim-cari"]', '🔎 Cari', 'Cari order yang mau dikirim.'), N('pengiriman', '[data-panduan="kirim-daftar"]', '☑ Pilih order', 'Ketuk instansi, centang order, lalu **Kirim**.')], terkait: ['kirim-setel', 'kirim-1so'] },
+                { id: 'kirim-setel', t: 'Bagaimana mengirim paket / setelan per setel?', k: 'kirim setel paket setelan per setel ukuran lengkap', m: ['pengiriman'], j: 'Untuk barang paket dari SO, kirim dihitung **per setel**.', l: ['Pilih salah satu isi paket → isi lain otomatis ikut.', 'Isi **jumlah setel per ukuran** → pcs tiap isi terisi sendiri (terkunci).', 'Surat jalan menulis baris "Paket … n setel (S: 3, M: 2)".'], tip: 'Pcs tidak bisa diubah satu per satu kecuali oleh Admin (**Ubah per pcs**).' },
+                { id: 'kirim-1so', t: 'Muncul "1 surat jalan hanya untuk 1 Sales Order"?', k: '1 surat jalan satu sales order campur gabung beda so', m: ['pengiriman'], j: 'Order dari SO berbeda (atau order tanpa SO) tidak boleh dicampur di 1 surat jalan.', l: ['Lepas centang order dari SO lain.', 'Buat surat jalan terpisah untuk SO lainnya.'], tip: 'Supaya nomor SJ, tagihan, dan status tiap SO tetap benar.' },
+                { id: 'kirim-setel-kurang', t: 'Setel tidak lengkap, bisakah tetap dikirim?', k: 'setel tidak lengkap kurang sebagian pcs lepas izin', m: ['pengiriman'], j: 'Hanya **Admin**.', l: ['Admin tekan **Ubah per pcs (Admin)** lalu isi pcs.', 'Centang izin kirim setel tidak lengkap + tulis alasan (tercatat di surat jalan).', 'Akun lain hanya bisa mengirim setel lengkap.'] },
+                { id: 'kirim-nomor', t: 'Kenapa nomor surat jalan SJ-…-1, SJ-…-2?', k: 'nomor sj surat jalan urutan kiriman ke', m: ['pengiriman'], j: 'Nomor surat jalan mengikuti nomor SO.', l: ['SO-2612-0001 → kiriman pertama **SJ-2612-0001-1**, kedua **-2**, dst.', 'Kiriman tanpa SO tetap memakai nomor biasa.'] },
+                { id: 'kirim-dp', t: 'Muncul "DP n belum masuk" saat mengirim?', k: 'dp belum masuk kirim ditahan tahan pengiriman', m: ['pengiriman'], j: 'SO memakai DP bertahap "sebelum kirim" dan DP itu belum lunas.', l: ['Tagih DP itu ke customer (detail SO → **📲 Tagih DP n**).', 'Bila harus tetap dikirim: **Super Admin** centang **Izinkan kirim** + alasan.'] },
+                { id: 'kirim-batal', t: 'Bagaimana membatalkan / mencetak ulang surat jalan?', k: 'batal hapus surat jalan cetak ulang riwayat pengiriman sj', m: ['pengiriman'], j: 'Lewat Pengiriman → tab **Riwayat Pengiriman**.', l: ['Cari surat jalannya → cetak ulang atau batalkan.', 'Untuk SO: hanya **kiriman terakhir** yang bisa dibatalkan.', 'Kiriman yang **sudah ditagih** tidak bisa dibatalkan → hapus dulu tagihannya di menu Invoice.'], buka: 'pengiriman', tunjuk: [N('pengiriman', '[data-panduan="kirim-tab-riwayat"]', '📜 Riwayat Pengiriman', 'Surat jalan yang sudah dibuat ada di sini.')] },
+                // Invoice
+                { id: 'inv-tagih', t: 'Bagaimana menagih barang yang sudah dikirim?', k: 'tagih menagih tagihkan kiriman invoice siap ditagih buat invoice so', m: ['invoice'], j: 'Setiap barang dari SO dikirim, kirimannya otomatis menunggu ditagih.', l: ['Buka menu **Invoice**.', 'Pilih tab **📦 Siap Ditagih**.', 'Tekan **🧾 Tagihkan** pada kiriman paling atas (harus berurutan).', 'Tekan 🖨 untuk mencetak / kirim ke customer — nomornya tetap **1 INV untuk 1 SO**.'], tip: 'Uang DP yang sudah masuk otomatis memotong tagihan.', buka: 'invoice', tunjuk: [N('invoice', ['[data-inv-tab="siap_tagih"]', '[data-inv-tab="invoice"]'], '📦 Siap Ditagih', 'Kiriman SO yang belum ditagih ada di tab **📦 Siap Ditagih** (tab ini muncul bila ada kiriman yang belum ditagih).'), N('invoice', '[data-inv-tagihkan]', '🧾 Tagihkan', 'Tekan untuk menagih kiriman ini.', '[data-inv-tab="siap_tagih"]')], terkait: ['inv-k', 'inv-urut'] },
+                { id: 'inv-k', t: 'Kenapa 1 SO punya INV-…-K1 dan INV-…-K2?', k: 'k1 k2 inv invoice dua catatan per kiriman nomor', m: ['invoice'], j: 'Di dalam aplikasi, **tiap kiriman dicatat sendiri** (K1, K2) supaya pendapatan, komisi, umur piutang & Tutup Buku sesuai tanggal kiriman.', l: ['Customer & cetakan hanya melihat **1 nomor INV** untuk 1 SO.', 'Di daftar invoice ada tanda **📋 INV-… · kiriman ke-n**.'] },
+                { id: 'inv-urut', t: 'Kenapa kiriman ke-2 tidak bisa ditagih duluan?', k: 'urut berurutan kiriman 2 duluan tidak bisa tagih', m: ['invoice'], j: 'Tagihan SO harus berurutan supaya uang muka & pembayaran terbagi benar.', l: ['Tagihkan dulu kiriman ke-1, lalu ke-2, dst.'] },
+                { id: 'inv-cetak-so', t: 'Bagaimana mencetak invoice gabungan 1 SO?', k: 'cetak invoice gabungan print satu so pdf kirim customer', m: ['invoice', 'sales_order'], j: 'Cetak dari tagihan SO mana pun = invoice gabungan.', l: ['Menu **Invoice** → tekan 🖨 pada salah satu tagihan SO, atau', 'Detail SO → **🖨 Cetak invoice SO**.', 'Isinya: per kiriman, barang belum dikirim abu-abu "belum ditagih", daftar pembayaran, sisa tagihan.'], buka: 'invoice', tunjuk: [N('invoice', '[data-inv-cetak]', '🖨 Cetak', 'Tekan untuk mencetak.', '[data-inv-tab="invoice"]')] },
+                { id: 'inv-bayar', t: 'Bagaimana mencatat pembayaran invoice?', k: 'bayar pembayaran catat invoice lunas cicil transfer terima uang', m: ['invoice'], j: 'Dari daftar invoice.', l: ['Tekan tombol **Bayar** pada invoice.', 'Isi **nominal**, tanggal, **Diterima di** (Tunai → Kas Tunai; Transfer/QRIS → Bank BCA), bukti transfer bila ada.', 'Tekan **Simpan**.'], tip: 'Untuk invoice dari SO, pembayaran otomatis dicatat juga di SO (1 daftar).', buka: 'invoice', tunjuk: [N('invoice', '[data-inv-bayar-buka]', '💵 Bayar', 'Tekan tombol ini pada invoice yang dibayar.', '[data-inv-tab="invoice"]')] },
+                { id: 'inv-bayar-so', t: 'Pembayaran SO dicatat lewat SO atau Invoice?', k: 'bayar lewat so atau invoice mana dobel dua kali', m: ['invoice', 'sales_order'], j: 'Boleh lewat **salah satu** — hasilnya sama, tidak dobel.', l: ['Detail SO → **＋ Catat pembayaran**, atau', 'Invoice → tombol **Bayar** pada tagihan SO.', 'Keduanya masuk ke **1 daftar pembayaran** milik SO.'], tip: 'Jangan dicatat di dua tempat untuk uang yang sama.' },
+                { id: 'inv-lebih', t: 'Customer bayar lebih dari tagihan, uangnya ke mana?', k: 'lebih bayar kelebihan sisa uang muka saldo dp', m: ['invoice', 'sales_order'], j: 'Kelebihan otomatis jadi **uang muka** (Saldo DP klien) untuk kiriman berikutnya.', l: ['Uang dipakai untuk tagihan kiriman paling lama dulu.', 'Sisanya tercatat di Saldo DP klien dan memotong tagihan saat kiriman berikutnya ditagihkan.'] },
+                { id: 'inv-hapus', t: 'Kenapa invoice tidak bisa dihapus?', k: 'hapus invoice tidak bisa ditolak tagihan', m: ['invoice'], j: 'Pengaman supaya uang yang diterima tidak hilang dari Buku Kas.', l: ['Invoice yang **sudah ada pembayaran** → hapus pembayarannya dulu.', 'Tagihan SO: hanya **kiriman terakhir** yang bisa dihapus; pembayaran SO dihapus Super Admin di detail SO.', 'Bulan yang sudah Tutup Buku tidak bisa diubah.'] },
+                { id: 'inv-manual', t: 'Bagaimana membuat invoice untuk order tanpa SO?', k: 'invoice manual baru tanpa so biasa buat invoice', m: ['invoice'], j: 'Pakai form **Buat Invoice Baru** di menu Invoice (tab Daftar Invoice).', l: ['Isi tanggal, nama customer, marketing.', 'Isi rincian produksi: jenis, ukuran, jumlah, harga.', 'Simpan. Cara ini tetap sama seperti sebelumnya.'] },
+                { id: 'inv-kwitansi', t: 'Bagaimana mencetak kwitansi pelunasan invoice?', k: 'kwitansi pelunasan lunas cetak invoice', m: ['invoice'], j: 'Setelah invoice **Lunas**, muncul tombol cetak kwitansi pelunasan di baris invoice itu.', l: ['Menu Invoice → cari invoice yang Lunas.', 'Tekan tombol **Cetak Kwitansi Pelunasan**.'], tip: 'Untuk SO, kwitansi per pembayaran (KW-…-n) ada di detail SO.' },
+                // Biaya & Dana
+                { id: 'biaya-catat', t: 'Bagaimana mencatat biaya / pengeluaran?', k: 'biaya pengeluaran catat listrik bensin beli keluar uang', m: ['biaya'], j: 'Lewat menu **Biaya**.', l: ['Isi tanggal & rincian.', 'Pilih **kategori** dari daftar (ketik untuk mencari).', 'Isi nominal dan **Dibayar dari** (💵 Kas Tunai / 🏦 Bank BCA / 💼 Dana Op.).', 'Simpan → dapat nomor **EXP-…**.'], buka: 'biaya' },
+                { id: 'biaya-kategori', t: 'Kenapa kategori biaya tidak bisa diketik bebas?', k: 'kategori biaya tidak bisa ketik bebas baru tambah', m: ['biaya'], j: 'Kategori harus dari daftar resmi supaya Laba Rugi benar.', l: ['Ketik untuk mencari kategori yang ada.', 'Kategori baru hanya bisa ditambah **Admin**.'] },
+                { id: 'biaya-cari', t: 'Bagaimana mencari biaya berdasarkan nomor EXP?', k: 'cari exp nomor biaya nota', m: ['biaya'], j: 'Di menu Biaya.', l: ['Ketik nomor **EXP-…** (utuh atau sebagian) di kotak **Cari**.'], buka: 'biaya', tunjuk: [N('biaya', 'input[placeholder^="Cari no. EXP"]', '🔎 Cari', 'Ketik nomor EXP di sini.')] },
+                { id: 'dana-transfer', t: 'Bagaimana memberi dana operasional ke karyawan?', k: 'dana operasional transfer karyawan kasih uang belanja', m: ['dana_operasional'], j: 'Lewat menu **Dana Operasional** (Admin).', l: ['Tekan **＋ Transfer Dana**.', 'Pilih karyawan, nominal, dikirim dari (Bank BCA / Kas Tunai) → simpan.', 'Bisa langsung kirim pesan WA ke karyawan.'], buka: 'dana_operasional', tunjuk: [N('dana_operasional', '[data-panduan="dana-transfer"]', '➕ Transfer Dana', 'Tekan tombol ini.')] },
+                { id: 'dana-saldo', t: 'Bagaimana melihat sisa dana operasional karyawan?', k: 'sisa saldo dana operasional karyawan pemakaian penggunaan', m: ['dana_operasional'], j: 'Di menu Dana Operasional.', l: ['Ketuk nama karyawan di kotak **Karyawan Dana Operasional**.', 'Terlihat **Riwayat Dana** & **Penggunaan Dana** serta sisa di karyawan.'], buka: 'dana_operasional', tunjuk: [N('dana_operasional', '[data-panduan="dana-karyawan"]', '👤 Karyawan', 'Ketuk nama karyawan.')] },
+                { id: 'dana-pakai', t: 'Karyawan belanja pakai dana operasional, dicatat di mana?', k: 'pakai dana operasional belanja bahan biaya dibayar dari', m: ['dana_operasional', 'pembelian_bahan', 'biaya'], j: 'Di menu tempat belanjanya.', l: ['Pembelian Bahan atau Biaya → isi seperti biasa.', 'Pada **Dibayar dari** pilih **💼 Dana Op.** dan nama karyawan.', 'Sisa dana karyawan otomatis berkurang.'] },
+                // Laporan
+                { id: 'keu-pendapatan', t: 'Kapan pesanan masuk pendapatan di laporan?', k: 'pendapatan laporan keuangan laba kapan masuk omzet', m: ['laporan_keuangan'], j: 'Saat barang **dikirim & ditagih** (tanggal kiriman), bukan saat SO dibuat.', l: ['DP yang masuk sebelum kirim = **uang muka** (belum pendapatan).', 'Tagihan yang belum dibayar = **piutang**.', 'Nilai SO yang belum dikirim tampil di kotak **📋 Pesanan berjalan** (info saja).'], buka: 'laporan_keuangan', tunjuk: [N('laporan_keuangan', '[data-keu-kpi]', '📊 Ringkasan', 'Pendapatan, laba, kas, dan piutang.'), N('laporan_keuangan', '[data-keu-pesanan-berjalan]', '📋 Pesanan berjalan', 'Pesanan yang belum dikirim.')] },
+                { id: 'keu-berjalan', t: 'Apa itu "Pesanan berjalan (belum dikirim)"?', k: 'pesanan berjalan belum dikirim kotak laporan', m: ['laporan_keuangan'], j: 'Nilai SO yang sudah disetujui tetapi barangnya belum dikirim.', l: ['Info saja: **tidak masuk pendapatan maupun laba**.', 'Masuk pendapatan saat barang dikirim & ditagih.'], buka: 'laporan_keuangan', tunjuk: [N('laporan_keuangan', '[data-keu-pesanan-berjalan]', '📋 Pesanan berjalan', 'Kotak ini.')] },
+                { id: 'keu-piutang', t: 'Bagaimana melihat piutang / tagihan yang belum dibayar?', k: 'piutang belum bayar umur tagihan lama hutang customer', m: ['laporan_keuangan', 'invoice'], j: 'Ada di beberapa tempat:', l: ['Laporan Keuangan → Ringkasan → kartu **Piutang pelanggan** (ada tanda bila > 90 hari).', '**Umur Piutang** di Laporan Keuangan → Neraca & Laporan.', 'Daftar invoice bisa diurutkan tagihan paling lama.'], buka: 'laporan_keuangan', tunjuk: [N('laporan_keuangan', '[data-keu-kpi-item="piutang"]', '💳 Piutang pelanggan', 'Total tagihan yang belum dibayar.')] },
+                { id: 'keu-tutup', t: 'Bagaimana Tutup Buku bulanan?', k: 'tutup buku bulanan akhir bulan kunci', m: ['laporan_keuangan'], j: 'Khusus **Admin**.', l: ['Laporan Keuangan → **Neraca & Laporan** → **Tutup Buku**.', 'Bulan ditutup berurutan; bulan berjalan belum bisa ditutup.', 'Syarat: Neraca seimbang & semua biaya punya kategori.'], tip: 'Setelah ditutup, transaksi bulan itu tidak bisa diubah (bisa dibuka lagi oleh Admin).' },
+                { id: 'kinerja-gaji', t: 'Di mana melihat rekap gaji / upah?', k: 'gaji upah rekap kinerja borongan lembur komisi slip', m: ['laporan'], j: 'Menu **Laporan Kinerja** (akun karyawan: **Laporan Rekap Saya**).', l: ['Berisi rekap upah produksi, harian, lembur, dan komisi.', 'Akun karyawan hanya melihat rekap miliknya sendiri.'], buka: 'laporan' },
+                // Data master
+                { id: 'dm-dobel', t: 'Ada nama klien / instansi dobel, bagaimana merapikannya?', k: 'nama dobel ganda klien instansi sama gabung rapikan', m: ['data_master'], j: 'Data Master → **Klien & Instansi** menampilkan kotak **nama ganda**.', l: ['Belum pernah dipakai → bisa dihapus.', 'Sudah dipakai order/SO → jadikan "nama lain" dari nama utama.', 'Sudah ada invoice / Saldo DP / piutang → 🔒 terkunci (tidak diubah).'], buka: 'data_master' },
+                { id: 'dm-marketing', t: 'Nama marketing tertulis berbeda-beda, bagaimana menyatukannya?', k: 'marketing nama beda gabungkan satukan sales', m: ['data_master'], j: 'Data Master → tab **📣 Marketing**.', l: ['Di kotak "nama marketing belum terdaftar" pilih **Gabungkan** ke nama resmi.', 'Invoice yang komisinya sudah direkap tidak diubah.', 'Bisa dibatalkan per nama lain.'], buka: 'data_master' },
+            ];
+        };
+        const PANDUAN_ALUR = [['📄 SO', 'so-buat'], ['✅ Approval', 'so-ajukan'], ['💰 DP', 'so-cek-dp'], ['🏭 Input Order', 'io-dari-so'], ['✂️ Produksi', 'prod-update'], ['🚚 Kirim', 'kirim-buat'], ['🧾 Tagih', 'inv-tagih'], ['💵 Lunas', 'inv-bayar']];
+        const PANDUAN_POPULER = ['alur', 'inv-tagih', 'so-buat', 'kirim-buat', 'so-5angka', 'inv-bayar-so'];
+        const PANDUAN_KATA_UMUM = new Set('cara bagaimana gimana apa apakah yang di ke dan untuk kenapa mengapa bisa saya mau ini itu dengan dari kalau jika tidak gak nggak ga harus kok sih ya dong tolong mohon ada adakah lewat mana bagian menu aplikasi'.split(' '));
+        const panduanKata = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/[\s-]+/).filter(w => w.length > 1);
+        const panduanCocok = (q, w) => w === q || (q.length >= 4 && w.length >= 3 && (w.includes(q) || (q.includes(w) && w.length >= 4)));
+        const panduanCari = (daftar, teks) => {
+            const token = panduanKata(teks).filter(w => !PANDUAN_KATA_UMUM.has(w));
+            if (!token.length) return [];
+            return daftar.map(f => {
+                const wt = panduanKata(f.t), wk = panduanKata(f.k), wb = panduanKata(`${f.j} ${safeArray(f.l).join(' ')}`);
+                let skor = 0, kena = 0;
+                token.forEach(q => {
+                    const s = wt.some(w => panduanCocok(q, w)) ? 3 : wk.some(w => panduanCocok(q, w)) ? 2 : wb.some(w => panduanCocok(q, w)) ? 1 : 0;
+                    if (s) kena += 1; skor += s;
+                });
+                if (kena === token.length && token.length > 1) skor += 2;
+                return { f, skor };
+            }).filter(x => x.skor >= 3).sort((a, b) => b.skor - a.skor).slice(0, 6).map(x => x.f);
+        };
+
+        // ----- Mesin tur: sorotan + kotak penjelasan -----
+        const PanduanTur = ({ tur, setActiveTab, activeTab, onSelesai }) => {
+            const [i, setI] = useState(0);
+            const [arah, setArah] = useState(1);
+            const [rect, setRect] = useState(null);
+            const [siap, setSiap] = useState(false);
+            const [pos, setPos] = useState(null);
+            const elRef = useRef(null); const kotakRef = useRef(null); const tampilRef = useRef(0);
+            const akhiri = (tuntas) => onSelesai(!!tuntas && tampilRef.current > 0); // semua langkah terlewati → tidak dihitung selesai
+            const hp = typeof window !== 'undefined' && window.innerWidth < 1024;
+            const langkah = tur.langkah;
+            const l = langkah[i];
+            const akhir = i === langkah.length - 1;
+            // Pindah menu bila perlu, lalu tunggu elemen tampil (maks ± 2,5 detik); tidak ketemu → langkah dilewati
+            useEffect(() => {
+                if (!l) { akhiri(true); return; }
+                let batal = false; setSiap(false); setRect(null); elRef.current = null;
+                if (l.menu && l.menu !== activeTab) setActiveTab(l.menu);
+                let klikSudah = !l.klik; const mulai = Date.now();
+                const cari = () => {
+                    if (batal) return;
+                    if (!klikSudah) { const k = panduanCariEl(l.klik, hp); if (k) { try { k.click(); } catch (e) {} klikSudah = true; } else if (Date.now() - mulai > 900) klikSudah = true; }
+                    if (!l.sel) { tampilRef.current += 1; setSiap(true); return; }
+                    const el = panduanCariEl(l.sel, hp);
+                    if (el) { elRef.current = el; try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) {} setTimeout(() => { if (!batal) { tampilRef.current += 1; setRect(el.getBoundingClientRect()); setSiap(true); } }, 220); return; }
+                    if (Date.now() - mulai > 1600) { const n = i + arah; if (n < 0) { setArah(1); setI(i + 1); } else if (n >= langkah.length) akhiri(true); else setI(n); return; }
+                    setTimeout(cari, 120);
+                };
+                setTimeout(cari, l.menu && l.menu !== activeTab ? 250 : 30);
+                return () => { batal = true; };
+            }, [i]);
+            // Ikuti posisi elemen saat layar digulir / diubah ukurannya
+            useEffect(() => {
+                if (!siap || !elRef.current) return;
+                const ukur = () => { const el = elRef.current; if (el && el.isConnected) setRect(el.getBoundingClientRect()); };
+                const t = setInterval(ukur, 400);
+                window.addEventListener('resize', ukur); window.addEventListener('scroll', ukur, true);
+                return () => { clearInterval(t); window.removeEventListener('resize', ukur); window.removeEventListener('scroll', ukur, true); };
+            }, [siap, i]);
+            // Letak kotak: di bawah elemen bila muat, di atasnya bila tidak, atau di tengah
+            React.useLayoutEffect(() => {
+                const k = kotakRef.current; if (!k || !siap) return;
+                const vw = window.innerWidth, vh = window.innerHeight, w = k.offsetWidth, h = k.offsetHeight, m = 12;
+                if (!rect) { setPos({ left: Math.max(m, (vw - w) / 2), top: Math.max(m, (vh - h) / 2) }); return; }
+                let top = rect.bottom + 14;
+                if (top + h > vh - m) top = rect.top - 14 - h;
+                if (top < m) top = Math.max(m, vh - h - m);
+                let left = hp ? (vw - w) / 2 : rect.left + rect.width / 2 - w / 2;
+                left = Math.max(m, Math.min(left, vw - w - m));
+                setPos({ left, top });
+            }, [rect, siap, i]);
+            useEffect(() => {
+                const tombol = (e) => { if (e.key === 'Escape') akhiri(false); else if (e.key === 'ArrowRight' && siap) lanjut(); else if (e.key === 'ArrowLeft' && siap && i > 0) kembali(); };
+                window.addEventListener('keydown', tombol); return () => window.removeEventListener('keydown', tombol);
+            });
+            const lanjut = () => { if (akhir) akhiri(true); else { setArah(1); setI(i + 1); } };
+            const kembali = () => { if (i > 0) { setArah(-1); setI(i - 1); } };
+            if (!l) return null;
+            const pad = 6;
+            return (
+                <div data-panduan-tur={tur.id} data-panduan-langkah={i + 1} className="fixed z-[9000] print:hidden" style={{ top: 0, left: 0, right: 0, bottom: 0, touchAction: 'none' }}>
+                    {rect && siap ? <div key="lubang" className="absolute rounded-xl pointer-events-none transition-all duration-200" style={{ left: rect.left - pad, top: rect.top - pad, width: rect.width + pad * 2, height: rect.height + pad * 2, boxShadow: '0 0 0 9999px rgba(15,23,42,.62), 0 0 0 3px #60a5fa, 0 0 22px 6px rgba(96,165,250,.55)' }} />
+                        : <div key="gelap" className="absolute inset-0 bg-slate-900/60" />}
+                    {siap && (
+                        <div ref={kotakRef} data-panduan-kotak className="absolute bg-white rounded-2xl shadow-2xl p-4" style={{ width: hp ? 'calc(100vw - 24px)' : 360, maxWidth: 420, left: pos ? pos.left : -9999, top: pos ? pos.top : 0 }}>
+                            <div className="flex items-start justify-between gap-2">
+                                <span className="text-[11px] font-extrabold tracking-wide text-blue-600 uppercase">{tur.label || tur.judul} · langkah {i + 1} dari {langkah.length}</span>
+                                <button type="button" data-panduan-lewati onClick={() => akhiri(false)} className="text-xs font-semibold text-slate-500 hover:text-slate-800 whitespace-nowrap">Lewati ✕</button>
+                            </div>
+                            <div data-panduan-judul className="text-[17px] font-black text-slate-900 mt-1">{l.judul}</div>
+                            <div className="text-sm text-slate-700 leading-relaxed mt-1">{teksTebal(l.isi)}</div>
+                            <div className="flex items-center justify-between mt-3 gap-2">
+                                <div className="flex gap-1">{langkah.map((_, n) => <i key={n} className={`block h-1.5 rounded-full ${n === i ? 'w-4 bg-blue-600' : n < i ? 'w-1.5 bg-blue-300' : 'w-1.5 bg-slate-200'}`} />)}</div>
+                                <div className="flex gap-2">
+                                    {i > 0 && <button type="button" data-panduan-kembali onClick={kembali} className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm font-bold text-slate-700">← Kembali</button>}
+                                    <button type="button" data-panduan-lanjut onClick={lanjut} className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold">{akhir ? 'Selesai ✓' : 'Lanjut →'}</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // ----- Panduan: tombol ❓, Pusat Panduan (💬 Tanya / 🧭 Tur), sambutan, tawaran tur per menu -----
+        const PanduanApp = React.memo(({ user, nama, role, menuKunci, activeTab, setActiveTab }) => {
+            const [buka, setBuka] = useState(null); // null | 'tanya' | 'tur'
+            const [tur, setTur] = useState(null);
+            const [sambut, setSambut] = useState(false);
+            const [tawar, setTawar] = useState(null);
+            const [q, setQ] = useState('');
+            const [jawabId, setJawabId] = useState(null);
+            const [, setVersi] = useState(0);
+            // menuKunci = "id=Label|id=Label" (teks, supaya React.memo tidak menggambar ulang tanpa perlu)
+            const labelMenu = useMemo(() => Object.fromEntries(String(menuKunci || '').split('|').filter(Boolean).map(x => { const n = x.indexOf('='); return [x.slice(0, n), x.slice(n + 1)]; })), [menuKunci]);
+            const menuSet = useMemo(() => new Set(Object.keys(labelMenu)), [labelMenu]);
+            const punya = (m) => menuSet.has(m);
+            const hp = typeof window !== 'undefined' && window.innerWidth < 1024;
+            const ctx = { hp, karyawan: role === 'Karyawan' };
+            const simpan = (ubah) => { panduanSimpan(user, ubah); setVersi(v => v + 1); };
+            // Daftar tur & tanya-jawab dibentuk hanya saat dibutuhkan
+            const daftarTur = () => panduanDaftarTur(ctx).map(t => ({ ...t, langkah: panduanSaring(t.langkah, punya) })).filter(t => t.langkah.length >= 2);
+            const daftarTanya = () => panduanDaftarTanya().filter(f => !safeArray(f.m).length || f.m.some(punya));
+            useEffect(() => {
+                const dengar = (e) => { const d = (e && e.detail) || {}; setTawar(null); setSambut(false); if (d.tur) { mulaiRef.current(d.tur); return; } setBuka(d.tab || 'tanya'); setQ(''); setJawabId(d.tanya || null); };
+                window.addEventListener('simpati-panduan', dengar);
+                let t = null;
+                if (!panduanUjiMati() && !panduanBaca(user).sambut) t = setTimeout(() => setSambut(true), 1500);
+                return () => { window.removeEventListener('simpati-panduan', dengar); if (t) clearTimeout(t); };
+            }, [user]);
+            // Tawaran tur kecil saat pertama kali membuka menu yang punya tur
+            useEffect(() => {
+                setTawar(null);
+                if (tur || sambut || buka || panduanUjiMati()) return;
+                const d = panduanBaca(user);
+                if (!d.sambut || d.tawarMati || (d.tawarSudah || {})[activeTab]) return;
+                const t = daftarTur().find(x => [].concat(x.menuTawar || []).includes(activeTab));
+                if (!t || (d.selesai || {})[t.id]) return;
+                const h = setTimeout(() => { setTawar({ menu: activeTab, tur: t }); panduanSimpan(user, x => ({ tawarSudah: { ...(x.tawarSudah || {}), [activeTab]: 1 } })); }, 900);
+                return () => clearTimeout(h);
+            }, [activeTab, tur, sambut, buka]);
+            const mulaiTur = (idAtauTur) => {
+                const t = typeof idAtauTur === 'string' ? daftarTur().find(x => x.id === idAtauTur) : idAtauTur;
+                setBuka(null); setTawar(null); setSambut(false);
+                if (t && t.langkah.length) setTur({ ...t, mulaiAt: Date.now() });
+            };
+            const selesaiTur = (tuntas) => {
+                const t = tur; setTur(null);
+                if (t && tuntas && !t.mini) simpan(x => ({ selesai: { ...(x.selesai || {}), [t.id]: new Date().toISOString() } }));
+            };
+            const mulaiRef = useRef(null); mulaiRef.current = mulaiTur;
+            const tutupSambut = (mulai) => { simpan({ sambut: new Date().toISOString() }); setSambut(false); if (mulai) mulaiTur('kenal'); };
+
+            if (tur) return <PanduanTur key={tur.id + tur.mulaiAt} tur={tur} activeTab={activeTab} setActiveTab={setActiveTab} onSelesai={selesaiTur} />;
+
+            if (sambut) return (
+                <div data-panduan-sambut className="fixed inset-0 z-[9000] bg-slate-900/60 flex items-center justify-center p-4 print:hidden">
+                    <div className="bg-white rounded-3xl max-w-md w-full overflow-hidden shadow-2xl">
+                        <div className="bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-center px-6 pt-6 pb-5">
+                            <div className="text-5xl">👋</div>
+                            <div className="text-xl font-black mt-1">Selamat datang, {nama}!</div>
+                            <div className="text-sm opacity-90">Ini pertama kali Anda membuka panduan Simpati Konveksi{hp ? ' di HP ini' : ''}.</div>
+                        </div>
+                        <div className="px-6 py-5">
+                            <div className="text-[15px] text-slate-700">Mau ikut <b>tur singkat ±1 menit</b>? Kami tunjukkan menu yang penting untuk tugas Anda.</div>
+                            <div className="text-sm leading-8 mt-2">🧭 Cara pindah menu<br />📄 Alur pesanan (Sales Order)<br />🏭 Produksi & pengiriman<br />🧾 Menagih & mencatat pembayaran</div>
+                            <div className="flex gap-3 mt-4">
+                                <button type="button" data-panduan-sambut-nanti onClick={() => tutupSambut(false)} className="flex-1 py-3 rounded-xl border border-slate-300 font-bold text-slate-600">Nanti saja</button>
+                                <button type="button" data-panduan-sambut-mulai onClick={() => tutupSambut(true)} className="flex-[1.4] py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold">Mulai tur →</button>
+                            </div>
+                            <div className="text-xs text-slate-500 text-center mt-3">Bisa dibuka lagi kapan saja lewat tombol <b>❓ Panduan</b> di atas.</div>
+                        </div>
+                    </div>
+                </div>
+            );
+
+            if (tawar && !buka) return (
+                <div data-panduan-tawar={tawar.tur.id} className="fixed z-[160] left-3 right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] lg:left-auto lg:right-6 lg:bottom-6 lg:w-[420px] bg-white border border-blue-200 rounded-2xl shadow-2xl p-3 flex items-center gap-3 print:hidden">
+                    <span className="text-2xl">💡</span>
+                    <div className="flex-1 text-sm text-slate-700"><b>Baru pertama buka {labelMenu[tawar.menu] || 'menu ini'}?</b> Lihat tur singkat {tawar.tur.langkah.length} langkah.</div>
+                    <button type="button" data-panduan-tawar-mulai onClick={() => mulaiTur(tawar.tur)} className="px-3 py-2 rounded-lg bg-blue-600 text-white text-sm font-extrabold whitespace-nowrap">Lihat tur</button>
+                    <button type="button" data-panduan-tawar-tutup onClick={() => setTawar(null)} className="text-slate-400 hover:text-slate-700 text-lg leading-none px-1" aria-label="Tutup">✕</button>
+                </div>
+            );
+
+            if (!buka) return null;
+            const data = panduanBaca(user);
+            const turList = daftarTur();
+            const selesai = data.selesai || {};
+            const jmlSelesai = turList.filter(t => selesai[t.id]).length;
+            const tanyaList = daftarTanya();
+            const peta = new Map(tanyaList.map(f => [f.id, f]));
+            const jawab = jawabId ? peta.get(jawabId) : null;
+            const tutup = () => { setBuka(null); setJawabId(null); setQ(''); };
+            const bukaJawab = (id) => { setJawabId(id); const el = document.querySelector('[data-panduan-panel]'); if (el) el.scrollTop = 0; };
+            const hasilCari = q.trim() ? panduanCari(tanyaList, q) : [];
+            const diMenu = tanyaList.filter(f => safeArray(f.m).includes(activeTab)).slice(0, 5);
+            const awal = diMenu.length ? diMenu : PANDUAN_POPULER.map(id => peta.get(id)).filter(Boolean);
+            const BarisTanya = ({ f, sub }) => (
+                <button type="button" data-tanya-pilih={f.id} onClick={() => bukaJawab(f.id)} className="w-full text-left flex items-start gap-2.5 px-3 py-2.5 rounded-xl border border-slate-100 hover:border-blue-200 hover:bg-blue-50/60 mt-1.5">
+                    <span className="text-base">💬</span>
+                    <span className="flex-1 min-w-0"><span className="block font-bold text-sm text-slate-900">{f.t}</span>{sub && <span className="block text-xs text-slate-500">{sub}</span>}</span>
+                    <span className="text-slate-400">›</span>
+                </button>
+            );
+            const waTanya = (teks) => `https://api.whatsapp.com/send?text=${encodeURIComponent(`Halo Admin, saya mau tanya tentang aplikasi Simpati: ${teks}`)}`;
+            const catatBelum = (teks) => simpan(x => ({ belum: [String(teks).slice(0, 160), ...safeArray(x.belum).filter(b => b !== teks)].slice(0, 20) }));
+            const tunjukLangkah = jawab ? panduanSaring(jawab.tunjuk, punya) : [];
+            let isiTanya;
+            if (jawab) {
+                const suka = (data.suka || {})[jawab.id];
+                isiTanya = (
+                    <div data-tanya-jawab={jawab.id}>
+                        <button type="button" data-tanya-kembali onClick={() => setJawabId(null)} className="text-sm font-bold text-blue-600 mt-1">‹ Kembali ke pertanyaan</button>
+                        <div className="text-[17px] font-black text-slate-900 mt-2 leading-snug">{jawab.t}</div>
+                        <div className="text-sm text-slate-700 leading-relaxed mt-1.5">{teksTebal(jawab.j)}</div>
+                        <div className="mt-2 space-y-1.5">{safeArray(jawab.l).map((x, n) => (
+                            <div key={n} className="flex gap-2 text-sm text-slate-900 leading-snug"><b className="shrink-0 w-5 h-5 rounded-full bg-blue-100 text-blue-700 text-[11px] flex items-center justify-center mt-0.5">{n + 1}</b><span>{teksTebal(x)}</span></div>
+                        ))}</div>
+                        {jawab.tip && <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-[13px] text-amber-900 mt-3">💡 {teksTebal(jawab.tip)}</div>}
+                        {(tunjukLangkah.length > 0 || (jawab.buka && punya(jawab.buka) && jawab.buka !== activeTab)) && (
+                            <div className="flex gap-2 mt-3">
+                                {tunjukLangkah.length > 0 && <button type="button" data-tanya-tunjuk onClick={() => mulaiTur({ id: 'tanya-' + jawab.id, judul: 'Dari pertanyaan Anda', label: 'Dari pertanyaan Anda', mini: true, langkah: tunjukLangkah })} className="flex-[1.3] py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm">▶ Tunjukkan caranya</button>}
+                                {jawab.buka && punya(jawab.buka) && jawab.buka !== activeTab && <button type="button" data-tanya-buka-menu={jawab.buka} onClick={() => { setActiveTab(jawab.buka); tutup(); }} className="flex-1 py-2.5 rounded-xl border border-slate-300 font-bold text-sm text-slate-700">Buka menu {labelMenu[jawab.buka] || ''}</button>}
+                            </div>
+                        )}
+                        {jawab.buka && !punya(jawab.buka) && <div className="text-xs text-slate-500 mt-2">Menu {labelMenu[jawab.buka] || jawab.buka} tidak ada di akun Anda — minta bantuan Admin.</div>}
+                        <div className="flex items-center justify-between mt-3 text-[13px] text-slate-500">
+                            <span>{suka ? 'Terima kasih atas masukannya!' : 'Jawaban ini membantu?'}</span>
+                            <span className="flex gap-1.5">{[[1, '👍'], [-1, '👎']].map(([v, ik]) => <button key={v} type="button" data-tanya-suka={v} onClick={() => simpan(x => ({ suka: { ...(x.suka || {}), [jawab.id]: v } }))} className={`border rounded-lg px-2.5 py-1 ${suka === v ? 'bg-blue-50 border-blue-300' : 'border-slate-200'}`}>{ik}</button>)}</span>
+                        </div>
+                        {suka === -1 && <a href={waTanya(jawab.t)} target="_blank" rel="noopener noreferrer" className="block text-[13px] font-bold text-green-700 mt-2">💬 Masih bingung? Tanya Admin lewat WA</a>}
+                        {safeArray(jawab.terkait).some(id => peta.get(id)) && <div className="text-xs text-slate-500 mt-3">Terkait: {safeArray(jawab.terkait).map(id => peta.get(id)).filter(Boolean).map((f, n) => <React.Fragment key={f.id}>{n ? ' · ' : ''}<button type="button" onClick={() => bukaJawab(f.id)} className="text-blue-600 hover:underline text-left">{f.t}</button></React.Fragment>)}</div>}
+                    </div>
+                );
+            } else {
+                isiTanya = (
+                    <div>
+                        <div className="flex items-center gap-2 border-2 border-slate-200 focus-within:border-blue-500 rounded-xl px-3 py-2 mt-3 bg-white">
+                            <span>🔎</span>
+                            <input data-tanya-cari autoFocus={!hp} value={q} onChange={e => setQ(e.target.value)} placeholder='Ketik pertanyaan, mis. "cara menagih kiriman"' className="flex-1 min-w-0 text-sm outline-none bg-transparent" />
+                            {q && <button type="button" onClick={() => setQ('')} className="text-slate-400">✕</button>}
+                        </div>
+                        {q.trim() ? (hasilCari.length ? (
+                            <div data-tanya-hasil={hasilCari.length}>
+                                <div className="text-xs font-extrabold text-slate-500 tracking-wider mt-4">{hasilCari.length} JAWABAN COCOK</div>
+                                {hasilCari.map(f => <BarisTanya key={f.id} f={f} />)}
+                            </div>
+                        ) : (
+                            <div data-tanya-kosong className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                                Belum ada jawaban untuk <b>“{q.trim()}”</b>. Coba kata lain (mis. "tagih", "kirim", "bayar"), atau tanya Admin:
+                                <a href={waTanya(q.trim())} target="_blank" rel="noopener noreferrer" data-tanya-wa onClick={() => catatBelum(q.trim())} className="block text-center mt-2 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold">💬 Tanya Admin lewat WA</a>
+                                <div className="text-[11px] text-slate-500 mt-1.5">Pertanyaan ini juga dicatat di perangkat ini supaya bisa ditambahkan ke panduan.</div>
+                            </div>
+                        )) : (
+                            <>
+                                <div className="text-xs font-extrabold text-slate-500 tracking-wider mt-4">{diMenu.length ? `PERTANYAAN DI MENU ${String(labelMenu[activeTab] || '').toUpperCase()}` : 'PALING SERING DITANYAKAN'}</div>
+                                {awal.map(f => <BarisTanya key={f.id} f={f} />)}
+                                <div className="text-xs font-extrabold text-slate-500 tracking-wider mt-4">ALUR LENGKAP</div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">{PANDUAN_ALUR.filter(([, id]) => peta.get(id)).map(([lbl, id], n, a) => (
+                                    <React.Fragment key={id}><button type="button" data-tanya-alur={id} onClick={() => bukaJawab(id)} className="text-[12.5px] font-bold bg-slate-100 hover:bg-blue-100 rounded-lg px-2 py-1">{lbl}</button>{n < a.length - 1 && <span className="text-slate-400 text-xs">→</span>}</React.Fragment>
+                                ))}</div>
+                                <div className="text-xs text-slate-500 mt-1.5">Ketuk salah satu tahap untuk penjelasannya. Ada {tanyaList.length} pertanyaan di panduan.</div>
+                                {role === 'Admin' && safeArray(data.belum).length > 0 && (
+                                    <div data-tanya-belum className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
+                                        <b>📝 Pertanyaan yang belum ada jawabannya (perangkat ini)</b>
+                                        <ul className="list-disc pl-5 mt-1">{safeArray(data.belum).slice(0, 8).map((b, n) => <li key={n}>{b}</li>)}</ul>
+                                        <button type="button" onClick={() => simpan({ belum: [] })} className="text-xs font-bold underline mt-1">Kosongkan</button>
+                                    </div>
+                                )}
+                            </>
+                        )}
+                    </div>
+                );
+            }
+            const isiTur = (
+                <div>
+                    <div className="flex items-center gap-2 mt-3"><div className="flex-1 h-2 rounded-full bg-slate-200 overflow-hidden"><div className="h-full bg-green-500 rounded-full" style={{ width: `${turList.length ? (jmlSelesai / turList.length) * 100 : 0}%` }} /></div><span data-panduan-progres className="text-xs font-bold text-green-700">{jmlSelesai} dari {turList.length} selesai</span></div>
+                    <div className="mt-2">{turList.map(t => (
+                        <div key={t.id} data-panduan-daftar-tur={t.id} className="flex items-center gap-3 py-2.5 border-b border-slate-100">
+                            <span className="text-xl">{t.ikon}</span>
+                            <div className="flex-1 min-w-0"><div className="font-bold text-sm text-slate-900">{t.judul}{t.baru && !selesai[t.id] && <span className="ml-1.5 text-[10px] font-extrabold bg-amber-100 text-amber-700 rounded px-1.5 py-0.5 align-middle">ADA FITUR BARU</span>}</div><div className="text-xs text-slate-500">{t.langkah.length} langkah</div></div>
+                            {selesai[t.id] && <span className="text-xs font-extrabold text-green-700">✓ Selesai</span>}
+                            <button type="button" data-panduan-mulai={t.id} onClick={() => mulaiTur(t)} className={`text-xs font-extrabold rounded-lg px-3 py-1.5 ${selesai[t.id] ? 'border border-slate-300 text-slate-600' : 'bg-blue-600 text-white'}`}>{selesai[t.id] ? 'Ulangi' : 'Mulai'}</button>
+                        </div>
+                    ))}</div>
+                    <label className="flex items-center justify-between gap-3 mt-3 text-[13px] text-slate-700 bg-slate-50 rounded-xl px-3 py-2.5 cursor-pointer">
+                        <span>💡 Tawarkan tur saat pertama buka menu</span>
+                        <input type="checkbox" data-panduan-tawar-sakelar checked={!data.tawarMati} onChange={e => simpan({ tawarMati: !e.target.checked })} className="w-5 h-5 accent-blue-600" />
+                    </label>
+                    <div className="text-[11px] text-slate-500 mt-2">Isi tur mengikuti menu yang ada di akun Anda. Status selesai disimpan di perangkat ini.</div>
+                </div>
+            );
+            return (
+                <div className={`fixed inset-0 z-[8000] print:hidden ${hp ? 'bg-slate-900/55' : ''}`} onClick={tutup}>
+                    <div data-panduan-panel={buka} onClick={e => e.stopPropagation()}
+                        className={hp ? 'absolute left-0 right-0 bottom-0 max-h-[88vh] overflow-y-auto bg-white rounded-t-3xl shadow-2xl px-4 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]' : 'absolute right-4 top-[72px] w-[420px] max-h-[calc(100vh-90px)] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-slate-200 px-4 pt-3.5 pb-4'}>
+                        {hp && <div className="w-11 h-1.5 rounded-full bg-slate-300 mx-auto mb-2.5" />}
+                        <div className="flex items-center justify-between"><div className="font-black text-base">❓ Panduan</div><button type="button" data-panduan-tutup onClick={tutup} className="text-slate-400 hover:text-slate-700 text-xl leading-none" aria-label="Tutup">✕</button></div>
+                        <div className="flex gap-1.5 bg-slate-100 rounded-xl p-1 mt-2.5">
+                            {[['tanya', '💬 Tanya'], ['tur', '🧭 Tur']].map(([k, lbl]) => <button key={k} type="button" data-panduan-tab={k} onClick={() => { setBuka(k); setJawabId(null); }} className={`flex-1 py-1.5 rounded-lg text-sm font-extrabold ${buka === k ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-500'}`}>{lbl}</button>)}
+                        </div>
+                        {buka === 'tur' ? isiTur : isiTanya}
+                    </div>
+                </div>
+            );
+        });
+
         const App = () => {
             const [isReady, setIsReady] = useState(false);
             const syncInFlightRef = React.useRef(false);
@@ -49221,6 +49702,7 @@ ${getRekapShareLink(rekap)}
             return (
                 <div className="flex app-shell-root bg-gray-100 font-sans print:bg-white print:h-auto">
                     <ShellViewportLock />
+                    <PanduanApp user={authUser.username || authUser.name || 'akun'} nama={authUser.name || ''} role={authUser.role} menuKunci={navItems.map(n => `${n.id}=${n.label}`).join('|')} activeTab={activeTab} setActiveTab={setActiveTab} />
                     {versiBaru && versiTutup !== versiBaru && !versiSibuk && (
                         <div data-versi-baru={versiBaru} className="fixed z-[180] left-3 right-3 bottom-20 lg:bottom-auto lg:top-3 lg:left-auto lg:right-4 lg:w-[460px] rounded-xl bg-blue-900 text-white shadow-2xl px-4 py-2.5 text-[13px] flex items-center gap-3 print:hidden">
                             <span className="min-w-0">🔄 Versi baru <b className="text-amber-200">{versiBaru}</b> sudah tersedia <span className="text-blue-200">(sekarang {APP_VERSI})</span></span>
@@ -49256,11 +49738,12 @@ ${getRekapShareLink(rekap)}
                                 </svg>
                             </button>
                         </div>
-                        <nav className="flex-1 overflow-y-auto py-2">
+                        <nav data-panduan="nav-pc" className="flex-1 overflow-y-auto py-2">
                             <ul className={`space-y-1 ${sidebarCollapsed ? 'px-1' : 'px-3'}`}>
                                 {navItems.map(item => (
                                     <li key={item.id}>
                                         <button
+                                            data-nav={item.id}
                                             onClick={() => setActiveTab(item.id)}
                                             title={sidebarCollapsed ? item.label : ''}
                                             className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-2 py-3' : 'space-x-3 px-4 py-3'} rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:bg-slate-800 hover:text-white'}`}
@@ -49293,6 +49776,7 @@ ${getRekapShareLink(rekap)}
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                                 {renderSyncBadge(true)}
+                                <TombolPanduan hp />
                                 <div className="flex flex-col items-center gap-0.5">
                                     <button onClick={handleManualRefresh} disabled={isRefreshing} className="text-blue-400 p-2 bg-slate-800 rounded border border-slate-700 disabled:opacity-50" title={formatSyncAgo(lastSyncTime) ? `Terakhir sync: ${formatSyncAgo(lastSyncTime)}` : 'Refresh data'}>
                                         <IconRefresh spinning={isRefreshing} />
@@ -49336,13 +49820,13 @@ ${getRekapShareLink(rekap)}
                             return (
                                 <div className="app-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 bg-slate-900 border-t border-slate-700 flex z-[150] print:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
                                     {bottomTabs.map(tab => (
-                                        <button key={tab.id} onClick={() => { setActiveTab(tab.id); setShowMobileNav(false); }}
+                                        <button key={tab.id} data-nav-bawah={tab.id} onClick={() => { setActiveTab(tab.id); setShowMobileNav(false); }}
                                             className={`flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-[11px] transition-colors ${activeTab === tab.id ? 'text-blue-400' : 'text-slate-400 active:text-white'}`}>
                                             <span className="text-[18px] leading-none">{tab.icon}</span>
                                             <span className="leading-tight">{tab.label}</span>
                                         </button>
                                     ))}
-                                    <button onClick={() => setShowMobileNav(true)}
+                                    <button data-nav-menu-hp onClick={() => setShowMobileNav(true)}
                                         className={`flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-[11px] transition-colors ${!bottomTabs.some(t => t.id === activeTab) ? 'text-blue-400' : 'text-slate-400 active:text-white'}`}>
                                         <span className="relative text-[18px] leading-none">☰{soBadge > 0 && canOpen('sales_order') && <span data-menu-badge-titik className="absolute -top-1 -right-2 w-2.5 h-2.5 rounded-full bg-amber-400" />}</span>
                                         <span className="leading-tight">Menu</span>
@@ -49362,6 +49846,7 @@ ${getRekapShareLink(rekap)}
                                     {authUser.name.charAt(0).toUpperCase()}
                                 </div>
                                 {renderSyncBadge(false)}
+                                <TombolPanduan />
                                 <div className="flex flex-col items-end gap-0.5">
                                     <button onClick={handleManualRefresh} disabled={isRefreshing} className="flex items-center gap-1.5 text-blue-600 hover:bg-blue-50 px-3 py-2 rounded-lg text-xs font-bold transition-colors border border-blue-100 disabled:opacity-60" title="Refresh data dari server">
                                         <IconRefresh spinning={isRefreshing} />

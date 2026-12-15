@@ -53,3 +53,4 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `uji-so-daftar.cjs`: Paket 1 A — daftar SO ke bawah (kelompok, urut, filter marketing, sisa hari, HP).
 - `uji-kirim-per-setel.cjs`: Paket 1 B — pengiriman per setel, 1 SJ = 1 SO, nomor SJ-…-n, izin Admin, status SO, batal kirim terakhir.
 - `uji-so-invoice-bayar.cjs`: Paket 1 C/D/E — Siap Ditagih (INV-…-K1/K2), cetak invoice gabungan, bayar dari invoice/SO (dibagi FIFO, uang muka), DP n / Pelunasan, hapus pembayaran Super Admin, link customer 5 angka + upload tagihan, kotak Pesanan berjalan.
+- `uji-panduan.cjs`: Paket 2 — tombol ❓ Panduan, sambutan pertama kali, tur sorotan (Lanjut/Kembali/Lewati/Selesai), tawaran tur per menu + sakelar, 💬 Tanya (cari, jawaban, Tunjukkan caranya, tidak ketemu → WA + dicatat), Karyawan di HP (langkah menu yang tidak dimiliki dilewati), tanpa simpan ke Supabase. `app.cjs` mematikan sambutan di uji lain kecuali `buka({ panduan: true })`.

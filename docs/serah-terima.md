@@ -247,7 +247,12 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
     - JUJUR ke pemilik: di dalam aplikasi tiap kiriman tetap 1 catatan invoice (`INV-…-K1`, `-K2`, field `invGrup`, `kirimanKe`, `sjId`, `soId`) agar pendapatan/komisi/umur piutang/Tutup Buku per tanggal kiriman; cetak & customer hanya melihat 1 nomor `INV-…`.
     - Pembayaran SO = `dpKeputusan` (status diterima/ditolak/dihapus; `alokasi`, `bayarId`, `dpId`, `sebutan`). Pembayaran invoice SO membawa `bayarId`; sisa → baris Saldo DP klien dengan `soId`. Hapus pembayaran hanya Super Admin (`soHapusBayar`).
     - SQL `so_kirim_bukti` diperbarui lagi (status tungguDp/siap/produksi/sebagian/selesai, maks. 30) → PEMILIK HARUS MENJALANKAN ULANG SEKALI.
-    - Belum: Paket 2 (panduan tur); tombol back tetap ditunda.
+    - Paket 2 (panduan) dikerjakan sesudahnya, lihat di bawah; tombol back tetap ditunda.
+  - **15 Des: PAKET 2 SELESAI** ("kerjakan Paket 2 + Tanya pilihan A", v2026.12.15-11). Rincian di README "Paket 2 — Panduan". Preview: `docs/preview-panduan-tur.html`, `docs/preview-tanya-panduan.html`.
+    - Kode: `PanduanApp`, `PanduanTur`, `TombolPanduan`, `panduanDaftarTur`, `panduanDaftarTanya` (± 65 tanya-jawab), `panduanCari` di `src/app.jsx` (sebelum `const App`). Komunikasi lewat event `simpati-panduan`.
+    - Penyimpanan hanya `localStorage.simpati_panduan_v1` per akun (per perangkat). Tidak ada tabel/SQL baru.
+    - Uji `uji-panduan.cjs` (44 cek). Uji lain: `app.cjs` menyetel `simpati_panduan_uji_mati=1` supaya sambutan tidak menutupi layar.
+    - Perawatan: bila tampilan menu berubah, periksa teks tur/tanya-jawab dan penanda `data-panduan`.
 - **Absen selfie: menunggu keputusan pemilik (14 Des).** Preview: `docs/preview-absen-selfie.html` (skrip `scripts/uji/preview-absen-selfie.cjs`).
   - Konsep LAMA (catatan serah terima): "kamera, GPS, persetujuan admin, masuk Absensi Finger" = absen menunggu disetujui admin. Perbandingan: `docs/preview-absen-selfie-lama-vs-baru.html` (skrip `scripts/uji/preview-absen-selfie-banding.cjs`). Saran: gabungan (di lokasi langsung masuk, di luar lokasi menunggu persetujuan).
   - 14 Des (lanjutan): nama tempat otomatis dari Daftar Lokasi SIJEK (gratis), HP karyawan pakai halaman sendiri "📸 Absen" (menu bawah), laporan admin di Absensi Finger (Log Absensi semua karyawan + tab Persetujuan Selfie). Preview: `docs/preview-absen-selfie-lokasi.html` (skrip `scripts/uji/preview-absen-selfie-lokasi.cjs`).

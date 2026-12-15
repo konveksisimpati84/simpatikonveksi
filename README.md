@@ -1027,8 +1027,22 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - **Laporan Keuangan → Ringkasan**: kotak **📋 Pesanan berjalan (belum dikirim)** = nilai SO yang disetujui tetapi barangnya belum dikirim. Info saja, **bukan** pendapatan / laba.
 - Uji: `node scripts/uji/uji-so-invoice-bayar.cjs` (36 cek; gagal di versi sebelum Paket 1 C/D/E).
 
+## Paket 2 — Panduan (tur sorotan + 💬 Tanya)
+
+- Tombol **❓ Panduan** di atas (PC: di samping Refresh; HP: ikon ❓). Membuka **Pusat Panduan** dengan 2 tab: **💬 Tanya** dan **🧭 Tur**.
+- **Sambutan** saat pertama kali membuka aplikasi di perangkat itu (sekali per akun per perangkat): **Mulai tur →** / **Nanti saja**.
+- **Tur sorotan**: layar digelapkan, bagian yang dijelaskan disorot, kotak penjelasan dengan **Lanjut / ← Kembali / Lewati** (Esc = Lewati), langkah terakhir **Selesai ✓**. Tur pindah menu sendiri bila perlu. Tur yang ada: 🚀 Pengenalan (7), 📄 Sales Order (5), 🏭 Input Order & Produksi (5), 🚚 Pengiriman per setel (4, *ADA FITUR BARU*), 🧾 Invoice & pembayaran SO (5, *ADA FITUR BARU*), 📊 Laporan Keuangan (3), 💰 Dana Operasional (3).
+- Isi tur mengikuti **menu akun**: langkah untuk menu yang tidak dimiliki dilewati (mis. Karyawan hanya 3 langkah pengenalan dan "Pekerjaan Saya"). Bila bagian layar tidak ada (mis. belum ada data), langkah itu dilewati tanpa error.
+- **Tawaran tur** kecil saat pertama kali membuka menu yang punya tur (sekali per menu); bisa dimatikan dengan sakelar **💡 Tawarkan tur saat pertama buka menu**. Tab Tur menampilkan progres "x dari y selesai" dan tombol Mulai / Ulangi.
+- **💬 Tanya** (tanpa AI, tanpa internet tambahan): ± 65 tanya-jawab bawaan tentang alur aplikasi. Kotak cari (mis. "cara menagih kiriman"), pertanyaan untuk menu yang sedang dibuka tampil paling atas, peta **ALUR LENGKAP** (SO → Approval → DP → Input Order → Produksi → Kirim → Tagih → Lunas). Jawaban: langkah bernomor, 💡 tips, **▶ Tunjukkan caranya** (sorotan langsung di layar), **Buka menu …**, 👍/👎, pertanyaan terkait. Pertanyaan hanya untuk menu yang dimiliki akun.
+- Pertanyaan yang belum ada jawabannya: tombol **💬 Tanya Admin lewat WA** (teks pertanyaan sudah terisi) dan pertanyaannya dicatat di perangkat itu (Admin melihat daftarnya di tab Tanya).
+- **Tidak ada data ke Supabase**: status sambutan, tur selesai, sakelar, 👍/👎 dan pertanyaan belum terjawab disimpan di `localStorage` (`simpati_panduan_v1`, per akun), jadi **per perangkat**. Isi tur & tanya-jawab baru dibentuk saat Panduan dibuka.
+- Penanda untuk tur: atribut `data-panduan="…"`, `data-nav`, `data-nav-bawah`, `data-nav-menu-hp`, `data-inv-tab`. Bila tampilan menu diubah, periksa teks/penanda tur & tanya-jawab (fungsi `panduanDaftarTur` dan `panduanDaftarTanya` di `src/app.jsx`).
+- Uji: `node scripts/uji/uji-panduan.cjs` (44 cek, PC Admin + HP Karyawan; gagal di versi sebelum Paket 2). Uji lain otomatis mematikan sambutan/tawaran (`simpati_panduan_uji_mati`).
+
 ## Changelog Versi Terbaru
 
+- ✅ Paket 2 Panduan (v2026.12.15-11): tombol ❓ Panduan, sambutan pertama kali, 7 tur sorotan per menu (mengikuti hak akses), tawaran tur saat pertama buka menu, 💬 Tanya ± 65 tanya-jawab bawaan + cari + Tunjukkan caranya + Tanya Admin lewat WA; disimpan di perangkat (tanpa biaya Supabase)
 - ✅ Sales Order Paket 1 (v2026.12.15-10): daftar SO ke bawah, pengiriman per setel + SJ-YYMM-NNNN-n, 1 SO = 1 invoice berjalan (tab Siap Ditagih, cetak gabungan), 1 daftar pembayaran (DP n / Pelunasan, KW-…-n), detail SO & link customer 5 angka, kotak Pesanan berjalan; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`
 - ✅ Sales Order A–D (v2026.12.15-7): nama tidak dobel (tab 📣 Marketing, Klien & Instansi + nama ganda, marketing dipilih dari daftar, peringatan nama mirip), Input Order dari SO (ORD-YYMM-NNNN-A) + order langsung perlu approval Super Admin + izin produksi tanpa DP + peringatan DP sebelum kirim, rincian harga per ukuran & cetak SO = invoice, DP bertahap; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`
 - ✅ Sales Order Tahap 3: link customer (buat/kirim WA/ganti/cabut), halaman HP dengan rekening + upload bukti DP, Cek bukti DP (terima → Saldo DP klien + Kwitansi Saldo + Siap produksi; tolak wajib alasan), Catat DP manual; perlu fungsi Supabase `so_kirim_bukti` (v2026.12.15-3)
