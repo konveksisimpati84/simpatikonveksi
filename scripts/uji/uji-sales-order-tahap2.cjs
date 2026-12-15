@@ -87,10 +87,11 @@ const cari = (n) => cloud.find(x => x.nomor === `SO-${YYMM}-000${n}`);
     cek('Cetak SO terbuka', (await ada(p, '[data-so-cetak]')) && !(await ada(p, '[data-so-cetak-kunci]')));
     const [pop] = await Promise.all([p.waitForEvent('popup'), p.click('[data-so-cetak]')]);
     await pop.waitForTimeout(500); const html = await pop.content(); const isi = await pop.evaluate(() => document.body.innerText);
-    cek('Cetak: judul SALES ORDER + nomor + cap KONFIRMASI PESANAN · BUKAN TAGIHAN', /SALES ORDER/.test(isi) && isi.includes(`SO-${YYMM}-0001`) && /KONFIRMASI PESANAN · BUKAN TAGIHAN/.test(isi), isi.slice(0, 200));
-    cek('Cetak: barang satuan + paket dengan isi per setel', /Kaos Olahraga/.test(isi) && /Setelan PDH/.test(isi) && /Isi per setel/.test(isi) && /Kemeja PDH/.test(isi));
+    cek('Cetak: judul SALES ORDER + nomor + cap KONFIRMASI PESANAN · BUKAN TAGIHAN', /SALES ORDER/.test(isi) && isi.includes(`SO-${YYMM}-0001`) && /KONFIRMASI PESANAN · BUKAN TAGIHAN/i.test(isi), isi.slice(0, 200));
+    // v2026.12.15-4: cetak SO sama dengan invoice → isi paket ditulis "Isi: …" tanpa harga per isi
+    cek('Cetak: barang satuan + paket dengan isi paket', /Kaos Olahraga/.test(isi) && /Setelan PDH/.test(isi) && /Isi: /.test(isi) && /Kemeja PDH/.test(isi));
     // total: 20×60.000 + 10×65.000 + 10×285.000 = 4.700.000; DP 30% = 1.410.000
-    cek('Cetak: total Rp 4.700.000 dan DP diminta (30%) Rp 1.410.000', /4\.700\.000/.test(isi) && /DP diminta \(30%\)/.test(isi) && /1\.410\.000/.test(isi), isi.slice(-600));
+    cek('Cetak: total Rp 4.700.000 dan DP diminta (30%) Rp 1.410.000', /4\.700\.000/.test(isi) && /DP diminta \(30%\)/i.test(isi) && /1\.410\.000/.test(isi), isi.slice(-600));
     cek('Cetak: 2 tanda tangan (Pemesan & Hormat Kami)', /Pemesan,/.test(isi) && /Hormat Kami,/.test(isi));
     cek('Cetak: tidak ada teks HTML mentah / script tampil', !/<script|undefined|NaN/.test(isi), '');
     await pop.close();

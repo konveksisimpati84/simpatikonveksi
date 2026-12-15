@@ -10154,8 +10154,42 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
         const soTotalSatuan = (it) => safeArray(it && it.sizes).reduce((t, z) => t + soBulat(z && z.qty) * soAngka(z && z.harga), 0);
         const soPerSetel = (x) => Math.max(1, soBulat(x && x.perSetel) || 1);
         const soHargaSetelOtomatis = (it) => safeArray(it && it.isi).reduce((t, x) => t + soAngka(x && x.harga) * soPerSetel(x), 0);
-        const soHargaSetel = (it) => (it && it.hargaSetelManual) ? soAngka(it.hargaSetel) : soHargaSetelOtomatis(it);
-        const soTotalItem = (it) => (it && it.tipe === 'paket') ? soBulat(it.jumlahSetel) * soHargaSetel(it) : soTotalSatuan(it);
+        // Paket "harga beda per ukuran" (hargaPerUkuran): ukuranSetel = [{ size, qty (setel), harga (per setel) }]
+        const soPaketPerUkuran = (it) => !!(it && it.tipe === 'paket' && it.hargaPerUkuran);
+        const soTotalPaketPerUkuran = (it) => safeArray(it && it.ukuranSetel).reduce((t, z) => t + soBulat(z && z.qty) * soAngka(z && z.harga), 0);
+        const soHargaSetel = (it) => {
+            if (soPaketPerUkuran(it)) { const n = soQtyUkuran(it.ukuranSetel); return n > 0 ? Math.round(soTotalPaketPerUkuran(it) / n) : 0; }
+            return (it && it.hargaSetelManual) ? soAngka(it.hargaSetel) : soHargaSetelOtomatis(it);
+        };
+        const soTotalItem = (it) => (it && it.tipe === 'paket') ? (soPaketPerUkuran(it) ? soTotalPaketPerUkuran(it) : soBulat(it.jumlahSetel) * soHargaSetel(it)) : soTotalSatuan(it);
+        // Ukuran dikelompokkan per harga (urutan ukuran tetap): [{ harga, sizes: [{ size, qty }], qty, subtotal }]
+        const kelompokHargaUkuran = (sizes) => {
+            const grup = [];
+            safeArray(sizes).forEach(z => {
+                const qty = Math.max(0, Math.round(safeMoney(z && z.qty)));
+                if (!(qty > 0)) return;
+                const harga = Math.max(0, safeMoney(z && z.harga));
+                let g = grup.find(x => x.harga === harga);
+                if (!g) { g = { harga, sizes: [], qty: 0, subtotal: 0 }; grup.push(g); }
+                g.sizes.push({ size: String((z && z.size) || '').trim() || '-', qty });
+                g.qty += qty; g.subtotal += qty * harga;
+            });
+            return grup;
+        };
+        const teksUkuranGrup = (sizes, pemisah = ' · ', titikDua = ' ') => safeArray(sizes).map(z => `${z.size}${titikDua}${z.qty}`).join(pemisah);
+        // Ukuran per setel untuk paket biasa: dihitung dari isi paket bila semua isi berukuran sama (dibagi isi per setel); bila beda → null
+        const soUkuranSetelDariIsi = (it) => {
+            if (!it || it.tipe !== 'paket') return null;
+            if (soPaketPerUkuran(it)) return safeArray(it.ukuranSetel).filter(z => soBulat(z.qty) > 0).map(z => ({ size: z.size, qty: soBulat(z.qty), harga: soAngka(z.harga) }));
+            const isi = safeArray(it.isi).filter(x => safeArray(x.sizes).some(z => soBulat(z.qty) > 0));
+            if (!isi.length) return null;
+            const daftar = isi.map(x => safeArray(x.sizes).filter(z => soBulat(z.qty) > 0).map(z => ({ size: String(z.size || '').trim(), qty: soBulat(z.qty) / soPerSetel(x) })));
+            const kunci = (l) => l.map(z => `${z.size}=${z.qty}`).join('|');
+            if (daftar.some(l => kunci(l) !== kunci(daftar[0]))) return null;
+            if (daftar[0].some(z => !Number.isInteger(z.qty))) return null;
+            const harga = soHargaSetel(it);
+            return daftar[0].map(z => ({ size: z.size, qty: z.qty, harga }));
+        };
         const soTotal = (so) => safeArray(so && so.items).reduce((t, it) => t + soTotalItem(it), 0);
         const soDpDiminta = (so, total = soTotal(so)) => {
             if (!so) return 0;
@@ -10218,7 +10252,12 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                         if (soAngka(x.harga) < min) hasil.push({ tingkat: 'warn', teks: `${nama} ${formatRupiah(x.harga)} · Price List ${formatRupiah(min)} → diskon ${soPersen((1 - soAngka(x.harga) / min) * 100)}%` });
                         else hasil.push({ tingkat: 'ok', teks: `${nama} ${formatRupiah(x.harga)} — sesuai Price List` });
                     });
-                    if (it.hargaSetelManual && soAngka(it.hargaSetel) < soHargaSetelOtomatis(it)) {
+                    if (soPaketPerUkuran(it)) {
+                        const auto = soHargaSetelOtomatis(it);
+                        kelompokHargaUkuran(it.ukuranSetel).forEach(g => {
+                            if (auto > 0 && g.harga < auto) hasil.push({ tingkat: 'warn', teks: `${it.judul} ${teksUkuranGrup(g.sizes, '·', ' ')}: ${formatRupiah(g.harga)}/${it.satuan || 'setel'} (jumlah isi ${formatRupiah(auto)}) → diskon ${soPersen((1 - g.harga / auto) * 100)}%` });
+                        });
+                    } else if (it.hargaSetelManual && soAngka(it.hargaSetel) < soHargaSetelOtomatis(it)) {
                         const auto = soHargaSetelOtomatis(it);
                         hasil.push({ tingkat: 'warn', teks: `${it.judul}: harga per ${it.satuan || 'setel'} diubah ${formatRupiah(it.hargaSetel)} (jumlah isi ${formatRupiah(auto)}) → diskon ${soPersen((1 - soAngka(it.hargaSetel) / auto) * 100)}%` });
                     }
@@ -10240,100 +10279,195 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             else hasil.push({ tingkat: 'ok', teks: `Deadline ${fmtTglStruk(so.deadline)} · ${hari} hari lagi` });
             return hasil;
         };
-        // Cetak SO: gaya sama dengan cetak Invoice, cap "Konfirmasi Pesanan · Bukan Tagihan", 2 tanda tangan
+        // ----- Cetak SO & cetak Invoice: tampilan sama (CSS sama, kolom sama, cara menulis harga sama) -----
+        // Harga beda per ukuran → dikelompokkan per harga di kolom Rincian Ukuran; paket/setelan → cukup harga per setel.
+        const cssCetakDokumen = (templates) => `@page{size:A4;margin:12mm 14mm}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:210mm;min-height:297mm;padding:0;display:flex;flex-direction:column}
+.header{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:4mm;border-bottom:3px solid #1e3a5f}
+.brand{display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.brand img{max-height:80px;max-width:280px;object-fit:contain}
+.brand-text .co-name{font-size:18px;font-weight:900;color:#1e3a5f;line-height:1.1;margin-top:2px}
+.brand-text .co-sub{font-size:10px;color:#64748b;margin-top:2px}
+.brand-text .co-contact{font-size:10px;color:#64748b;margin-top:1px}
+.inv-right{text-align:right}
+.inv-right .inv-label{font-size:28px;font-weight:900;color:#1e3a5f;letter-spacing:-1px;line-height:1}
+.inv-right .inv-num{font-size:13px;font-weight:700;color:#3b82f6;margin-top:4px}
+.inv-right .inv-date{font-size:11px;color:#64748b;margin-top:2px}
+.status-badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:10px;font-weight:900;margin-top:5px;border:2px solid}
+.parties{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:8mm}
+.party-box{background:#f4f6f8;border:1px solid #9ca3af;border-radius:8px;padding:10px 14px}
+.party-label{font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:1px;color:#475569;margin-bottom:5px}
+.party-name{font-size:14px;font-weight:900;color:#1e3a5f;line-height:1.2}
+.party-detail{font-size:11px;color:#64748b;margin-top:3px;line-height:1.4}
+.items-section{margin-top:8mm}
+.items-section table{width:100%;border-collapse:collapse}
+.items-section thead th{background:#1e3a5f;color:#fff;padding:9px 10px;font-size:11px;text-align:left;font-weight:700}
+.items-section thead th.r{text-align:right}
+.items-section thead th.c{text-align:center}
+.items-section tbody tr:nth-child(even) td{background:#dde3ea}
+.items-section tbody td{padding:8px 10px;font-size:12px;vertical-align:top;border-bottom:1px solid #9ca3af}
+.items-section tbody td.r{text-align:right}
+.items-section tbody td.c{text-align:center}
+.sz-col{font-size:11px;color:#374151;line-height:1.8}
+.totals-section{display:grid;grid-template-columns:1fr 0.65fr;gap:16px;margin-top:5mm;page-break-inside:avoid;break-inside:avoid}
+.note-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px}
+.note-label{font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:1px;color:#94a3b8;margin-bottom:6px}
+.note-text{font-size:12px;color:#374151;line-height:1.5}
+.amounts{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px}
+.amount-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:12px;border-bottom:1px dashed #e2e8f0}
+.amount-row:last-child{border:none}
+.amount-row.total-final{font-size:15px;font-weight:900;color:#1e3a5f;padding-top:8px;border-top:2px solid #1e3a5f;margin-top:4px;border-bottom:none}
+.amount-row .label{color:#64748b}
+.amount-row .val{font-weight:700}
+.footer-section{display:flex;justify-content:flex-end;margin-top:5mm;padding-top:4mm;border-top:1px solid #9ca3af;page-break-before:avoid;break-before:avoid;page-break-inside:avoid;break-inside:avoid}
+.sign-box{text-align:center;width:210px;position:relative}
+.sign-title{font-size:11px;font-weight:700;color:#374151;margin-bottom:0;position:relative;z-index:0}
+.sign-img{max-height:120px;max-width:180px;object-fit:contain;display:block;margin:-14px auto -22px;position:relative;z-index:2;transform:scale(${(templates?.signatureSize||100)/100});transform-origin:center center}
+.sign-space{height:65px}
+.sign-line{border-bottom:1.5px solid #374151;margin-bottom:5px}
+.sign-name{font-size:12px;font-weight:700;color:#1e3a5f;text-decoration:underline;text-underline-offset:3px;position:relative;z-index:0}
+.sign-sub{font-size:10px;color:#64748b;margin-top:3px;position:relative;z-index:0}
+.isi{font-size:10px;color:#475569;margin-top:3px;line-height:1.5}
+.grp{margin-bottom:3px;line-height:1.5}.grp-hit{font-size:10px;color:#475569}
+.per{font-size:9.5px;color:#64748b;line-height:1.4}`;
+        // b: { judul, isi, satuan, sizes: [{ size, qty, harga }], subtotal, qtyTotal, rincianLain (html bila 1 harga), hargaTunggal }
+        const htmlBarisCetakBarang = (b, idx, e) => {
+            const rp = (n) => formatRupiah(n);
+            const sat = e(b.satuan || 'pcs');
+            const grup = kelompokHargaUkuran(b.sizes);
+            const qty = b.qtyTotal != null ? b.qtyTotal : grup.reduce((t, g) => t + g.qty, 0);
+            let rincian, harga;
+            if (grup.length > 1) {
+                rincian = grup.map(g => `<div class="grp"><b>${e(teksUkuranGrup(g.sizes, ' · ', ': '))}</b><div class="grp-hit">${g.qty} ${sat} × ${rp(g.harga)} = <b>${rp(g.subtotal)}</b></div></div>`).join('');
+                harga = `<span class="per">${grup.length} harga<br/>(lihat rincian)</span>`;
+            } else {
+                rincian = b.rincianLain || safeArray(b.sizes).filter(z => safeMoney(z.qty) > 0 || z.size).map(z => `${e(z.size || '-')}: ${safeMoney(z.qty)} ${sat}`).join('<br/>') || '-';
+                const h = grup.length ? grup[0].harga : safeMoney(b.hargaTunggal);
+                harga = `${rp(h)}${b.satuan && b.satuan !== 'pcs' ? `<div class="per">/${sat}</div>` : ''}`;
+            }
+            return `<tr><td class="c">${idx + 1}</td><td><b>${e(b.judul || '-')}</b>${b.isi ? `<div class="isi">Isi: ${e(b.isi)}</div>` : ''}</td><td class="sz-col">${rincian}</td><td class="c">${qty} ${sat}</td><td class="r">${harga}</td><td class="r"><b>${rp(b.subtotal)}</b></td></tr>`;
+        };
+        // Jumlah total per satuan: "25 pcs<br/>30 setel"
+        const ringkasJumlahCetak = (list) => {
+            const m = new Map();
+            list.forEach(b => { const s = b.satuan || 'pcs'; m.set(s, (m.get(s) || 0) + safeMoney(b.qtyTotal)); });
+            if (!m.size) return '0 pcs';
+            return [...m.entries()].sort((a, b) => (a[0] === 'pcs' ? -1 : b[0] === 'pcs' ? 1 : 0)).map(([s, n]) => `${n} ${s}`).join('<br/>');
+        };
+        // Barang SO → baris cetak
+        const soBarisCetak = (it) => {
+            if (it.tipe === 'paket') {
+                const isi = safeArray(it.isi).map(x => `${x.jenis}${soPerSetel(x) > 1 ? ` ×${soPerSetel(x)}` : ''}`).join(' + ');
+                const satuan = it.satuan || 'setel';
+                const ukSetel = soUkuranSetelDariIsi(it);
+                const jumlah = soPaketPerUkuran(it) ? soQtyUkuran(it.ukuranSetel) : soBulat(it.jumlahSetel);
+                const pakaiUkSetel = ukSetel && (soPaketPerUkuran(it) || ukSetel.reduce((t, z) => t + z.qty, 0) === jumlah);
+                const e = escapeHtmlText;
+                const rincianLain = pakaiUkSetel ? '' : (safeArray(it.isi).map(x => {
+                    const sz = safeArray(x.sizes).filter(z => soBulat(z.qty) > 0);
+                    return `<b>${e(x.jenis)}</b>: ${sz.length ? e(sz.map(z => `${z.size} ${soBulat(z.qty)}`).join(' · ')) + ' pcs' : 'ukuran menyusul'}`;
+                }).join('<br/>') || 'ukuran menyusul');
+                return { judul: it.judul, isi, satuan, sizes: pakaiUkSetel ? ukSetel : [], subtotal: soTotalItem(it), qtyTotal: jumlah, rincianLain, hargaTunggal: soHargaSetel(it) };
+            }
+            return { judul: it.jenis, isi: '', satuan: 'pcs', sizes: safeArray(it.sizes).map(z => ({ size: z.size, qty: soBulat(z.qty), harga: soAngka(z.harga) })), subtotal: soTotalItem(it), qtyTotal: soQtyUkuran(it.sizes) };
+        };
+        const htmlBankCetak = (templates, judul, e) => {
+            const satu = (n) => templates?.[`paymentBank${n}`] ? `<div style="display:flex;align-items:center;gap:10px;">
+      <div style="background:#0369a1;color:white;font-weight:800;font-size:11px;padding:4px 10px;border-radius:4px;white-space:nowrap;">${e(templates[`paymentBank${n}`])}</div>
+      <div><div style="font-weight:700;font-size:13px;color:#0c4a6e;letter-spacing:.03em;">${e(templates[`paymentBank${n}No`])}</div><div style="color:#475569;font-size:11px;">a.n. ${e(templates[`paymentBank${n}Name`])}</div></div>
+    </div>` : '';
+            if (!templates?.paymentBank1 && !templates?.paymentBank2) return '';
+            return `<div style="margin:16px 0 0 0;padding:12px 16px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;font-size:12px;">
+  <div style="font-weight:700;color:#0369a1;margin-bottom:8px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;">${judul}</div>
+  <div style="display:flex;gap:24px;flex-wrap:wrap;">${satu(1)}${satu(2)}</div>
+</div>`;
+        };
+        // Baris DP di kotak total cetak SO (dipakai juga DP bertahap)
+        const soBarisDpCetak = (so, total, rp) => {
+            const dpDiterima = soAngka(so.dpDiterima);
+            const dpDiminta = soDpDiminta(so, total);
+            if (dpDiterima > 0) return `<div class="amount-row"><span class="label">DP Diterima</span><span class="val" style="color:#16a34a">- ${rp(dpDiterima)}</span></div><div class="amount-row total-final"><span>Sisa (perkiraan)</span><span style="color:#dc2626">${rp(Math.max(0, total - dpDiterima))}</span></div>`;
+            if (so.dpMode) return `<div class="amount-row"><span class="label">DP Diminta${so.dpMode === 'persen' ? ` (${soAngka(so.dpPersen)}%)` : ''}</span><span class="val" style="color:#2563eb">${rp(dpDiminta)}</span></div><div class="amount-row total-final"><span>Sisa setelah DP</span><span style="color:#1e3a5f">${rp(Math.max(0, total - dpDiminta))}</span></div>`;
+            return `<div class="amount-row"><span class="label">DP</span><span class="val">sesuai kesepakatan</span></div>`;
+        };
+        // Cetak SO: tampilan cetak Invoice + judul SALES ORDER, cap "Konfirmasi Pesanan · Bukan Tagihan", tanda tangan Pemesan
         const htmlCetakSO = (so, templates) => {
             const e = escapeHtmlText;
             const rp = (n) => formatRupiah(n);
             const total = soTotal(so);
-            const dpDiminta = soDpDiminta(so, total);
-            const dpDiterima = soAngka(so.dpDiterima);
-            const pcsSatuan = safeArray(so.items).filter(it => it.tipe !== 'paket').reduce((t, it) => t + soQtyUkuran(it.sizes), 0);
-            const setelPerSatuan = {};
-            safeArray(so.items).filter(it => it.tipe === 'paket').forEach(it => { const s = it.satuan || 'setel'; setelPerSatuan[s] = (setelPerSatuan[s] || 0) + soBulat(it.jumlahSetel); });
-            const ringkasJumlah = [pcsSatuan ? `${pcsSatuan} pcs` : '', ...Object.entries(setelPerSatuan).map(([s, n]) => `${n} ${s}`)].filter(Boolean).join('<br/>');
-            const ukuranTeks = (sizes, unit) => safeArray(sizes).map(z => `${e(z.size)}: ${soBulat(z.qty)} ${unit}`).join('<br/>');
-            const baris = safeArray(so.items).map((it, i) => {
-                if (it.tipe === 'paket') {
-                    const sat = e(it.satuan || 'setel');
-                    const isi = safeArray(it.isi).map((x, j) => `${j + 1}. ${e(x.jenis)}${soPerSetel(x) > 1 ? ` ×${soPerSetel(x)}` : ''} · ${rp(x.harga)}`).join('<br/>');
-                    const uk = safeArray(it.isi).map(x => safeArray(x.sizes).length ? `<b>${e(x.jenis)}</b><br/>${ukuranTeks(x.sizes, 'pcs')}` : `<b>${e(x.jenis)}</b>: ukuran menyusul`).join('<br/>');
-                    return `<tr><td class="c">${i + 1}</td><td><b>${e(it.judul)}</b><div class="isi">Isi per ${sat}:<br/>${isi}</div></td><td class="sz-col">${uk}</td><td class="c">${soBulat(it.jumlahSetel)} ${sat}</td><td class="r">${rp(soHargaSetel(it))}<div class="per">/${sat}</div></td><td class="r"><b>${rp(soTotalItem(it))}</b></td></tr>`;
-                }
-                const hargaUnik = [...new Set(safeArray(it.sizes).map(z => soAngka(z.harga)))];
-                const hargaTeks = hargaUnik.length === 1 ? `${rp(hargaUnik[0])}<div class="per">/pcs</div>` : safeArray(it.sizes).map(z => `${e(z.size)}: ${rp(z.harga)}`).join('<br/>');
-                return `<tr><td class="c">${i + 1}</td><td><b>${e(it.jenis)}</b></td><td class="sz-col">${ukuranTeks(it.sizes, 'pcs')}</td><td class="c">${soQtyUkuran(it.sizes)} pcs</td><td class="r">${hargaTeks}</td><td class="r"><b>${rp(soTotalItem(it))}</b></td></tr>`;
-            }).join('');
-            const bank = (n) => templates?.[`paymentBank${n}`] ? `<div class="bank"><div class="bank-nm">${e(templates[`paymentBank${n}`])}</div><div><div class="bank-no">${e(templates[`paymentBank${n}No`] || '')}</div><div class="bank-an">a.n. ${e(templates[`paymentBank${n}Name`] || '')}</div></div></div>` : '';
-            const bankHtml = bank(1) + bank(2);
+            const daftar = safeArray(so.items).map(soBarisCetak);
+            const baris = daftar.map((b, i) => htmlBarisCetakBarang(b, i, e)).join('');
             const tglSetuju = so.disetujuiAt ? fmtTglStruk(so.disetujuiAt) : '';
             return `<!DOCTYPE html><html><head><title>${e(so.nomor)} - ${e(so.pemesan)}</title><style>
-@page{size:A4;margin:12mm 14mm}*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.page{width:100%;display:flex;flex-direction:column}
-.header{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:4mm;border-bottom:3px solid #1e3a5f}
-.brand{display:flex;flex-direction:column;align-items:flex-start;gap:5px}.brand img{max-height:80px;max-width:280px;object-fit:contain}
-.co-name{font-size:18px;font-weight:900;color:#1e3a5f;line-height:1.1;margin-top:2px}.co-sub,.co-contact{font-size:10px;color:#64748b;margin-top:2px}
-.inv-right{text-align:right}.inv-label{font-size:28px;font-weight:900;color:#1e3a5f;letter-spacing:-1px;line-height:1}
-.inv-num{font-size:13px;font-weight:700;color:#3b82f6;margin-top:4px}.inv-date{font-size:11px;color:#64748b;margin-top:2px}
-.so-badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:10px;font-weight:900;margin-top:5px;border:2px solid #2563eb;color:#2563eb;background:#2563eb15}
-.parties{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:8mm}
-.party-box{background:#f4f6f8;border:1px solid #9ca3af;border-radius:8px;padding:10px 14px}
-.party-label{font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:1px;color:#475569;margin-bottom:5px}
-.party-name{font-size:14px;font-weight:900;color:#1e3a5f;line-height:1.2}.party-detail{font-size:11px;color:#64748b;margin-top:3px;line-height:1.4}
-.items{margin-top:8mm}.items table{width:100%;border-collapse:collapse}
-.items thead th{background:#1e3a5f;color:#fff;padding:9px 10px;font-size:11px;text-align:left;font-weight:700}.items thead th.r{text-align:right}.items thead th.c{text-align:center}
-.items tbody tr:nth-child(even) td{background:#dde3ea}
-.items tbody td{padding:8px 10px;font-size:12px;vertical-align:top;border-bottom:1px solid #9ca3af}.items td.r{text-align:right}.items td.c{text-align:center}
-.items tr.tot td{background:#1e3a5f!important;color:#fff;font-weight:900;font-size:11px;padding:9px 10px}
-.sz-col{font-size:11px;color:#374151;line-height:1.7}.isi{font-size:10.5px;color:#475569;line-height:1.6;margin-top:3px}.per{font-size:9px;color:#64748b}
-.totals{display:grid;grid-template-columns:1fr 0.65fr;gap:16px;margin-top:5mm;break-inside:avoid;page-break-inside:avoid}
-.note-box,.amounts{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px}
-.note-label{font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:1px;color:#94a3b8;margin-bottom:6px}.note-text{font-size:12px;color:#374151;line-height:1.5}
-.row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:12px;border-bottom:1px dashed #e2e8f0}.row:last-child{border:none}
-.row .label{color:#64748b}.row.final{font-size:15px;font-weight:900;color:#1e3a5f;padding-top:8px;border-top:2px solid #1e3a5f;margin-top:4px;border-bottom:none}
-.banks{margin-top:16px;padding:12px 16px;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;break-inside:avoid}
-.banks-t{font-weight:700;color:#0369a1;margin-bottom:8px;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
-.bank-wrap{display:flex;gap:24px;flex-wrap:wrap}.bank{display:flex;align-items:center;gap:10px}
-.bank-nm{background:#0369a1;color:#fff;font-weight:800;font-size:11px;padding:4px 10px;border-radius:4px;white-space:nowrap}
-.bank-no{font-weight:700;font-size:13px;color:#0c4a6e;letter-spacing:.03em}.bank-an{color:#475569;font-size:11px}
-.footer{display:flex;justify-content:space-between;margin-top:6mm;padding-top:4mm;border-top:1px solid #9ca3af;break-inside:avoid;page-break-inside:avoid}
-.sign-box{text-align:center;width:210px;position:relative}.sign-title{font-size:11px;font-weight:700;color:#374151}
-.sign-img{max-height:120px;max-width:180px;object-fit:contain;display:block;margin:-14px auto -22px;position:relative;z-index:2;transform:scale(${(templates?.signatureSize || 100) / 100})}
-.sign-space{height:65px}.sign-name{font-size:12px;font-weight:700;color:#1e3a5f;text-decoration:underline;text-underline-offset:3px}.sign-sub{font-size:10px;color:#64748b;margin-top:3px}
+${cssCetakDokumen(templates)}
 </style></head><body><div class="page">
 <div class="header">
-  <div class="brand">${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : ''}<div>
-    <div class="co-name">${e(templates?.companyName || 'SIMPATI KONVEKSI')}</div>
-    ${templates?.companySubtitle ? `<div class="co-sub">${e(templates.companySubtitle)}</div>` : ''}${templates?.companyContact ? `<div class="co-contact">${e(templates.companyContact)}</div>` : ''}</div></div>
-  <div class="inv-right"><div class="inv-label">SALES ORDER</div><div class="inv-num">${e(so.nomor)}</div>
-    <div class="inv-date">Tanggal: ${e(fmtTglStruk(so.tanggal))} · Deadline: <b style="color:#1e3a5f">${e(fmtTglStruk(so.deadline))}</b></div>
-    <div class="so-badge">KONFIRMASI PESANAN · BUKAN TAGIHAN</div></div>
-</div>
-<div class="parties">
-  <div class="party-box"><div class="party-label">Dari / Penjual</div><div class="party-name">${e(templates?.companyName || 'Simpati Konveksi')}</div>${templates?.companyContact ? `<div class="party-detail">${e(templates.companyContact)}</div>` : ''}</div>
-  <div class="party-box"><div class="party-label">Pemesan</div><div class="party-name">${e(so.pemesan)}</div>
-    ${so.instansi && so.instansi !== so.pemesan ? `<div class="party-detail">Instansi: ${e(so.instansi)}</div>` : ''}${so.hpCustomer ? `<div class="party-detail">HP: ${e(so.hpCustomer)}</div>` : ''}
-    ${so.marketing ? `<div class="party-detail" style="margin-top:4px;font-size:10px">Marketing: <b>${e(so.marketing)}</b></div>` : ''}</div>
-</div>
-<div class="items"><table>
-  <thead><tr><th style="width:30px" class="c">No.</th><th style="width:180px">Barang</th><th>Rincian Ukuran</th><th style="width:75px" class="c">Jumlah</th><th style="width:100px" class="r">Harga</th><th style="width:110px" class="r">Subtotal</th></tr></thead>
-  <tbody>${baris}<tr class="tot"><td colspan="3" class="r">Total Pesanan</td><td class="c">${ringkasJumlah}</td><td colspan="2" class="r">${rp(total)}</td></tr></tbody>
-</table></div>
-<div class="totals">
-  <div class="note-box"><div class="note-label">Catatan</div><div class="note-text">Lembar ini konfirmasi pesanan, <b>bukan tagihan</b>. Tagihan resmi berupa <b>Invoice</b> sesuai barang yang sudah dikirim.<br/>Mohon dicek jumlah, ukuran &amp; harga sebelum produksi dimulai.${so.catatan ? `<br/><br/>${e(so.catatan)}` : ''}</div></div>
-  <div class="amounts">
-    <div class="row" style="font-size:13px;font-weight:800"><span>Total Pesanan</span><span style="color:#1e3a5f">${rp(total)}</span></div>
-    ${dpDiterima > 0 ? `<div class="row"><span class="label">DP diterima</span><span style="color:#16a34a;font-weight:700">- ${rp(dpDiterima)}</span></div><div class="row final"><span>Sisa (perkiraan)</span><span>${rp(Math.max(0, total - dpDiterima))}</span></div>`
-                : so.dpMode ? `<div class="row"><span class="label">DP diminta${so.dpMode === 'persen' ? ` (${soAngka(so.dpPersen)}%)` : ''}</span><span style="color:#2563eb;font-weight:700">${rp(dpDiminta)}</span></div><div class="row final"><span>Sisa setelah DP</span><span>${rp(Math.max(0, total - dpDiminta))}</span></div>`
-                : `<div class="row"><span class="label">DP</span><span style="font-weight:700">sesuai kesepakatan</span></div>`}
-    <div style="font-size:9.5px;color:#94a3b8;margin-top:4px">Sisa ditagih lewat invoice setelah barang dikirim.</div>
+  <div class="brand">
+    ${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : ''}
+    <div class="brand-text">
+      <div class="co-name">${e(templates?.companyName || 'SIMPATI KONVEKSI')}</div>
+      ${templates?.companySubtitle ? `<div class="co-sub">${e(templates.companySubtitle)}</div>` : ''}
+      ${templates?.companyContact ? `<div class="co-contact">${e(templates.companyContact)}</div>` : ''}
+    </div>
+  </div>
+  <div class="inv-right">
+    <div class="inv-label">SALES ORDER</div>
+    <div class="inv-num">${e(so.nomor)}</div>
+    <div class="inv-date">Tanggal: ${e(so.tanggal || '-')} · Deadline: <b>${e(so.deadline || '-')}</b></div>
+    <div class="status-badge so-badge" style="color:#1d4ed8;border-color:#1d4ed8;background:#1d4ed815">Konfirmasi Pesanan · Bukan Tagihan</div>
   </div>
 </div>
-${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:</div><div class="bank-wrap">${bankHtml}</div></div>` : ''}
-<div class="footer">
-  <div class="sign-box"><div class="sign-title">Pemesan,</div><div class="sign-space"></div><div class="sign-name">${e(so.pemesan)}</div><div class="sign-sub">nama &amp; tanda tangan</div></div>
-  <div class="sign-box"><div class="sign-title">Hormat Kami,</div>${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div>'}
-    <div class="sign-name">${e(templates?.companyName || 'Simpati Konveksi')}</div><div class="sign-sub">${tglSetuju ? `Disetujui ${e(tglSetuju)}` : 'Administration'}</div></div>
+<div class="parties">
+  <div class="party-box">
+    <div class="party-label">Dari / Penjual</div>
+    <div class="party-name">${e(templates?.companyName || 'Simpati Konveksi')}</div>
+    ${templates?.companyContact ? `<div class="party-detail">${e(templates.companyContact)}</div>` : ''}
+  </div>
+  <div class="party-box">
+    <div class="party-label">Pemesan</div>
+    <div class="party-name">${e(so.pemesan)}</div>
+    ${so.instansi && so.instansi !== so.pemesan ? `<div class="party-detail">Instansi: ${e(so.instansi)}</div>` : ''}
+    ${so.hpCustomer ? `<div class="party-detail">HP: ${e(so.hpCustomer)}</div>` : ''}
+    ${so.marketing ? `<div class="party-detail" style="margin-top:4px;font-size:10px">Marketing: <b>${e(so.marketing)}</b></div>` : ''}
+  </div>
+</div>
+<div class="items-section">
+  <table>
+    <thead><tr><th style="width:30px" class="c">No.</th><th style="width:150px">Jenis Produksi</th><th>Rincian Ukuran</th><th style="width:75px" class="c">Qty Total</th><th style="width:90px" class="r">Harga/Pcs</th><th style="width:110px" class="r">Subtotal</th></tr></thead>
+    <tbody>
+      ${baris || '<tr><td colspan="6" class="c" style="padding:20px;color:#94a3b8">Tidak ada barang.</td></tr>'}
+      <tr class="tot"><td colspan="3" class="r" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px">Total Pesanan</td><td class="c" style="background:#1e3a5f;color:#fff;font-weight:900;padding:9px 10px">${ringkasJumlahCetak(daftar)}</td><td style="background:#1e3a5f"></td><td class="r" style="background:#1e3a5f;color:#fff;font-weight:900;padding:9px 10px">${rp(total)}</td></tr>
+    </tbody>
+  </table>
+</div>
+<div class="totals-section">
+  <div class="note-box">
+    <div class="note-label">Catatan</div>
+    <div class="note-text">Lembar ini konfirmasi pesanan, <b>bukan tagihan</b>. Tagihan resmi berupa <b>Invoice</b> sesuai barang yang sudah dikirim.<br/>Mohon dicek jumlah, ukuran &amp; harga sebelum produksi dimulai.${so.catatan ? `<br/><br/>${e(so.catatan)}` : ''}</div>
+  </div>
+  <div class="amounts">
+    <div class="amount-row"><span class="label">Subtotal Produksi</span><span class="val">${rp(total)}</span></div>
+    <div class="amount-row" style="font-size:13px;font-weight:800;border-top:1px solid #cbd5e1;margin-top:4px;padding-top:8px"><span>Total Pesanan</span><span style="color:#1e3a5f">${rp(total)}</span></div>
+    ${soBarisDpCetak(so, total, rp)}
+    <div style="font-size:9.5px;color:#64748b;margin-top:4px">Sisa ditagih lewat invoice setelah barang dikirim.</div>
+  </div>
+</div>
+${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
+<div class="footer-section" style="justify-content:space-between">
+  <div class="sign-box">
+    <div class="sign-title">Pemesan,</div>
+    <div class="sign-space"></div>
+    <div class="sign-name">${e(so.pemesan)}</div>
+    <div class="sign-sub">nama &amp; tanda tangan</div>
+  </div>
+  <div class="sign-box">
+    <div class="sign-title">Hormat Kami,</div>
+    ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div>'}
+    <div class="sign-name">${e(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="sign-sub">${tglSetuju ? `Disetujui ${e(tglSetuju)}` : 'Administration'}</div>
+  </div>
 </div>
 </div><script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
         };
@@ -10747,17 +10881,35 @@ ${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:
 
                             <div className="bg-slate-50 rounded-2xl p-4 mt-4">
                                 <div className="text-xs font-extrabold text-slate-500 tracking-wider">PESANAN ANDA</div>
-                                {safeArray(so.items).map((it, i) => it.tipe === 'paket' ? (
-                                    <div key={it.id || i} className="flex justify-between gap-3 mt-2.5 text-sm">
-                                        <span className="min-w-0">📦 <b className="text-violet-800">{it.judul}</b><span className="block text-xs text-slate-500">{safeArray(it.isi).map(x => `${x.jenis}${soPerSetel(x) > 1 ? ` ×${soPerSetel(x)}` : ''}`).join(' + ')}</span></span>
-                                        <span className="text-right shrink-0">{soBulat(it.jumlahSetel)} {it.satuan || 'setel'}<br /><b>{formatRupiah(soTotalItem(it))}</b></span>
-                                    </div>
-                                ) : (
-                                    <div key={it.id || i} className="flex justify-between gap-3 mt-2.5 text-sm">
-                                        <span className="min-w-0">👕 <b>{it.jenis}</b><span className="block text-xs text-slate-500">{safeArray(it.sizes).map(z => `${z.size} ${z.qty}`).join(' · ')}</span></span>
-                                        <span className="text-right shrink-0">{soQtyUkuran(it.sizes)} pcs<br /><b>{formatRupiah(soTotalItem(it))}</b></span>
-                                    </div>
-                                ))}
+                                {safeArray(so.items).map((it, i) => {
+                                    // Rincian harga: ukuran dikelompokkan per harga. Paket/setelan: cukup harga per setel (harga isi tidak ditampilkan).
+                                    const paket = it.tipe === 'paket';
+                                    const sat = paket ? (it.satuan || 'setel') : 'pcs';
+                                    const grup = paket ? (soPaketPerUkuran(it) ? kelompokHargaUkuran(it.ukuranSetel) : []) : kelompokHargaUkuran(it.sizes);
+                                    const jumlah = paket ? (soPaketPerUkuran(it) ? soQtyUkuran(it.ukuranSetel) : soBulat(it.jumlahSetel)) : soQtyUkuran(it.sizes);
+                                    const baris = (kiri, bawah, kanan, k) => (
+                                        <div key={k} data-sos-grup className="flex justify-between gap-2 text-[12.5px] text-slate-700 pl-5 py-0.5"><span className="min-w-0">{kiri}{bawah && <span className="block text-slate-500">{bawah}</span>}</span><b className="shrink-0 whitespace-nowrap">{kanan}</b></div>
+                                    );
+                                    const ukSetel = paket && !soPaketPerUkuran(it) ? soUkuranSetelDariIsi(it) : null;
+                                    return (
+                                        <div key={it.id || i} data-sos-item={paket ? 'paket' : 'satuan'} className="mt-3 text-sm">
+                                            <div className="flex justify-between gap-3"><span className="min-w-0">{paket ? <>📦 <b className="text-violet-800">{it.judul}</b></> : <>👕 <b>{it.jenis}</b></>}</span><span className="shrink-0">{jumlah} {sat}</span></div>
+                                            {paket && <div className="text-xs text-slate-500 pl-5">Isi: {safeArray(it.isi).map(x => `${x.jenis}${soPerSetel(x) > 1 ? ` ×${soPerSetel(x)}` : ''}`).join(' + ')}</div>}
+                                            {grup.length > 1 ? (<>
+                                                {grup.map((g, gi) => baris(teksUkuranGrup(g.sizes), `${g.qty} ${sat} × ${formatRupiah(g.harga)}`, formatRupiah(g.subtotal), gi))}
+                                                <div className="flex justify-between text-[13.5px] border-t border-dashed border-slate-300 mt-1 pt-1"><span>Subtotal</span><b data-sos-subtotal>{formatRupiah(soTotalItem(it))}</b></div>
+                                            </>) : paket ? (<>
+                                                {soPaketPerUkuran(it)
+                                                    ? <div className="text-xs text-slate-500 pl-5">Ukuran: {teksUkuranGrup(grup[0] ? grup[0].sizes : [])}</div>
+                                                    : ukSetel ? <div className="text-xs text-slate-500 pl-5">Ukuran: {ukSetel.map(z => `${z.size} ${z.qty}`).join(' · ')}</div>
+                                                    : safeArray(it.isi).map((x, j) => { const sz = safeArray(x.sizes).filter(z => soBulat(z.qty) > 0); return <div key={j} className="text-xs text-slate-500 pl-5">{x.jenis}: {sz.length ? sz.map(z => `${z.size} ${soBulat(z.qty)}`).join(' · ') : 'ukuran menyusul'}</div>; })}
+                                                {baris(`${jumlah} ${sat} × ${formatRupiah(soHargaSetel(it))}`, '', formatRupiah(soTotalItem(it)), 'h')}
+                                            </>) : (<>
+                                                {baris(safeArray(it.sizes).map(z => `${z.size} ${z.qty}`).join(' · '), grup[0] ? `${grup[0].qty} pcs × ${formatRupiah(grup[0].harga)}` : '', formatRupiah(soTotalItem(it)), 'h')}
+                                            </>)}
+                                        </div>
+                                    );
+                                })}
                                 <div className="flex justify-between border-t-2 border-slate-800 mt-3 pt-2 font-extrabold"><span>Total</span><span data-sos-total>{formatRupiah(total)}</span></div>
                                 {totalDiterima > 0 && <div className="flex justify-between text-sm text-green-700 mt-1"><span>DP diterima</span><span>− {formatRupiah(totalDiterima)}</span></div>}
                                 {so.deadline && <div className="text-xs text-slate-500 mt-1">Target selesai ± <b>{fmtTglStruk(so.deadline)}</b></div>}
@@ -10779,7 +10931,7 @@ ${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:
         };
 
         // Kolom ukuran: label ukuran, jumlah, dan (barang satuan) harga per pcs
-        const SoUkuranEditor = ({ sizes, onChange, pakaiHarga, saran }) => {
+        const SoUkuranEditor = ({ sizes, onChange, pakaiHarga, saran, placeholderHarga = 'harga/pcs', hargaUtama = null }) => {
             const ubah = (idx, field, val) => onChange(safeArray(sizes).map((z, i) => i === idx ? { ...z, [field]: val } : z));
             return (
                 <div>
@@ -10793,7 +10945,7 @@ ${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:
                                         {safeArray(sizes).length > 1 && <button type="button" title="Hapus ukuran" onClick={() => onChange(safeArray(sizes).filter((_, i) => i !== idx))} className="text-gray-400 hover:text-red-500 text-xs leading-none">×</button>}
                                     </div>
                                     <input data-so-ukuran-qty type="number" min="0" inputMode="numeric" placeholder="pcs" className="w-full mt-1 p-1 text-center text-sm border border-gray-300 rounded" value={z.qty} onChange={e => ubah(idx, 'qty', e.target.value)} />
-                                    {pakaiHarga && <input data-so-ukuran-harga type="number" min="0" inputMode="numeric" placeholder={hSaran ? String(hSaran) : 'harga/pcs'} className="w-full mt-1 p-1 text-center text-xs border border-gray-300 rounded" value={z.harga} onChange={e => ubah(idx, 'harga', e.target.value)} />}
+                                    {pakaiHarga && <input data-so-ukuran-harga type="number" min="0" inputMode="numeric" placeholder={hSaran ? String(hSaran) : placeholderHarga} className={`w-full mt-1 p-1 text-center text-xs border rounded ${hargaUtama != null && soAngka(z.harga) > 0 && soAngka(z.harga) !== hargaUtama ? 'border-amber-400 bg-amber-50 font-bold' : 'border-gray-300'}`} value={z.harga} onChange={e => ubah(idx, 'harga', e.target.value)} />}
                                 </div>
                             );
                         })}
@@ -10857,7 +11009,8 @@ ${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:
                     tanggal: so.tanggal || toLocalDateStr(), deadline: so.deadline || '', pemesan: so.pemesan || '', clientId: so.clientId || '', instansi: so.instansi || '',
                     marketing: so.marketing || '', hpCustomer: so.hpCustomer || '', catatan: so.catatan || '',
                     items: JSON.parse(JSON.stringify(safeArray(so.items))).map(it => it.tipe === 'paket'
-                        ? { ...it, jumlahSetel: String(it.jumlahSetel ?? ''), hargaSetel: it.hargaSetelManual ? String(it.hargaSetel ?? '') : '', isi: safeArray(it.isi).map(x => ({ ...x, harga: String(x.harga ?? ''), sizes: safeArray(x.sizes).map(z => ({ ...z, qty: z.qty ? String(z.qty) : '' })) })) }
+                        ? { ...it, jumlahSetel: String(it.jumlahSetel ?? ''), hargaSetel: it.hargaSetelManual ? String(it.hargaSetel ?? '') : '', isi: safeArray(it.isi).map(x => ({ ...x, harga: String(x.harga ?? ''), sizes: safeArray(x.sizes).map(z => ({ ...z, qty: z.qty ? String(z.qty) : '' })) })),
+                            ...(it.hargaPerUkuran ? { ukuranSetel: safeArray(it.ukuranSetel).map(z => ({ ...z, qty: z.qty ? String(z.qty) : '', harga: z.harga ? String(z.harga) : '' })) } : {}) }
                         : { ...it, sizes: safeArray(it.sizes).map(z => ({ ...z, qty: z.qty ? String(z.qty) : '', harga: z.harga ? String(z.harga) : '' })) }),
                     dpMode: so.dpMode || '', dpPersen: so.dpPersen ? String(so.dpPersen) : '', dpNominal: so.dpNominal ? String(so.dpNominal) : '',
                     dpPersenLain: so.dpMode === 'persen' && ![10, 20, 30].includes(soAngka(so.dpPersen)),
@@ -10875,16 +11028,30 @@ ${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:
                 setForm(prev => ({ ...prev, pemesan: nama, clientId: k ? k.id : '', hpCustomer: (!prev.hpCustomer && k && k.phone) ? k.phone : prev.hpCustomer }));
             };
 
+            // Paket: harga beda per ukuran → jumlah setel = jumlah ukuran setel; ukuran isi mengikuti ukuran setel (× isi per setel) kecuali diubah sendiri
+            const soRapikanPaket = (it) => {
+                const perUkuran = !!it.hargaPerUkuran;
+                const ukuranSetel = perUkuran ? safeArray(it.ukuranSetel).filter(z => soBulat(z.qty) > 0).map(z => ({ id: z.id, size: String(z.size || '').trim() || 'All size', qty: soBulat(z.qty), harga: soBulat(z.harga) })) : [];
+                const dasar = { id: it.id, tipe: 'paket', judul: String(it.judul || '').trim(), satuan: String(it.satuan || 'setel').trim() || 'setel' };
+                const isi = safeArray(it.isi).filter(x => String(x.jenis || '').trim() || soAngka(x.harga) > 0).map(x => {
+                    const ikutSetel = perUkuran && !x.ukuranSendiri;
+                    const sizes = ikutSetel
+                        ? ukuranSetel.map(z => ({ id: `${z.id || z.size}-${x.id}`, size: z.size, qty: z.qty * soPerSetel(x) }))
+                        : safeArray(x.sizes).filter(z => String(z.size || '').trim() && soBulat(z.qty) > 0).map(z => ({ id: z.id, size: String(z.size).trim(), qty: soBulat(z.qty) }));
+                    return { id: x.id, jenis: String(x.jenis || '').trim(), perSetel: soPerSetel(x), harga: soBulat(x.harga), sizes, ...(perUkuran && x.ukuranSendiri ? { ukuranSendiri: true } : {}) };
+                });
+                if (perUkuran) {
+                    const jumlah = soQtyUkuran(ukuranSetel);
+                    const hasil = { ...dasar, hargaPerUkuran: true, ukuranSetel, jumlahSetel: jumlah, hargaSetelManual: false, isi };
+                    return { ...hasil, hargaSetel: soHargaSetel(hasil) };
+                }
+                return { ...dasar, jumlahSetel: soBulat(it.jumlahSetel), hargaSetelManual: !!it.hargaSetelManual, hargaSetel: it.hargaSetelManual ? soBulat(it.hargaSetel) : soHargaSetelOtomatis(it), isi };
+            };
             // Bersihkan isian form → data tersimpan (angka jadi angka, baris kosong dibuang)
             const rapikanForm = (f) => ({
                 tanggal: f.tanggal, deadline: f.deadline, pemesan: String(f.pemesan || '').trim(), clientId: f.clientId || '', instansi: String(f.instansi || '').trim(),
                 marketing: String(f.marketing || '').trim(), hpCustomer: String(f.hpCustomer || '').trim(), catatan: String(f.catatan || '').trim(),
-                items: safeArray(f.items).map(it => it.tipe === 'paket' ? {
-                    id: it.id, tipe: 'paket', judul: String(it.judul || '').trim(), satuan: String(it.satuan || 'setel').trim() || 'setel', jumlahSetel: soBulat(it.jumlahSetel),
-                    hargaSetelManual: !!it.hargaSetelManual, hargaSetel: it.hargaSetelManual ? soBulat(it.hargaSetel) : soHargaSetelOtomatis(it),
-                    isi: safeArray(it.isi).filter(x => String(x.jenis || '').trim() || soAngka(x.harga) > 0).map(x => ({ id: x.id, jenis: String(x.jenis || '').trim(), perSetel: soPerSetel(x), harga: soBulat(x.harga),
-                        sizes: safeArray(x.sizes).filter(z => String(z.size || '').trim() && soBulat(z.qty) > 0).map(z => ({ id: z.id, size: String(z.size).trim(), qty: soBulat(z.qty) })) })),
-                } : {
+                items: safeArray(f.items).map(it => it.tipe === 'paket' ? soRapikanPaket(it) : {
                     id: it.id, tipe: 'satuan', jenis: String(it.jenis || '').trim(),
                     sizes: safeArray(it.sizes).filter(z => soBulat(z.qty) > 0).map(z => ({ id: z.id, size: String(z.size || '').trim() || 'All size', qty: soBulat(z.qty), harga: soBulat(z.harga) })),
                 }),
@@ -10901,6 +11068,8 @@ ${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:
                     const it = d.items[i]; const no = `Barang ke-${i + 1}`;
                     if (it.tipe === 'paket') {
                         if (!it.judul) return `${no}: isi judul paket.`;
+                        if (it.hargaPerUkuran && !safeArray(it.ukuranSetel).length) return `${no} (${it.judul}): isi jumlah ${it.satuan} per ukuran.`;
+                        if (it.hargaPerUkuran && it.ukuranSetel.some(z => !(z.harga > 0))) return `${no} (${it.judul}): setiap ukuran yang ada jumlahnya wajib diisi harga per ${it.satuan}.`;
                         if (!(it.jumlahSetel > 0)) return `${no} (${it.judul}): isi jumlah ${it.satuan}.`;
                         if (!it.isi.length) return `${no} (${it.judul}): tambahkan isi paket.`;
                         const isiKosong = it.isi.find(x => !x.jenis || !(x.harga > 0));
@@ -11034,25 +11203,55 @@ ${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:
                                     const hapus = form.items.length > 1 ? <button type="button" onClick={() => setF('items', form.items.filter((_, i) => i !== idx))} className="text-xs font-bold text-red-600 hover:text-red-800">Hapus</button> : null;
                                     if (it.tipe === 'paket') {
                                         const otomatis = soHargaSetelOtomatis(it);
-                                        const hSetel = soHargaSetel(it);
-                                        const nSetel = soBulat(it.jumlahSetel);
+                                        const perUkuran = !!it.hargaPerUkuran;
+                                        const rapi = dRapi.items[idx] || it;
+                                        const hSetel = soHargaSetel(perUkuran ? rapi : it);
+                                        const nSetel = perUkuran ? soQtyUkuran(rapi.ukuranSetel) : soBulat(it.jumlahSetel);
+                                        const grupSetel = perUkuran ? kelompokHargaUkuran(rapi.ukuranSetel) : [];
+                                        // ☑ Harga beda per ukuran: ukuran setel + harga per setel; ukuran isi paket mengikuti
+                                        const nyalakanPerUkuran = () => {
+                                            const h = soHargaSetel(rapi);
+                                            const x0 = safeArray(it.isi).find(x => safeArray(x.sizes).some(z => soBulat(z.qty) > 0));
+                                            const awal = x0
+                                                ? safeArray(x0.sizes).filter(z => String(z.size || '').trim()).map(z => ({ id: genId('UK-'), size: z.size, qty: soBulat(z.qty) ? String(Math.max(1, Math.round(soBulat(z.qty) / soPerSetel(x0)))) : '', harga: h ? String(h) : '' }))
+                                                : soBarisUkuran().map(z => ({ ...z, harga: h ? String(h) : '' }));
+                                            setItem(idx, { hargaPerUkuran: true, ukuranSetel: awal, hargaSetelManual: false, hargaSetel: '', isi: safeArray(it.isi).map(x => ({ ...x, ukuranSendiri: false })) });
+                                        };
+                                        const matikanPerUkuran = () => {
+                                            const isiRapi = new Map(safeArray(rapi.isi).map(x => [x.id, x]));
+                                            setItem(idx, { hargaPerUkuran: false, ukuranSetel: [], jumlahSetel: nSetel ? String(nSetel) : '', hargaSetelManual: false, hargaSetel: '',
+                                                isi: safeArray(it.isi).map(x => { const r = isiRapi.get(x.id); const { ukuranSendiri, ...sisa } = x; return r ? { ...sisa, sizes: r.sizes.map(z => ({ id: genId('UK-'), size: z.size, qty: String(z.qty) })) } : sisa; }) });
+                                        };
                                         return (
                                             <div key={it.id} data-so-item="paket" className="border-2 border-violet-300 bg-violet-50/60 rounded-xl p-3">
                                                 <div className="flex flex-wrap items-end gap-2">
                                                     <div className="flex-1 min-w-[180px]"><label className={lbl}>📦 Judul paket (bebas) *</label><input data-so-paket-judul className={inp} placeholder="mis. Setelan PDH Guru" value={it.judul} onChange={e => setItem(idx, { judul: e.target.value })} /></div>
-                                                    <div className="w-24"><label className={lbl}>Jumlah *</label><input data-so-paket-jumlah type="number" min="0" inputMode="numeric" className={inp} value={it.jumlahSetel} onChange={e => setItem(idx, { jumlahSetel: e.target.value })} /></div>
+                                                    <div className="w-24"><label className={lbl}>Jumlah *</label>{perUkuran
+                                                        ? <input data-so-paket-jumlah type="number" className={`${inp} bg-gray-100`} value={nSetel || ''} readOnly title="Dihitung dari jumlah per ukuran" />
+                                                        : <input data-so-paket-jumlah type="number" min="0" inputMode="numeric" className={inp} value={it.jumlahSetel} onChange={e => setItem(idx, { jumlahSetel: e.target.value })} />}</div>
                                                     <div className="w-24"><label className={lbl}>Satuan</label>
                                                         <select data-so-paket-satuan className={inp} value={it.satuan || 'setel'} onChange={e => setItem(idx, { satuan: e.target.value })}>{SO_SATUAN_PAKET.map(s => <option key={s} value={s}>{s}</option>)}</select></div>
-                                                    <div className="w-40"><label className={lbl}>Harga per {it.satuan || 'setel'}</label>
-                                                        <input data-so-paket-harga type="number" min="0" inputMode="numeric" className={inp} placeholder={String(otomatis || '')} value={it.hargaSetelManual ? it.hargaSetel : (otomatis || '')} onChange={e => setItem(idx, { hargaSetel: e.target.value, hargaSetelManual: true })} /></div>
+                                                    {!perUkuran && <div className="w-40"><label className={lbl}>Harga per {it.satuan || 'setel'}</label>
+                                                        <input data-so-paket-harga type="number" min="0" inputMode="numeric" className={inp} placeholder={String(otomatis || '')} value={it.hargaSetelManual ? it.hargaSetel : (otomatis || '')} onChange={e => setItem(idx, { hargaSetel: e.target.value, hargaSetelManual: true })} /></div>}
+                                                    <label data-so-paket-per-ukuran className={`flex items-center gap-1.5 text-xs font-bold rounded-lg border px-2.5 py-2 cursor-pointer ${perUkuran ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-white border-gray-300 text-gray-700'}`}>
+                                                        <input type="checkbox" checked={perUkuran} onChange={e => (e.target.checked ? nyalakanPerUkuran() : matikanPerUkuran())} /> Harga beda per ukuran</label>
                                                     {hapus}
                                                 </div>
-                                                <p className="text-[11px] text-gray-500 mt-1">Harga per {it.satuan || 'setel'} = jumlah harga isi ({formatRupiah(otomatis)}).{it.hargaSetelManual && <> Diubah manual · <button type="button" onClick={() => setItem(idx, { hargaSetelManual: false, hargaSetel: '' })} className="text-blue-700 font-bold">hitung ulang</button></>}</p>
+                                                {perUkuran ? (
+                                                    <div data-so-paket-ukuran-setel className="bg-white border border-violet-200 rounded-lg p-2.5 mt-2">
+                                                        <div className="text-xs font-bold text-violet-800 mb-1.5">Ukuran &amp; harga per {it.satuan || 'setel'} <span className="font-normal text-gray-500">· baris atas: jumlah {it.satuan || 'setel'} · baris bawah: harga per {it.satuan || 'setel'}</span></div>
+                                                        <SoUkuranEditor sizes={it.ukuranSetel} pakaiHarga={true} placeholderHarga={`harga/${it.satuan || 'setel'}`} hargaUtama={grupSetel.length > 1 ? grupSetel[0].harga : null} onChange={(sz) => setItem(idx, { ukuranSetel: sz })} />
+                                                        {grupSetel.length > 0 && <div data-so-paket-grup className="mt-2 bg-violet-50 rounded-lg px-2.5 py-1.5 text-xs leading-relaxed">{grupSetel.map((g, gi) => <div key={gi}>{teksUkuranGrup(g.sizes, ' · ', ' ')}: <b>{g.qty} {it.satuan || 'setel'} × {formatRupiah(g.harga)} = {formatRupiah(g.subtotal)}</b></div>)}</div>}
+                                                        <p className="text-[11px] text-gray-500 mt-1">Ukuran isi paket otomatis mengikuti ukuran {it.satuan || 'setel'}. Customer &amp; cetakan hanya melihat harga per {it.satuan || 'setel'}. Jumlah harga isi: {formatRupiah(otomatis)}/{it.satuan || 'setel'}.</p>
+                                                    </div>
+                                                ) : <p className="text-[11px] text-gray-500 mt-1">Harga per {it.satuan || 'setel'} = jumlah harga isi ({formatRupiah(otomatis)}).{it.hargaSetelManual && <> Diubah manual · <button type="button" onClick={() => setItem(idx, { hargaSetelManual: false, hargaSetel: '' })} className="text-blue-700 font-bold">hitung ulang</button></>}</p>}
                                                 <div className="space-y-2 mt-2">
                                                     {safeArray(it.isi).map((x, j) => {
                                                         const saran = soSaranHarga(priceList, form.pemesan, x.jenis);
                                                         const target = nSetel * soPerSetel(x);
                                                         const qUk = soQtyUkuran(x.sizes);
+                                                        const ikutSetel = perUkuran && !x.ukuranSendiri;
+                                                        const xRapi = safeArray(rapi.isi).find(r => r.id === x.id);
                                                         return (
                                                             <div key={x.id} data-so-isi className="bg-white border border-violet-200 rounded-lg p-2.5">
                                                                 <div className="flex flex-wrap items-end gap-2">
@@ -11063,16 +11262,21 @@ ${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:
                                                                     {safeArray(it.isi).length > 1 && <button type="button" onClick={() => setItem(idx, { isi: it.isi.filter((_, k) => k !== j) })} className="text-xs font-bold text-red-600 pb-2">Hapus</button>}
                                                                 </div>
                                                                 {saran && <div className="text-[11px] text-emerald-800 bg-emerald-50 rounded px-2 py-1 mt-1.5">💡 Price List {saran.nama}: {saran.baris.map(b => `${b.label} ${formatRupiah(b.harga)}`).join(' · ')} {!soAngka(x.harga) && <button type="button" onClick={() => setIsi(idx, j, { harga: String(saran.baris[0].harga) })} className="ml-1 font-bold text-emerald-700 underline">pakai</button>}</div>}
+                                                                {ikutSetel ? (
+                                                                    <div data-so-isi-ikut-setel className="mt-2 bg-slate-50 rounded-md px-2.5 py-1.5 text-xs text-slate-600">Ukuran mengikuti {it.satuan || 'setel'}: {xRapi && xRapi.sizes.length ? xRapi.sizes.map(z => `${z.size} ${z.qty}`).join(' · ') : '-'}
+                                                                        <button type="button" onClick={() => setIsi(idx, j, { ukuranSendiri: true, sizes: xRapi ? xRapi.sizes.map(z => ({ id: genId('UK-'), size: z.size, qty: String(z.qty) })) : x.sizes })} className="ml-1.5 font-bold text-blue-700">(ubah)</button></div>
+                                                                ) : (<>
                                                                 <div className="mt-2"><SoUkuranEditor sizes={x.sizes} pakaiHarga={false} onChange={(sz) => setIsi(idx, j, { sizes: sz })} /></div>
                                                                 <p className={`text-[11px] mt-1 ${qUk > 0 && target > 0 && qUk !== target ? 'text-amber-700 font-bold' : 'text-gray-500'}`}>
                                                                     Ukuran {qUk} dari {target} pcs{qUk > 0 && target > 0 && qUk !== target ? ' — belum sama dengan jumlah × isi' : qUk === 0 ? ' (ukuran boleh diisi menyusul)' : ' ✓'}
-                                                                </p>
+                                                                    {perUkuran && <button type="button" onClick={() => setIsi(idx, j, { ukuranSendiri: false })} className="ml-1.5 font-bold text-blue-700">ikuti ukuran {it.satuan || 'setel'}</button>}
+                                                                </p></>)}
                                                             </div>
                                                         );
                                                     })}
                                                     <button type="button" onClick={() => setItem(idx, { isi: [...safeArray(it.isi), soIsiPaketBaru()] })} className="px-3 py-1.5 rounded-lg border border-violet-300 text-violet-700 text-xs font-bold bg-white hover:bg-violet-50">＋ Isi paket</button>
                                                 </div>
-                                                <div className="text-right text-sm mt-2">{nSetel} {it.satuan || 'setel'} × {formatRupiah(hSetel)} = <b data-so-item-total>{formatRupiah(nSetel * hSetel)}</b></div>
+                                                <div className="text-right text-sm mt-2">{grupSetel.length > 1 ? <>{nSetel} {it.satuan || 'setel'} ({grupSetel.length} harga)</> : <>{nSetel} {it.satuan || 'setel'} × {formatRupiah(hSetel)}</>} = <b data-so-item-total>{formatRupiah(soTotalItem(perUkuran ? rapi : { ...it, jumlahSetel: nSetel }))}</b></div>
                                             </div>
                                         );
                                     }
@@ -11399,17 +11603,31 @@ ${bankHtml ? `<div class="banks"><div class="banks-t">Pembayaran DP Transfer ke:
                                 <table className="w-full text-sm">
                                     <thead className="bg-gray-50 text-xs text-gray-500 uppercase"><tr><th className="text-left p-3">Barang</th><th className="text-left p-3">Ukuran</th><th className="text-right p-3">Jumlah</th><th className="text-right p-3">Harga</th><th className="text-right p-3">Subtotal</th></tr></thead>
                                     <tbody>
-                                        {safeArray(detail.items).map(it => it.tipe === 'paket' ? (
+                                        {safeArray(detail.items).map(it => {
+                                            // Harga beda per ukuran → baris "Harga 1, Harga 2" (ukuran dikelompokkan per harga)
+                                            const paket = it.tipe === 'paket';
+                                            const grup = paket ? (soPaketPerUkuran(it) ? kelompokHargaUkuran(it.ukuranSetel) : []) : kelompokHargaUkuran(it.sizes);
+                                            const sat = paket ? (it.satuan || 'setel') : 'pcs';
+                                            const barisGrup = grup.length > 1 ? grup.map((g, gi) => (
+                                                <tr key={`g${gi}`} data-so-grup-harga={gi + 1} className="border-t border-blue-100 bg-blue-50/40 text-gray-700"><td className="p-2 pl-8">↳ Harga {gi + 1}</td><td className="p-2 text-xs">{teksUkuranGrup(g.sizes, ' · ', ':')}</td><td className="p-2 text-right">{g.qty} {sat}</td><td className="p-2 text-right font-bold">{formatRupiah(g.harga)}<span className="font-normal text-gray-500">/{sat}</span></td><td className="p-2 text-right font-bold">{formatRupiah(g.subtotal)}</td></tr>
+                                            )) : null;
+                                            const kolomHarga = grup.length > 1 ? <span className="text-xs text-gray-500">{grup.length} harga ↓</span> : null;
+                                            return paket ? (
                                             <React.Fragment key={it.id}>
-                                                <tr className="border-t bg-violet-50/60"><td className="p-3 font-bold text-violet-800" colSpan={2}>📦 {it.judul}</td><td className="p-3 text-right font-bold">{soBulat(it.jumlahSetel)} {it.satuan || 'setel'}</td><td className="p-3 text-right">{formatRupiah(soHargaSetel(it))}</td><td className="p-3 text-right font-bold">{formatRupiah(soTotalItem(it))}</td></tr>
+                                                <tr className="border-t bg-violet-50/60"><td className="p-3 font-bold text-violet-800" colSpan={2}>📦 {it.judul}</td><td className="p-3 text-right font-bold">{soPaketPerUkuran(it) ? soQtyUkuran(it.ukuranSetel) : soBulat(it.jumlahSetel)} {sat}</td><td className="p-3 text-right">{kolomHarga || formatRupiah(soHargaSetel(it))}</td><td className="p-3 text-right font-bold">{formatRupiah(soTotalItem(it))}</td></tr>
+                                                {barisGrup}
                                                 {safeArray(it.isi).map((x, j) => (
-                                                    <tr key={x.id || j} className="border-t border-violet-100 text-gray-600"><td className="p-2 pl-8">{j + 1}. {x.jenis}{soPerSetel(x) > 1 ? ` (${soPerSetel(x)} per ${it.satuan || 'setel'})` : ''}</td><td className="p-2 text-xs">{safeArray(x.sizes).map(z => `${z.size}:${z.qty}`).join(' · ') || <span className="text-amber-700">ukuran menyusul</span>}</td><td className="p-2 text-right">{soBulat(it.jumlahSetel) * soPerSetel(x)} pcs</td><td className="p-2 text-right">{formatRupiah(x.harga)}/pcs</td><td></td></tr>
+                                                    <tr key={x.id || j} className="border-t border-violet-100 text-gray-600"><td className="p-2 pl-8">{j + 1}. {x.jenis}{soPerSetel(x) > 1 ? ` (${soPerSetel(x)} per ${sat})` : ''}</td><td className="p-2 text-xs">{safeArray(x.sizes).map(z => `${z.size}:${z.qty}`).join(' · ') || <span className="text-amber-700">ukuran menyusul</span>}</td><td className="p-2 text-right">{soBulat(it.jumlahSetel) * soPerSetel(x)} pcs</td><td className="p-2 text-right">{formatRupiah(x.harga)}/pcs</td><td></td></tr>
                                                 ))}
                                             </React.Fragment>
                                         ) : (
-                                            <tr key={it.id} className="border-t"><td className="p-3 font-bold">👕 {it.jenis}</td><td className="p-3 text-xs">{safeArray(it.sizes).map(z => `${z.size}:${z.qty}`).join(' · ')}</td><td className="p-3 text-right font-bold">{soQtyUkuran(it.sizes)} pcs</td>
-                                                <td className="p-3 text-right text-xs">{[...new Set(safeArray(it.sizes).map(z => soAngka(z.harga)))].map(h => formatRupiah(h)).join(' / ')}</td><td className="p-3 text-right font-bold">{formatRupiah(soTotalItem(it))}</td></tr>
-                                        ))}
+                                            <React.Fragment key={it.id}>
+                                                <tr className="border-t"><td className="p-3 font-bold">👕 {it.jenis}</td><td className="p-3 text-xs">{safeArray(it.sizes).map(z => `${z.size}:${z.qty}`).join(' · ')}</td><td className="p-3 text-right font-bold">{soQtyUkuran(it.sizes)} pcs</td>
+                                                    <td className="p-3 text-right text-xs">{kolomHarga || (grup.length ? formatRupiah(grup[0].harga) : '-')}</td><td className="p-3 text-right font-bold">{formatRupiah(soTotalItem(it))}</td></tr>
+                                                {barisGrup}
+                                            </React.Fragment>
+                                        );
+                                        })}
                                     </tbody>
                                     <tfoot className="bg-gray-50"><tr className="border-t-2"><td className="p-3 font-bold" colSpan={4}>Total SO</td><td data-so-detail-total className="p-3 text-right font-black text-lg">{formatRupiah(total)}</td></tr>
                                         <tr><td className="p-3 text-gray-600" colSpan={4}>DP diminta</td><td className="p-3 text-right font-bold text-blue-700">{detail.dpMode ? formatRupiah(dp) : 'Sesuai customer'}{detail.dpMode === 'persen' ? ` (${soAngka(detail.dpPersen)}%)` : ''}</td></tr></tfoot>
@@ -20467,15 +20685,15 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 const safe = (value) => String(value ?? '-').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
                 const totals = getInvoiceTotals(inv);
                 const paid = getInvoicePaidTotal(inv);
-                const itemRows = getInvoiceItems(inv).map((item, idx) => {
+                // Baris barang: sama dengan cetak SO (harga beda per ukuran dikelompokkan, tanpa harga rata-rata)
+                const barisCetak = getInvoiceItems(inv).map(item => {
                     const sizes = Array.isArray(item.sizes) ? item.sizes : [];
-                    const qty = sizes.reduce((sum, size) => sum + safeMoney(size.qty), 0);
-                    const subtotal = sizes.reduce((sum, size) => sum + getInvoiceSizeTotal(size).total, 0);
-                    const subtotalBruto = sizes.reduce((sum, size) => sum + safeMoney(size.qty) * safeMoney(size.pricePerPcs), 0);
-                    const sizeBreakdown = sizes.filter(s => safeMoney(s.qty) > 0 || s.size).map(s => `${safe(s.size || '-')}: ${safeMoney(s.qty)} pcs`).join('<br/>');
-                    const pricePerPcs = qty > 0 ? Math.round(subtotalBruto / qty) : 0;
-                    return `<tr><td class="c">${idx + 1}</td><td><b>${safe(item.productionType || '-')}</b></td><td class="sz-col">${sizeBreakdown || '-'}</td><td class="c">${qty} pcs</td><td class="r">${formatRupiah(pricePerPcs)}</td><td class="r"><b>${formatRupiah(subtotal)}</b></td></tr>`;
-                }).join('');
+                    return { judul: item.productionType || '-', isi: item.isiPaket || '', satuan: item.satuan || 'pcs',
+                        sizes: sizes.map(size => ({ size: size.size, qty: size.qty, harga: size.pricePerPcs })),
+                        qtyTotal: sizes.reduce((sum, size) => sum + safeMoney(size.qty), 0),
+                        subtotal: sizes.reduce((sum, size) => sum + getInvoiceSizeTotal(size).total, 0) };
+                });
+                const itemRows = barisCetak.map((b, idx) => htmlBarisCetakBarang(b, idx, safe)).join('');
                 const remaining = Math.max(0, totals.total - paid);
                 const dp = getInvoiceDpAmount(inv);
                 const linkedDp = getInvoiceLinkedDpAmount(inv);
@@ -20503,54 +20721,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                     return rows.join('');
                 })();
                 const printContent = `<!DOCTYPE html><html><head><title>INV - ${safe(inv.customer || inv.id)}</title><style>
-@page{size:A4;margin:12mm 14mm}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.page{width:210mm;min-height:297mm;padding:0;display:flex;flex-direction:column}
-.header{display:flex;justify-content:space-between;align-items:flex-start;padding-bottom:4mm;border-bottom:3px solid #1e3a5f}
-.brand{display:flex;flex-direction:column;align-items:flex-start;gap:5px}
-.brand img{max-height:80px;max-width:280px;object-fit:contain}
-.brand-text .co-name{font-size:18px;font-weight:900;color:#1e3a5f;line-height:1.1;margin-top:2px}
-.brand-text .co-sub{font-size:10px;color:#64748b;margin-top:2px}
-.brand-text .co-contact{font-size:10px;color:#64748b;margin-top:1px}
-.inv-right{text-align:right}
-.inv-right .inv-label{font-size:28px;font-weight:900;color:#1e3a5f;letter-spacing:-1px;line-height:1}
-.inv-right .inv-num{font-size:13px;font-weight:700;color:#3b82f6;margin-top:4px}
-.inv-right .inv-date{font-size:11px;color:#64748b;margin-top:2px}
-.status-badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:10px;font-weight:900;margin-top:5px;border:2px solid}
-.parties{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:8mm}
-.party-box{background:#f4f6f8;border:1px solid #9ca3af;border-radius:8px;padding:10px 14px}
-.party-label{font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:1px;color:#475569;margin-bottom:5px}
-.party-name{font-size:14px;font-weight:900;color:#1e3a5f;line-height:1.2}
-.party-detail{font-size:11px;color:#64748b;margin-top:3px;line-height:1.4}
-.items-section{margin-top:8mm}
-.items-section table{width:100%;border-collapse:collapse}
-.items-section thead th{background:#1e3a5f;color:#fff;padding:9px 10px;font-size:11px;text-align:left;font-weight:700}
-.items-section thead th.r{text-align:right}
-.items-section thead th.c{text-align:center}
-.items-section tbody tr:nth-child(even) td{background:#dde3ea}
-.items-section tbody td{padding:8px 10px;font-size:12px;vertical-align:top;border-bottom:1px solid #9ca3af}
-.items-section tbody td.r{text-align:right}
-.items-section tbody td.c{text-align:center}
-.sz-col{font-size:11px;color:#374151;line-height:1.8}
-.totals-section{display:grid;grid-template-columns:1fr 0.65fr;gap:16px;margin-top:5mm;page-break-inside:avoid;break-inside:avoid}
-.note-box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px}
-.note-label{font-size:9px;font-weight:900;text-transform:uppercase;letter-spacing:1px;color:#94a3b8;margin-bottom:6px}
-.note-text{font-size:12px;color:#374151;line-height:1.5}
-.amounts{background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px}
-.amount-row{display:flex;justify-content:space-between;align-items:center;padding:5px 0;font-size:12px;border-bottom:1px dashed #e2e8f0}
-.amount-row:last-child{border:none}
-.amount-row.total-final{font-size:15px;font-weight:900;color:#1e3a5f;padding-top:8px;border-top:2px solid #1e3a5f;margin-top:4px;border-bottom:none}
-.amount-row .label{color:#64748b}
-.amount-row .val{font-weight:700}
-.footer-section{display:flex;justify-content:flex-end;margin-top:5mm;padding-top:4mm;border-top:1px solid #9ca3af;page-break-before:avoid;break-before:avoid;page-break-inside:avoid;break-inside:avoid}
-.sign-box{text-align:center;width:210px;position:relative}
-.sign-title{font-size:11px;font-weight:700;color:#374151;margin-bottom:0;position:relative;z-index:0}
-.sign-img{max-height:120px;max-width:180px;object-fit:contain;display:block;margin:-14px auto -22px;position:relative;z-index:2;transform:scale(${(templates?.signatureSize||100)/100});transform-origin:center center}
-.sign-space{height:65px}
-.sign-line{border-bottom:1.5px solid #374151;margin-bottom:5px}
-.sign-name{font-size:12px;font-weight:700;color:#1e3a5f;text-decoration:underline;text-underline-offset:3px;position:relative;z-index:0}
-.sign-sub{font-size:10px;color:#64748b;margin-top:3px;position:relative;z-index:0}
+${cssCetakDokumen(templates)}
 </style></head><body><div class="page">
 <div class="header">
   <div class="brand">
@@ -20586,7 +20757,7 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
     <thead><tr><th style="width:30px" class="c">No.</th><th style="width:120px">Jenis Produksi</th><th>Rincian Ukuran</th><th style="width:75px" class="c">Qty Total</th><th style="width:90px" class="r">Harga/Pcs</th><th style="width:110px" class="r">Subtotal</th></tr></thead>
     <tbody>
       ${itemRows || '<tr><td colspan="6" class="c" style="padding:20px;color:#94a3b8">Tidak ada item.</td></tr>'}
-      <tr><td colspan="3" class="r" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px">Total Keseluruhan</td><td class="c" style="background:#1e3a5f;color:#fff;font-weight:900;padding:9px 10px">${getInvoicePcsTotal(inv)} pcs</td><td style="background:#1e3a5f"></td><td class="r" style="background:#1e3a5f;color:#fff;font-weight:900;padding:9px 10px">${formatRupiah(totals.subtotal - totals.lineDiscount)}</td></tr>
+      <tr><td colspan="3" class="r" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px">Total Keseluruhan</td><td class="c" style="background:#1e3a5f;color:#fff;font-weight:900;padding:9px 10px">${ringkasJumlahCetak(barisCetak)}</td><td style="background:#1e3a5f"></td><td class="r" style="background:#1e3a5f;color:#fff;font-weight:900;padding:9px 10px">${formatRupiah(totals.subtotal - totals.lineDiscount)}</td></tr>
     </tbody>
   </table>
 </div>
