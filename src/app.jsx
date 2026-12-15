@@ -10337,6 +10337,32 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             : `👕 ${(it && it.jenis) || '-'} · ${soQtyUkuran(it && it.sizes)} pcs`;
         // Pencarian: nomor, pemesan, instansi, marketing, jenis/judul barang
         const soTeksCari = (so) => [so.nomor, so.pemesan, so.instansi, so.marketing, so.hpCustomer, ...safeArray(so.items).flatMap(it => [it.jenis, it.judul, ...safeArray(it.isi).map(x => x.jenis)])];
+        // Daftar SO ke bawah: posisi tahap (0 Draf · 1 Approval · 2 DP · 3 Produksi · 4 Kirim · 5 Selesai), warna garis kiri, tindakan berikutnya
+        const SO_TAHAP_DAFTAR = { draf: 0, revisi: 0, menunggu: 1, tungguDp: 2, dpDicek: 2, siap: 3, produksi: 3, sebagian: 4, selesai: 6, batal: -1 };
+        const SO_TAHAP_NAMA = ['Draf', 'Approval', 'DP', 'Produksi', 'Kirim', 'Selesai'];
+        const SO_WARNA_GARIS = { draf: '#94a3b8', revisi: '#f97316', menunggu: '#f59e0b', tungguDp: '#8b5cf6', dpDicek: '#0ea5e9', siap: '#16a34a', produksi: '#2563eb', sebagian: '#06b6d4', selesai: '#10b981', batal: '#ef4444' };
+        const soSisaHari = (deadline, hariIni) => {
+            if (!deadline) return null;
+            const a = new Date(`${String(deadline).slice(0, 10)}T00:00:00`), b = new Date(`${String(hariIni).slice(0, 10)}T00:00:00`);
+            return (isNaN(a.getTime()) || isNaN(b.getTime())) ? null : Math.round((a - b) / 86400000);
+        };
+        const soTindakanDaftar = (so, st, superAdmin, bolehCekDp, hariIni) => {
+            if (soTahapPerluDitagih(so, hariIni)) return { label: '🪜 Tagih DP', cls: 'bg-violet-600', perlu: true };
+            if (st === 'menunggu') return superAdmin ? { label: '✅ Periksa', cls: 'bg-amber-500', perlu: true } : null;
+            if (st === 'revisi') return { label: '✏️ Perbaiki', cls: 'bg-orange-500', perlu: true };
+            if (st === 'tungguDp') return { label: '📲 Ingatkan DP', cls: 'bg-green-600', perlu: true };
+            if (st === 'dpDicek') return bolehCekDp ? { label: '🔍 Cek bukti', cls: 'bg-sky-500', perlu: true } : null;
+            if (st === 'siap') return { label: '＋ Buat order', cls: 'bg-blue-600', perlu: true };
+            if (st === 'draf') return { label: '📤 Ajukan', cls: 'bg-slate-500', perlu: false };
+            return null;
+        };
+        const soRpRingkas = (n) => n >= 1e6 ? `Rp ${(n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt` : formatRupiah(n);
+        const soTglPendek = (s) => { const d = new Date(`${String(s || '').slice(0, 10)}T00:00:00`); return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }); };
+        const SoTitikTahap = ({ tahap, className = '' }) => (
+            <span data-so-tahap-titik={tahap} title={SO_TAHAP_NAMA.join(' → ')} className={`inline-flex gap-[3px] ${className}`}>
+                {SO_TAHAP_NAMA.map((_, i) => <i key={i} className={`block w-4 h-[5px] rounded-full ${tahap < 0 ? 'bg-red-200' : i < tahap ? 'bg-green-500' : i === tahap ? 'bg-blue-600' : 'bg-slate-200'}`} />)}
+            </span>
+        );
         // Sudah punya DP / order / invoice → tidak boleh dihapus (hanya dibatalkan). Order & invoice terkait mulai ada di Tahap 4–5.
         const soPunyaKaitan = (so, orders, invoices) => !!so && (
             soAngka(so.dpDiterima) > 0
@@ -11169,6 +11195,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const [form, setForm] = useState(null);
             const [filterStatus, setFilterStatus] = useState('aktif');
             const [cari, setCari] = useState('');
+            const [urutDaftar, setUrutDaftar] = useState('perlu'); // perlu | deadline | terbaru
+            const [filterMarketing, setFilterMarketing] = useState('');
             const [batalSo, setBatalSo] = useState(null);
             const [alasanBatal, setAlasanBatal] = useState('');
             const [menyimpan, setMenyimpan] = useState(false);
@@ -11205,11 +11233,31 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 daftarTampil.forEach(so => { const k = statusTampil(so); m[k] = (m[k] || 0) + 1; });
                 return m;
             }, [salesOrders, soBukti]);
-            const tersaring = useMemo(() => daftarTampil
-                .filter(so => filterStatus === 'semua' ? true : filterStatus === 'aktif' ? !['batal', 'selesai'].includes(so.status || 'draf') : filterStatus === 'bukti' ? soBuktiMenunggu(so, soBukti).length > 0 : filterStatus === 'tagihDp' ? !!soTahapPerluDitagih(so) : statusTampil(so) === filterStatus)
-                .filter(so => matchesSearch(soTeksCari(so), cari))
-                .sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')) || String(b.nomor || '').localeCompare(String(a.nomor || ''))), [salesOrders, soBukti, filterStatus, cari]);
-            const { page, setPage, totalPages, paged, total } = usePagination(tersaring, 20, `${filterStatus}|${cari}`);
+            // Info per SO untuk daftar (status tampil, tindakan, kelompok, sisa hari) — dihitung sekali per perubahan data
+            const infoDaftar = useMemo(() => {
+                const hariIni = toLocalDateStr(); const m = new Map();
+                daftarTampil.forEach(so => {
+                    const st = statusTampil(so);
+                    const aksi = ['selesai', 'batal'].includes(st) ? null : soTindakanDaftar(so, st, superAdmin, bolehCekDp, hariIni);
+                    const grup = aksi && aksi.perlu ? 'perlu' : ['selesai', 'batal'].includes(st) ? 'tutup' : 'jalan';
+                    m.set(so.id, { st, aksi, grup, sisa: ['selesai', 'batal'].includes(st) ? null : soSisaHari(so.deadline, hariIni) });
+                });
+                return m;
+            }, [salesOrders, soBukti, superAdmin, bolehCekDp]);
+            const infoSo = (so) => infoDaftar.get(so.id) || { st: statusTampil(so), aksi: null, grup: 'jalan', sisa: null };
+            const daftarMarketing = useMemo(() => [...new Set(daftarTampil.map(so => String(so.marketing || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [salesOrders]);
+            const tersaring = useMemo(() => {
+                const URUT_GRUP = { perlu: 0, jalan: 1, tutup: 2 };
+                const terbaru = (a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')) || String(b.nomor || '').localeCompare(String(a.nomor || ''));
+                const dekat = (a, b) => { const x = infoSo(a).sisa, y = infoSo(b).sisa; return (x === null ? 1e9 : x) - (y === null ? 1e9 : y) || terbaru(a, b); };
+                return daftarTampil
+                    .filter(so => filterStatus === 'semua' ? true : filterStatus === 'aktif' ? !['batal', 'selesai'].includes(so.status || 'draf') : filterStatus === 'perlu' ? infoSo(so).grup === 'perlu' : filterStatus === 'bukti' ? soBuktiMenunggu(so, soBukti).length > 0 : filterStatus === 'tagihDp' ? !!soTahapPerluDitagih(so) : infoSo(so).st === filterStatus)
+                    .filter(so => !filterMarketing || String(so.marketing || '').trim() === filterMarketing)
+                    .filter(so => matchesSearch(soTeksCari(so), cari))
+                    .sort(urutDaftar === 'terbaru' ? terbaru : urutDaftar === 'deadline' ? dekat
+                        : (a, b) => (URUT_GRUP[infoSo(a).grup] - URUT_GRUP[infoSo(b).grup]) || (infoSo(a).grup === 'tutup' ? terbaru(a, b) : dekat(a, b)));
+            }, [infoDaftar, filterStatus, cari, urutDaftar, filterMarketing]);
+            const { page, setPage, totalPages, paged, total } = usePagination(tersaring, 20, `${filterStatus}|${cari}|${urutDaftar}|${filterMarketing}`);
 
             const bukaBaru = () => { setForm(soFormKosong(marketingSaya)); setEditId(null); setMode('form'); };
             const bukaUbah = (so) => {
@@ -12057,57 +12105,151 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const jumlahBukti = soJumlahBuktiMenunggu(daftarTampil, soBukti);
             const hariIniSO = toLocalDateStr();
             const jumlahTagih = daftarTampil.filter(so => soTahapPerluDitagih(so, hariIniSO)).length;
-            const filterChips = [['aktif', 'Aktif', jumlahAktif], ...(filterStatus === 'bukti' ? [['bukti', '🧾 Bukti perlu dicek', jumlahBukti]] : []), ...(filterStatus === 'tagihDp' ? [['tagihDp', '🪜 Waktunya tagih DP', jumlahTagih]] : []), ...SO_STATUS_URUT.filter(k => jumlahPerStatus[k]).map(k => [k, `${SO_STATUS[k].icon} ${SO_STATUS[k].label}`, jumlahPerStatus[k]]), ['semua', 'Semua', daftarTampil.length]];
+            const jumlahPerlu = daftarTampil.filter(so => infoSo(so).grup === 'perlu').length;
+            const filterChips = [['aktif', 'Aktif', jumlahAktif], ['perlu', '⚡ Perlu tindakan', jumlahPerlu], ...(filterStatus === 'bukti' ? [['bukti', '🧾 Bukti perlu dicek', jumlahBukti]] : []), ...(filterStatus === 'tagihDp' ? [['tagihDp', '🪜 Waktunya tagih DP', jumlahTagih]] : []), ...SO_STATUS_URUT.filter(k => jumlahPerStatus[k]).map(k => [k, `${SO_STATUS[k].icon} ${SO_STATUS[k].label}`, jumlahPerStatus[k]]), ['semua', 'Semua', daftarTampil.length]];
+            // Ringkasan atas (dari data SO yang sudah ada, tanpa ambil data tambahan)
+            const ringkasDaftar = (() => {
+                let dpBelum = 0, produksi = 0, dekat = 0, nilaiBulan = 0;
+                const bulanIni = hariIniSO.slice(0, 7);
+                daftarTampil.forEach(so => {
+                    const st = infoSo(so).st;
+                    if (st === 'tungguDp' || st === 'dpDicek') dpBelum += Math.max(0, (soDpBertahap(so) ? soNominalTahap(safeArray(so.dpTahap)[0], soTotal(so)) : soDpDiminta(so)) - soTotalDpDiterima(so));
+                    if (st === 'produksi' || st === 'sebagian') produksi += 1;
+                    const sisa = infoSo(so).sisa;
+                    if (sisa !== null && sisa <= 7 && st !== 'draf') dekat += 1;
+                    if (st !== 'batal' && String(so.tanggal || '').slice(0, 7) === bulanIni) nilaiBulan += soTotal(so);
+                });
+                return { dpBelum, produksi, dekat, nilaiBulan, namaBulan: new Date(`${hariIniSO}T00:00:00`).toLocaleDateString('id-ID', { month: 'short' }) };
+            })();
+            const KOL_SO = 'md:grid-cols-[74px_minmax(180px,1.6fr)_170px_140px_104px_118px]';
+            const teksSisa = (sisa) => sisa === null ? '' : sisa < 0 ? `lewat ${-sisa} hr` : sisa === 0 ? 'hari ini' : `${sisa} hr`;
+            const warnaSisa = (sisa) => sisa === null ? 'text-gray-400' : sisa <= 3 ? 'text-red-600' : sisa <= 7 ? 'text-orange-600' : 'text-slate-600';
+            const pakaiGrup = urutDaftar === 'perlu';
+            const GRUP_LABEL = { perlu: '⚡ PERLU TINDAKAN', jalan: '🏭 SEDANG BERJALAN', tutup: '✔ SELESAI / DIBATALKAN' };
+            const kelompokHalaman = [];
+            paged.forEach(so => {
+                const g = pakaiGrup ? infoSo(so).grup : 'semua';
+                const akhir = kelompokHalaman[kelompokHalaman.length - 1];
+                if (akhir && akhir.g === g) akhir.list.push(so); else kelompokHalaman.push({ g, list: [so] });
+            });
+            const hitungGrup = (g) => tersaring.filter(so => infoSo(so).grup === g).length;
+            const barisSo = (so) => {
+                const total = soTotal(so); const inf = infoSo(so);
+                const dpMasuk = soTotalDpDiterima(so); const persenDp = total > 0 ? Math.min(100, Math.round(dpMasuk / total * 100)) : 0;
+                const tahap = SO_TAHAP_DAFTAR[inf.st] ?? 0;
+                const dl = so.deadline ? `${soTglPendek(so.deadline)}${inf.sisa !== null ? ` · ${teksSisa(inf.sisa)}` : ''}` : '-';
+                const aksi = inf.aksi ? <span data-so-aksi={inf.st} className={`inline-block rounded-lg px-2.5 py-1.5 text-xs font-extrabold text-white whitespace-nowrap ${inf.aksi.cls}`}>{inf.aksi.label}</span> : null;
+                return (
+                    <button key={so.id} data-so-baris={so.nomor} data-so-grup={inf.grup} type="button" onClick={() => bukaDetail(so)} style={{ '--so-garis': SO_WARNA_GARIS[inf.st] || '#94a3b8' }}
+                        className={`relative w-full text-left grid grid-cols-[minmax(0,1fr)_auto] ${KOL_SO} gap-x-3 gap-y-0.5 md:gap-y-0 items-center pl-4 pr-3 md:pl-[18px] md:pr-3.5 py-2.5 border-b last:border-b-0 border-slate-100 hover:bg-blue-50/60 transition before:content-[''] before:absolute before:left-0 before:top-0 before:bottom-0 before:w-[5px] before:bg-[var(--so-garis)]`}>
+                        {/* Komputer: No SO */}
+                        <div className="hidden md:block text-xs font-extrabold text-blue-700">{String(so.nomor || '').replace(/^SO-\d{4}-/, '') || so.nomor}<div className="text-[10px] font-semibold text-gray-400">{soTglPendek(so.tanggal)}</div></div>
+                        {/* Nama instansi + pemesan */}
+                        <div className="min-w-0">
+                            <div className="font-extrabold text-[14.5px] leading-tight truncate text-slate-900">{so.instansi || so.pemesan || '-'}</div>
+                            <div className="hidden md:block text-xs text-slate-500 truncate">👤 {so.pemesan || '-'}{so.marketing ? <> · 📣 {so.marketing}</> : null}</div>
+                        </div>
+                        {/* HP: total di kanan baris 1 */}
+                        <div className="md:hidden text-right font-black text-[14px] whitespace-nowrap text-slate-900">{formatRupiah(total)}</div>
+                        {/* HP baris 2 */}
+                        <div className="md:hidden text-xs text-slate-500 truncate">{so.nomor} · {so.pemesan || '-'}</div>
+                        <div className={`md:hidden text-xs font-extrabold text-right whitespace-nowrap ${warnaSisa(inf.sisa)}`}>{so.deadline && inf.sisa !== null ? `⏰ ${teksSisa(inf.sisa)}` : ''}</div>
+                        {/* Status + tahap */}
+                        <div className="flex md:block items-center gap-2 mt-1 md:mt-0 min-w-0">
+                            <SoStatusBadge status={inf.st} />
+                            <SoTitikTahap tahap={tahap} className="md:flex md:mt-1.5" />
+                        </div>
+                        {/* HP: tombol tindakan / panah */}
+                        <div className="md:hidden text-right mt-1">{aksi || <span className="text-slate-400 text-lg leading-none">›</span>}</div>
+                        {/* Komputer: total + DP */}
+                        <div className="hidden md:block text-right">
+                            <div className="font-black text-[14.5px] text-slate-900 whitespace-nowrap">{formatRupiah(total)}</div>
+                            <div className="text-xs text-slate-500">{dpMasuk > 0 ? `DP ${persenDp}%` : (so.dpMode ? 'DP belum' : 'Tanpa DP')}</div>
+                            <div className="h-[5px] bg-slate-200 rounded-full overflow-hidden mt-1"><i className="block h-full bg-green-600" style={{ width: `${persenDp}%` }} /></div>
+                        </div>
+                        <div className={`hidden md:block text-xs font-extrabold text-center ${warnaSisa(inf.sisa)}`} data-so-deadline-sisa={inf.sisa === null ? '' : inf.sisa}>⏰ {dl}</div>
+                        <div className="hidden md:block text-center">{aksi || <span className="inline-block rounded-lg px-2.5 py-1.5 text-xs font-extrabold bg-slate-100 text-slate-600">Lihat</span>}</div>
+                    </button>
+                );
+            };
+            const tile = (ikon, bg, angka, label, attr, klik) => (
+                <button type="button" {...attr} onClick={klik} disabled={!klik} className={`flex-none w-[152px] md:w-auto md:flex-1 min-w-0 rounded-2xl px-2.5 md:px-3 py-2 bg-white border border-slate-200 flex items-center gap-2.5 text-left ${klik ? 'hover:border-blue-300' : 'cursor-default'}`}>
+                    <span className={`w-[34px] h-[34px] rounded-xl flex-none flex items-center justify-center text-[17px] ${bg}`}>{ikon}</span>
+                    <span className="min-w-0"><b className="block text-[15px] md:text-[17px] leading-tight text-slate-900 whitespace-nowrap">{angka}</b><span className="block text-[11.5px] font-bold text-slate-500 whitespace-nowrap">{label}</span></span>
+                </button>
+            );
             return (
-                <div data-so-daftar className="space-y-4">
+                <div data-so-daftar className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h2 className="text-2xl font-bold text-gray-800">Sales Order</h2>
                             <p className="text-sm text-gray-500">Pesanan klien dicatat di sini dulu, sebelum Input Order.</p>
                         </div>
-                        <button data-so-baru type="button" onClick={bukaBaru} className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold shadow">＋ Sales Order Baru</button>
+                        <button data-so-baru type="button" onClick={bukaBaru} className="px-5 py-2.5 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold shadow whitespace-nowrap">＋ Sales Order Baru</button>
                     </div>
+                    {daftarTampil.length > 0 && (
+                        <div data-so-ringkas className="flex gap-2 overflow-x-auto md:overflow-visible pb-1 md:pb-0">
+                            {tile('⚡', 'bg-amber-100', jumlahPerlu, 'Perlu tindakan', { 'data-so-ringkas-perlu': jumlahPerlu }, () => setFilterStatus('perlu'))}
+                            {tile('💰', 'bg-violet-100', soRpRingkas(ringkasDaftar.dpBelum), 'DP belum masuk', { 'data-so-ringkas-dp': ringkasDaftar.dpBelum }, null)}
+                            {tile('🏭', 'bg-blue-100', ringkasDaftar.produksi, 'Produksi', { 'data-so-ringkas-produksi': ringkasDaftar.produksi }, null)}
+                            {tile('⏰', 'bg-red-100', ringkasDaftar.dekat, 'Deadline ≤ 7 hari', { 'data-so-ringkas-deadline': ringkasDaftar.dekat }, () => { setFilterStatus('aktif'); setUrutDaftar('deadline'); })}
+                            {tile('📈', 'bg-green-100', soRpRingkas(ringkasDaftar.nilaiBulan), `Nilai SO ${ringkasDaftar.namaBulan}`, { 'data-so-ringkas-nilai': ringkasDaftar.nilaiBulan }, null)}
+                        </div>
+                    )}
                     {superAdmin && (jumlahPerStatus.menunggu || 0) > 0 && (
-                        <button data-so-banner-menunggu type="button" onClick={() => setFilterStatus('menunggu')} className="w-full text-left bg-amber-50 border border-amber-300 rounded-xl p-3 text-sm text-amber-900 hover:bg-amber-100">
+                        <button data-so-banner-menunggu type="button" onClick={() => setFilterStatus('menunggu')} className="w-full text-left bg-amber-50 border border-amber-300 rounded-xl px-3 py-2 text-sm text-amber-900 hover:bg-amber-100">
                             ⏳ <b>{jumlahPerStatus.menunggu} Sales Order</b> menunggu persetujuan Anda — ketuk untuk melihat.
                         </button>
                     )}
                     {jumlahTagih > 0 && (
-                        <button data-so-banner-tagih type="button" onClick={() => setFilterStatus('tagihDp')} className="w-full text-left bg-violet-50 border border-violet-300 rounded-xl p-3 text-sm text-violet-900 hover:bg-violet-100">
+                        <button data-so-banner-tagih type="button" onClick={() => setFilterStatus('tagihDp')} className="w-full text-left bg-violet-50 border border-violet-300 rounded-xl px-3 py-2 text-sm text-violet-900 hover:bg-violet-100">
                             🪜 <b>{jumlahTagih} Sales Order</b> sudah waktunya ditagih DP berikutnya — ketuk untuk melihat.
                         </button>
                     )}
                     {bolehCekDp && jumlahBukti > 0 && (
-                        <button data-so-banner-bukti type="button" onClick={() => setFilterStatus('bukti')} className="w-full text-left bg-sky-50 border border-sky-300 rounded-xl p-3 text-sm text-sky-900 hover:bg-sky-100">
+                        <button data-so-banner-bukti type="button" onClick={() => setFilterStatus('bukti')} className="w-full text-left bg-sky-50 border border-sky-300 rounded-xl px-3 py-2 text-sm text-sky-900 hover:bg-sky-100">
                             🧾 <b>{jumlahBukti} Sales Order</b> punya bukti transfer DP yang perlu dicek — ketuk untuk melihat.
                         </button>
                     )}
-                    <Card className="p-4 space-y-3">
-                        <div className="flex flex-wrap gap-2">
+                    <div className="space-y-2">
+                        <div className="flex flex-wrap gap-2 items-center">
+                            <div className="flex-1 min-w-[220px]"><SearchField value={cari} onChange={setCari} placeholder="Cari nomor SO, pemesan, instansi, marketing, jenis..." /></div>
+                            <div className="flex gap-2 w-full md:w-auto">
+                            <select data-so-urut value={urutDaftar} onChange={e => setUrutDaftar(e.target.value)} className="flex-1 md:flex-none min-w-0 border border-slate-200 bg-white rounded-xl px-2 md:px-3 py-2 text-[13px] md:text-sm font-bold text-slate-700">
+                                <option value="perlu">Urut: Perlu tindakan</option>
+                                <option value="deadline">Urut: Deadline terdekat</option>
+                                <option value="terbaru">Urut: Terbaru</option>
+                            </select>
+                            {daftarMarketing.length > 0 && (
+                                <select data-so-filter-marketing value={filterMarketing} onChange={e => setFilterMarketing(e.target.value)} className="flex-1 md:flex-none min-w-0 border border-slate-200 bg-white rounded-xl px-2 md:px-3 py-2 text-[13px] md:text-sm font-bold text-slate-700 md:max-w-[200px]">
+                                    <option value="">Marketing: Semua</option>
+                                    {daftarMarketing.map(n => <option key={n} value={n}>{n}</option>)}
+                                </select>
+                            )}
+                            </div>
+                        </div>
+                        <div className="flex gap-1.5 overflow-x-auto pb-1">
                             {filterChips.map(([k, label, n]) => (
-                                <button key={k} data-so-filter={k} type="button" onClick={() => setFilterStatus(k)} className={`px-3 py-1.5 rounded-full text-xs font-bold border ${filterStatus === k ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'}`}>{label} <span className="opacity-70">({n})</span></button>
+                                <button key={k} data-so-filter={k} type="button" onClick={() => setFilterStatus(k)} className={`flex-none px-3 py-1.5 rounded-full text-xs font-bold border whitespace-nowrap ${filterStatus === k ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'}`}>{label} <span className="opacity-70">({n})</span></button>
                             ))}
                         </div>
-                        <SearchField value={cari} onChange={setCari} placeholder="Cari nomor SO, pemesan, instansi, marketing, jenis..." />
-                    </Card>
+                    </div>
                     {tersaring.length === 0 ? (
                         <Card className="p-8 text-center text-gray-500">{daftarTampil.length === 0 ? <>Belum ada Sales Order. Klik <b>＋ Sales Order Baru</b> untuk mulai.</> : 'Tidak ada SO yang cocok dengan filter / pencarian.'}</Card>
                     ) : (
-                        <div className="space-y-2">
-                            {paged.map(so => {
-                                const total = soTotal(so);
-                                return (
-                                    <button key={so.id} data-so-baris={so.nomor} type="button" onClick={() => bukaDetail(so)} className="w-full text-left bg-white border border-gray-200 hover:border-blue-300 hover:shadow rounded-xl p-3 transition">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex flex-wrap items-center gap-2"><b className="text-blue-800">{so.nomor}</b><SoStatusBadge status={statusTampil(so)} /><span className="text-xs text-gray-500">{fmtTglStruk(so.tanggal)} · DL {fmtTglStruk(so.deadline)}</span></div>
-                                            <b className="text-gray-800">{formatRupiah(total)}</b>
+                        <div data-so-list className="space-y-1">
+                            {kelompokHalaman.map((k, i) => (
+                                <div key={`${k.g}-${i}`} data-so-kelompok={k.g}>
+                                    {pakaiGrup && <div className="flex items-center gap-2 text-xs font-black tracking-wider text-slate-500 mt-3 mb-1.5 mx-0.5">{GRUP_LABEL[k.g]} <span className="bg-slate-200 text-slate-700 rounded-full px-2 tracking-normal">{hitungGrup(k.g)}</span></div>}
+                                    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                                        <div className={`hidden md:grid ${KOL_SO} gap-x-3 pl-[18px] pr-3.5 py-2 bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-500 uppercase tracking-wide`}>
+                                            <span>No. SO</span><span>Instansi · pemesan</span><span>Status · tahap</span><span className="text-right">Total · DP</span><span className="text-center">Deadline</span><span className="text-center">Tindakan</span>
                                         </div>
-                                        <div className="text-sm text-gray-700 mt-1"><b>{so.pemesan}</b>{so.instansi && so.instansi !== so.pemesan ? <> · {so.instansi}</> : null}{so.marketing ? <span className="text-gray-500"> · {so.marketing}</span> : null}</div>
-                                        <div className="text-xs text-gray-500 mt-0.5 truncate">{safeArray(so.items).map(soRingkasItem).join('  ·  ')} · DP {soTeksDp(so)}</div>
-                                    </button>
-                                );
-                            })}
-                            <Paginator page={page} setPage={setPage} totalPages={totalPages} total={total} pageSize={20} label="SO" />
+                                        {k.list.map(barisSo)}
+                                    </div>
+                                </div>
+                            ))}
+                            <div className="pt-2"><Paginator page={page} setPage={setPage} totalPages={totalPages} total={total} pageSize={20} label="SO" /></div>
                         </div>
                     )}
                     {modalBatal}
