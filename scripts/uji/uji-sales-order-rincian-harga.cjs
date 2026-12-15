@@ -35,7 +35,7 @@ const keMenu = (p, label) => p.evaluate((l) => { const x = [...document.querySel
       cek('Detail SO: 2 baris kelompok harga untuk barang beda harga', grup.length === 2, JSON.stringify(grup));
       cek('Detail SO: Harga 1 = S·M·L 15 pcs × Rp 10.000 = Rp 150.000', /S:5 · M:5 · L:5/.test(grup[0] || '') && /15 pcs/.test(grup[0] || '') && /10\.000/.test(grup[0] || '') && /150\.000/.test(grup[0] || ''), grup[0]);
       cek('Detail SO: Harga 2 = XL 10 pcs × Rp 40.000 = Rp 400.000', /XL:10/.test(grup[1] || '') && /40\.000/.test(grup[1] || '') && /400\.000/.test(grup[1] || ''), grup[1]);
-      const tabel = await p.evaluate(() => document.querySelector('[data-so-detail-total]').closest('table').innerText);
+      const tabel = await p.evaluate(() => document.querySelector('[data-so-detail-total]').closest('[data-so-barang]').innerText);
       cek('Detail SO (admin): harga isi paket tetap terlihat (pegangan internal)', /15\.000\/pcs/.test(tabel) && /20\.000\/pcs/.test(tabel), tabel);
       // Cetak SO
       const [pop] = await Promise.all([p.waitForEvent('popup'), p.click('[data-so-cetak]')]);

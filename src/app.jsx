@@ -11514,30 +11514,33 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
         };
 
         // Kolom ukuran: label ukuran, jumlah, dan (barang satuan) harga per pcs
+        // Tabel ukuran: komputer/iPad = ukuran sebagai kolom (baris Jumlah & Harga); HP = 1 baris per ukuran. Harga yang beda dari harga utama diberi warna kuning.
         const SoUkuranEditor = ({ sizes, onChange, pakaiHarga, saran, placeholderHarga = 'harga/pcs', hargaUtama = null }) => {
             const ubah = (idx, field, val) => onChange(safeArray(sizes).map((z, i) => i === idx ? { ...z, [field]: val } : z));
+            const list = safeArray(sizes);
+            const kolomHp = pakaiHarga ? 'grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]' : 'grid-cols-[3.5rem_minmax(0,1fr)_1.5rem]';
             return (
-                <div>
-                    <div className="flex flex-wrap gap-2">
-                        {safeArray(sizes).map((z, idx) => {
-                            const hSaran = saran ? saran.peta.get(plUkuranKey(z.size)) : null;
-                            return (
-                                <div key={z.id || idx} className={`${pakaiHarga ? 'w-[120px]' : 'w-[68px]'} bg-white border border-gray-200 rounded-lg p-1.5`}>
-                                    <div className="flex items-center gap-1">
-                                        <input data-so-ukuran-label type="text" className="w-full text-xs text-center font-bold text-gray-700 bg-transparent border-b border-gray-300 focus:border-blue-500 focus:outline-none" value={z.size} onChange={e => ubah(idx, 'size', e.target.value)} />
-                                        {safeArray(sizes).length > 1 && <button type="button" title="Hapus ukuran" onClick={() => onChange(safeArray(sizes).filter((_, i) => i !== idx))} className="text-gray-400 hover:text-red-500 text-xs leading-none">×</button>}
-                                    </div>
-                                    <input data-so-ukuran-qty type="number" min="0" inputMode="numeric" placeholder="pcs" className="w-full mt-1 p-1 text-center text-sm border border-gray-300 rounded" value={z.qty} onChange={e => ubah(idx, 'qty', e.target.value)} />
-                                    {pakaiHarga && <input data-so-ukuran-harga type="number" min="0" inputMode="numeric" placeholder={hSaran ? String(hSaran) : placeholderHarga} className={`w-full mt-1 p-1 text-center text-xs border rounded ${hargaUtama != null && soAngka(z.harga) > 0 && soAngka(z.harga) !== hargaUtama ? 'border-amber-400 bg-amber-50 font-bold' : 'border-gray-300'}`} value={z.harga} onChange={e => ubah(idx, 'harga', e.target.value)} />}
-                                </div>
-                            );
-                        })}
-                        <button type="button" onClick={() => onChange([...safeArray(sizes), pakaiHarga ? { id: genId('UK-'), size: '', qty: '', harga: '' } : { id: genId('UK-'), size: '', qty: '' }])} className="self-stretch px-3 rounded-lg border border-dashed border-blue-300 text-blue-700 text-xs font-bold hover:bg-blue-50">＋ Ukuran</button>
+                <div data-so-ukuran-tabel className="flex flex-col sm:flex-row sm:flex-wrap gap-1.5">
+                    <div className={`grid ${kolomHp} gap-1.5 sm:hidden text-[11px] font-bold text-gray-500`}><span>Ukuran</span><span className="text-center">Jumlah</span>{pakaiHarga && <span className="text-center">{placeholderHarga === 'harga/pcs' ? 'Harga / pcs' : placeholderHarga.replace('harga/', 'Harga / ')}</span>}<span /></div>
+                    <div className="hidden sm:flex flex-col gap-1 w-14 text-[11px] font-bold text-gray-500">
+                        <span className="h-8 flex items-center">Ukuran</span><span className="h-9 flex items-center">Jumlah</span>{pakaiHarga && <span className="h-9 flex items-center">Harga</span>}
                     </div>
+                    {list.map((z, idx) => {
+                        const hSaran = saran ? saran.peta.get(plUkuranKey(z.size)) : null;
+                        const beda = hargaUtama != null && soAngka(z.harga) > 0 && soAngka(z.harga) !== hargaUtama;
+                        return (
+                            <div key={z.id || idx} className={`relative grid ${kolomHp} gap-1.5 items-center sm:flex sm:flex-col sm:gap-1 ${pakaiHarga ? 'sm:w-[5.5rem]' : 'sm:w-[4.5rem]'}`}>
+                                <input data-so-ukuran-label type="text" placeholder="ukuran" className="w-full h-8 rounded-lg bg-blue-900 text-white placeholder-blue-300 text-center text-sm font-black outline-none focus:ring-2 focus:ring-blue-400" value={z.size} onChange={e => ubah(idx, 'size', e.target.value)} />
+                                <input data-so-ukuran-qty type="number" min="0" inputMode="numeric" placeholder="0" className="w-full h-9 rounded-lg border border-gray-300 bg-white text-center text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500" value={z.qty} onChange={e => ubah(idx, 'qty', e.target.value)} />
+                                {pakaiHarga && <input data-so-ukuran-harga type="number" min="0" inputMode="numeric" placeholder={hSaran ? String(hSaran) : placeholderHarga} className={`w-full h-9 rounded-lg border text-center text-xs sm:text-[13px] outline-none focus:ring-2 focus:ring-blue-500 ${beda ? 'border-amber-400 bg-amber-50 font-bold' : 'border-gray-300 bg-white'}`} value={z.harga} onChange={e => ubah(idx, 'harga', e.target.value)} />}
+                                {list.length > 1 ? <button type="button" title="Hapus ukuran" onClick={() => onChange(list.filter((_, i) => i !== idx))} className="text-gray-400 hover:text-red-500 text-base leading-none sm:absolute sm:-top-1.5 sm:-right-1.5 sm:w-5 sm:h-5 sm:rounded-full sm:bg-white sm:border sm:border-gray-200 sm:text-xs">×</button> : <span />}
+                            </div>
+                        );
+                    })}
+                    <button type="button" onClick={() => onChange([...list, pakaiHarga ? { id: genId('UK-'), size: '', qty: '', harga: '' } : { id: genId('UK-'), size: '', qty: '' }])} className="h-9 sm:h-auto sm:self-stretch px-3 rounded-lg border border-dashed border-blue-300 text-blue-700 text-xs font-bold hover:bg-blue-50">＋ Ukuran</button>
                 </div>
             );
         };
-
         const SalesOrderView = ({ onBuatOrder = null, salesOrders = [], updateSalesOrders, ambilSalesOrders = null, clients = [], setClients = null, soBukti = [], employees = [], orders = [], invoices = [], setInvoices = null, riwayatPengiriman = [], showToast, authUser, templates = null }) => {
             const semua = safeArray(salesOrders);
             const daftarTampil = semua.filter(isVisibleRecord);
@@ -11559,6 +11562,12 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const [ubahSebutan, setUbahSebutan] = useState(null); // { id, teks }: ubah sebutan pembayaran (DP 1 / Pelunasan)
             const [hapusBayarId, setHapusBayarId] = useState(null); // konfirmasi hapus pembayaran (Super Admin)
             const [cabutTanya, setCabutTanya] = useState(false);
+            // Tampilan detail baru: tab di HP/iPad (Pesanan · Bayar · Kirim · Link · Riwayat), menu ⋯ bar bawah, ⋯ per pembayaran, isi pesan WA dilipat
+            const [tabSo, setTabSo] = useState('pesanan');
+            const [aksiLain, setAksiLain] = useState(false);
+            const [bayarLain, setBayarLain] = useState(null);
+            const [lihatPesanWa, setLihatPesanWa] = useState(false);
+            const [itemTutup, setItemTutup] = useState({}); // form: barang yang diringkas jadi 1 baris
             const namaPengguna = authUser?.name || authUser?.username || '-';
             const superAdmin = isSuperAdmin(authUser);
             const bolehCekDp = hasCekBuktiDp(authUser);
@@ -11613,7 +11622,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             }, [infoDaftar, filterStatus, cari, urutDaftar, filterMarketing]);
             const { page, setPage, totalPages, paged, total } = usePagination(tersaring, 20, `${filterStatus}|${cari}|${urutDaftar}|${filterMarketing}`);
 
-            const bukaBaru = () => { setForm(soFormKosong(marketingSaya)); setEditId(null); setMode('form'); };
+            const bukaBaru = () => { setForm(soFormKosong(marketingSaya)); setEditId(null); setItemTutup({}); setMode('form'); };
             const bukaUbah = (so) => {
                 setForm({
                     tanggal: so.tanggal || toLocalDateStr(), deadline: so.deadline || '', pemesan: so.pemesan || '', clientId: so.clientId || '', instansi: so.instansi || '',
@@ -11626,9 +11635,9 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     dpPersenLain: so.dpMode === 'persen' && ![10, 20, 30].includes(soAngka(so.dpPersen)),
                     dpTahap: safeArray(so.dpTahap).map(t => ({ ...t, persen: t.persen ? String(t.persen) : '', nominal: t.nominal ? String(t.nominal) : '', tanggal: t.tanggal || '' })),
                 });
-                setEditId(so.id); setMode('form');
+                setEditId(so.id); setItemTutup({}); setMode('form');
             };
-            const bukaDetail = (so) => { setDetailId(so.id); setMode('detail'); setCatatDp(false); setCabutTanya(false); };
+            const bukaDetail = (so) => { setDetailId(so.id); setMode('detail'); setCatatDp(false); setCabutTanya(false); setTabSo('pesanan'); setAksiLain(false); setBayarLain(null); setLihatPesanWa(false); };
             const kembali = () => { setMode(detailId && mode === 'form' && editId ? 'detail' : 'daftar'); setForm(null); setEditId(null); };
 
             const setF = (field, val) => setForm(prev => ({ ...prev, [field]: val }));
@@ -11739,8 +11748,9 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 return null;
             };
 
-            const simpan = async (e) => {
-                if (e) e.preventDefault();
+            // ajukanJuga: tombol "📤 Simpan & ajukan" (simpan lalu langsung diajukan ke Super Admin; hanya Draf / Perlu revisi)
+            const simpan = async (e, ajukanJuga = false) => {
+                if (e && e.preventDefault) e.preventDefault();
                 if (menyimpan || !form) return;
                 const d = rapikanForm(form);
                 const salah = cekForm(d);
@@ -11776,6 +11786,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     const now = new Date().toISOString();
                     if (editId) {
                         const nomorLama = (semua.find(s => String(s.id) === String(editId)) || {}).nomor || 'Sales Order';
+                        const ajukanUbah = ajukanJuga && soBisaAjukan((semua.find(s => String(s.id) === String(editId)) || {}).status || 'draf');
                         updateSalesOrders(prev => safeArray(prev).map(so => {
                             if (String(so.id) !== String(editId)) return so;
                             const st = so.status || 'draf';
@@ -11783,11 +11794,13 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                             const tahapTeks = (x) => safeArray(x.dpTahap).map(t => `${soNominalTahap(t, soTotal(x))}/${t.kapan}/${t.tanggal || ''}`).join(',');
                             const berubahPenting = soTotal(so) !== soTotal(d) || soDpDiminta(so) !== soDpDiminta(d) || tahapTeks(so) !== tahapTeks(d) || safeArray(so.items).map(soPcsItem).join(',') !== d.items.map(soPcsItem).join(',');
                             const ulangApproval = st === 'tungguDp' && berubahPenting;
-                            const riwayat = [...safeArray(so.riwayat), { at: now, oleh: namaPengguna, aksi: 'Diubah', ket: ulangApproval ? 'harga / jumlah / DP berubah → approval diulang' : '' }];
-                            return { ...so, ...d, status: ulangApproval ? 'menunggu' : st, riwayat, diubahOleh: namaPengguna, diubahAt: now, _syncUpdatedAt: now };
+                            const aju = ajukanJuga && soBisaAjukan(st);
+                            const riwayat = [...safeArray(so.riwayat), { at: now, oleh: namaPengguna, aksi: 'Diubah', ket: ulangApproval ? 'harga / jumlah / DP berubah → approval diulang' : '' },
+                                ...(aju ? [{ at: now, oleh: namaPengguna, aksi: 'Diajukan approval', ket: '' }] : [])];
+                            return { ...so, ...d, status: (aju || ulangApproval) ? 'menunggu' : st, ...(aju ? { diajukanAt: now, diajukanOleh: namaPengguna } : {}), riwayat, diubahOleh: namaPengguna, diubahAt: now, _syncUpdatedAt: now };
                         }));
-                        showToast(`${nomorLama} diperbarui.`, 'success');
-                        setMode('detail'); setDetailId(editId);
+                        showToast(ajukanUbah ? `${nomorLama} diperbarui & diajukan ke Super Admin.` : `${nomorLama} diperbarui.`, 'success');
+                        setMode('detail'); setDetailId(editId); setTabSo('pesanan'); setAksiLain(false);
                     } else {
                         const id = genId('SO-');
                         // Nomor dari data terbaru (sesudah dicek ke cloud); diperiksa lagi saat disimpan agar tidak dobel
@@ -11796,11 +11809,12 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                         updateSalesOrders(prev => {
                             const list = safeArray(prev);
                             const nomor = list.some(x => x && x.nomor === nomorBaru) ? buatNomorSO(d.tanggal, list, orders) : nomorBaru;
-                            return [{ id, nomor, ...d, status: 'draf', dibuatOleh: namaPengguna, dibuatOlehUser: authUser?.username || '', createdAt: now,
-                                riwayat: [{ at: now, oleh: namaPengguna, aksi: 'Dibuat', ket: '' }], isDeleted: false, _syncUpdatedAt: now }, ...list];
+                            return [{ id, nomor, ...d, status: ajukanJuga ? 'menunggu' : 'draf', ...(ajukanJuga ? { diajukanAt: now, diajukanOleh: namaPengguna } : {}),
+                                dibuatOleh: namaPengguna, dibuatOlehUser: authUser?.username || '', createdAt: now,
+                                riwayat: [{ at: now, oleh: namaPengguna, aksi: 'Dibuat', ket: '' }, ...(ajukanJuga ? [{ at: now, oleh: namaPengguna, aksi: 'Diajukan approval', ket: '' }] : [])], isDeleted: false, _syncUpdatedAt: now }, ...list];
                         });
-                        showToast(`Sales Order ${nomorBaru} disimpan (Draf).`, 'success');
-                        setMode('detail'); setDetailId(id);
+                        showToast(ajukanJuga ? `Sales Order ${nomorBaru} disimpan & diajukan ke Super Admin.` : `Sales Order ${nomorBaru} disimpan (Draf).`, 'success');
+                        setMode('detail'); setDetailId(id); setTabSo('pesanan'); setAksiLain(false);
                     }
                     setForm(null); setEditId(null);
                 } finally {
@@ -11831,19 +11845,52 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 const dp = soDpDiminta(dRapi, total);
                 const soLama = editId ? semua.find(s => String(s.id) === String(editId)) : null;
                 const nomorTampil = soLama ? soLama.nomor : `${buatNomorSO(form.tanggal, semua, orders)} (perkiraan)`;
-                const chip = (aktif) => `px-3 py-1.5 rounded-full text-sm font-bold border ${aktif ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300 hover:bg-blue-50'}`;
+                const chip = (aktif) => `px-3.5 py-2 rounded-xl text-sm font-bold border-2 ${aktif ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300 hover:bg-blue-50'}`;
+                // Tampilan form baru: 4 bagian bernomor + penanda langkah (hijau bila lengkap) + periksa sebelum simpan
+                const isianUji = { pemesan: 'x', instansi: 'x', tanggal: '2000-01-01', deadline: '2000-01-02' };
+                const okPemesan = !!(dRapi.pemesan && dRapi.instansi && dRapi.tanggal && dRapi.deadline && dRapi.deadline >= dRapi.tanggal);
+                const salahBarang = cekForm({ ...dRapi, ...isianUji, dpMode: '' });
+                const salahDp = salahBarang ? null : cekForm({ ...dRapi, ...isianUji });
+                const okBarang = !salahBarang;
+                const okDp = okBarang && !salahDp;
+                const sisaHariForm = form.deadline ? soSisaHari(form.deadline, toLocalDateStr()) : null;
+                const pcsForm = dRapi.items.reduce((t, it) => t + soPcsItem(it), 0);
+                const bisaAjukanForm = !editId || soBisaAjukan((soLama && soLama.status) || 'draf');
+                const tambahHari = (n) => { const d = new Date(`${form.tanggal || toLocalDateStr()}T00:00:00`); d.setDate(d.getDate() + n); return toLocalDateStr(d); };
+                const keBagian = (k) => { const el = document.querySelector(`[data-so-bagian-form="${k}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+                const langkahForm = [['pemesan', '①', 'Pemesan', okPemesan], ['barang', '②', 'Barang', okBarang], ['dp', '③', 'DP', okDp], ['periksa', '④', 'Periksa', okPemesan && okBarang && okDp]];
+                const langkahIni = langkahForm.findIndex(x => !x[3]);
+                const judulBagian = (no, ok, judul, kanan) => (
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <h3 className="flex items-center gap-2.5 text-base font-black text-gray-800"><span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-sm text-white ${ok ? 'bg-green-600' : 'bg-blue-600'}`}>{ok ? '✓' : no}</span>{judul}</h3>
+                        {kanan}
+                    </div>
+                );
+                // Barang baru ditambah → barang sebelumnya yang sudah lengkap diringkas jadi 1 baris (bisa dibuka lagi)
+                const tambahBarang = (baru) => {
+                    const tutup = {};
+                    form.items.forEach((x, i) => { if (dRapi.items[i] && !cekForm({ ...isianUji, dpMode: '', items: [dRapi.items[i]] })) tutup[x.id] = true; });
+                    setItemTutup(prev => ({ ...prev, ...tutup }));
+                    setF('items', [...form.items, baru]);
+                };
                 return (
                     <form data-so-form onSubmit={simpan} className="space-y-4 max-w-5xl">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div>
-                                <h2 className="text-2xl font-bold text-gray-800">{editId ? 'Ubah Sales Order' : 'Sales Order Baru'} <span data-so-nomor-form className="ml-1 align-middle text-sm font-bold bg-blue-50 text-blue-800 border border-blue-200 rounded-full px-3 py-1">{nomorTampil}</span></h2>
-                                <p className="text-sm text-gray-500 mt-1">Diisi Marketing / Kasir / Admin. Disimpan sebagai <b>Draf</b>, lalu ajukan approval ke Super Admin. Cetak SO & link customer terbuka setelah disetujui.</p>
+                        <div className="flex items-start gap-2.5">
+                            <button type="button" onClick={kembali} className="shrink-0 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm font-bold text-gray-700">← Kembali</button>
+                            <div className="min-w-0">
+                                <h2 className="text-xl sm:text-2xl font-black text-gray-800">{editId ? '✏️ Ubah Sales Order' : '＋ Sales Order Baru'} <span data-so-nomor-form className="ml-1 align-middle text-xs sm:text-sm font-bold bg-blue-50 text-blue-800 border border-blue-200 rounded-full px-3 py-1 whitespace-nowrap">{nomorTampil}</span></h2>
+                                <p className="text-xs sm:text-sm text-gray-500 mt-1">Isi bagian ①–③, periksa ④, lalu simpan. <b>💾 Draf</b> = simpan dulu; <b>📤 Simpan &amp; ajukan</b> = langsung dikirim ke Super Admin. Cetak SO & link customer terbuka setelah disetujui.</p>
                             </div>
-                            <button type="button" onClick={kembali} className="px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-sm font-bold text-gray-700">← Kembali</button>
+                        </div>
+                        <div data-so-langkah-form className="grid grid-cols-4 gap-1.5">
+                            {langkahForm.map(([k, no, lb, ok], i) => (
+                                <button key={k} type="button" data-so-langkah-form-item={k} data-ok={ok ? '1' : '0'} onClick={() => keBagian(k)} className={`min-w-0 rounded-xl border px-1 py-2 text-[11px] sm:text-sm font-extrabold whitespace-nowrap ${ok ? 'bg-green-100 border-green-200 text-green-800' : i === langkahIni ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-gray-200 text-gray-500'}`}>{no} {lb}{ok ? ' ✓' : ''}</button>
+                            ))}
                         </div>
 
-                        <Card className="p-4">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <Card className="p-4 rounded-2xl" data-so-bagian-form="pemesan">
+                            {judulBagian(1, okPemesan, 'Pemesan & jadwal')}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                 <div><label className={lbl}>Pemesan (yang ditagih) *</label>
                                     <input data-so-pemesan list="so-klien-list" className={inp} placeholder="Nama klien / pemesan" value={form.pemesan} onChange={e => pilihPemesan(e.target.value)} />
                                     <datalist id="so-klien-list">{klienAktif.map(c => <option key={c.id} value={c.name} />)}</datalist>
@@ -11859,22 +11906,42 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                     <PilihMarketing employees={employees} attr={{ 'data-so-marketing': '' }} className={inp} value={form.marketing} onChange={v => setF('marketing', v)} />
                                 </div>
                                 <div><label className={lbl}>Tanggal *</label><input data-so-tanggal type="date" className={inp} value={form.tanggal} onChange={e => setF('tanggal', e.target.value)} disabled={!!editId} /></div>
-                                <div><label className={lbl}>Deadline *</label><input data-so-deadline type="date" className={inp} value={form.deadline} onChange={e => setF('deadline', e.target.value)} /></div>
-                                <div><label className={lbl}>No. HP customer (untuk WA)</label><input data-so-hp type="tel" className={inp} placeholder="08xx" value={form.hpCustomer} onChange={e => setF('hpCustomer', e.target.value)} /></div>
+                                <div><label className={lbl}>Deadline *</label><input data-so-deadline type="date" className={inp} value={form.deadline} onChange={e => setF('deadline', e.target.value)} />
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                        {[14, 21, 30].map(n => <button key={n} type="button" data-so-deadline-cepat={n} onClick={() => setF('deadline', tambahHari(n))} className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100">+{n} hari</button>)}
+                                        {sisaHariForm !== null && <span data-so-deadline-sisa className={`text-xs font-bold ${sisaHariForm < 0 ? 'text-red-600' : sisaHariForm <= 7 ? 'text-amber-700' : 'text-green-700'}`}>{sisaHariForm < 0 ? `sudah lewat ${-sisaHariForm} hari` : sisaHariForm === 0 ? 'hari ini' : `${sisaHariForm} hari lagi`}</span>}
+                                    </div>
+                                </div>
+                                <div><label className={lbl}>No. HP customer (untuk WA)</label><input data-so-hp type="tel" className={inp} placeholder="08xx" value={form.hpCustomer} onChange={e => setF('hpCustomer', e.target.value)} />
+                                    {!String(form.hpCustomer || '').trim() && <p className="text-[11px] text-amber-700 font-bold mt-1">Isi supaya link bisa langsung dikirim ke WA customer.</p>}
+                                </div>
                             </div>
                         </Card>
 
-                        <Card className="p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                                <b className="text-gray-800">Rincian Pesanan</b>
-                                <div className="flex gap-2">
-                                    <button data-so-tambah-satuan type="button" onClick={() => setF('items', [...form.items, soItemSatuanBaru()])} className="px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 text-sm font-bold hover:bg-blue-50">＋ Barang satuan</button>
-                                    <button data-so-tambah-paket type="button" onClick={() => setF('items', [...form.items, soItemPaketBaru()])} className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold">📦 ＋ Paket</button>
-                                </div>
-                            </div>
+                        <Card className="p-4 rounded-2xl" data-so-bagian-form="barang">
+                            {judulBagian(2, okBarang, 'Barang pesanan', <span className="text-xs text-gray-500">{form.items.length} barang · {pcsForm} pcs · <b className="text-gray-800">{formatRupiah(total)}</b></span>)}
                             <div className="space-y-3">
                                 {form.items.map((it, idx) => {
                                     const hapus = form.items.length > 1 ? <button type="button" onClick={() => setF('items', form.items.filter((_, i) => i !== idx))} className="text-xs font-bold text-red-600 hover:text-red-800">Hapus</button> : null;
+                                    const rapiIt = dRapi.items[idx] || it;
+                                    if (itemTutup[it.id]) {
+                                        const paketR = it.tipe === 'paket';
+                                        const ringkas = paketR ? `${soPaketPerUkuran(rapiIt) ? soQtyUkuran(rapiIt.ukuranSetel) : soBulat(rapiIt.jumlahSetel)} ${rapiIt.satuan || 'setel'} · ${safeArray(rapiIt.isi).map(x => x.jenis).filter(Boolean).join(' + ')}`
+                                            : `${safeArray(rapiIt.sizes).map(z => `${z.size} ${z.qty}`).join(' · ')} · ${soQtyUkuran(rapiIt.sizes)} pcs`;
+                                        return (
+                                            <div key={it.id} data-so-item={paketR ? 'paket' : 'satuan'} data-so-item-ringkas className="flex items-center gap-3 border border-gray-200 bg-slate-50 rounded-xl px-3 py-2.5">
+                                                <span className="text-2xl shrink-0">{paketR ? '📦' : '👕'}</span>
+                                                <div className="flex-1 min-w-0">
+                                                    <b className="text-sm text-gray-800 break-words">Barang {idx + 1} · {paketR ? (it.judul || 'Paket') : (it.jenis || '-')}</b>
+                                                    <div className="text-xs text-gray-500 truncate">{ringkas}</div>
+                                                    <b data-so-item-total className="sm:hidden text-sm">{formatRupiah(soTotalItem(rapiIt))}</b>
+                                                </div>
+                                                <b className="hidden sm:block text-sm whitespace-nowrap">{formatRupiah(soTotalItem(rapiIt))}</b>
+                                                <button type="button" data-so-item-buka onClick={() => setItemTutup(prev => ({ ...prev, [it.id]: false }))} className="shrink-0 px-2.5 py-1.5 rounded-lg bg-white border border-gray-300 text-xs font-bold text-gray-700">✏️ buka</button>
+                                                {hapus}
+                                            </div>
+                                        );
+                                    }
                                     if (it.tipe === 'paket') {
                                         const otomatis = soHargaSetelOtomatis(it);
                                         const perUkuran = !!it.hargaPerUkuran;
@@ -11956,31 +12023,36 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                     }
                                     const saran = soSaranHarga(priceList, form.pemesan, it.jenis);
                                     const qty = soQtyUkuran(it.sizes);
+                                    const grupSatuan = kelompokHargaUkuran(rapiIt.sizes);
                                     return (
-                                        <div key={it.id} data-so-item="satuan" className="border border-gray-200 bg-gray-50 rounded-xl p-3">
+                                        <div key={it.id} data-so-item="satuan" className="border-2 border-blue-200 bg-white rounded-xl p-3">
                                             <div className="flex flex-wrap items-end gap-2">
-                                                <div className="flex-1 min-w-[180px]"><label className={lbl}>👕 Jenis barang *</label><input data-so-jenis list="so-jenis-list" className={inp} placeholder="mis. Kaos Olahraga" value={it.jenis} onChange={e => setItem(idx, { jenis: e.target.value })} /></div>
+                                                <div className="flex-1 min-w-[180px]"><label className={lbl}>👕 Barang {idx + 1} · jenis barang *</label><input data-so-jenis list="so-jenis-list" className={inp} placeholder="mis. Kaos Olahraga" value={it.jenis} onChange={e => setItem(idx, { jenis: e.target.value })} /></div>
                                                 {hapus}
                                             </div>
                                             {saran && <div data-so-saran className="text-[11px] text-emerald-800 bg-emerald-50 rounded px-2 py-1 mt-1.5">💡 Price List {saran.nama}: {saran.baris.map(b => `${b.label} ${formatRupiah(b.harga)}`).join(' · ')}
                                                 <button data-so-pakai-saran type="button" onClick={() => setItem(idx, { sizes: safeArray(it.sizes).map(z => { const h = saran.peta.get(plUkuranKey(z.size)); return h && !soAngka(z.harga) ? { ...z, harga: String(h) } : z; }) })} className="ml-1 font-bold text-emerald-700 underline">pakai harga ini</button></div>}
-                                            <div className="mt-2"><SoUkuranEditor sizes={it.sizes} pakaiHarga={true} saran={saran} onChange={(sz) => setItem(idx, { sizes: sz })} /></div>
+                                            <div className="mt-2"><SoUkuranEditor sizes={it.sizes} pakaiHarga={true} saran={saran} hargaUtama={grupSatuan.length > 1 ? grupSatuan[0].harga : null} onChange={(sz) => setItem(idx, { sizes: sz })} /></div>
                                             <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-sm">
-                                                <span className="text-xs text-gray-500">Baris atas: jumlah pcs · baris bawah: harga per pcs.
+                                                <span className="text-xs text-gray-500">Isi jumlah & harga per pcs tiap ukuran{grupSatuan.length > 1 ? ' (kotak kuning = harga beda)' : ''}.
                                                     <button type="button" onClick={() => { const h = window.prompt('Harga per pcs untuk SEMUA ukuran (angka saja):', ''); const n = soBulat(String(h || '').replace(/\D/g, '')); if (n > 0) setItem(idx, { sizes: safeArray(it.sizes).map(z => ({ ...z, harga: String(n) })) }); }} className="ml-1 font-bold text-blue-700">isi harga semua ukuran</button></span>
-                                                <span>{qty} pcs · <b data-so-item-total>{formatRupiah(soTotalSatuan(dRapi.items[idx] || it))}</b></span>
+                                                <span className="font-bold">{qty} pcs · <b data-so-item-total className="font-black">{formatRupiah(soTotalSatuan(dRapi.items[idx] || it))}</b></span>
                                             </div>
                                         </div>
                                     );
                                 })}
                             </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+                                <button data-so-tambah-satuan type="button" onClick={() => tambahBarang(soItemSatuanBaru())} className="flex items-center gap-3 text-left border-2 border-gray-200 hover:border-blue-400 hover:bg-blue-50 rounded-2xl px-3 py-2.5"><span className="text-2xl">👕</span><span><b className="block text-sm text-gray-800">＋ Barang satuan</b><span className="text-xs text-gray-500">1 jenis, jumlah & harga per ukuran</span></span></button>
+                                <button data-so-tambah-paket type="button" onClick={() => tambahBarang(soItemPaketBaru())} className="flex items-center gap-3 text-left border-2 border-gray-200 hover:border-violet-400 hover:bg-violet-50 rounded-2xl px-3 py-2.5"><span className="text-2xl">📦</span><span><b className="block text-sm text-gray-800">＋ Paket / setelan</b><span className="text-xs text-gray-500">mis. kemeja + celana per setel</span></span></button>
+                            </div>
                             <datalist id="so-jenis-list">{daftarJenis.map(n => <option key={n} value={n} />)}</datalist>
                         </Card>
 
-                        <Card className="p-4">
-                            <b className="text-gray-800">DP yang diminta</b> <span className="text-xs text-gray-500">· boleh dikosongkan</span>
-                            <div className="flex flex-wrap items-center gap-2 mt-3">
-                                <button data-so-dp="kosong" type="button" className={chip(!form.dpMode)} onClick={() => setForm(p => ({ ...p, dpMode: '', dpPersen: '', dpNominal: '' }))}>Kosong — sesuai customer</button>
+                        <Card className="p-4 rounded-2xl" data-so-bagian-form="dp">
+                            {judulBagian(3, okDp, 'DP yang diminta', <span className="text-xs text-gray-500">boleh "Sesuai customer"</span>)}
+                            <div className="flex flex-wrap items-center gap-2">
+                                <button data-so-dp="kosong" type="button" className={chip(!form.dpMode)} onClick={() => setForm(p => ({ ...p, dpMode: '', dpPersen: '', dpNominal: '' }))}>Sesuai customer</button>
                                 {[10, 20, 30].map(n => <button key={n} data-so-dp={n} type="button" className={chip(form.dpMode === 'persen' && soAngka(form.dpPersen) === n && !form.dpPersenLain)} onClick={() => setForm(p => ({ ...p, dpMode: 'persen', dpPersen: String(n), dpPersenLain: false }))}>{n}%</button>)}
                                 <button data-so-dp="lain" type="button" className={chip(form.dpMode === 'persen' && (form.dpPersenLain || ![10, 20, 30].includes(soAngka(form.dpPersen))))} onClick={() => setForm(p => ({ ...p, dpMode: 'persen', dpPersen: '', dpPersenLain: true }))}>% lain…</button>
                                 <button data-so-dp="nominal" type="button" className={chip(form.dpMode === 'nominal')} onClick={() => setForm(p => ({ ...p, dpMode: 'nominal' }))}>Nominal Rp…</button>
@@ -12026,20 +12098,40 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                         <p className="text-[11px] text-gray-500 mt-1">DP 1 wajib sebelum produksi. DP berikutnya ditagih kasir (tombol <b>Tagih lewat WA</b> di Detail SO) atau otomatis saat tanggalnya tiba. Customer upload bukti tiap tahap lewat link yang sama.</p>
                                     </div>
                                 );
-                            })() : <p className="text-sm mt-3">{form.dpMode ? <>DP diminta <b data-so-dp-hasil className="text-blue-700">{formatRupiah(dp)}</b>{form.dpMode === 'persen' && <span className="text-gray-500"> ({soAngka(form.dpPersen)}% × {formatRupiah(total)})</span>}</> : <span className="text-gray-600">DP menyesuaikan customer (customer menulis sendiri nominal yang ditransfer).</span>}</p>}
+                            })() : form.dpMode && total > 0 ? (
+                                <div className="mt-3">
+                                    <div className="h-3 rounded-full bg-gray-200 overflow-hidden flex"><div className="h-full bg-blue-600 rounded-full" style={{ width: `${Math.min(100, dp / total * 100)}%` }} /></div>
+                                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm mt-1.5">
+                                        <span>DP diminta <b data-so-dp-hasil className="text-blue-700">{formatRupiah(dp)}</b> <span className="text-gray-500">({form.dpMode === 'persen' ? `${soAngka(form.dpPersen)}% × ${formatRupiah(total)}` : `${soPersen(dp / total * 100)}%`}) sebelum produksi</span></span>
+                                        <span className="text-gray-600">Sisa <b className="text-gray-800">{formatRupiah(Math.max(0, total - dp))}</b> ditagih saat dikirim</span>
+                                    </div>
+                                </div>
+                            ) : <p className="text-sm mt-3">{form.dpMode ? <>DP diminta <b data-so-dp-hasil className="text-blue-700">{formatRupiah(dp)}</b>{form.dpMode === 'persen' && <span className="text-gray-500"> ({soAngka(form.dpPersen)}% × {formatRupiah(total)})</span>}</> : <span className="text-gray-600">DP menyesuaikan customer (customer menulis sendiri nominal yang ditransfer).</span>}</p>}
                         </Card>
 
-                        <Card className="p-4">
-                            <label className={lbl}>Catatan (opsional)</label>
+                        <Card className="p-4 rounded-2xl" data-so-bagian-form="periksa">
+                            {judulBagian(4, okPemesan && okBarang && okDp, 'Periksa sebelum simpan')}
+                            <ul data-so-periksa className="space-y-1 text-sm">
+                                {[
+                                    [okPemesan, okPemesan ? `Pemesan & instansi terisi (${dRapi.pemesan}${dRapi.instansi && klienNorm(dRapi.instansi) !== klienNorm(dRapi.pemesan) ? ` · ${dRapi.instansi}` : ''})` : (!dRapi.pemesan ? 'Nama pemesan belum diisi' : !dRapi.instansi ? 'Instansi / sekolah belum diisi' : !dRapi.deadline ? 'Deadline belum diisi' : 'Deadline tidak boleh sebelum tanggal SO')],
+                                    [okBarang, okBarang ? `${dRapi.items.length} barang · ${pcsForm} pcs · ${formatRupiah(total)}` : salahBarang],
+                                    ...(sisaHariForm !== null ? [[sisaHariForm >= 0, sisaHariForm < 0 ? `Deadline sudah lewat ${-sisaHariForm} hari` : `Deadline ${sisaHariForm === 0 ? 'hari ini' : `${sisaHariForm} hari lagi`}`]] : []),
+                                    [okDp, !okBarang ? 'DP dihitung setelah barang lengkap' : salahDp ? salahDp : form.dpMode ? `DP ${formatRupiah(dp)} sebelum produksi` : 'DP sesuai customer (customer menulis sendiri nominalnya)'],
+                                    [!!dRapi.hpCustomer, dRapi.hpCustomer ? 'No. HP customer terisi (link bisa langsung ke WA customer)' : 'No. HP customer kosong — saat kirim link WA, pilih kontak sendiri'],
+                                ].map(([ok, teks], i) => <li key={i} data-so-periksa-ok={ok ? '1' : '0'} className={ok ? 'text-green-700' : 'text-amber-700 font-semibold'}>{ok ? '✓' : '⚠'} {teks}</li>)}
+                            </ul>
+                            <label className={`${lbl} mt-3`}>Catatan (opsional)</label>
                             <textarea rows="2" className={inp} value={form.catatan} onChange={e => setF('catatan', e.target.value)} placeholder="Catatan untuk tim / customer" />
                         </Card>
 
-                        <div className="flex items-center justify-between gap-2 bg-white border border-gray-200 rounded-xl px-3 py-2 lg:p-4 sticky bottom-16 lg:bottom-2 shadow-lg z-10">
-                            <div className="text-xs sm:text-sm leading-tight min-w-0">Total <b data-so-total className="text-base sm:text-lg">{formatRupiah(total)}</b>{form.dpMode && <span className="block sm:inline text-gray-600"><span className="hidden sm:inline"> · </span>DP {formatRupiah(dp)} · Sisa <b>{formatRupiah(Math.max(0, total - dp))}</b></span>}</div>
-                            <div className="flex gap-2 shrink-0">
-                                <button type="button" onClick={kembali} className="hidden sm:inline-block px-4 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 font-bold text-gray-700">Batal</button>
-                                <button data-so-simpan type="submit" disabled={menyimpan} className="px-4 sm:px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-sm sm:text-base">{menyimpan ? 'Menyimpan…' : (editId ? 'Simpan Perubahan' : 'Simpan SO')}</button>
+                        <div data-so-bar-simpan className="sticky bottom-1 lg:bottom-2 z-10 flex items-center gap-2 bg-slate-900 text-white rounded-2xl px-3 py-2 lg:px-4 lg:py-3 shadow-xl">
+                            <div className="flex-1 min-w-0 leading-tight">
+                                <div className="text-[11px] text-slate-400 font-bold">Total{form.dpMode ? ' · DP' : ''}</div>
+                                <div className="truncate"><b data-so-total className="text-base sm:text-lg">{formatRupiah(total)}</b>{form.dpMode && <span className="text-xs sm:text-sm text-blue-300 font-bold"> · DP {formatRupiah(dp)}</span>}</div>
                             </div>
+                            <button type="button" onClick={kembali} className="hidden sm:inline-block px-3 py-2 rounded-xl text-slate-300 hover:text-white text-sm font-bold">Batal</button>
+                            <button data-so-simpan type="submit" disabled={menyimpan} className="shrink-0 px-3 sm:px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-800 text-sm font-black">{menyimpan ? 'Menyimpan…' : editId ? <>💾 Simpan<span className="hidden sm:inline"> perubahan</span></> : <>💾 <span className="hidden sm:inline">Simpan </span>Draf</>}</button>
+                            {bisaAjukanForm && <button data-so-simpan-ajukan type="button" disabled={menyimpan} onClick={() => simpan(null, true)} className="shrink-0 px-3 sm:px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 disabled:opacity-50 text-white text-sm font-black">📤 <span className="hidden sm:inline">Simpan &amp; ajukan</span><span className="sm:hidden">Ajukan</span></button>}
                         </div>
                     </form>
                 );
@@ -12208,264 +12300,294 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 const total = soTotal(detail);
                 const dp = soDpDiminta(detail, total);
                 const st = detail.status || 'draf';
-                return (
-                    <div data-so-detail={detail.nomor} className="space-y-4 max-w-5xl">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <button type="button" onClick={() => { setMode('daftar'); setDetailId(null); }} className="px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-sm font-bold text-gray-700">← Daftar SO</button>
-                                <h2 className="text-2xl font-bold text-gray-800">{detail.nomor}</h2>
-                                <SoStatusBadge status={statusTampil(detail)} />
+                // Tampilan baru detail SO: kartu atas (instansi, deadline, tahap, uang), langkah berikutnya, tab di HP/iPad, 2 kolom di komputer
+                const disetujui = SO_SUDAH_SETUJU.has(st);
+                const a = soAngkaTagih(detail, invoices);
+                const hariIniSo = toLocalDateStr();
+                const sisaHari = ['selesai', 'batal'].includes(st) ? null : soSisaHari(detail.deadline, hariIniSo);
+                const tahapKe = SO_TAHAP_DAFTAR[st] ?? 0;
+                const persenBayar = total > 0 ? Math.min(100, Math.round(a.dibayar / total * 100)) : 0;
+                const persenKirim = total > 0 ? Math.min(100, Math.round(a.dikirim / total * 100)) : 0;
+                const buktiTunggu = soBuktiMenunggu(detail, soBukti);
+                const jmlBayar = safeArray(detail.dpKeputusan).filter(k => k && k.status === 'diterima').length;
+                const barangProd = SO_BISA_ORDER.has(st) ? soBarangProduksi(detail) : [];
+                const belumOrder = barangProd.filter(b => !soOrderBarang(detail, b, orders).length);
+                const urlLink = detail.shareToken ? soLinkUrl(detail.shareToken) : '';
+                const pesanWa = urlLink ? soPesanWa(detail, urlLink, templates) : '';
+                const hpWa = soNomorWa(detail.hpCustomer);
+                const hrefWa = (teks) => hpWa ? `https://api.whatsapp.com/send?phone=${hpWa}&text=${encodeURIComponent(teks)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(teks)}`;
+                const kirimanSo = disetujui ? soSjAktif(detail.id, riwayatPengiriman) : [];
+                const recInvSo = disetujui ? soInvoiceKiriman(detail, invoices) : [];
+                const kirimBelumTagih = kirimanSo.filter(sj => !recInvSo.some(i => String(i.sjId || '') === String(sj.id))).length;
+                const tahapTagih = soDpBertahap(detail) && ['siap', 'produksi', 'sebagian'].includes(st) ? soTahapPerluDitagih(detail, hariIniSo) : null;
+                const lihatTab = (t, sel) => {
+                    setTabSo(t);
+                    setTimeout(() => { const el = document.querySelector(sel || `[data-so-bagian="${t}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
+                };
+                const pcsTotal = safeArray(detail.items).reduce((t, it) => t + (it.tipe === 'paket' ? (soPaketPerUkuran(it) ? soQtyUkuran(it.ukuranSetel) : soBulat(it.jumlahSetel)) : soQtyUkuran(it.sizes)), 0);
+
+                // ----- Langkah berikutnya (satu tombol, sesuai status) -----
+                const langkah = (() => {
+                    if (st === 'batal') return null;
+                    if (st === 'draf') return { kode: 'ajukan', info: 'draf', ikon: '✍️', teks: <>Masih <b>Draf</b>. Periksa isi SO; bila sudah benar, ajukan ke Super Admin. 🔒 Cetak SO & link customer terbuka setelah disetujui.</>, tombol: '📤 Ajukan approval', aksi: () => ajukan(detail) };
+                    if (st === 'revisi') return { kode: 'revisi', info: 'revisi', ikon: '↩', teks: <><b>Perlu revisi</b>{detail.revisiOleh ? ` (dari ${detail.revisiOleh}${detail.revisiAt ? ` · ${jamTgl(detail.revisiAt)}` : ''})` : ''}: {detail.revisiAlasan || '-'}<span className="block text-xs mt-0.5">Perbaiki dengan ✏️ Ubah, lalu tekan 📤 Simpan &amp; ajukan.</span></>, tombol: '✏️ Perbaiki SO', aksi: () => bukaUbah(detail) };
+                    if (st === 'menunggu') return superAdmin
+                        ? { kode: 'periksa', info: 'menunggu', ikon: '✅', teks: <>SO ini <b>menunggu persetujuan Anda</b>{detail.diajukanOleh ? ` (diajukan ${detail.diajukanOleh})` : ''}. Periksa isinya, lalu Setujui atau Minta revisi.</>, tombol: '✅ Periksa sekarang', aksi: () => { const el = document.querySelector('[data-so-panel-approval]'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
+                        : { kode: 'tunggu-approval', info: 'menunggu', ikon: '⏳', teks: <>Sudah diajukan ke Super Admin{detail.diajukanOleh ? ` oleh ${detail.diajukanOleh}` : ''}{detail.diajukanAt ? ` · ${jamTgl(detail.diajukanAt)}` : ''}. Tunggu disetujui. Bila SO diubah lagi, Super Admin melihat isi terbarunya.</> };
+                    if (buktiTunggu.length) return { kode: 'cek-bukti', ikon: '🔍', teks: <>Customer sudah upload <b>{buktiTunggu.length} bukti transfer</b>. {bolehCekDp ? 'Cek lalu terima / tolak.' : 'Menunggu dicek Kasir.'}</>, tombol: bolehCekDp ? '🔍 Cek bukti transfer' : null, aksi: () => lihatTab('bayar', '[data-so-bukti="menunggu"]') };
+                    if (['tungguDp', 'dpDicek'].includes(st)) {
+                        if (!detail.shareToken) return { kode: 'buat-link', ikon: '🔗', teks: <>Disetujui ✓. Buat <b>link customer</b> lalu kirim lewat WhatsApp, supaya customer bisa membayar DP{dp > 0 ? ` ${formatRupiah(dp)}` : ''} &amp; upload bukti.</>, tombol: '🔗 Buat link customer', aksi: () => { buatLink(detail); lihatTab('link'); } };
+                        return { kode: 'kirim-link', ikon: '💬', teks: <>Menunggu customer membayar DP{dp > 0 ? <> <b>{formatRupiah(dp)}</b></> : ''}. Kirim / ingatkan lewat WhatsApp.{bolehCekDp ? ' Bayar tunai? Catat di tab 💰 Bayar.' : ''}</>, tombol: '💬 Kirim link via WA', href: hrefWa(pesanWa) };
+                    }
+                    if (tahapTagih) return { kode: 'tagih-dp', ikon: '🪜', teks: <>Waktunya tagih <b>DP {tahapTagih.no}</b> ({formatRupiah(tahapTagih.kurang)}).</>, tombol: `📲 Tagih DP ${tahapTagih.no}`, aksi: () => lihatTab('bayar', '[data-so-tahap-dp]') };
+                    if (belumOrder.length && onBuatOrder) return { kode: 'buat-order', ikon: '🏭', teks: <>{st === 'siap' ? (detail.izinTanpaDp ? 'Boleh diproduksi tanpa DP ✓. ' : 'DP sudah masuk ✓. ') : ''}Jadikan <b>{belumOrder.length} barang</b> order produksi.</>, tombol: '🏭 Buat order produksi', aksi: () => onBuatOrder(detail, belumOrder[0].kunci) };
+                    if (kirimBelumTagih) return { kode: 'tagih-kiriman', ikon: '🧾', teks: <><b>{kirimBelumTagih} kiriman</b> belum ditagih. Tagihkan di menu <b>Invoice → 📦 Siap Ditagih</b>.</>, tombol: '🚚 Lihat kiriman', aksi: () => lihatTab('kirim') };
+                    if (a.tagihan > 0) return { kode: 'catat-bayar', ikon: '💵', teks: <>Tagihan <b>{formatRupiah(a.tagihan)}</b> belum dibayar customer.</>, tombol: bolehCekDp ? '＋ Catat pembayaran' : null, aksi: () => { setCatatDp(true); lihatTab('bayar', '[data-so-cek-dp]'); } };
+                    if (st === 'selesai') return a.sisa > 0
+                        ? { kode: 'sisa', ikon: '💵', teks: <>Semua barang terkirim. Sisa <b>{formatRupiah(a.sisa)}</b> belum dibayar.</>, tombol: bolehCekDp ? '＋ Catat pembayaran' : null, aksi: () => { setCatatDp(true); lihatTab('bayar', '[data-so-cek-dp]'); } }
+                        : { kode: 'lunas', ikon: '🎉', teks: <><b>Selesai &amp; lunas.</b> Tidak ada tindakan lagi.</> };
+                    return { kode: 'produksi', ikon: '🏭', teks: <>Sedang produksi. Kirim barang lewat menu <b>Pengiriman</b> (per setel); kiriman &amp; tagihannya muncul di tab 🚚 Kirim.</> };
+                })();
+
+                // ----- Tombol aksi (satu set: di atas pada komputer, bar bawah pada HP/iPad) -----
+                const tbl = 'inline-flex items-center justify-center gap-1 px-3 lg:px-4 py-2.5 lg:py-2 rounded-xl text-sm font-bold whitespace-nowrap';
+                const adaAjukan = soBisaAjukan(st);
+                const adaBatal = !['batal', 'selesai'].includes(st);
+                const adaCetak = st !== 'batal';
+                const adaUbah = SO_BISA_UBAH.has(st);
+                const adaWa = !!urlLink && disetujui && st !== 'batal';
+                const barAksi = (adaAjukan || adaBatal || adaCetak || adaUbah) && (
+                    <div data-so-aksi className="order-last lg:order-none sticky bottom-1 lg:static z-20 flex items-center gap-2 bg-white border border-gray-200 rounded-2xl p-2 shadow-lg lg:shadow-none lg:border-0 lg:bg-transparent lg:p-0 lg:col-start-2 lg:row-start-1 lg:justify-end">
+                        {adaCetak && (disetujui
+                            ? <button data-so-cetak type="button" onClick={() => cetakSO(detail)} className={`${tbl} flex-1 lg:flex-none bg-emerald-600 hover:bg-emerald-700 text-white`}>🖨 Cetak SO</button>
+                            : <button data-so-cetak-kunci type="button" disabled title="Terbuka setelah disetujui Super Admin" className={`${tbl} flex-1 lg:flex-none bg-gray-100 text-gray-400 cursor-not-allowed`}>🔒 Cetak SO</button>)}
+                        {adaWa && <a data-so-aksi-wa href={hrefWa(pesanWa)} target="_blank" rel="noopener noreferrer" className={`${tbl} flex-1 lg:flex-none bg-green-600 hover:bg-green-700 text-white`}>💬 <span className="lg:hidden">WA</span><span className="hidden lg:inline">Kirim WA</span></a>}
+                        {adaUbah && <button data-so-ubah type="button" onClick={() => bukaUbah(detail)} className={`${tbl} flex-1 lg:flex-none bg-blue-600 hover:bg-blue-700 text-white`}>✏️ Ubah</button>}
+                        {(adaAjukan || adaBatal) && <>
+                            <button type="button" data-so-aksi-lain onClick={() => setAksiLain(v => !v)} className={`${tbl} lg:hidden shrink-0 border border-gray-300 bg-white text-gray-700`} aria-label="Lainnya">⋯</button>
+                            <div data-so-aksi-lain-isi className={`${aksiLain ? 'flex' : 'hidden'} lg:contents absolute right-2 bottom-full mb-2 flex-col gap-2 bg-white border border-gray-200 rounded-xl shadow-xl p-2 min-w-[12rem]`}>
+                                {adaAjukan && <button data-so-ajukan type="button" onClick={() => { setAksiLain(false); ajukan(detail); }} className={`${tbl} lg:order-first bg-amber-500 hover:bg-amber-600 text-white`}>📤 Ajukan approval</button>}
+                                {adaBatal && <button data-so-batalkan type="button" onClick={() => { setAksiLain(false); setBatalSo(detail); setAlasanBatal(''); }} className={`${tbl} border border-red-300 bg-white text-red-700 hover:bg-red-50`}>✖ Batalkan SO</button>}
                             </div>
-                            <div className="flex flex-wrap gap-2">
-                                {soBisaAjukan(st) && <button data-so-ajukan type="button" onClick={() => ajukan(detail)} className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold">📤 Ajukan approval</button>}
-                                {st !== 'batal' && (SO_SUDAH_SETUJU.has(st)
-                                    ? <button data-so-cetak type="button" onClick={() => cetakSO(detail)} className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">🖨 Cetak SO</button>
-                                    : <button data-so-cetak-kunci type="button" disabled title="Terbuka setelah disetujui Super Admin" className="px-4 py-2 rounded-lg bg-gray-100 text-gray-400 text-sm font-bold cursor-not-allowed">🔒 Cetak SO</button>)}
-                                {SO_BISA_UBAH.has(st) && <button data-so-ubah type="button" onClick={() => bukaUbah(detail)} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">✏️ Ubah</button>}
-                                {!['batal', 'selesai'].includes(st) && <button data-so-batalkan type="button" onClick={() => { setBatalSo(detail); setAlasanBatal(''); }} className="px-4 py-2 rounded-lg border border-red-300 text-red-700 hover:bg-red-50 text-sm font-bold">✖ Batalkan</button>}
+                        </>}
+                    </div>
+                );
+
+                // ----- Bagian: Pesanan -----
+                const infoTanpaDp = detail.izinTanpaDp && <div data-so-info="tanpa-dp" className="bg-violet-50 border border-violet-200 rounded-xl px-3 py-2 text-sm text-violet-900">🟢 Diizinkan produksi <b>tanpa DP</b> oleh {detail.izinTanpaDp.oleh || '-'}: {detail.izinTanpaDp.alasan}</div>;
+                const infoSetuju = disetujui && detail.disetujuiAt && <div data-so-info="disetujui" className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-sm text-emerald-900">✅ Disetujui oleh {detail.disetujuiOleh || 'Super Admin'} · {jamTgl(detail.disetujuiAt)}{detail.catatanApproval ? <> — <i>{detail.catatanApproval}</i></> : null}{st === 'tungguDp' ? <span className="block text-xs mt-0.5">Cetak SO sudah terbuka. Selanjutnya menunggu DP customer.</span> : null}</div>;
+                const kartuOrder = ['siap', 'produksi', 'sebagian', 'selesai'].includes(st) && (() => {
+                    const barang = soBarangProduksi(detail);
+                    const belum = barang.filter(b => !soOrderBarang(detail, b, orders).length).length;
+                    return (
+                        <Card className="p-4 rounded-2xl">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <b data-so-order-judul className="text-gray-800">🏭 Order produksi <span className="text-xs font-normal text-gray-500">{barang.length - belum}/{barang.length} barang sudah jadi order</span></b>
+                                {belum > 0 && SO_BISA_ORDER.has(st) && <span className="text-xs text-gray-500">atau lewat Input Order → Dari Sales Order</span>}
                             </div>
+                            <div className="mt-2 space-y-1.5">
+                                {barang.map(b => {
+                                    const ord = soOrderBarang(detail, b, orders);
+                                    return (
+                                        <div key={b.kunci} data-so-order-barang={b.kunci} className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm ${ord.length ? 'border-emerald-200 bg-emerald-50/50' : 'border-amber-200 bg-amber-50/50'}`}>
+                                            <div className="flex-1 min-w-0"><b>{b.label}</b> <span className="text-gray-500">· {b.total} pcs</span></div>
+                                            {ord.length ? <span data-so-order-sudah className="text-xs font-bold text-emerald-700">✓ {ord.map(o => `${o.id} (${o.status || '-'})`).join(', ')}</span>
+                                                : <span data-so-order-belum className="text-xs font-bold text-amber-700">⏳ belum jadi order</span>}
+                                            {!ord.length && onBuatOrder && SO_BISA_ORDER.has(st) && <button type="button" data-so-buat-order={b.kunci} onClick={() => onBuatOrder(detail, b.kunci)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white">＋ Buat order</button>}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </Card>
+                    );
+                })();
+                const chipUkuran = (sizes, sat) => safeArray(sizes).length
+                    ? <div className="flex flex-wrap gap-1.5 mt-2">{safeArray(sizes).map((z, i) => <span key={z.id || i} className="bg-slate-100 rounded-lg px-2.5 py-1 text-xs font-extrabold text-slate-700"><span className="text-slate-500 font-bold mr-1">{z.size}</span>{z.qty}{sat ? ` ${sat}` : ''}</span>)}</div>
+                    : <div className="text-xs text-amber-700 mt-2">ukuran menyusul</div>;
+                const kartuBarang = (
+                    <Card className="p-4 rounded-2xl" data-so-barang>
+                        <div className="flex items-center justify-between gap-2 mb-3">
+                            <b className="text-gray-800">📋 Barang pesanan</b>
+                            <span className="text-xs text-gray-500">{safeArray(detail.items).length} barang · {pcsTotal} pcs/setel</span>
                         </div>
-                        {st === 'draf' && <div data-so-info="draf" className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-sm text-gray-700">✍️ Masih Draf. Tekan <b>📤 Ajukan approval</b> bila sudah benar. 🔒 Cetak SO terbuka setelah disetujui Super Admin.</div>}
-                        {st === 'menunggu' && <div data-so-info="menunggu" className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-900">⏳ Sudah diajukan ke Super Admin{detail.diajukanOleh ? ` oleh ${detail.diajukanOleh}` : ''}{detail.diajukanAt ? ` · ${jamTgl(detail.diajukanAt)}` : ''}. 🔒 Cetak SO terbuka setelah disetujui. Bila SO diubah lagi, Super Admin melihat isi terbarunya.</div>}
-                        {st === 'revisi' && <div data-so-info="revisi" className="bg-orange-50 border border-orange-200 rounded-lg p-3 text-sm text-orange-900">↩ <b>Perlu revisi</b>{detail.revisiOleh ? ` (dari ${detail.revisiOleh}${detail.revisiAt ? ` · ${jamTgl(detail.revisiAt)}` : ''})` : ''}: {detail.revisiAlasan || '-'}<div className="mt-1 text-xs">Perbaiki dengan <b>✏️ Ubah</b>, lalu tekan <b>📤 Ajukan approval</b> lagi.</div></div>}
-                        {SO_SUDAH_SETUJU.has(st) && detail.disetujuiAt && <div data-so-info="disetujui" className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-sm text-emerald-900">✅ Disetujui oleh {detail.disetujuiOleh || 'Super Admin'} · {jamTgl(detail.disetujuiAt)}{detail.catatanApproval ? <> — <i>{detail.catatanApproval}</i></> : null}{st === 'tungguDp' ? <span className="block text-xs mt-1">Cetak SO sudah terbuka. Selanjutnya menunggu DP customer.</span> : null}</div>}
-                        {st === 'menunggu' && superAdmin && (() => {
-                            const cekList = soCekApproval(detail, priceList);
-                            const ikon = { ok: '✅', warn: '⚠️', info: 'ℹ️' };
-                            const warna = { ok: 'text-emerald-800', warn: 'text-amber-800 font-semibold', info: 'text-gray-600' };
-                            return (
-                                <div data-so-panel-approval className="border-2 border-blue-300 bg-blue-50/60 rounded-xl p-4">
-                                    <b className="text-blue-900">Persetujuan Super Admin</b>
-                                    <ul className="mt-2 space-y-1 text-sm">{cekList.map((c, i) => <li key={i} data-so-cek={c.tingkat} className={warna[c.tingkat]}>{ikon[c.tingkat]} {c.teks}</li>)}</ul>
-                                    <label className={`${lbl} mt-3`}>Catatan untuk marketing (wajib bila minta revisi)</label>
-                                    <textarea data-so-catatan-approval rows="2" className={inp} value={catatanApproval} onChange={e => setCatatanApproval(e.target.value)} placeholder="mis. DP minimal 30%…" />
-                                    <div className="flex flex-wrap gap-2 mt-3">
-                                        <button data-so-setujui type="button" onClick={() => setujui(detail)} className="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold">✅ Setujui</button>
-                                        <button data-so-minta-revisi type="button" onClick={() => mintaRevisi(detail)} className="px-5 py-2 rounded-lg border border-orange-300 bg-white text-orange-700 hover:bg-orange-50 font-bold">↩ Minta revisi</button>
+                        <div className="space-y-2.5">
+                            {safeArray(detail.items).map(it => {
+                                // Harga beda per ukuran → baris "Harga 1, Harga 2" (ukuran dikelompokkan per harga)
+                                const paket = it.tipe === 'paket';
+                                const grup = paket ? (soPaketPerUkuran(it) ? kelompokHargaUkuran(it.ukuranSetel) : []) : kelompokHargaUkuran(it.sizes);
+                                const sat = paket ? (it.satuan || 'setel') : 'pcs';
+                                const nItem = paket ? (soPaketPerUkuran(it) ? soQtyUkuran(it.ukuranSetel) : soBulat(it.jumlahSetel)) : soQtyUkuran(it.sizes);
+                                const barisGrup = grup.length > 1 ? grup.map((g, gi) => (
+                                    <div key={`g${gi}`} data-so-grup-harga={gi + 1} className="flex items-start justify-between gap-2 text-[13px] text-gray-600 border-t border-dashed border-gray-200 pt-1.5 mt-1.5">
+                                        <span className="min-w-0">↳ Harga {gi + 1}: <b className="text-gray-700">{teksUkuranGrup(g.sizes, ' · ', ':')}</b> — {g.qty} {sat} × {formatRupiah(g.harga)}<span className="text-gray-400">/{sat}</span></span>
+                                        <b className="whitespace-nowrap text-gray-800">{formatRupiah(g.subtotal)}</b>
                                     </div>
-                                </div>
-                            );
-                        })()}
-                        {detail.izinTanpaDp && <div data-so-info="tanpa-dp" className="bg-violet-50 border border-violet-200 rounded-lg p-3 text-sm text-violet-900">🟢 Diizinkan produksi <b>tanpa DP</b> oleh {detail.izinTanpaDp.oleh || '-'}: {detail.izinTanpaDp.alasan}</div>}
-                        {['tungguDp', 'dpDicek'].includes(st) && superAdmin && (
-                            <div data-so-panel-tanpa-dp className="border border-violet-200 bg-violet-50/50 rounded-xl p-3 text-sm">
-                                {!izinTanpaDpBuka ? (
-                                    <button type="button" data-so-izin-tanpa-dp onClick={() => setIzinTanpaDpBuka(true)} className="font-bold text-violet-800 underline underline-offset-2">🟢 Izinkan produksi tanpa DP (khusus Super Admin)</button>
-                                ) : (<>
-                                    <label className={lbl}>Alasan produksi tanpa DP *</label>
-                                    <textarea data-so-alasan-tanpa-dp rows="2" className={inp} value={alasanTanpaDp} onChange={e => setAlasanTanpaDp(e.target.value)} placeholder="mis. sekolah langganan, bayar setelah barang diterima" />
-                                    <div className="flex gap-2 mt-2">
-                                        <button type="button" data-so-izin-tanpa-dp-ya onClick={() => izinkanTanpaDp(detail)} className="px-4 py-2 rounded-lg bg-violet-600 text-white font-bold">Izinkan produksi</button>
-                                        <button type="button" onClick={() => setIzinTanpaDpBuka(false)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-gray-700">Batal</button>
-                                    </div>
-                                </>)}
-                            </div>
-                        )}
-                        {['siap', 'produksi', 'sebagian', 'selesai'].includes(st) && (() => {
-                            const barang = soBarangProduksi(detail);
-                            const belum = barang.filter(b => !soOrderBarang(detail, b, orders).length).length;
-                            return (
-                                <Card className="p-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <b data-so-order-judul className="text-gray-800">🏭 Order produksi <span className="text-xs font-normal text-gray-500">{barang.length - belum}/{barang.length} barang sudah jadi order</span></b>
-                                        {belum > 0 && SO_BISA_ORDER.has(st) && <span className="text-xs text-gray-500">Order dibuat lewat Input Order → Dari Sales Order</span>}
-                                    </div>
-                                    <div className="mt-2 divide-y border rounded-lg">
-                                        {barang.map(b => {
-                                            const ord = soOrderBarang(detail, b, orders);
-                                            return (
-                                                <div key={b.kunci} data-so-order-barang={b.kunci} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                                                    <div className="flex-1 min-w-0"><b>{b.label}</b> <span className="text-gray-500">· {b.total} pcs</span></div>
-                                                    {ord.length ? <span data-so-order-sudah className="text-xs font-bold text-emerald-700">✓ {ord.map(o => `${o.id} (${o.status || '-'})`).join(', ')}</span>
-                                                        : <span data-so-order-belum className="text-xs font-bold text-amber-700">belum jadi order</span>}
-                                                    {!ord.length && onBuatOrder && SO_BISA_ORDER.has(st) && <button type="button" data-so-buat-order={b.kunci} onClick={() => onBuatOrder(detail, b.kunci)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white">＋ Buat order</button>}
+                                )) : null;
+                                const subJudul = grup.length > 1 ? `${nItem} ${sat} · ${grup.length} harga` : `${nItem} ${sat} × ${formatRupiah(paket ? soHargaSetel(it) : (grup.length ? grup[0].harga : 0))}`;
+                                return paket ? (
+                                    <div key={it.id} data-so-barang-item="paket" className="border-2 border-violet-200 bg-violet-50/40 rounded-xl p-3">
+                                        <div className="flex items-start justify-between gap-2"><b className="text-[15px] text-violet-900 min-w-0 break-words">📦 {it.judul}</b><b className="text-[15px] whitespace-nowrap">{formatRupiah(soTotalItem(it))}</b></div>
+                                        <div className="text-xs text-gray-500 mt-0.5">{subJudul}</div>
+                                        {soPaketPerUkuran(it) && chipUkuran(it.ukuranSetel, '')}
+                                        {barisGrup}
+                                        <div className="mt-2 space-y-1.5">
+                                            {safeArray(it.isi).map((x, j) => (
+                                                <div key={x.id || j} className="bg-white border border-violet-100 rounded-lg px-2.5 py-2 text-[13px] text-gray-700">
+                                                    <div className="flex items-start justify-between gap-2"><span className="min-w-0"><b>{j + 1}. {x.jenis}</b>{soPerSetel(x) > 1 ? ` (${soPerSetel(x)} per ${sat})` : ''}</span><span className="whitespace-nowrap text-gray-500">{soBulat(it.jumlahSetel) * soPerSetel(x)} pcs · {formatRupiah(x.harga)}/pcs</span></div>
+                                                    <div className="text-xs text-gray-500 mt-0.5">{safeArray(x.sizes).map(z => `${z.size}:${z.qty}`).join(' · ') || <span className="text-amber-700">ukuran menyusul</span>}</div>
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
-                                </Card>
-                            );
-                        })()}
-                        {st !== 'batal' && (() => {
-                            const url = detail.shareToken ? soLinkUrl(detail.shareToken) : '';
-                            const pesanWa = url ? soPesanWa(detail, url, templates) : '';
-                            const hp = soNomorWa(detail.hpCustomer);
-                            return (
-                                <Card className="p-4" data-so-link={detail.shareToken ? 'aktif' : SO_SUDAH_SETUJU.has(st) ? 'belum' : 'kunci'}>
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <b className="text-gray-800">🔗 Link customer</b>
-                                        {detail.shareToken && <span className="text-xs text-gray-500">Customer melihat status pesanan & mengirim bukti DP lewat link ini</span>}
-                                    </div>
-                                    {!SO_SUDAH_SETUJU.has(st) ? (
-                                        <p data-so-link-kunci className="text-sm text-gray-500 mt-2">🔒 Link customer terbuka setelah SO disetujui Super Admin.{detail.shareToken ? ' Link yang sudah dikirim menampilkan "pesanan sedang diperbarui" sampai disetujui lagi.' : ''}</p>
-                                    ) : !detail.shareToken ? (
-                                        <div className="mt-2"><button data-so-buat-link type="button" onClick={() => buatLink(detail)} className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold">🔗 Buat link customer</button>
-                                            <span className="text-xs text-gray-500 ml-2">Link berisi rincian pesanan, nomor rekening, dan tombol upload bukti transfer DP.</span></div>
-                                    ) : (<>
-                                        <div className="mt-2 flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg p-2">
-                                            <span data-so-link-url className="flex-1 min-w-0 truncate text-sm text-blue-700 font-mono">{url}</span>
-                                            <button data-so-salin-link type="button" onClick={() => salin(url, 'Link disalin.')} className="shrink-0 px-3 py-1 rounded-md bg-blue-50 text-blue-700 text-xs font-bold">Salin</button>
+                                            ))}
                                         </div>
-                                        <div data-so-pesan-wa className="mt-3 bg-green-50 border border-green-200 rounded-xl p-3 text-sm text-green-900 whitespace-pre-line break-words">{pesanWa}</div>
-                                        <div className="flex flex-wrap items-center gap-2 mt-3">
-                                            <a data-so-kirim-wa href={hp ? `https://api.whatsapp.com/send?phone=${hp}&text=${encodeURIComponent(pesanWa)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(pesanWa)}`} target="_blank" rel="noopener noreferrer" className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold">💬 Kirim via WhatsApp{hp ? '' : ' (pilih kontak)'}</a>
-                                            <button data-so-salin-pesan type="button" onClick={() => salin(pesanWa, 'Pesan disalin. Tempel di WhatsApp customer.')} className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm font-bold">Salin pesan</button>
-                                            <TombolGantiLink onGanti={() => gantiLink(detail)} />
-                                            {cabutTanya ? (
-                                                <span data-so-cabut-tanya className="inline-flex flex-wrap items-center gap-2 bg-red-50 border border-red-200 rounded-lg p-2 text-xs">
-                                                    <span className="text-red-800 font-semibold">Link dimatikan, customer tidak bisa membukanya. Lanjut?</span>
-                                                    <button data-so-cabut-ya type="button" onClick={() => cabutLink(detail)} className="bg-red-600 text-white px-2.5 py-1 rounded-md font-bold">Ya, cabut</button>
-                                                    <button type="button" onClick={() => setCabutTanya(false)} className="bg-white border border-gray-200 text-gray-700 px-2.5 py-1 rounded-md font-bold">Batal</button>
-                                                </span>
-                                            ) : <button data-so-cabut-link type="button" onClick={() => setCabutTanya(true)} className="text-xs font-bold text-red-700 underline underline-offset-2">⛔ Cabut link</button>}
-                                        </div>
-                                    </>)}
-                                </Card>
-                            );
-                        })()}
-                        {soDpBertahap(detail) && SO_SUDAH_SETUJU.has(st) && (() => {
-                            const tahap = soStatusTahapDp(detail);
-                            const diterima = soTotalDpDiterima(detail);
-                            const berikut = tahap.find(x => !x.lunas);
-                            const bisaTagih = !!berikut && berikut.no > 1 && ['siap', 'produksi', 'sebagian'].includes(st);
-                            const url = detail.shareToken ? soLinkUrl(detail.shareToken) : '';
-                            const pesan = bisaTagih ? soPesanTagihDp(detail, berikut, url, templates) : '';
-                            const hp = soNomorWa(detail.hpCustomer);
-                            const badge = (t) => t.lunas ? ['✅ Diterima', 'bg-emerald-100 text-emerald-800', 'lunas'] : (t.aktif || t.ditagih) ? ['⏳ Sedang ditagih', 'bg-amber-100 text-amber-800', 'ditagih'] : t.dibayar > 0 ? [`Kurang ${formatRupiah(t.kurang)}`, 'bg-orange-100 text-orange-800', 'kurang'] : ['Belum waktunya', 'bg-slate-100 text-slate-600', 'belum'];
-                            return (
-                                <Card className="p-4" data-so-tahap-dp>
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <b className="text-gray-800">🪜 DP bertahap</b>
-                                        <span className="text-sm">Diterima <b className="text-emerald-700">{formatRupiah(diterima)}</b> dari {formatRupiah(soDpDiminta(detail))}</span>
                                     </div>
-                                    <div className="overflow-x-auto mt-2">
-                                        <table className="w-full text-sm min-w-[520px]">
-                                            <thead className="text-xs text-gray-500 bg-gray-50"><tr><th className="text-left p-2">Tahap</th><th className="text-right p-2">Nominal</th><th className="text-left p-2">Ditagih</th><th className="text-left p-2">Status</th></tr></thead>
-                                            <tbody>{tahap.map(t => { const [lb, cls, kode] = badge(t); return (
-                                                <tr key={t.no} className="border-t" data-so-tahap-status={kode} data-so-tahap-no={t.no}><td className="p-2 font-bold">DP {t.no}</td><td className="p-2 text-right font-bold">{formatRupiah(t.nominal)}</td><td className="p-2">{t.teksKapan}{t.ditagihAt ? <span className="text-xs text-gray-500"> · ditagih {jamTgl(t.ditagihAt)}</span> : null}</td>
-                                                    <td className="p-2"><span className={`px-2 py-0.5 rounded-full text-xs font-bold ${cls}`}>{lb}</span></td></tr>); })}</tbody>
-                                        </table>
-                                    </div>
-                                    {bisaTagih && (
-                                        <div className="flex flex-wrap items-center gap-2 mt-3">
-                                            <a data-so-tagih-dp={berikut.no} href={hp ? `https://api.whatsapp.com/send?phone=${hp}&text=${encodeURIComponent(pesan)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(pesan)}`} target="_blank" rel="noopener noreferrer" onClick={() => tandaiDitagih(detail, berikut)} className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold">📲 Tagih DP {berikut.no} lewat WA</a>
-                                            <button data-so-salin-tagih type="button" onClick={() => { tandaiDitagih(detail, berikut); salin(pesan, 'Pesan tagih disalin. Tempel di WhatsApp customer.'); }} className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm font-bold">Salin pesan</button>
-                                            <span className="text-xs text-gray-500">{url ? `Link customer otomatis menampilkan DP ${berikut.no} + tempat upload bukti.` : 'Buat link customer dulu agar customer bisa upload bukti sendiri.'}</span>
-                                        </div>
-                                    )}
-                                </Card>
-                            );
-                        })()}
-                        {st !== 'batal' && SO_SUDAH_SETUJU.has(st) && (() => {
-                            // Paket 1 (E): 5 angka SO + daftar kiriman; SO jadi patokan tagihan (invoice per kiriman tetap tercatat di menu Invoice)
-                            const a = soAngkaTagih(detail, invoices);
-                            const kiriman = soSjAktif(detail.id, riwayatPengiriman);
-                            const recInv = soInvoiceKiriman(detail, invoices);
-                            const angka = [
-                                ['total', 'Total pesanan', a.total, 'text-gray-800'],
-                                ['dikirim', 'Sudah dikirim', a.dikirim, 'text-blue-700'],
-                                ['dibayar', 'Sudah dibayar', a.dibayar, 'text-emerald-700'],
-                                ['tagihan', 'Tagihan sekarang', a.tagihan, a.tagihan > 0 ? 'text-red-600' : 'text-gray-500'],
-                                ['sisa', 'Sisa seluruh pesanan', a.sisa, 'text-amber-700'],
-                            ];
-                            return (
-                                <Card className="p-4" data-so-tagihan>
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <b className="text-gray-800">📦 Pengiriman & tagihan</b>
-                                        {recInv.length > 0 && <button type="button" data-so-cetak-invoice onClick={() => cetakInvoiceGabungSO(detail)} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">🖨 Cetak invoice SO ({soInvGrup(detail)})</button>}
-                                    </div>
-                                    <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mt-3">
-                                        {angka.map(([kode, label, nilai, warna]) => (
-                                            <div key={kode} data-so-angka={kode} data-nilai={Math.round(nilai)} className="rounded-lg border border-gray-200 bg-gray-50 p-2">
-                                                <div className="text-[11px] font-bold text-gray-500">{label}</div>
-                                                <div className={`font-black ${warna}`}>{formatRupiah(nilai)}</div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                    <div className="text-[11px] text-gray-500 mt-1">Tagihan sekarang = sudah dikirim − sudah dibayar. Uang yang masuk sebelum barang dikirim = uang muka (Saldo DP), otomatis dipakai untuk kiriman berikutnya.</div>
-                                    <div className="mt-3 space-y-1.5">
-                                        {!kiriman.length && <p className="text-sm text-gray-500">Belum ada kiriman. Kirim barang lewat menu Pengiriman (per setel), nanti muncul di sini.</p>}
-                                        {kiriman.map(sj => {
-                                            const inv = recInv.find(i => String(i.sjId || '') === String(sj.id));
-                                            const rekap = safeArray(detail.kirimRekap).find(r => String(r.sjId) === String(sj.id));
-                                            const nilai = inv ? getInvoiceTotals(inv).total : soAngka(rekap ? rekap.nilai : sj.nilai);
-                                            return (
-                                                <div key={sj.id} data-so-kiriman={sj.id} className="flex flex-wrap items-center gap-2 text-sm border border-gray-200 rounded-lg px-3 py-2">
-                                                    <b className="text-gray-800">Kiriman ke-{sj.kirimanKe || '?'}</b>
-                                                    <span className="text-gray-600">{sj.id} · {fmtTglStruk(sj.date)}{rekap ? ` · ${rekap.pcs} pcs` : ''}</span>
-                                                    <b className="ml-auto">{formatRupiah(nilai)}</b>
-                                                    {inv
-                                                        ? <span data-so-kiriman-status="ditagih" className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs font-bold">Ditagih · {inv.id}</span>
-                                                        : <span data-so-kiriman-status="siap" className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">Siap ditagih (menu Invoice)</span>}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </Card>
-                            );
-                        })()}
-                        {(() => {
-                            const daftarBukti = soBuktiDari(soBukti, detail.id);
-                            const manual = safeArray(detail.dpKeputusan).filter(k => k && !k.buktiId);
-                            const totalDp = soTotalDpDiterima(detail);
-                            const bisaCatat = bolehCekDp && st !== 'batal' && SO_SUDAH_SETUJU.has(st);
-                            if (!daftarBukti.length && !manual.length && !bisaCatat && !(st === 'tungguDp')) return null;
-                            const infoBayar = new Map(soDaftarBayar(detail).map(b => [String(b.id), b]));
-                            const kepTeks = (k) => {
-                                if (k.status === 'dihapus') return <div data-so-keputusan="dihapus" className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-2 line-through decoration-gray-400">🗑 {formatRupiah(k.nominal)} · {fmtTglStruk(k.tanggal)} — dihapus oleh {k.dihapusOleh || '-'}{k.dihapusAt ? ` · ${jamTgl(k.dihapusAt)}` : ''}</div>;
-                                if (k.status !== 'diterima') return <div data-so-keputusan="ditolak" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-2">✖ Ditolak oleh {k.oleh || '-'} · {jamTgl(k.at)} — {k.alasan || '-'}</div>;
-                                const b = infoBayar.get(String(k.id)) || { sebutan: 'DP', kw: '' };
-                                const lagiUbah = ubahSebutan && String(ubahSebutan.id) === String(k.id);
-                                return (
-                                    <div data-so-keputusan="diterima" data-so-bayar-sebutan={b.sebutan} className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            {lagiUbah ? (
-                                                <span className="flex items-center gap-1">
-                                                    <input data-so-sebutan-input autoFocus className="border border-emerald-300 rounded px-2 py-0.5 text-sm w-32" value={ubahSebutan.teks} placeholder={b.sebutan} onChange={e => setUbahSebutan({ id: k.id, teks: e.target.value })} />
-                                                    <button type="button" data-so-sebutan-simpan onClick={() => simpanSebutan(detail, k.id, ubahSebutan.teks)} className="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-bold">Simpan</button>
-                                                    <button type="button" onClick={() => setUbahSebutan(null)} className="px-2 py-0.5 rounded bg-white border text-xs">Batal</button>
-                                                </span>
-                                            ) : <b className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-xs">{b.sebutan}</b>}
-                                            <span>✅ <b>{formatRupiah(k.nominal)}</b> · {k.metode || '-'} · {fmtTglStruk(k.tanggal)} · oleh {k.oleh || '-'}{k.catatan ? ` · ${k.catatan}` : ''}{b.kw ? <span className="text-emerald-700/80"> · {b.kw}</span> : null}</span>
-                                            <span className="ml-auto flex flex-wrap gap-1">
-                                                {bolehCekDp && !lagiUbah && <button type="button" data-so-sebutan-ubah onClick={() => setUbahSebutan({ id: k.id, teks: String(k.sebutan || '') })} className="px-2 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 text-xs">✏️ Sebutan</button>}
-                                                <button type="button" data-so-kwitansi onClick={() => cetakKwitansiSO(detail, k)} className="px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 text-xs font-bold">🖨 Kwitansi</button>
-                                                {superAdmin && <button type="button" data-so-bayar-hapus onClick={() => setHapusBayarId(k.id)} className="px-2 py-1 rounded-md bg-white border border-red-300 text-red-700 text-xs">🗑 Hapus</button>}
-                                            </span>
-                                        </div>
-                                        {safeArray(k.alokasi).length > 0 && <div data-so-bayar-alokasi className="text-[11px] text-emerald-700 mt-1">Dipakai untuk: {safeArray(k.alokasi).map(a => `${a.invId} ${formatRupiah(a.amount)}`).join(', ')}{soAngka(k.nominal) - safeArray(k.alokasi).reduce((t, a) => t + soAngka(a.amount), 0) > 0.5 ? ` · uang muka ${formatRupiah(soAngka(k.nominal) - safeArray(k.alokasi).reduce((t, a) => t + soAngka(a.amount), 0))}` : ''}</div>}
-                                        {hapusBayarId && String(hapusBayarId) === String(k.id) && (
-                                            <div data-so-bayar-hapus-tanya className="mt-2 bg-red-50 border border-red-200 rounded-lg p-2 text-red-800 flex flex-wrap items-center gap-2">
-                                                <span>Hapus {b.sebutan} {formatRupiah(k.nominal)}? Tagihan invoice & Saldo DP ikut dikoreksi.</span>
-                                                <button type="button" data-so-bayar-hapus-ya onClick={() => hapusBayar(detail, k.id)} className="px-2.5 py-1 rounded-md bg-red-600 text-white text-xs font-bold">Ya, hapus</button>
-                                                <button type="button" onClick={() => setHapusBayarId(null)} className="px-2.5 py-1 rounded-md bg-white border text-xs">Tidak</button>
-                                            </div>
-                                        )}
+                                ) : (
+                                    <div key={it.id} data-so-barang-item="satuan" className="border border-gray-200 bg-white rounded-xl p-3">
+                                        <div className="flex items-start justify-between gap-2"><b className="text-[15px] text-gray-900 min-w-0 break-words">👕 {it.jenis}</b><b className="text-[15px] whitespace-nowrap">{formatRupiah(soTotalItem(it))}</b></div>
+                                        <div className="text-xs text-gray-500 mt-0.5">{subJudul}</div>
+                                        {chipUkuran(it.sizes, '')}
+                                        {barisGrup}
                                     </div>
                                 );
-                            };
-                            return (
-                                <Card className="p-4" data-so-cek-dp>
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <b className="text-gray-800">🧾 Pembayaran & bukti transfer</b>
-                                        <span className="text-sm">Sudah dibayar: <b data-so-dp-total className="text-emerald-700">{formatRupiah(totalDp)}</b>{detail.dpMode ? <span className="text-gray-500"> · diminta {formatRupiah(soDpDiminta(detail))}</span> : null}</span>
+                            })}
+                        </div>
+                        <div className="mt-3 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-sm space-y-1">
+                            <div className="flex items-center justify-between gap-2"><span className="font-bold text-gray-700">Total SO</span><b data-so-detail-total className="text-lg font-black text-gray-900">{formatRupiah(total)}</b></div>
+                            {soDpBertahap(detail) ? safeArray(detail.dpTahap).map((t, i) => <div key={t.id || i} data-so-detail-tahap={i + 1} className="flex items-center justify-between gap-2"><span className="text-gray-600">DP {i + 1} · {soTeksKapanTahap(t, i)}</span><b className="text-blue-700 whitespace-nowrap">{formatRupiah(soNominalTahap(t, total))}{t.mode !== 'nominal' ? ` (${soAngka(t.persen)}%)` : ''}</b></div>)
+                                : <div className="flex items-center justify-between gap-2"><span className="text-gray-600">DP diminta</span><b className="text-blue-700 whitespace-nowrap">{detail.dpMode ? formatRupiah(dp) : 'Sesuai customer'}{detail.dpMode === 'persen' ? ` (${soAngka(detail.dpPersen)}%)` : ''}</b></div>}
+                        </div>
+                    </Card>
+                );
+                const kartuData = (
+                    <Card className="p-4 rounded-2xl" data-so-data-pemesan>
+                        <b className="text-gray-800">👤 Data pemesan</b>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-3 text-sm">
+                            {[['Pemesan (yang ditagih)', detail.pemesan], ['Instansi / Sekolah', detail.instansi], ['Marketing', detail.marketing || '-'], ['Tanggal', fmtTglStruk(detail.tanggal)], ['Deadline', fmtTglStruk(detail.deadline)], ['No. HP customer', detail.hpCustomer]].map(([k, v]) => (
+                                <div key={k} className="bg-slate-50 rounded-xl px-2.5 py-2 min-w-0"><div className="text-[11px] font-bold text-gray-500">{k}</div>
+                                    {v ? <div className="font-semibold text-gray-800 break-words">{v}</div>
+                                        : <div className="font-semibold text-amber-700">belum diisi{SO_BISA_UBAH.has(st) && <button type="button" onClick={() => bukaUbah(detail)} className="ml-1 text-blue-700 underline">＋ isi</button>}</div>}
+                                </div>
+                            ))}
+                        </div>
+                        {detail.catatan && <p className="text-sm text-gray-600 mt-3 bg-gray-50 rounded-xl p-2">📝 {detail.catatan}</p>}
+                    </Card>
+                );
+
+                // ----- Bagian: Bayar -----
+                const kartuTahap = soDpBertahap(detail) && disetujui && (() => {
+                    const tahap = soStatusTahapDp(detail);
+                    const diterima = soTotalDpDiterima(detail);
+                    const berikut = tahap.find(x => !x.lunas);
+                    const bisaTagih = !!berikut && berikut.no > 1 && ['siap', 'produksi', 'sebagian'].includes(st);
+                    const pesan = bisaTagih ? soPesanTagihDp(detail, berikut, urlLink, templates) : '';
+                    const badge = (t) => t.lunas ? ['✅ Diterima', 'bg-emerald-100 text-emerald-800', 'lunas'] : (t.aktif || t.ditagih) ? ['⏳ Sedang ditagih', 'bg-amber-100 text-amber-800', 'ditagih'] : t.dibayar > 0 ? [`Kurang ${formatRupiah(t.kurang)}`, 'bg-orange-100 text-orange-800', 'kurang'] : ['Belum waktunya', 'bg-slate-100 text-slate-600', 'belum'];
+                    return (
+                        <Card className="p-4 rounded-2xl" data-so-tahap-dp>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <b className="text-gray-800">🪜 DP bertahap</b>
+                                <span className="text-sm">Diterima <b className="text-emerald-700">{formatRupiah(diterima)}</b> dari {formatRupiah(soDpDiminta(detail))}</span>
+                            </div>
+                            <div className="mt-2 space-y-1.5">
+                                {tahap.map(t => { const [lb, cls, kode] = badge(t); return (
+                                    <div key={t.no} data-so-tahap-status={kode} data-so-tahap-no={t.no} className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-gray-200 rounded-xl px-3 py-2 text-sm">
+                                        <b className="w-12">DP {t.no}</b>
+                                        <b className="whitespace-nowrap">{formatRupiah(t.nominal)}</b>
+                                        <span className="flex-1 min-w-[8rem] text-gray-600">{t.teksKapan}{t.ditagihAt ? <span className="text-xs text-gray-500"> · ditagih {jamTgl(t.ditagihAt)}</span> : null}</span>
+                                        <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${cls}`}>{lb}</span>
+                                    </div>); })}
+                            </div>
+                            {bisaTagih && (
+                                <div className="flex flex-wrap items-center gap-2 mt-3">
+                                    <a data-so-tagih-dp={berikut.no} href={hrefWa(pesan)} target="_blank" rel="noopener noreferrer" onClick={() => tandaiDitagih(detail, berikut)} className="px-4 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold">📲 Tagih DP {berikut.no} lewat WA</a>
+                                    <button data-so-salin-tagih type="button" onClick={() => { tandaiDitagih(detail, berikut); salin(pesan, 'Pesan tagih disalin. Tempel di WhatsApp customer.'); }} className="px-4 py-2 rounded-xl border border-gray-300 bg-white text-gray-700 text-sm font-bold">Salin pesan</button>
+                                    <span className="text-xs text-gray-500">{urlLink ? `Link customer otomatis menampilkan DP ${berikut.no} + tempat upload bukti.` : 'Buat link customer dulu agar customer bisa upload bukti sendiri.'}</span>
+                                </div>
+                            )}
+                        </Card>
+                    );
+                })();
+                const kartuBayar = (() => {
+                    const daftarBukti = soBuktiDari(soBukti, detail.id);
+                    const manual = safeArray(detail.dpKeputusan).filter(k => k && !k.buktiId);
+                    const totalDp = soTotalDpDiterima(detail);
+                    const bisaCatat = bolehCekDp && st !== 'batal' && disetujui;
+                    if (!daftarBukti.length && !manual.length && !bisaCatat && !(st === 'tungguDp')) return null;
+                    const infoBayar = new Map(soDaftarBayar(detail).map(b => [String(b.id), b]));
+                    const titik = (warna) => <span className={`absolute -left-[22px] top-3.5 w-3.5 h-3.5 rounded-full ring-4 ${warna}`} />;
+                    const kepTeks = (k) => {
+                        if (k.status === 'dihapus') return <div data-so-keputusan="dihapus" className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-xl p-2 line-through decoration-gray-400">🗑 {formatRupiah(k.nominal)} · {fmtTglStruk(k.tanggal)} — dihapus oleh {k.dihapusOleh || '-'}{k.dihapusAt ? ` · ${jamTgl(k.dihapusAt)}` : ''}</div>;
+                        if (k.status !== 'diterima') return <div data-so-keputusan="ditolak" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl p-2">✖ Ditolak oleh {k.oleh || '-'} · {jamTgl(k.at)} — {k.alasan || '-'}</div>;
+                        const b = infoBayar.get(String(k.id)) || { sebutan: 'DP', kw: '' };
+                        const lagiUbah = ubahSebutan && String(ubahSebutan.id) === String(k.id);
+                        const lainBuka = bayarLain && String(bayarLain) === String(k.id);
+                        const adaLain = bolehCekDp || superAdmin;
+                        return (
+                            <div data-so-keputusan="diterima" data-so-bayar-sebutan={b.sebutan} className="text-sm text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {lagiUbah ? (
+                                        <span className="flex items-center gap-1">
+                                            <input data-so-sebutan-input autoFocus className="border border-emerald-300 rounded px-2 py-0.5 text-sm w-32" value={ubahSebutan.teks} placeholder={b.sebutan} onChange={e => setUbahSebutan({ id: k.id, teks: e.target.value })} />
+                                            <button type="button" data-so-sebutan-simpan onClick={() => simpanSebutan(detail, k.id, ubahSebutan.teks)} className="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-bold">Simpan</button>
+                                            <button type="button" onClick={() => setUbahSebutan(null)} className="px-2 py-0.5 rounded bg-white border text-xs">Batal</button>
+                                        </span>
+                                    ) : <b className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-xs">{b.sebutan}</b>}
+                                    <b className="text-base text-gray-900">{formatRupiah(k.nominal)}</b>
+                                    <span className="ml-auto text-xs font-black text-emerald-700">✓ diterima</span>
+                                </div>
+                                <div className="text-xs text-emerald-800/80 mt-1">{k.metode || '-'} · {fmtTglStruk(k.tanggal)} · dicek {k.oleh || '-'}{k.catatan ? ` · ${k.catatan}` : ''}{b.kw ? ` · ${b.kw}` : ''}</div>
+                                {safeArray(k.alokasi).length > 0 && <div data-so-bayar-alokasi className="text-[11px] text-emerald-700 mt-1">Dipakai untuk: {safeArray(k.alokasi).map(x => `${x.invId} ${formatRupiah(x.amount)}`).join(', ')}{soAngka(k.nominal) - safeArray(k.alokasi).reduce((t, x) => t + soAngka(x.amount), 0) > 0.5 ? ` · uang muka ${formatRupiah(soAngka(k.nominal) - safeArray(k.alokasi).reduce((t, x) => t + soAngka(x.amount), 0))}` : ''}</div>}
+                                <div className="flex flex-wrap gap-1.5 mt-2">
+                                    <button type="button" data-so-kwitansi onClick={() => cetakKwitansiSO(detail, k)} className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 text-xs font-bold">🖨 Kwitansi</button>
+                                    {adaLain && !lagiUbah && <button type="button" data-so-bayar-lain onClick={() => setBayarLain(lainBuka ? null : k.id)} className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 text-xs font-bold">⋯ Lainnya</button>}
+                                    <span className={`${lainBuka && !lagiUbah ? 'inline-flex' : 'hidden'} flex-wrap gap-1.5`}>
+                                        {bolehCekDp && <button type="button" data-so-sebutan-ubah onClick={() => { setBayarLain(null); setUbahSebutan({ id: k.id, teks: String(k.sebutan || '') }); }} className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 text-xs">✏️ Ganti sebutan</button>}
+                                        {superAdmin && <button type="button" data-so-bayar-hapus onClick={() => { setBayarLain(null); setHapusBayarId(k.id); }} className="px-2.5 py-1 rounded-lg bg-white border border-red-300 text-red-700 text-xs">🗑 Hapus</button>}
+                                    </span>
+                                </div>
+                                {hapusBayarId && String(hapusBayarId) === String(k.id) && (
+                                    <div data-so-bayar-hapus-tanya className="mt-2 bg-red-50 border border-red-200 rounded-lg p-2 text-red-800 flex flex-wrap items-center gap-2">
+                                        <span>Hapus {b.sebutan} {formatRupiah(k.nominal)}? Tagihan invoice & Saldo DP ikut dikoreksi.</span>
+                                        <button type="button" data-so-bayar-hapus-ya onClick={() => hapusBayar(detail, k.id)} className="px-2.5 py-1 rounded-md bg-red-600 text-white text-xs font-bold">Ya, hapus</button>
+                                        <button type="button" onClick={() => setHapusBayarId(null)} className="px-2.5 py-1 rounded-md bg-white border text-xs">Tidak</button>
                                     </div>
-                                    {!daftarBukti.length && !manual.length && <p className="text-sm text-gray-500 mt-2">{st === 'tungguDp' ? (detail.shareToken ? 'Belum ada bukti transfer dari customer.' : 'Belum ada bukti transfer. Buat & kirim link customer agar customer bisa upload bukti DP.') : 'Belum ada DP tercatat.'}</p>}
-                                    <div className="space-y-3 mt-3">
-                                        {daftarBukti.map((b, i) => {
-                                            const k = soKeputusanBukti(detail, b.id);
-                                            const foto = safeArray(b.foto);
-                                            return (
-                                                <div key={b.id} data-so-bukti={k ? k.status : 'menunggu'} className={`rounded-xl p-3 border ${k ? 'border-gray-200 bg-white' : 'border-2 border-blue-300 bg-blue-50/50'}`}>
-                                                    <div className="flex flex-wrap gap-4">
+                                )}
+                            </div>
+                        );
+                    };
+                    const warnaKep = (k) => !k ? 'bg-blue-500 ring-blue-100' : k.status === 'diterima' ? 'bg-green-600 ring-green-100' : k.status === 'dihapus' ? 'bg-gray-400 ring-gray-100' : 'bg-red-500 ring-red-100';
+                    // Yang belum dibayar (perkiraan): DP yang diminta lalu pelunasan saat barang dikirim
+                    const nanti = [];
+                    if (disetujui && st !== 'batal' && !soDpBertahap(detail)) {
+                        const kurangDp = ['tungguDp', 'dpDicek'].includes(st) ? Math.max(0, dp - totalDp) : 0;
+                        if (kurangDp > 0) nanti.push(['DP', kurangDp, 'Menunggu customer transfer (lewat link) atau dicatat tunai.']);
+                        const pelunasan = Math.max(0, total - Math.max(totalDp, kurangDp > 0 ? dp : 0));
+                        if (pelunasan > 0) nanti.push(['Pelunasan', pelunasan, 'Ditagih saat barang dikirim (menu Invoice → 📦 Siap Ditagih).']);
+                    }
+                    return (
+                        <Card className="p-4 rounded-2xl" data-so-cek-dp>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <b className="text-gray-800">💰 Pembayaran</b>
+                                <span className="text-sm">Dibayar <b data-so-dp-total className="text-emerald-700">{formatRupiah(totalDp)}</b>{total > totalDp ? <span className="text-gray-500"> · sisa <b className="text-gray-800">{formatRupiah(Math.max(0, total - totalDp))}</b></span> : null}</span>
+                            </div>
+                            {detail.dpMode ? <div className="text-xs text-gray-500 mt-0.5">DP diminta {formatRupiah(soDpDiminta(detail))}{totalDp >= soDpDiminta(detail) && totalDp > 0 ? ' · ✓ terpenuhi' : ''}</div> : null}
+                            {!daftarBukti.length && !manual.length && <p className="text-sm text-gray-500 mt-2">{st === 'tungguDp' ? (detail.shareToken ? 'Belum ada bukti transfer dari customer.' : 'Belum ada bukti transfer. Buat & kirim link customer agar customer bisa upload bukti DP.') : 'Belum ada DP tercatat.'}</p>}
+                            {(daftarBukti.length > 0 || manual.length > 0 || nanti.length > 0) && <div className="relative pl-6 mt-3">
+                                <span className="absolute left-[9px] top-2 bottom-2 w-0.5 bg-gray-200" />
+                                <div className="space-y-3">
+                                    {daftarBukti.map((b, i) => {
+                                        const k = soKeputusanBukti(detail, b.id);
+                                        const foto = safeArray(b.foto);
+                                        return (
+                                            <div key={b.id} className="relative">
+                                                {titik(warnaKep(k))}
+                                                <div data-so-bukti={k ? k.status : 'menunggu'} className={`rounded-xl p-3 border ${k ? 'border-gray-200 bg-white' : 'border-2 border-blue-300 bg-blue-50/50'}`}>
+                                                    <div className="flex flex-wrap gap-3">
                                                         <div>
                                                             <div className="flex gap-2">
-                                                                {foto.map((src, j) => <button key={j} type="button" data-so-bukti-foto={j} onClick={() => bukaPenampilGambar({ gambar: foto.map((s, n) => ({ label: `Bukti ${n + 1}`, src: s })), awal: j, judul: `Bukti DP ${detail.nomor}` })} className="w-20 h-24 rounded-lg overflow-hidden border border-blue-200 bg-white"><StoredImg src={src} alt="bukti" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>)}
+                                                                {foto.map((src, j) => <button key={j} type="button" data-so-bukti-foto={j} onClick={() => bukaPenampilGambar({ gambar: foto.map((s, n) => ({ label: `Bukti ${n + 1}`, src: s })), awal: j, judul: `Bukti DP ${detail.nomor}` })} className="w-16 h-20 rounded-lg overflow-hidden border border-blue-200 bg-white"><StoredImg src={src} alt="bukti" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>)}
                                                             </div>
                                                             <div className="text-[11px] text-gray-500 mt-1">diunggah customer · {jamTgl(b.at)}{foto.length ? ' · ketuk untuk perbesar' : ''}</div>
                                                         </div>
-                                                        <div className="flex-1 min-w-[16rem]">
-                                                            <div className="text-sm text-gray-700">Bukti ke-{i + 1} · nominal ditulis customer: <b data-so-bukti-nominal>{formatRupiah(b.nominal)}</b></div>
+                                                        <div className="flex-1 min-w-[14rem]">
+                                                            <div className="text-sm text-gray-700">{k ? `Bukti ke-${i + 1}` : <b className="text-blue-800">📸 Bukti ke-{i + 1} — perlu dicek</b>} · nominal ditulis customer: <b data-so-bukti-nominal>{formatRupiah(b.nominal)}</b></div>
                                                             {b.catatan && <div className="text-sm text-gray-600 mt-0.5">📝 {b.catatan}</div>}
                                                             <div className="mt-2">
                                                                 {k ? kepTeks(k) : st === 'batal' ? <div className="text-sm text-gray-500">SO dibatalkan.</div> : bolehCekDp
@@ -12475,73 +12597,262 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                                         </div>
                                                     </div>
                                                 </div>
-                                            );
-                                        })}
-                                        {manual.map(k => <div key={k.id}>{kepTeks(k)}</div>)}
-                                    </div>
-                                    {bisaCatat && (catatDp ? (
-                                        <div className="mt-3 border border-gray-200 rounded-xl p-3 bg-gray-50">
-                                            <b className="text-sm text-gray-800">{['tungguDp', 'dpDicek'].includes(st) || soDpBertahap(detail) ? 'Catat DP diterima (tanpa upload customer)' : 'Catat pembayaran diterima (tanpa upload customer)'}</b>
-                                            <div className="mt-2"><SoFormCekDp manual nominalAwal={soDpBertahap(detail) ? ((soStatusTahapDp(detail).find(x => !x.lunas) || {}).kurang || '') : st === 'tungguDp' && detail.dpMode ? soDpDiminta(detail) : (soAngkaTagih(detail, invoices).tagihan || '')} onTerima={(isian) => terimaDp(detail, null, isian)} onBatal={() => setCatatDp(false)} /></div>
-                                        </div>
-                                    ) : <button data-so-catat-dp type="button" onClick={() => setCatatDp(true)} className="mt-3 text-sm font-bold text-emerald-700 underline underline-offset-2">{['tungguDp', 'dpDicek'].includes(st) ? '＋ Catat DP diterima (tunai / bukti lewat WA)' : '＋ Catat pembayaran (tunai / transfer)'}</button>)}
-                                </Card>
-                            );
-                        })()}
-                        {st === 'batal' && <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-800">Dibatalkan oleh {detail.batalOleh || '-'}{detail.batalAt ? ` · ${fmtTglStruk(detail.batalAt)}` : ''} — {detail.batalAlasan || '-'}</div>}
-                        <Card className="p-4">
-                            <div className="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
-                                {[['Pemesan (yang ditagih)', detail.pemesan], ['Instansi / Sekolah', detail.instansi], ['Marketing', detail.marketing || '-'], ['Tanggal', fmtTglStruk(detail.tanggal)], ['Deadline', fmtTglStruk(detail.deadline)], ['No. HP customer', detail.hpCustomer || '-']].map(([k, v]) => (
-                                    <div key={k}><div className="text-xs font-bold text-gray-500">{k}</div><div className="font-semibold text-gray-800 break-words">{v || '-'}</div></div>
-                                ))}
-                            </div>
-                            {detail.catatan && <p className="text-sm text-gray-600 mt-3 bg-gray-50 rounded p-2">📝 {detail.catatan}</p>}
-                        </Card>
-                        <Card className="p-0 overflow-hidden">
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-sm">
-                                    <thead className="bg-gray-50 text-xs text-gray-500 uppercase"><tr><th className="text-left p-3">Barang</th><th className="text-left p-3">Ukuran</th><th className="text-right p-3">Jumlah</th><th className="text-right p-3">Harga</th><th className="text-right p-3">Subtotal</th></tr></thead>
-                                    <tbody>
-                                        {safeArray(detail.items).map(it => {
-                                            // Harga beda per ukuran → baris "Harga 1, Harga 2" (ukuran dikelompokkan per harga)
-                                            const paket = it.tipe === 'paket';
-                                            const grup = paket ? (soPaketPerUkuran(it) ? kelompokHargaUkuran(it.ukuranSetel) : []) : kelompokHargaUkuran(it.sizes);
-                                            const sat = paket ? (it.satuan || 'setel') : 'pcs';
-                                            const barisGrup = grup.length > 1 ? grup.map((g, gi) => (
-                                                <tr key={`g${gi}`} data-so-grup-harga={gi + 1} className="border-t border-blue-100 bg-blue-50/40 text-gray-700"><td className="p-2 pl-8">↳ Harga {gi + 1}</td><td className="p-2 text-xs">{teksUkuranGrup(g.sizes, ' · ', ':')}</td><td className="p-2 text-right">{g.qty} {sat}</td><td className="p-2 text-right font-bold">{formatRupiah(g.harga)}<span className="font-normal text-gray-500">/{sat}</span></td><td className="p-2 text-right font-bold">{formatRupiah(g.subtotal)}</td></tr>
-                                            )) : null;
-                                            const kolomHarga = grup.length > 1 ? <span className="text-xs text-gray-500">{grup.length} harga ↓</span> : null;
-                                            return paket ? (
-                                            <React.Fragment key={it.id}>
-                                                <tr className="border-t bg-violet-50/60"><td className="p-3 font-bold text-violet-800" colSpan={2}>📦 {it.judul}</td><td className="p-3 text-right font-bold">{soPaketPerUkuran(it) ? soQtyUkuran(it.ukuranSetel) : soBulat(it.jumlahSetel)} {sat}</td><td className="p-3 text-right">{kolomHarga || formatRupiah(soHargaSetel(it))}</td><td className="p-3 text-right font-bold">{formatRupiah(soTotalItem(it))}</td></tr>
-                                                {barisGrup}
-                                                {safeArray(it.isi).map((x, j) => (
-                                                    <tr key={x.id || j} className="border-t border-violet-100 text-gray-600"><td className="p-2 pl-8">{j + 1}. {x.jenis}{soPerSetel(x) > 1 ? ` (${soPerSetel(x)} per ${sat})` : ''}</td><td className="p-2 text-xs">{safeArray(x.sizes).map(z => `${z.size}:${z.qty}`).join(' · ') || <span className="text-amber-700">ukuran menyusul</span>}</td><td className="p-2 text-right">{soBulat(it.jumlahSetel) * soPerSetel(x)} pcs</td><td className="p-2 text-right">{formatRupiah(x.harga)}/pcs</td><td></td></tr>
-                                                ))}
-                                            </React.Fragment>
-                                        ) : (
-                                            <React.Fragment key={it.id}>
-                                                <tr className="border-t"><td className="p-3 font-bold">👕 {it.jenis}</td><td className="p-3 text-xs">{safeArray(it.sizes).map(z => `${z.size}:${z.qty}`).join(' · ')}</td><td className="p-3 text-right font-bold">{soQtyUkuran(it.sizes)} pcs</td>
-                                                    <td className="p-3 text-right text-xs">{kolomHarga || (grup.length ? formatRupiah(grup[0].harga) : '-')}</td><td className="p-3 text-right font-bold">{formatRupiah(soTotalItem(it))}</td></tr>
-                                                {barisGrup}
-                                            </React.Fragment>
+                                            </div>
                                         );
-                                        })}
-                                    </tbody>
-                                    <tfoot className="bg-gray-50"><tr className="border-t-2"><td className="p-3 font-bold" colSpan={4}>Total SO</td><td data-so-detail-total className="p-3 text-right font-black text-lg">{formatRupiah(total)}</td></tr>
-                                        {soDpBertahap(detail) ? safeArray(detail.dpTahap).map((t, i) => <tr key={t.id || i} data-so-detail-tahap={i + 1}><td className="p-3 text-gray-600" colSpan={4}>DP {i + 1} · {soTeksKapanTahap(t, i)}</td><td className="p-3 text-right font-bold text-blue-700">{formatRupiah(soNominalTahap(t, total))}{t.mode !== 'nominal' ? ` (${soAngka(t.persen)}%)` : ''}</td></tr>)
-                                        : <tr><td className="p-3 text-gray-600" colSpan={4}>DP diminta</td><td className="p-3 text-right font-bold text-blue-700">{detail.dpMode ? formatRupiah(dp) : 'Sesuai customer'}{detail.dpMode === 'persen' ? ` (${soAngka(detail.dpPersen)}%)` : ''}</td></tr>}</tfoot>
-                                </table>
+                                    })}
+                                    {manual.map(k => <div key={k.id} className="relative">{titik(warnaKep(k))}{kepTeks(k)}</div>)}
+                                    {nanti.map(([lb, n, ket]) => (
+                                        <div key={lb} data-so-bayar-nanti={lb} className="relative">
+                                            <span className="absolute -left-[22px] top-3.5 w-3.5 h-3.5 rounded-full bg-white border-2 border-dashed border-gray-400" />
+                                            <div className="border-2 border-dashed border-gray-300 rounded-xl px-3 py-2 text-sm text-gray-500"><b className="text-gray-700">{lb} · {formatRupiah(n)}</b> <span className="text-xs">(belum dibayar)</span><div className="text-xs">{ket}</div></div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>}
+                            {bisaCatat && (catatDp ? (
+                                <div className="mt-3 border border-gray-200 rounded-xl p-3 bg-gray-50">
+                                    <b className="text-sm text-gray-800">{['tungguDp', 'dpDicek'].includes(st) || soDpBertahap(detail) ? 'Catat DP diterima (tanpa upload customer)' : 'Catat pembayaran diterima (tanpa upload customer)'}</b>
+                                    <div className="mt-2"><SoFormCekDp manual nominalAwal={soDpBertahap(detail) ? ((soStatusTahapDp(detail).find(x => !x.lunas) || {}).kurang || '') : st === 'tungguDp' && detail.dpMode ? soDpDiminta(detail) : (a.tagihan || '')} onTerima={(isian) => terimaDp(detail, null, isian)} onBatal={() => setCatatDp(false)} /></div>
+                                </div>
+                            ) : <button data-so-catat-dp type="button" onClick={() => setCatatDp(true)} className="mt-3 w-full flex items-center justify-center gap-1.5 border-2 border-dashed border-green-300 bg-green-50 hover:bg-green-100 rounded-xl px-3 py-2.5 text-sm font-black text-green-700">{['tungguDp', 'dpDicek'].includes(st) ? '＋ Catat DP diterima (tunai / bukti lewat WA)' : '＋ Catat pembayaran (tunai / transfer)'}</button>)}
+                        </Card>
+                    );
+                })();
+
+                // ----- Bagian: Kirim & tagih -----
+                const kartuKirim = st !== 'batal' && disetujui && (() => {
+                    // Paket 1 (E): 5 angka SO + daftar kiriman; SO jadi patokan tagihan (invoice per kiriman tetap tercatat di menu Invoice)
+                    const angka = [
+                        ['total', 'Total pesanan', a.total, 'text-gray-800'],
+                        ['dikirim', 'Sudah dikirim', a.dikirim, 'text-blue-700'],
+                        ['dibayar', 'Sudah dibayar', a.dibayar, 'text-emerald-700'],
+                        ['tagihan', 'Tagihan sekarang', a.tagihan, a.tagihan > 0 ? 'text-red-600' : 'text-gray-500'],
+                        ['sisa', 'Sisa seluruh pesanan', a.sisa, 'text-amber-700'],
+                    ];
+                    const dpOk = a.dibayar > 0 || !!detail.izinTanpaDp || ['siap', 'produksi', 'sebagian', 'selesai'].includes(st);
+                    const prodOk = ['sebagian', 'selesai'].includes(st) || a.dikirim > 0;
+                    const kirimOk = st === 'selesai' || (total > 0 && a.dikirim >= total);
+                    const tagihOk = kirimOk && kirimBelumTagih === 0;
+                    const lunasOk = total > 0 && a.sisa <= 0;
+                    const alur = [['💰 DP masuk', dpOk], ['🏭 Produksi', prodOk], ['🚚 Kirim', kirimOk], ['🧾 Tagih', tagihOk], ['💵 Lunas', lunasOk]];
+                    const iniAlur = alur.findIndex(x => !x[1]);
+                    return (
+                        <Card className="p-4 rounded-2xl" data-so-tagihan>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <b className="text-gray-800">🚚 Kirim & tagih</b>
+                                {recInvSo.length > 0 && <button type="button" data-so-cetak-invoice onClick={() => cetakInvoiceGabungSO(detail)} className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">🖨 Cetak invoice SO ({soInvGrup(detail)})</button>}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1 mt-3 text-xs font-extrabold">
+                                {alur.map(([lb, ok], i) => <React.Fragment key={lb}>{i > 0 && <span className="text-gray-300">→</span>}<span className={`rounded-lg px-2 py-1 ${ok ? 'bg-green-100 text-green-800' : i === iniAlur ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-500'}`}>{ok ? '✓ ' : ''}{lb}</span></React.Fragment>)}
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2 mt-3">
+                                {angka.map(([kode, label, nilai, warna]) => (
+                                    <div key={kode} data-so-angka={kode} data-nilai={Math.round(nilai)} className="rounded-xl bg-slate-50 border border-slate-200 p-2">
+                                        <div className="text-[11px] font-bold text-gray-500">{label}</div>
+                                        <div className={`font-black ${warna}`}>{formatRupiah(nilai)}</div>
+                                    </div>
+                                ))}
+                            </div>
+                            <div className="text-[11px] text-gray-500 mt-1">Tagihan sekarang = sudah dikirim − sudah dibayar. Uang yang masuk sebelum barang dikirim = uang muka (Saldo DP), otomatis dipakai untuk kiriman berikutnya.</div>
+                            <div className="mt-3 space-y-1.5">
+                                {!kirimanSo.length && <p className="text-sm text-gray-500 border-2 border-dashed border-gray-200 rounded-xl px-3 py-2">📦 Belum ada kiriman. Kirim barang lewat menu <b>Pengiriman</b> (per setel), nanti muncul di sini.</p>}
+                                {kirimanSo.map(sj => {
+                                    const inv = recInvSo.find(i => String(i.sjId || '') === String(sj.id));
+                                    const rekap = safeArray(detail.kirimRekap).find(r => String(r.sjId) === String(sj.id));
+                                    const nilai = inv ? getInvoiceTotals(inv).total : soAngka(rekap ? rekap.nilai : sj.nilai);
+                                    return (
+                                        <div key={sj.id} data-so-kiriman={sj.id} className="flex flex-wrap items-center gap-2 text-sm border border-gray-200 rounded-xl px-3 py-2">
+                                            <b className="text-gray-800">Kiriman ke-{sj.kirimanKe || '?'}</b>
+                                            <span className="text-gray-600">{sj.id} · {fmtTglStruk(sj.date)}{rekap ? ` · ${rekap.pcs} pcs` : ''}</span>
+                                            <b className="ml-auto">{formatRupiah(nilai)}</b>
+                                            {inv
+                                                ? <span data-so-kiriman-status="ditagih" className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs font-bold">Ditagih · {inv.id}</span>
+                                                : <span data-so-kiriman-status="siap" className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">Siap ditagih (menu Invoice)</span>}
+                                        </div>
+                                    );
+                                })}
                             </div>
                         </Card>
-                        <Card className="p-4">
-                            <b className="text-sm text-gray-800">Riwayat</b>
-                            <ul className="mt-2 space-y-1 text-sm">
-                                {safeArray(detail.riwayat).slice().reverse().map((r, i) => (
-                                    <li key={i} className="text-gray-600"><span className="text-gray-400 text-xs">{new Date(r.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span> · <b className="text-gray-800">{r.aksi}</b> oleh {r.oleh}{r.ket ? ` — ${r.ket}` : ''}</li>
-                                ))}
-                            </ul>
-                        </Card>
+                    );
+                })();
+
+                // ----- Bagian: Link customer -----
+                const kartuLink = st !== 'batal' && (
+                    <Card className="p-4 rounded-2xl" data-so-link={detail.shareToken ? 'aktif' : disetujui ? 'belum' : 'kunci'}>
+                        <b className="text-gray-800">🔗 Link customer</b>
+                        {!disetujui ? (
+                            <p data-so-link-kunci className="text-sm text-gray-500 mt-2">🔒 Link customer terbuka setelah SO disetujui Super Admin.{detail.shareToken ? ' Link yang sudah dikirim menampilkan "pesanan sedang diperbarui" sampai disetujui lagi.' : ''}</p>
+                        ) : !detail.shareToken ? (
+                            <div className="mt-2"><button data-so-buat-link type="button" onClick={() => buatLink(detail)} className="px-4 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold">🔗 Buat link customer</button>
+                                <p className="text-xs text-gray-500 mt-1.5">Link berisi rincian pesanan, nomor rekening, dan tombol upload bukti transfer DP.</p></div>
+                        ) : (<>
+                            <div className="mt-2 flex items-center gap-2 bg-green-50 border border-green-200 rounded-xl px-3 py-2">
+                                <div className="flex-1 min-w-0">
+                                    <b className="text-sm text-green-800">✓ Link customer aktif</b>
+                                    <span data-so-link-url className="block truncate text-xs text-blue-700 font-mono">{urlLink}</span>
+                                    <span className="block text-[11px] text-gray-500">Customer melihat status pesanan & mengirim bukti transfer lewat link ini</span>
+                                </div>
+                                <button data-so-salin-link type="button" onClick={() => salin(urlLink, 'Link disalin.')} className="shrink-0 px-3 py-1.5 rounded-lg bg-white border border-green-300 text-green-800 text-xs font-bold">📋 Salin</button>
+                            </div>
+                            <div className="flex flex-wrap gap-2 mt-3">
+                                <a data-so-kirim-wa href={hrefWa(pesanWa)} target="_blank" rel="noopener noreferrer" className="flex-1 min-w-[12rem] text-center px-4 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-bold">💬 Kirim via WhatsApp{hpWa ? '' : ' (pilih kontak)'}</a>
+                                <button data-so-salin-pesan type="button" onClick={() => salin(pesanWa, 'Pesan disalin. Tempel di WhatsApp customer.')} className="px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-700 text-sm font-bold">📋 Salin pesan</button>
+                            </div>
+                            <button type="button" data-so-lihat-pesan onClick={() => setLihatPesanWa(v => !v)} className="mt-2.5 text-sm font-bold text-blue-700">{lihatPesanWa ? '▴ Tutup isi pesan WA' : '▾ Lihat isi pesan WA'}</button>
+                            <div data-so-pesan-wa className={`${lihatPesanWa ? 'block' : 'hidden'} mt-2 bg-green-50 border border-green-200 rounded-xl p-3 text-sm text-green-900 whitespace-pre-line break-words`}>{pesanWa}</div>
+                            <div className="flex flex-wrap items-center gap-3 mt-3 pt-2 border-t border-gray-100">
+                                <TombolGantiLink onGanti={() => gantiLink(detail)} />
+                                {cabutTanya ? (
+                                    <span data-so-cabut-tanya className="inline-flex flex-wrap items-center gap-2 bg-red-50 border border-red-200 rounded-lg p-2 text-xs">
+                                        <span className="text-red-800 font-semibold">Link dimatikan, customer tidak bisa membukanya. Lanjut?</span>
+                                        <button data-so-cabut-ya type="button" onClick={() => cabutLink(detail)} className="bg-red-600 text-white px-2.5 py-1 rounded-md font-bold">Ya, cabut</button>
+                                        <button type="button" onClick={() => setCabutTanya(false)} className="bg-white border border-gray-200 text-gray-700 px-2.5 py-1 rounded-md font-bold">Batal</button>
+                                    </span>
+                                ) : <button data-so-cabut-link type="button" onClick={() => setCabutTanya(true)} className="text-xs font-bold text-red-700 underline underline-offset-2">⛔ Cabut link</button>}
+                            </div>
+                        </>)}
+                    </Card>
+                );
+
+                // ----- Bagian: Riwayat -----
+                const kartuRiwayat = (
+                    <Card className="p-4 rounded-2xl">
+                        <b className="text-gray-800">🕘 Riwayat</b>
+                        <ul className="mt-2 space-y-1.5 text-sm">
+                            {safeArray(detail.riwayat).slice().reverse().map((r, i) => (
+                                <li key={i} className="text-gray-600 leading-snug"><span className="text-gray-400 text-xs">{new Date(r.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span> · <b className="text-gray-800">{r.aksi}</b> oleh {r.oleh}{r.ket ? ` — ${r.ket}` : ''}</li>
+                            ))}
+                        </ul>
+                    </Card>
+                );
+
+                const tampilTab = (t) => tabSo === t ? 'space-y-4' : 'hidden lg:block space-y-4';
+                const kosongTab = (teks) => <div className="lg:hidden text-sm text-gray-500 bg-white border-2 border-dashed border-gray-200 rounded-2xl px-4 py-6 text-center">{teks}</div>;
+                const daftarTab = [['pesanan', '📋', 'Pesanan', 'Pesanan'], ['bayar', '💰', 'Bayar', 'Bayar'], ['kirim', '🚚', 'Kirim & tagih', 'Kirim'], ['link', '🔗', 'Link', 'Link'], ['riwayat', '🕘', 'Riwayat', '']];
+                return (
+                    <div data-so-detail={detail.nomor} className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center max-w-6xl">
+                        <div data-so-bar-atas className="flex items-center gap-2 bg-white border border-gray-200 rounded-2xl px-2.5 py-2 lg:bg-transparent lg:border-0 lg:p-0 min-w-0">
+                            <button type="button" onClick={() => { setMode('daftar'); setDetailId(null); }} className="shrink-0 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-sm font-bold text-gray-700" aria-label="Kembali ke daftar SO">←<span className="hidden sm:inline"> Daftar SO</span></button>
+                            <div className="flex-1 min-w-0">
+                                <h2 className="text-base sm:text-xl lg:text-2xl font-black text-gray-800 truncate">{detail.nomor}</h2>
+                                <div className="text-[11px] text-gray-500 hidden sm:block">Sales Order › Detail</div>
+                            </div>
+                            <div className="shrink-0"><SoStatusBadge status={statusTampil(detail)} /></div>
+                        </div>
+                        {barAksi}
+                        <div className="lg:col-span-2 space-y-4 min-w-0">
+                            <div data-so-hero className="rounded-3xl p-4 sm:p-5 text-white shadow-lg bg-gradient-to-br from-blue-900 via-indigo-700 to-violet-600">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <div className="text-xs font-bold text-indigo-200">{detail.nomor} · dibuat {soTglPendek(detail.tanggal)}</div>
+                                        <div data-so-hero-instansi className="text-xl sm:text-2xl font-black leading-tight mt-0.5 break-words">{detail.instansi || detail.pemesan || '-'}</div>
+                                        <div className="text-sm text-indigo-100 mt-1 break-words">👤 {detail.pemesan || '-'}{detail.marketing ? ` · 📣 ${detail.marketing}` : ''}</div>
+                                    </div>
+                                    {detail.deadline && <div data-so-hero-deadline className={`shrink-0 rounded-2xl px-3 py-1.5 text-center ${sisaHari !== null && sisaHari < 0 ? 'bg-red-500/80' : sisaHari !== null && sisaHari <= 3 ? 'bg-amber-500/80' : 'bg-white/15'}`}>
+                                        <div className="text-[11px] text-indigo-100">Deadline</div>
+                                        <div className="text-lg font-black leading-tight whitespace-nowrap">{sisaHari === null ? soTglPendek(detail.deadline) : sisaHari < 0 ? `lewat ${-sisaHari} hr` : sisaHari === 0 ? 'hari ini' : `${sisaHari} hari`}</div>
+                                        {sisaHari !== null && <div className="text-[11px] text-indigo-100">{soTglPendek(detail.deadline)}</div>}
+                                    </div>}
+                                </div>
+                                {st === 'batal' ? <div className="mt-3 bg-red-500/30 rounded-xl px-3 py-2 text-sm font-bold">✖ SO ini dibatalkan</div> : (
+                                    <div data-so-hero-tahap={tahapKe} className="mt-4">
+                                        <div className="flex items-center">
+                                            {SO_TAHAP_NAMA.map((n, i) => <React.Fragment key={n}>
+                                                {i > 0 && <div className={`flex-1 h-[3px] mx-0.5 rounded ${i <= tahapKe ? 'bg-green-400' : 'bg-white/25'}`} />}
+                                                <div className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-[11px] font-black ${i < tahapKe ? 'bg-green-500 text-white' : i === tahapKe ? 'bg-white text-indigo-700 ring-4 ring-white/30' : 'bg-white/20 text-indigo-100'}`}>{i < tahapKe ? '✓' : i + 1}</div>
+                                            </React.Fragment>)}
+                                        </div>
+                                        <div className="flex justify-between mt-1 text-[10px] sm:text-[11px] font-bold">{SO_TAHAP_NAMA.map((n, i) => <span key={n} className={i < tahapKe ? 'text-green-200' : i === tahapKe ? 'text-white' : 'text-indigo-200'}>{n}</span>)}</div>
+                                    </div>
+                                )}
+                                <div data-so-hero-uang className="mt-4 bg-white/10 rounded-2xl p-3">
+                                    <div className="grid grid-cols-3 gap-2">
+                                        {[['Total pesanan', total, 'text-white'], ['Sudah dibayar', a.dibayar, 'text-green-300'], ['Sisa', a.sisa, 'text-amber-200']].map(([l, v, w]) => (
+                                            <div key={l} className="min-w-0"><div className="text-[11px] font-bold text-indigo-200">{l}</div><div className={`font-black whitespace-nowrap text-sm sm:text-base ${w}`}><span className="sm:hidden">{soRpRingkas(v)}</span><span className="hidden sm:inline">{formatRupiah(v)}</span></div></div>
+                                        ))}
+                                    </div>
+                                    <div className="h-2.5 rounded-full bg-white/20 overflow-hidden my-2"><div className="h-full bg-green-400 rounded-full" style={{ width: `${persenBayar}%` }} /></div>
+                                    <div className="text-[11px] text-indigo-100">Sudah dibayar {persenBayar}%{disetujui ? ` · barang dikirim ${persenKirim}%` : ''}{dp > 0 && !soDpBertahap(detail) ? <span className="hidden sm:inline"> · DP diminta {formatRupiah(dp)}{a.dibayar >= dp ? ' ✓' : ''}</span> : null}</div>
+                                </div>
+                            </div>
+                            {langkah && (
+                                <div data-so-langkah={langkah.kode} data-so-info={langkah.info} className="flex flex-wrap sm:flex-nowrap items-center gap-3 border-2 border-amber-400 bg-amber-50 rounded-2xl px-3.5 py-3">
+                                    <div className="w-11 h-11 shrink-0 rounded-xl bg-amber-200 flex items-center justify-center text-2xl">{langkah.ikon}</div>
+                                    <div className="flex-1 min-w-[12rem]">
+                                        <div className="font-black text-amber-900">👉 Langkah berikutnya</div>
+                                        <div className="text-sm text-amber-950/80">{langkah.teks}</div>
+                                    </div>
+                                    {langkah.tombol && (langkah.href
+                                        ? <a data-so-langkah-tombol href={langkah.href} target="_blank" rel="noopener noreferrer" className="w-full sm:w-auto shrink-0 text-center px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black whitespace-nowrap">{langkah.tombol}</a>
+                                        : <button data-so-langkah-tombol type="button" onClick={langkah.aksi} className="w-full sm:w-auto shrink-0 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black whitespace-nowrap">{langkah.tombol}</button>)}
+                                </div>
+                            )}
+                            {st === 'menunggu' && superAdmin && (() => {
+                                const cekList = soCekApproval(detail, priceList);
+                                const ikon = { ok: '✅', warn: '⚠️', info: 'ℹ️' };
+                                const warna = { ok: 'text-emerald-800', warn: 'text-amber-800 font-semibold', info: 'text-gray-600' };
+                                return (
+                                    <div data-so-panel-approval className="border-2 border-blue-300 bg-blue-50/60 rounded-2xl p-4">
+                                        <b className="text-blue-900">Persetujuan Super Admin</b>
+                                        <ul className="mt-2 space-y-1 text-sm">{cekList.map((c, i) => <li key={i} data-so-cek={c.tingkat} className={warna[c.tingkat]}>{ikon[c.tingkat]} {c.teks}</li>)}</ul>
+                                        <label className={`${lbl} mt-3`}>Catatan untuk marketing (wajib bila minta revisi)</label>
+                                        <textarea data-so-catatan-approval rows="2" className={inp} value={catatanApproval} onChange={e => setCatatanApproval(e.target.value)} placeholder="mis. DP minimal 30%…" />
+                                        <div className="flex flex-wrap gap-2 mt-3">
+                                            <button data-so-setujui type="button" onClick={() => setujui(detail)} className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">✅ Setujui</button>
+                                            <button data-so-minta-revisi type="button" onClick={() => mintaRevisi(detail)} className="px-5 py-2 rounded-xl border border-orange-300 bg-white text-orange-700 hover:bg-orange-50 font-bold">↩ Minta revisi</button>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
+                            {['tungguDp', 'dpDicek'].includes(st) && superAdmin && (
+                                <div data-so-panel-tanpa-dp className="border border-violet-200 bg-violet-50/50 rounded-2xl p-3 text-sm">
+                                    {!izinTanpaDpBuka ? (
+                                        <button type="button" data-so-izin-tanpa-dp onClick={() => setIzinTanpaDpBuka(true)} className="font-bold text-violet-800 underline underline-offset-2">🟢 Izinkan produksi tanpa DP (khusus Super Admin)</button>
+                                    ) : (<>
+                                        <label className={lbl}>Alasan produksi tanpa DP *</label>
+                                        <textarea data-so-alasan-tanpa-dp rows="2" className={inp} value={alasanTanpaDp} onChange={e => setAlasanTanpaDp(e.target.value)} placeholder="mis. sekolah langganan, bayar setelah barang diterima" />
+                                        <div className="flex gap-2 mt-2">
+                                            <button type="button" data-so-izin-tanpa-dp-ya onClick={() => izinkanTanpaDp(detail)} className="px-4 py-2 rounded-lg bg-violet-600 text-white font-bold">Izinkan produksi</button>
+                                            <button type="button" onClick={() => setIzinTanpaDpBuka(false)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-gray-700">Batal</button>
+                                        </div>
+                                    </>)}
+                                </div>
+                            )}
+                            {st === 'batal' && <div className="bg-red-50 border border-red-200 rounded-2xl p-3 text-sm text-red-800">Dibatalkan oleh {detail.batalOleh || '-'}{detail.batalAt ? ` · ${fmtTglStruk(detail.batalAt)}` : ''} — {detail.batalAlasan || '-'}</div>}
+                            <div data-so-tabs className="lg:hidden sticky top-0 z-10 flex gap-1 bg-slate-200 rounded-2xl p-1">
+                                {daftarTab.map(([k, ik, lb, lbHp]) => {
+                                    const nBadge = k === 'bayar' ? (buktiTunggu.length || jmlBayar) : 0;
+                                    return (
+                                        <button key={k} type="button" data-so-tab={k} onClick={() => setTabSo(k)} className={`flex-1 min-w-0 px-1 py-2 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap ${tabSo === k ? 'bg-white text-blue-700 shadow' : 'text-slate-600'}`}>
+                                            {ik}<span className={lbHp ? 'ml-0.5' : 'hidden sm:inline ml-0.5'}><span className="sm:hidden">{lbHp}</span><span className="hidden sm:inline">{lb}</span></span>
+                                            {nBadge > 0 && <span className={`ml-1 px-1.5 rounded-full text-[10px] text-white ${buktiTunggu.length ? 'bg-amber-500' : 'bg-green-600'}`}>{nBadge}</span>}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-4 items-start">
+                                <div className="space-y-4 min-w-0">
+                                    <div data-so-bagian="pesanan" className={tampilTab('pesanan')}>
+                                        {infoSetuju}{infoTanpaDp}{kartuOrder}{kartuBarang}{kartuData}
+                                    </div>
+                                </div>
+                                <div className="space-y-4 min-w-0">
+                                    <div data-so-bagian="bayar" className={tampilTab('bayar')}>
+                                        {kartuTahap}{kartuBayar}
+                                        {!kartuTahap && !kartuBayar && kosongTab(st === 'batal' ? 'SO dibatalkan.' : 'Pembayaran terbuka setelah SO disetujui Super Admin.')}
+                                    </div>
+                                    <div data-so-bagian="kirim" className={tampilTab('kirim')}>
+                                        {kartuKirim || kosongTab(st === 'batal' ? 'SO dibatalkan.' : 'Pengiriman & tagihan muncul setelah SO disetujui Super Admin.')}
+                                    </div>
+                                    <div data-so-bagian="link" className={tampilTab('link')}>
+                                        {kartuLink || kosongTab('SO dibatalkan: link customer tidak berlaku.')}
+                                    </div>
+                                    <div data-so-bagian="riwayat" className={tampilTab('riwayat')}>
+                                        {kartuRiwayat}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         {modalBatal}
                     </div>
                 );
@@ -45148,11 +45459,11 @@ ${getRekapShareLink(rekap)}
                     { sel: '[data-panduan-tombol]', judul: '❓ Panduan', isi: 'Lupa caranya? Tekan tombol ini untuk **bertanya** atau mengulang tur kapan saja.' },
                 ] },
                 { id: 'so', ikon: '📄', judul: 'Sales Order', menuTawar: 'sales_order', langkah: [
-                    { menu: 'sales_order', sel: '[data-so-baru]', judul: '➕ Buat Sales Order', isi: 'Tekan saat customer memesan. Isi pemesan, instansi, marketing, barang, ukuran & harga, lalu **Simpan SO**. Nomor SO dibuat otomatis.' },
+                    { menu: 'sales_order', sel: '[data-so-baru]', judul: '➕ Buat Sales Order', isi: 'Tekan saat customer memesan. Isi ① pemesan & deadline, ② barang (jumlah & harga per ukuran), ③ DP, cek ④ Periksa, lalu **💾 Draf** atau **📤 Simpan & ajukan**. Nomor SO dibuat otomatis.' },
                     { menu: 'sales_order', sel: ['[data-so-kelompok="perlu"]', '[data-so-ringkas-perlu]'], judul: '⚡ Perlu tindakan', isi: 'SO yang menunggu Anda (approval, cek bukti DP, kirim, tagih) selalu **paling atas**. Kolom **Tindakan** memberi tahu langkah berikutnya.' },
                     { menu: 'sales_order', sel: 'input[placeholder^="Cari nomor SO"]', judul: '🔎 Cari & saring', isi: 'Ketik nomor SO, pemesan, atau instansi. Di sebelahnya bisa **diurutkan** dan disaring per **marketing**.' },
-                    { menu: 'sales_order', sel: '[data-so-baris]', judul: '📋 Detail SO', isi: 'Ketuk satu baris untuk membuka detail: **📤 Ajukan approval**, **🔗 Link customer**, DP, **🏭 Order produksi**, dan **📦 Pengiriman & tagihan** (5 angka).' },
-                    { menu: 'sales_order', sel: null, judul: '💰 Pembayaran dalam 1 daftar', isi: 'Di detail SO, kartu **🧾 Pembayaran & bukti transfer**: cek bukti dari customer, **＋ Catat pembayaran**, cetak **🖨 Kwitansi**. DP 1, DP 2 … sampai **Pelunasan** ada di satu daftar, sama dengan yang dilihat di Invoice & link customer.' },
+                    { menu: 'sales_order', sel: '[data-so-baris]', judul: '📋 Detail SO', isi: 'Ketuk satu baris untuk membuka detail. Kartu atas menunjukkan tahap & uang; kotak **👉 Langkah berikutnya** memberi 1 tombol yang perlu ditekan. Di HP/iPad isi dibagi tab **Pesanan · Bayar · Kirim · Link · Riwayat**.' },
+                    { menu: 'sales_order', sel: null, judul: '💰 Pembayaran dalam 1 daftar', isi: 'Di detail SO, bagian **💰 Pembayaran** (tab 💰 Bayar di HP/iPad): cek bukti dari customer, **＋ Catat pembayaran**, cetak **🖨 Kwitansi**. DP 1, DP 2 … sampai **Pelunasan** ada di satu daftar, sama dengan yang dilihat di Invoice & link customer.' },
                 ] },
                 { id: 'produksi', ikon: '🏭', judul: 'Input Order & Proses Produksi', menuTawar: ['input_order', 'produksi'], langkah: [
                     { menu: 'input_order', sel: '[data-io-sumber]', judul: '📄 Dari SO atau ✍️ Langsung', isi: 'Pilih **Dari Sales Order** (data terisi otomatis) atau **Langsung**. Order langsung dari akun selain Super Admin menunggu **approval** dulu sebelum masuk produksi.' },
@@ -45201,24 +45512,24 @@ ${getRekapShareLink(rekap)}
                 { id: 'tutup-buku', t: 'Kenapa transaksi ditolak karena bulan sudah ditutup?', k: 'tutup buku bulan terkunci ditolak kunci tidak bisa simpan hapus tanggal lama', m: [], j: 'Bulan itu sudah **Tutup Buku**, jadi transaksi bertanggal bulan itu (atau sebelumnya) tidak bisa ditambah, diubah, atau dihapus.', l: ['Pakai tanggal di bulan yang masih terbuka, atau', 'Minta Admin membuka Tutup Buku di **Laporan Keuangan → Neraca & Laporan → Tutup Buku**.'], tip: 'Ini menjaga laporan bulan lalu tidak berubah.' },
                 { id: 'backup', t: 'Bagaimana cara download backup data?', k: 'backup cadangan unduh download simpan data aman', m: ['master_akun'], j: 'Backup = salinan seluruh data ke 1 file (khusus Admin).', l: ['Buka menu **Master Akun**.', 'Di kotak **💾 Backup Data** tekan **Unduh Backup**.', 'Simpan file di Google Drive / flashdisk.'], tip: 'Lakukan minimal seminggu sekali dan **selalu sebelum memasang versi baru**.', buka: 'master_akun', tunjuk: [N('master_akun', '[data-panduan="backup"]', '💾 Backup Data', 'Tekan **Unduh Backup** di kotak ini.')] },
                 // Sales Order
-                { id: 'so-buat', t: 'Bagaimana membuat Sales Order baru?', k: 'buat so sales order baru pesanan order customer input catat', m: ['sales_order'], j: 'SO dibuat setiap ada pesanan dari customer.', l: ['Buka **Sales Order** → tekan **＋ Sales Order Baru**.', 'Isi **pemesan** (yang ditagih), instansi, marketing, deadline, No. HP.', 'Tambah barang: **satuan** (jumlah & harga per ukuran) atau **paket/setelan**.', 'Pilih DP yang diminta (persen, nominal, atau 🪜 bertahap).', 'Tekan **Simpan SO** → status **Draf**.'], tip: 'Saran harga muncul dari Price List customer (invoice terakhirnya).', buka: 'sales_order', tunjuk: [N('sales_order', '[data-so-baru]', '➕ Sales Order Baru', 'Tekan tombol ini untuk mulai.')], terkait: ['so-ajukan', 'so-paket'] },
+                { id: 'so-buat', t: 'Bagaimana membuat Sales Order baru?', k: 'buat so sales order baru pesanan order customer input catat', m: ['sales_order'], j: 'SO dibuat setiap ada pesanan dari customer.', l: ['Buka **Sales Order** → tekan **＋ Sales Order Baru**.', 'Isi **pemesan** (yang ditagih), instansi, marketing, deadline, No. HP.', 'Tambah barang: **satuan** (jumlah & harga per ukuran) atau **paket/setelan**.', 'Pilih DP yang diminta (persen, nominal, atau 🪜 bertahap), lalu cek daftar **④ Periksa**.', 'Tekan **💾 Draf** (status Draf) atau **📤 Simpan & ajukan** (langsung dikirim ke Super Admin).'], tip: 'Saran harga muncul dari Price List customer (invoice terakhirnya).', buka: 'sales_order', tunjuk: [N('sales_order', '[data-so-baru]', '➕ Sales Order Baru', 'Tekan tombol ini untuk mulai.')], terkait: ['so-ajukan', 'so-paket'] },
                 { id: 'so-paket', t: 'Bagaimana mencatat pesanan setelan / paket di SO?', k: 'paket setelan setel isi seragam set kemeja celana', m: ['sales_order'], j: 'Paket = beberapa barang yang dijual per setel (mis. kemeja + celana).', l: ['Di form SO tambah barang **Paket**.', 'Isi judul, jumlah setel, satuan (setel/paket/set).', 'Tambahkan isinya satu per satu (jenis, isi per setel, harga per pcs, ukuran boleh menyusul).', 'Harga per setel = jumlah harga isi; bisa diubah manual.'], tip: 'Centang **Harga beda per ukuran** bila harga setel S/M/L berbeda.', terkait: ['so-harga-ukuran', 'kirim-setel'] },
                 { id: 'so-harga-ukuran', t: 'Harga beda per ukuran, bagaimana mengisinya?', k: 'harga beda ukuran size xl jumbo mahal', m: ['sales_order'], j: 'Isi harga di tiap ukuran.', l: ['Barang satuan: isi **jumlah & harga per ukuran** (mis. XL lebih mahal).', 'Paket: centang **☑ Harga beda per ukuran**, isi jumlah setel & harga per setel tiap ukuran.', 'Cetakan & link customer mengelompokkan ukuran per harga (Harga 1, Harga 2).'] },
-                { id: 'so-ajukan', t: 'Bagaimana mengajukan approval SO?', k: 'ajukan approval persetujuan setuju super admin kirim', m: ['sales_order'], j: 'SO harus disetujui **Super Admin** sebelum link customer & cetak SO terbuka.', l: ['Buka detail SO (status Draf / Perlu revisi).', 'Tekan **📤 Ajukan approval**.', 'Super Admin mendapat angka di menu Sales Order lalu memilih **✅ Setujui** atau **↩ Minta revisi** (dengan alasan).'], terkait: ['so-ubah', 'so-link'] },
+                { id: 'so-ajukan', t: 'Bagaimana mengajukan approval SO?', k: 'ajukan approval persetujuan setuju super admin kirim', m: ['sales_order'], j: 'SO harus disetujui **Super Admin** sebelum link customer & cetak SO terbuka.', l: ['Buka detail SO (status Draf / Perlu revisi) → tombol di kotak **👉 Langkah berikutnya** (atau ⋯ → **📤 Ajukan approval**). Bisa juga langsung dari form: **📤 Simpan & ajukan**.', 'Super Admin mendapat angka di menu Sales Order lalu memilih **✅ Setujui** atau **↩ Minta revisi** (dengan alasan).'], terkait: ['so-ubah', 'so-link'] },
                 { id: 'so-setujui', t: 'Saya Super Admin, bagaimana menyetujui SO?', k: 'setujui approve super admin revisi tolak periksa', m: ['sales_order'], j: 'SO yang menunggu tampil di **⚡ Perlu tindakan** dengan tombol **Periksa**.', l: ['Buka SO → lihat panel **Persetujuan** (harga dibanding Price List, DP, deadline; ⚠️ = perlu dicek).', 'Tekan **✅ Setujui** (catatan boleh kosong), atau **↩ Minta revisi** dengan alasan.'], buka: 'sales_order', tunjuk: [N('sales_order', ['[data-so-kelompok="perlu"]', '[data-so-baris]'], '⚡ Perlu tindakan', 'SO yang menunggu persetujuan Anda ada di sini.')] },
                 { id: 'so-ubah', t: 'SO sudah disetujui, bisakah diubah?', k: 'ubah edit ganti so disetujui harga jumlah', m: ['sales_order'], j: 'Bisa lewat **✏️ Ubah** di detail SO.', l: ['Ubah harga, jumlah, atau DP → SO **kembali ke Menunggu approval** (dicatat di riwayat).', 'Ubah catatan / deadline saja → tetap disetujui.'], tip: 'Link customer menampilkan "pesanan sedang diperbarui" sampai disetujui lagi.' },
                 { id: 'so-batal', t: 'Bagaimana membatalkan SO?', k: 'batal batalkan hapus so cancel', m: ['sales_order'], j: 'SO **tidak dihapus**, hanya diberi status Dibatalkan.', l: ['Buka detail SO → tekan **✖ Batalkan**.', 'Tulis alasan → **Ya, batalkan**.'], tip: 'Nomor SO yang dibatalkan tidak dipakai lagi.' },
-                { id: 'so-link', t: 'Bagaimana mengirim link SO ke customer?', k: 'link customer kirim wa whatsapp bagikan share upload bukti', m: ['sales_order'], j: 'Link berisi rincian pesanan, rekening, dan tombol upload bukti transfer.', l: ['SO harus sudah **disetujui**.', 'Di detail SO, kartu **🔗 Link customer** → **Buat link customer**.', 'Tekan **💬 Kirim via WhatsApp** (atau Salin).', 'Link bisa **🔄 Ganti** (link lama mati) atau **⛔ Cabut**.'], terkait: ['so-cek-dp'] },
+                { id: 'so-link', t: 'Bagaimana mengirim link SO ke customer?', k: 'link customer kirim wa whatsapp bagikan share upload bukti', m: ['sales_order'], j: 'Link berisi rincian pesanan, rekening, dan tombol upload bukti transfer.', l: ['SO harus sudah **disetujui**.', 'Di detail SO, bagian **🔗 Link customer** (tab 🔗 Link di HP/iPad) → **Buat link customer** (atau tombol di kotak 👉 Langkah berikutnya).', 'Tekan **💬 Kirim via WhatsApp** (atau Salin).', 'Link bisa **🔄 Ganti** (link lama mati) atau **⛔ Cabut**.'], terkait: ['so-cek-dp'] },
                 { id: 'so-cek-dp', t: 'Customer sudah upload bukti transfer, bagaimana mengeceknya?', k: 'cek bukti dp transfer terima tolak upload customer verifikasi', m: ['sales_order'], j: 'Bukti tampil di detail SO (akun dengan akses **🧾 Cek bukti DP**: bawaan Kasir & Super Admin).', l: ['Buka SO yang ada tanda **🧾 Bukti DP dicek** (juga di ⚡ Perlu tindakan).', 'Ketuk foto untuk memperbesar, cocokkan dengan rekening.', 'Isi **Nominal diterima**, tanggal, masuk ke (Kas Tunai / Bank BCA) → **✅ DP diterima**.', 'Bila salah → **✖ Tolak** dengan alasan (customer melihatnya & bisa upload ulang).'], tip: 'DP pertama yang diterima membuat status SO **Siap produksi**.' },
-                { id: 'so-catat-bayar', t: 'Customer bayar tunai / kirim bukti lewat WA, bagaimana mencatatnya?', k: 'catat pembayaran dp tunai cash wa manual bayar langsung toko', m: ['sales_order'], j: 'Catat langsung di detail SO tanpa menunggu upload customer.', l: ['Buka detail SO → kartu **🧾 Pembayaran & bukti transfer**.', 'Tekan **＋ Catat DP diterima** (sebelum produksi) atau **＋ Catat pembayaran**.', 'Isi nominal, tanggal, masuk ke → **✅ DP diterima**.'], tip: 'Nominal otomatis terisi tagihan yang sedang berjalan.', terkait: ['so-sebutan', 'inv-bayar-so'] },
+                { id: 'so-catat-bayar', t: 'Customer bayar tunai / kirim bukti lewat WA, bagaimana mencatatnya?', k: 'catat pembayaran dp tunai cash wa manual bayar langsung toko', m: ['sales_order'], j: 'Catat langsung di detail SO tanpa menunggu upload customer.', l: ['Buka detail SO → bagian **💰 Pembayaran** (tab 💰 Bayar di HP/iPad).', 'Tekan **＋ Catat DP diterima** (sebelum produksi) atau **＋ Catat pembayaran**.', 'Isi nominal, tanggal, masuk ke → **✅ DP diterima**.'], tip: 'Nominal otomatis terisi tagihan yang sedang berjalan.', terkait: ['so-sebutan', 'inv-bayar-so'] },
                 { id: 'so-bertahap', t: 'Bagaimana DP bertahap (DP 1, DP 2)?', k: 'dp bertahap termin dp2 dp 2 tagih cicil', m: ['sales_order'], j: 'Pilih **🪜 Bertahap** di form SO.', l: ['Atur DP 1 (sebelum produksi), DP 2 dst. (sebelum kirim atau tanggal tertentu), persen atau nominal.', 'Di detail SO kartu **🪜 DP bertahap** menampilkan status tiap tahap.', 'Tekan **📲 Tagih DP n lewat WA** saat waktunya; link customer otomatis menampilkan DP itu.'], tip: 'Barang dengan DP "sebelum kirim" yang belum lunas ditahan di Pengiriman (Super Admin bisa mengizinkan dengan alasan).' },
                 { id: 'so-perlu', t: 'Apa arti "⚡ Perlu tindakan" di daftar SO?', k: 'perlu tindakan kolom tindakan periksa langkah berikutnya kelompok', m: ['sales_order'], j: 'Daftar SO dibagi: **⚡ Perlu tindakan** (menunggu Anda), **🏭 Sedang berjalan**, dan yang sudah selesai.', l: ['Kolom **Tindakan** memberi tahu langkah berikutnya (mis. Periksa, Cek bukti, Kirim, Tagih).', 'Garis warna di kiri = status; titik-titik = tahap SO.', 'Deadline merah = ≤ 3 hari, oranye = ≤ 7 hari.'], buka: 'sales_order', tunjuk: [N('sales_order', ['[data-so-kelompok="perlu"]', '[data-so-ringkas-perlu]'], '⚡ Perlu tindakan', 'SO yang menunggu Anda ada di sini.')] },
                 { id: 'so-status', t: 'Apa saja arti status Sales Order?', k: 'status arti draf menunggu approval tunggu dp siap produksi sebagian selesai revisi', m: ['sales_order'], j: 'Urutan status SO:', l: ['**Draf** → **Menunggu approval** → **Disetujui · tunggu DP** → **Bukti DP dicek** → **Siap produksi** → **Produksi** → **Sebagian dikirim** → **Selesai**.', '**Perlu revisi** = dikembalikan Super Admin. **Dibatalkan** = tidak dilanjutkan.'] },
-                { id: 'so-5angka', t: 'Apa arti 5 angka di "Pengiriman & tagihan"?', k: '5 angka lima total pesanan sudah dikirim dibayar tagihan sekarang sisa', m: ['sales_order'], j: 'Di detail SO:', l: ['**Total pesanan** = nilai seluruh SO.', '**Sudah dikirim** = nilai barang yang sudah dikirim (= isi invoice).', '**Sudah dibayar** = semua pembayaran (DP s.d. pelunasan).', '**Tagihan sekarang** = sudah dikirim − sudah dibayar.', '**Sisa seluruh pesanan** = total pesanan − sudah dibayar.'], terkait: ['so-tagihan-kecil'] },
+                { id: 'so-5angka', t: 'Apa arti 5 angka di "🚚 Kirim & tagih"?', k: '5 angka lima total pesanan sudah dikirim dibayar tagihan sekarang sisa', m: ['sales_order'], j: 'Di detail SO:', l: ['**Total pesanan** = nilai seluruh SO.', '**Sudah dikirim** = nilai barang yang sudah dikirim (= isi invoice).', '**Sudah dibayar** = semua pembayaran (DP s.d. pelunasan).', '**Tagihan sekarang** = sudah dikirim − sudah dibayar.', '**Sisa seluruh pesanan** = total pesanan − sudah dibayar.'], terkait: ['so-tagihan-kecil'] },
                 { id: 'so-tagihan-kecil', t: 'Kenapa tagihan sekarang lebih kecil dari total SO?', k: 'tagihan kecil beda total so invoice beda selisih kurang', m: ['sales_order', 'invoice'], j: 'Karyawan hanya menagih **barang yang sudah dikirim**.', l: ['Total SO = seluruh pesanan; tagihan hanya untuk kiriman yang sudah terjadi.', 'Tagihan sekarang = sudah dikirim − sudah dibayar.', 'Sisa barang ditagih saat dikirim. Di akhir, total SO = total invoice.'] },
-                { id: 'so-sebutan', t: 'Kenapa pembayaran tertulis DP 1, DP 2, Pelunasan? Bisa diganti?', k: 'sebutan dp 1 dp 2 pelunasan nama label ganti ubah kwitansi', m: ['sales_order'], j: 'Sebutan dibuat otomatis berurutan tanggal: DP 1, DP 2, …; pembayaran yang membuat total = total SO disebut **Pelunasan**.', l: ['Untuk mengganti: detail SO → pada pembayaran tekan **✏️ Sebutan** → tulis → **Simpan**.', 'Kosongkan untuk kembali otomatis.'] },
-                { id: 'so-kwitansi', t: 'Bagaimana mencetak kwitansi pembayaran SO?', k: 'kwitansi cetak bukti bayar print kw', m: ['sales_order'], j: 'Setiap pembayaran punya kwitansi **KW-…-n**.', l: ['Detail SO → kartu **🧾 Pembayaran & bukti transfer**.', 'Tekan **🖨 Kwitansi** pada pembayaran itu.'], tip: 'Customer juga bisa mencetak kwitansinya dari link SO.' },
-                { id: 'so-hapus-bayar', t: 'Salah mencatat pembayaran SO, bagaimana menghapusnya?', k: 'hapus pembayaran salah catat batal bayar dp hapus', m: ['sales_order'], j: 'Hanya **Super Admin** yang bisa menghapus pembayaran, dan tidak di bulan yang sudah Tutup Buku.', l: ['Detail SO → pada pembayaran tekan **🗑 Hapus** → **Ya, hapus**.', 'Bagian di invoice & Saldo DP ikut dikoreksi; catatannya tetap terlihat (dicoret).'], tip: 'Bila uang mukanya sudah dipakai tagihan kiriman, hapus dulu tagihan kiriman terakhir di menu Invoice.' },
+                { id: 'so-sebutan', t: 'Kenapa pembayaran tertulis DP 1, DP 2, Pelunasan? Bisa diganti?', k: 'sebutan dp 1 dp 2 pelunasan nama label ganti ubah kwitansi', m: ['sales_order'], j: 'Sebutan dibuat otomatis berurutan tanggal: DP 1, DP 2, …; pembayaran yang membuat total = total SO disebut **Pelunasan**.', l: ['Untuk mengganti: detail SO → pada pembayaran tekan **⋯ Lainnya** → **✏️ Ganti sebutan** → tulis → **Simpan**.', 'Kosongkan untuk kembali otomatis.'] },
+                { id: 'so-kwitansi', t: 'Bagaimana mencetak kwitansi pembayaran SO?', k: 'kwitansi cetak bukti bayar print kw', m: ['sales_order'], j: 'Setiap pembayaran punya kwitansi **KW-…-n**.', l: ['Detail SO → bagian **💰 Pembayaran** (tab 💰 Bayar di HP/iPad).', 'Tekan **🖨 Kwitansi** pada pembayaran itu.'], tip: 'Customer juga bisa mencetak kwitansinya dari link SO.' },
+                { id: 'so-hapus-bayar', t: 'Salah mencatat pembayaran SO, bagaimana menghapusnya?', k: 'hapus pembayaran salah catat batal bayar dp hapus', m: ['sales_order'], j: 'Hanya **Super Admin** yang bisa menghapus pembayaran, dan tidak di bulan yang sudah Tutup Buku.', l: ['Detail SO → pada pembayaran tekan **⋯ Lainnya** → **🗑 Hapus** → **Ya, hapus**.', 'Bagian di invoice & Saldo DP ikut dikoreksi; catatannya tetap terlihat (dicoret).'], tip: 'Bila uang mukanya sudah dipakai tagihan kiriman, hapus dulu tagihan kiriman terakhir di menu Invoice.' },
                 { id: 'so-cetak', t: 'Bagaimana mencetak SO untuk customer?', k: 'cetak so print konfirmasi pesanan pdf', m: ['sales_order'], j: 'Cetak SO = **konfirmasi pesanan, bukan tagihan**.', l: ['SO harus sudah disetujui (sebelumnya tombol terkunci 🔒).', 'Detail SO → **🖨 Cetak SO**.'] },
                 { id: 'so-tanpa-dp', t: 'Customer belum bayar DP tapi harus segera diproduksi?', k: 'tanpa dp produksi izin dulu belum bayar', m: ['sales_order'], j: 'Khusus **Super Admin**.', l: ['Detail SO → **🟢 Izinkan produksi tanpa DP**.', 'Tulis alasan → status jadi **Siap produksi** (dicatat di riwayat).'] },
                 { id: 'so-mirip', t: 'SO tidak bisa disimpan karena nama "MIRIP"?', k: 'mirip nama dobel sama pemesan instansi tidak bisa simpan', m: ['sales_order'], j: 'Aplikasi menemukan nama yang mirip di Data Master (ejaan, sapaan, atau No. HP sama).', l: ['Pilih **Pakai "nama lama"** bila orangnya sama, atau', '**Bukan, nama baru** bila memang berbeda.', 'Setelah dijawab, SO bisa disimpan.'], tip: 'Ini mencegah 1 customer tercatat dengan 2 nama.' },

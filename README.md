@@ -1040,8 +1040,22 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Penanda untuk tur: atribut `data-panduan="…"`, `data-nav`, `data-nav-bawah`, `data-nav-menu-hp`, `data-inv-tab`. Bila tampilan menu diubah, periksa teks/penanda tur & tanya-jawab (fungsi `panduanDaftarTur` dan `panduanDaftarTanya` di `src/app.jsx`).
 - Uji: `node scripts/uji/uji-panduan.cjs` (44 cek, PC Admin + HP Karyawan; gagal di versi sebelum Paket 2). Uji lain otomatis mematikan sambutan/tawaran (`simpati_panduan_uji_mati`).
 
+## Sales Order — tampilan baru Detail SO & Input SO
+
+- **Detail SO**: kartu atas biru-ungu (instansi besar, pemesan · marketing, sisa hari deadline, 6 tahap Draf → Selesai, Total / Sudah dibayar / Sisa + garis kemajuan; di HP angka dipendekkan "Rp 1,6 jt").
+- Kotak **👉 Langkah berikutnya** dengan 1 tombol sesuai status: Ajukan approval · Perbaiki SO (revisi) · Periksa (Super Admin) · Buat / kirim link · Cek bukti transfer · Tagih DP n · Buat order produksi · Lihat kiriman belum ditagih · Catat pembayaran · Selesai & lunas.
+- **iPad & HP**: isi dibagi tab **📋 Pesanan · 💰 Bayar · 🚚 Kirim & tagih · 🔗 Link · 🕘 Riwayat** (angka di tab Bayar = bukti menunggu / jumlah pembayaran). **Komputer**: tanpa tab, 2 kolom (kiri Pesanan, kanan Bayar/Kirim/Link/Riwayat).
+- Pembayaran tampil sebagai **garis waktu**: tiap pembayaran (DP 1 … Pelunasan) dengan 🖨 Kwitansi dan **⋯ Lainnya** (Ganti sebutan, Hapus); bagian yang belum dibayar tampil putus-putus (DP / Pelunasan); **＋ Catat pembayaran** tombol besar.
+- Barang jadi kartu (kotak ukuran, baris Harga 1 / Harga 2, isi paket). Link customer ringkas: isi pesan WA dilipat (**▾ Lihat isi pesan WA**).
+- Tombol: komputer di atas (Cetak SO · Kirim WA · Ubah · Ajukan · Batalkan); iPad/HP di bar bawah (Cetak SO · WA · Ubah · **⋯** berisi Ajukan / Batalkan SO).
+- **Form Input SO**: penanda **① Pemesan ② Barang ③ DP ④ Periksa** (hijau bila lengkap, bisa diketuk), bagian bernomor, tombol deadline **+14 / +21 / +30 hari** + "N hari lagi", tabel ukuran (komputer/iPad: ukuran sebagai kolom; HP: 1 baris per ukuran), harga ukuran yang beda ditandai kuning, barang yang sudah lengkap otomatis diringkas 1 baris saat menambah barang (**✏️ buka**), DP tombol besar + garis DP vs sisa, daftar **Periksa sebelum simpan** (✓ / ⚠).
+- Bar bawah gelap: Total · DP + **💾 Draf** + **📤 Simpan & ajukan** (baru: simpan lalu langsung diajukan ke Super Admin; hanya untuk SO baru / Draf / Perlu revisi; riwayat mencatat "Dibuat/Diubah" lalu "Diajukan approval").
+- Data, perhitungan, hak akses, link customer & cetak tidak berubah. Tidak ada data/SQL baru (biaya Supabase tetap).
+- Uji: `node scripts/uji/uji-so-tampilan.cjs` (51 cek, komputer + iPad + HP; gagal di versi sebelumnya). Penanda baru: `data-so-hero*`, `data-so-langkah`, `data-so-tab`, `data-so-bagian`, `data-so-aksi`, `data-so-barang`, `data-so-bayar-lain`, `data-so-bayar-nanti`, `data-so-lihat-pesan`, `data-so-langkah-form-item`, `data-so-periksa`, `data-so-deadline-cepat`, `data-so-item-ringkas`, `data-so-simpan-ajukan`.
+
 ## Changelog Versi Terbaru
 
+- ✅ Tampilan baru Detail SO & Input SO (v2026.12.15-12): kartu atas berwarna, 👉 Langkah berikutnya, tab di iPad/HP (2 kolom di komputer), pembayaran garis waktu, form 4 bagian + Periksa, tombol 📤 Simpan & ajukan
 - ✅ Paket 2 Panduan (v2026.12.15-11): tombol ❓ Panduan, sambutan pertama kali, 7 tur sorotan per menu (mengikuti hak akses), tawaran tur saat pertama buka menu, 💬 Tanya ± 65 tanya-jawab bawaan + cari + Tunjukkan caranya + Tanya Admin lewat WA; disimpan di perangkat (tanpa biaya Supabase)
 - ✅ Sales Order Paket 1 (v2026.12.15-10): daftar SO ke bawah, pengiriman per setel + SJ-YYMM-NNNN-n, 1 SO = 1 invoice berjalan (tab Siap Ditagih, cetak gabungan), 1 daftar pembayaran (DP n / Pelunasan, KW-…-n), detail SO & link customer 5 angka, kotak Pesanan berjalan; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`
 - ✅ Sales Order A–D (v2026.12.15-7): nama tidak dobel (tab 📣 Marketing, Klien & Instansi + nama ganda, marketing dipilih dari daftar, peringatan nama mirip), Input Order dari SO (ORD-YYMM-NNNN-A) + order langsung perlu approval Super Admin + izin produksi tanpa DP + peringatan DP sebelum kirim, rincian harga per ukuran & cetak SO = invoice, DP bertahap; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`
