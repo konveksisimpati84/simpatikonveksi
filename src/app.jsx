@@ -1176,8 +1176,8 @@
             const base = CARD_BASE.filter(([, rx]) => !extra.some(t => rx.test(t))).map(([cls]) => cls);
             return ['border', ...base, ...extra].join(' ');
         };
-        const Card = ({ children, className = "" }) => (
-            <div className={cardClassName(className)}>{children}</div>
+        const Card = ({ children, className = "", ...rest }) => (
+            <div className={cardClassName(className)} {...rest}>{children}</div>
         );
 
         const collectSearchText = (value) => {
@@ -10379,6 +10379,118 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             return it ? [{ kunci: `${it.id}|`, itemId: String(it.id), isiId: '', jenis: String(it.jenis || '').trim(), judulPaket: '', label: `👕 ${it.jenis || '-'}`, sizes: rapi(it.sizes) }] : [];
         }).map(b => ({ ...b, total: b.sizes.reduce((t, z) => t + z.qty, 0) }));
         const soOrderBarang = (so, b, orders) => safeArray(orders).filter(o => o && !o.isDeleted && String(o.soId || '') === String(so.id) && String(o.soItemId || '') === String(b.itemId) && String(o.soIsiId || '') === String(b.isiId || ''));
+        // Sisa barang SO yang belum dikirim (dibanding baris invoice kiriman): [{ judul, satuan, qty, nilai }]
+        const soSisaBelumKirim = (so, records) => safeArray(so && so.items).map(it => {
+            const baris = records.flatMap(r => getInvoiceItems(r)).filter(b => String(b.soItemId || '') === String(it.id) && !/\(lepas\)$/.test(String(b.productionType || '')));
+            const sudah = {}; baris.forEach(b => safeArray(b.sizes).forEach(z => { sudah[z.size] = (sudah[z.size] || 0) + safeMoney(z.qty); }));
+            if (it.tipe === 'paket') {
+                const sat = it.satuan || 'setel';
+                const uk = soPaketPerUkuran(it) ? safeArray(it.ukuranSetel) : [];
+                if (uk.length) {
+                    let qty = 0, nilai = 0; uk.forEach(z => { const s = Math.max(0, soBulat(z.qty) - (sudah[z.size] || 0)); qty += s; nilai += s * soAngka(z.harga); });
+                    return { judul: it.judul || 'Paket', satuan: sat, qty, nilai };
+                }
+                const s = Math.max(0, soBulat(it.jumlahSetel) - Object.values(sudah).reduce((a, b) => a + b, 0));
+                return { judul: it.judul || 'Paket', satuan: sat, qty: s, nilai: s * soAngka(it.hargaSetel) };
+            }
+            let qty = 0, nilai = 0; safeArray(it.sizes).forEach(z => { const s = Math.max(0, soBulat(z.qty) - (sudah[z.size] || 0)); qty += s; nilai += s * soAngka(z.harga); });
+            return { judul: it.jenis || '-', satuan: 'pcs', qty, nilai };
+        }).filter(x => x.qty > 0);
+        // Cetak invoice gabungan 1 SO: 1 nomor (INV-2612-0001), baris dikelompokkan per kiriman, barang belum dikirim abu-abu (belum ditagih)
+        const htmlCetakInvoiceSO = (so, records, templates) => {
+            const e = escapeHtmlText; const rp = (n) => formatRupiah(n);
+            const tot = records.map(r => getInvoiceTotals(r));
+            const tagihan = tot.reduce((t, x) => t + x.total, 0);
+            const bayar = soDaftarBayar(so);
+            const dibayar = bayar.reduce((t, k) => t + soAngka(k.nominal), 0);
+            const sisa = Math.max(0, tagihan - dibayar); const lebih = Math.max(0, dibayar - tagihan);
+            const totalSO = soTotal(so);
+            const belum = soSisaBelumKirim(so, records);
+            const lunas = tagihan > 0 && sisa <= 0;
+            const warna = lunas ? '#16a34a' : dibayar > 0 ? '#d97706' : '#dc2626';
+            const tglAwal = records[0] ? records[0].date : so.tanggal; const tglAkhir = records.length ? records[records.length - 1].date : '';
+            let no = 0; const semuaBaris = [];
+            const isi = records.map((r, ri) => {
+                const daftar = getInvoiceItems(r).map(item => { const sz = safeArray(item.sizes); return { judul: item.productionType || '-', isi: item.isiTeks || '', satuan: item.satuan || 'pcs', sizes: sz.map(z => ({ size: z.size, qty: z.qty, harga: z.pricePerPcs })), qtyTotal: sz.reduce((t, z) => t + safeMoney(z.qty), 0), subtotal: sz.reduce((t, z) => t + getInvoiceSizeTotal(z).total, 0) }; });
+                semuaBaris.push(...daftar);
+                const t = tot[ri]; const potong = t.subtotal - t.total + t.shippingCost;
+                return `<tr><td colspan="6" style="background:#e0e7ff;color:#1e3a5f;font-weight:800;font-size:11.5px;padding:7px 10px">Kiriman ke-${e(r.kirimanKe || ri + 1)} · ${e(r.sjId || '')} · ${e(fmtTglStruk(r.date))}</td></tr>`
+                    + daftar.map(b => htmlBarisCetakBarang(b, no++, e)).join('')
+                    + `${potong > 0 ? `<tr><td colspan="5" class="r" style="font-size:10.5px;color:#dc2626">Diskon kiriman ke-${e(r.kirimanKe || ri + 1)}</td><td class="r" style="color:#dc2626">- ${rp(potong)}</td></tr>` : ''}${t.shippingCost > 0 ? `<tr><td colspan="5" class="r" style="font-size:10.5px">Biaya kirim</td><td class="r">+ ${rp(t.shippingCost)}</td></tr>` : ''}`
+                    + `<tr><td colspan="5" class="r" style="font-size:11px;font-weight:700;color:#334155">Subtotal kiriman ke-${e(r.kirimanKe || ri + 1)}</td><td class="r" style="font-weight:800">${rp(t.total)}</td></tr>`;
+            }).join('');
+            const barisBelum = belum.length ? `<tr><td colspan="6" style="background:#f1f5f9;color:#64748b;font-weight:800;font-size:11px;padding:7px 10px">Belum dikirim · belum ditagih</td></tr>`
+                + belum.map(b => `<tr style="color:#94a3b8"><td></td><td>${e(b.judul)}</td><td style="font-style:italic">menunggu dikirim</td><td class="c">${b.qty} ${e(b.satuan)}</td><td></td><td class="r">(${rp(b.nilai)})</td></tr>`).join('') : '';
+            return `<!DOCTYPE html><html><head><title>${e(soInvGrup(so))} - ${e(so.pemesan)}</title><style>
+${cssCetakDokumen(templates)}
+</style></head><body><div class="page">
+<div class="header">
+  <div class="brand">
+    ${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : ''}
+    <div class="brand-text">
+      <div class="co-name">${e(templates?.companyName || 'SIMPATI KONVEKSI')}</div>
+      ${templates?.companySubtitle ? `<div class="co-sub">${e(templates.companySubtitle)}</div>` : ''}
+      ${templates?.companyContact ? `<div class="co-contact">${e(templates.companyContact)}</div>` : ''}
+    </div>
+  </div>
+  <div class="inv-right">
+    <div class="inv-label">INVOICE</div>
+    <div class="inv-num">${e(soInvGrup(so))}</div>
+    <div class="inv-date">Tanggal: ${e(fmtTglStruk(tglAwal))}${records.length > 1 ? ` · diperbarui ${e(fmtTglStruk(tglAkhir))}` : ''}</div>
+    <div class="inv-date">Sales Order: ${e(so.nomor)}</div>
+    <div class="status-badge" style="color:${warna};border-color:${warna};background:${warna}15">${lunas ? 'LUNAS (barang terkirim)' : dibayar > 0 ? 'Sebagian dibayar' : 'Belum dibayar'}</div>
+  </div>
+</div>
+<div class="parties">
+  <div class="party-box">
+    <div class="party-label">Dari / Penjual</div>
+    <div class="party-name">${e(templates?.companyName || 'Simpati Konveksi')}</div>
+    ${templates?.companyContact ? `<div class="party-detail">${e(templates.companyContact)}</div>` : ''}
+  </div>
+  <div class="party-box">
+    <div class="party-label">Kepada / Pembeli</div>
+    <div class="party-name">${e(so.pemesan)}</div>
+    ${so.instansi && so.instansi !== so.pemesan ? `<div class="party-detail">Instansi: ${e(so.instansi)}</div>` : ''}
+    ${so.marketing ? `<div class="party-detail" style="margin-top:4px;font-size:10px">Marketing: <b>${e(so.marketing)}</b></div>` : ''}
+  </div>
+</div>
+<div class="items-section">
+  <table>
+    <thead><tr><th style="width:30px" class="c">No.</th><th style="width:150px">Jenis Produksi</th><th>Rincian Ukuran</th><th style="width:75px" class="c">Qty Total</th><th style="width:90px" class="r">Harga</th><th style="width:110px" class="r">Subtotal</th></tr></thead>
+    <tbody>
+      ${isi || '<tr><td colspan="6" class="c" style="padding:20px;color:#94a3b8">Belum ada barang dikirim.</td></tr>'}
+      <tr class="tot"><td colspan="3" class="r" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px">Total barang dikirim</td><td class="c" style="background:#1e3a5f;color:#fff;font-weight:900;padding:9px 10px">${ringkasJumlahCetak(semuaBaris)}</td><td style="background:#1e3a5f"></td><td class="r" style="background:#1e3a5f;color:#fff;font-weight:900;padding:9px 10px">${rp(tagihan)}</td></tr>
+      ${barisBelum}
+    </tbody>
+  </table>
+</div>
+<div class="totals-section">
+  <div class="note-box">
+    <div class="note-label">Catatan</div>
+    <div class="note-text">Invoice ini mengikuti barang yang sudah dikirim dan bertambah setiap ada kiriman baru (nomor tetap ${e(soInvGrup(so))}).${belum.length ? ' Barang yang belum dikirim belum ditagih.' : ''}</div>
+  </div>
+  <div class="amounts">
+    <div class="amount-row" style="font-size:13px;font-weight:800"><span>Total tagihan (barang dikirim)</span><span style="color:#1e3a5f">${rp(tagihan)}</span></div>
+    ${bayar.map(k => `<div class="amount-row"><span class="label">${e(k.sebutan)} <span style="font-size:9px;color:#94a3b8">(${e(fmtTglStruk(k.tanggal))} · ${e(k.kw)})</span></span><span class="val" style="color:#16a34a">- ${rp(soAngka(k.nominal))}</span></div>`).join('')}
+    <div class="amount-row total-final"><span>Sisa tagihan</span><span style="color:${sisa > 0 ? '#dc2626' : '#16a34a'}">${rp(sisa)}</span></div>
+    ${lebih > 0 ? `<div class="amount-row"><span class="label">Uang muka untuk kiriman berikutnya</span><span class="val">${rp(lebih)}</span></div>` : ''}
+    <div style="border-top:1px dashed #cbd5e1;margin-top:6px;padding-top:5px;font-size:10.5px;color:#475569">
+      <div class="amount-row"><span class="label">Total seluruh pesanan</span><span class="val">${rp(totalSO)}</span></div>
+      <div class="amount-row"><span class="label">Sisa seluruh pesanan</span><span class="val">${rp(Math.max(0, totalSO - dibayar))}</span></div>
+    </div>
+  </div>
+</div>
+${htmlBankCetak(templates, 'Pembayaran Transfer ke:', e)}
+<div class="footer-section">
+  <div class="sign-box">
+    <div class="sign-title">Hormat Kami,</div>
+    ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div>'}
+    <div class="sign-name">${e(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="sign-sub">Administration</div>
+  </div>
+</div>
+</div><script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
+        };
         // ===== Tahap 5: pengiriman dari SO =====
         const soDariId = (soId, salesOrders) => soId ? safeArray(salesOrders).find(s => s && String(s.id) === String(soId)) || null : null;
         const soItemDari = (so, itemId) => safeArray(so && so.items).find(it => it && String(it.id) === String(itemId)) || null;
@@ -10434,6 +10546,89 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             if (k.selesai) return 'selesai';
             if (k.kirim > 0 || adaSJ) return 'sebagian';
             return so.status === 'siap' ? 'siap' : 'produksi';
+        };
+        // ===== 1 SO = 1 invoice berjalan =====
+        // Di balik layar 1 data invoice per kiriman (INV-2612-0001-K1, -K2, …) dengan nomor induk INV-2612-0001,
+        // supaya pendapatan, komisi, umur piutang & Tutup Buku tetap per tanggal kiriman seperti invoice biasa.
+        const soInvGrup = (so) => String((so && so.nomor) || '').replace(/^SO-/, 'INV-');
+        const soHargaUkuran = (it, size) => {
+            const z = safeArray(it && it.sizes).find(x => String(x.size) === String(size)) || safeArray(it && it.sizes)[0];
+            return z ? soAngka(z.harga) : 0;
+        };
+        // Baris invoice untuk 1 kiriman, harga dari SO. Paket: per setel; pcs lepas (setel tidak lengkap) memakai harga isi.
+        const soBarisTagihKirim = (so, soKirim) => {
+            const baris = [];
+            safeArray(soKirim).forEach((k, ki) => {
+                const it = soItemDari(so, k.itemId);
+                if (!it || !k) return;
+                if (k.tipe !== 'paket') {
+                    const sizes = sortSizeKeys(Object.keys(k.sizes || {})).filter(s => soBulat(k.sizes[s]) > 0).map((s, i) => ({ id: `SZ-${ki}-${i}`, size: s, qty: soBulat(k.sizes[s]), pricePerPcs: soHargaUkuran(it, s), discountPerPcs: 0, discountPercent: 0 }));
+                    if (sizes.length) baris.push({ id: `IT-${ki}`, productionType: it.jenis || k.jenis || '-', sizes, soItemId: String(it.id) });
+                    return;
+                }
+                const sat = it.satuan || 'setel';
+                const hargaSetelUk = (s) => soPaketPerUkuran(it) ? (soAngka((safeArray(it.ukuranSetel).find(z => String(z.size) === String(s)) || {}).harga) || soAngka(it.hargaSetel)) : soAngka(it.hargaSetel);
+                const sizesSetel = k.setel
+                    ? sortSizeKeys(Object.keys(k.setel)).filter(s => soBulat(k.setel[s]) > 0).map((s, i) => ({ id: `SZ-${ki}-${i}`, size: s, qty: soBulat(k.setel[s]), pricePerPcs: hargaSetelUk(s), discountPerPcs: 0, discountPercent: 0 }))
+                    : (soBulat(k.setelTotal) > 0 ? [{ id: `SZ-${ki}-0`, size: 'All size', qty: soBulat(k.setelTotal), pricePerPcs: soAngka(it.hargaSetel), discountPerPcs: 0, discountPercent: 0 }] : []);
+                if (sizesSetel.length) baris.push({ id: `IT-${ki}`, productionType: `${it.judul || 'Paket'} (${sat})`, sizes: sizesSetel, soItemId: String(it.id), paket: true, satuan: sat, isiTeks: soIsiPaket(it).map(x => `${soPerSetel(x)} ${x.jenis}`).join(' + ') });
+                // pcs lepas
+                safeArray(k.isi).forEach((x, xi) => {
+                    const per = Math.max(1, soBulat(x.perSetel) || 1);
+                    const q = { ...(x.sizes || {}) };
+                    if (k.setel) Object.keys(q).forEach(s => { q[s] = soBulat(q[s]) - soBulat(k.setel[s]) * per; });
+                    else { let pakai = soBulat(k.setelTotal) * per; sortSizeKeys(Object.keys(q)).forEach(s => { const a = Math.min(pakai, soBulat(q[s])); q[s] = soBulat(q[s]) - a; pakai -= a; }); }
+                    const isiSo = soIsiPaket(it).find(y => String(y.id) === String(x.isiId));
+                    const sizes = sortSizeKeys(Object.keys(q)).filter(s => q[s] > 0).map((s, i) => ({ id: `SZ-${ki}-${xi}-${i}`, size: s, qty: q[s], pricePerPcs: soAngka(isiSo && isiSo.harga), discountPerPcs: 0, discountPercent: 0 }));
+                    if (sizes.length) baris.push({ id: `IT-${ki}-${xi}`, productionType: `${it.judul || 'Paket'} · ${x.jenis} (lepas)`, sizes, soItemId: String(it.id) });
+                });
+            });
+            return baris;
+        };
+        const soNilaiKirim = (so, soKirim) => getInvoiceTotals({ invoiceItems: soBarisTagihKirim(so, soKirim) }).total;
+        // Data invoice per kiriman milik SO (urut kiriman)
+        const soInvoiceKiriman = (so, invoices) => !so ? [] : safeArray(invoices).filter(i => i && !i.isDeleted && i.soId && String(i.soId) === String(so.id) && i.invGrup)
+            .sort((a, b) => (soAngka(a.kirimanKe) - soAngka(b.kirimanKe)) || String(a.date || '').localeCompare(String(b.date || '')));
+        // Saldo uang muka SO yang belum terpakai: baris Saldo DP klien dengan soId − yang sudah dipakai invoice kiriman SO
+        const soSaldoUangMuka = (so, clients, invoices) => {
+            if (!so) return 0;
+            const masuk = safeArray(clients).filter(isVisibleRecord).flatMap(c => safeArray(c.clientDpPayments)).filter(d => d && !d.isDeleted && d.soId && String(d.soId) === String(so.id)).reduce((t, d) => t + safeMoney(d.amount), 0);
+            const pakai = soInvoiceKiriman(so, invoices).reduce((t, i) => t + getInvoiceLinkedDpAmount(i), 0);
+            return Math.max(0, masuk - pakai);
+        };
+        // Pembagian 1 pembayaran SO: lunasi tagihan kiriman paling lama dulu, sisanya jadi uang muka (Saldo DP) untuk kiriman berikutnya
+        const soAlokasiBayar = (so, invoices, nominal) => {
+            let sisa = soBulat(nominal); const perInv = [];
+            soInvoiceKiriman(so, invoices).forEach(i => {
+                if (sisa <= 0) return;
+                const kurang = Math.max(0, Math.round(getInvoiceTotals(i).total - getInvoicePaidTotal(i)));
+                if (kurang <= 0) return;
+                const a = Math.min(kurang, sisa); perInv.push({ invId: i.id, amount: a }); sisa -= a;
+            });
+            return { perInv, sisaUangMuka: sisa };
+        };
+        // Daftar pembayaran SO (1 daftar untuk SO, invoice & link customer): DP 1, DP 2, … Pelunasan (sebutan bisa diubah)
+        const soDaftarBayar = (so) => {
+            const total = soTotal(so);
+            const list = safeArray(so && so.dpKeputusan).filter(k => k && k.status === 'diterima' && soAngka(k.nominal) > 0)
+                .slice().sort((a, b) => String(a.tanggal || '').localeCompare(String(b.tanggal || '')) || String(a.at || '').localeCompare(String(b.at || '')));
+            let jalan = 0;
+            return list.map((k, i) => {
+                jalan += soAngka(k.nominal);
+                const lunas = total > 0 && jalan >= total - 0.5;
+                const otomatis = lunas && i === list.length - 1 ? 'Pelunasan' : `DP ${i + 1}`;
+                return { ...k, no: i + 1, sebutan: String(k.sebutan || '').trim() || otomatis, kw: `${String((so && so.nomor) || '').replace(/^SO-/, 'KW-')}-${i + 1}` };
+            });
+        };
+        // 5 angka SO: total pesanan, sudah dikirim (nilai barang), sudah dibayar, tagihan sekarang, sisa seluruh pesanan
+        const soAngkaTagih = (so, invoices) => {
+            const total = soTotal(so);
+            const inv = soInvoiceKiriman(so, invoices);
+            const sjDitagih = new Set(inv.map(i => String(i.sjId || '')));
+            const nilaiRekap = safeArray(so && so.kirimRekap).filter(r => r && !sjDitagih.has(String(r.sjId))).reduce((t, r) => t + soAngka(r.nilai), 0);
+            const dikirim = (invoices ? inv.reduce((t, i) => t + getInvoiceTotals(i).total, 0) : 0) + (invoices ? nilaiRekap : safeArray(so && so.kirimRekap).reduce((t, r) => t + soAngka(r.nilai), 0));
+            const dibayar = soTotalDpDiterima(so);
+            return { total, dikirim, dibayar, tagihan: Math.max(0, dikirim - dibayar), sisa: Math.max(0, total - dibayar), belumKirim: Math.max(0, total - dikirim) };
         };
         // Baris cetak surat jalan: judul paket (n setel) disisipkan sebelum isi paket
         const sjItemsCetak = (rec) => {
@@ -10811,7 +11006,63 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             }
         };
         // Kwitansi Saldo untuk 1 DP yang diterima lewat Sales Order
-        const soBarisKwitansi = (so, k) => ({ id: k.dpId || k.id, date: k.tanggal, amount: soAngka(k.nominal), method: k.metode || 'Transfer', note: `DP ${so.nomor}`, orderId: so.nomor });
+        const soBarisKwitansi = (so, k) => { const b = soDaftarBayar(so).find(x => String(x.id) === String(k.id)); return { id: b ? b.kw : (k.dpId || k.id), date: k.tanggal, amount: soAngka(k.nominal), method: k.metode || 'Transfer', note: `${b ? b.sebutan : 'DP'} ${so.nomor}`, orderId: so.nomor }; };
+        // Terapkan 1 pembayaran SO ke data: invoice kiriman (FIFO) + sisa ke Saldo DP klien (uang muka) + catatan di SO.
+        // Dipakai dari Sales Order (cek bukti / catat bayar) dan dari Invoice (bayar invoice kiriman SO) → tidak pernah tercatat dobel.
+        const soTerapkanBayar = ({ so, invoices, setInvoices, setClients, updateSalesOrders, klienId, nominal, tanggal, metode, catatan = '', oleh = '-', buktiId = '', tahapKe = 0, proofImage = '', sebutan = '' }) => {
+            const now = new Date().toISOString();
+            const bayarId = genId('SOB-');
+            const { perInv, sisaUangMuka } = setInvoices ? soAlokasiBayar(so, invoices, nominal) : { perInv: [], sisaUangMuka: soBulat(nominal) };
+            const ket = `${so.nomor}${catatan ? ' · ' + catatan : ''}`;
+            if (perInv.length) {
+                setInvoices(prev => safeArray(prev).map(i => {
+                    const a = perInv.find(x => String(x.invId) === String(i.id));
+                    if (!a) return i;
+                    const baru = { ...i, payments: [...safeArray(i.payments), { id: genId('PAY-'), date: tanggal, amount: a.amount, method: metode, note: ket, bayarId, soId: String(so.id), ...(proofImage ? { proofImage } : {}), _syncUpdatedAt: now }], _syncUpdatedAt: now };
+                    return { ...baru, paymentStatus: getInvoicePaymentStatus(baru) };
+                }));
+            }
+            const dpRow = sisaUangMuka > 0 ? { id: genId('DP-'), date: tanggal, amount: sisaUangMuka, method: metode, note: `${tahapKe ? `DP ${tahapKe}` : 'Uang muka'} ${ket}`, orderId: so.nomor, soId: so.id, bayarId, _syncUpdatedAt: now } : null;
+            if (dpRow && setClients) {
+                setClients(prev => {
+                    const list = safeArray(prev);
+                    if (list.some(c => String(c.id) === String(klienId))) return list.map(c => String(c.id) === String(klienId) ? { ...c, clientDpPayments: [dpRow, ...safeArray(c.clientDpPayments)], _syncUpdatedAt: now } : c);
+                    return [{ id: klienId, name: so.pemesan, address: '', phone: so.hpCustomer || '', pic: '', note: `Dibuat otomatis dari ${so.nomor}`, clientDpPayments: [dpRow], isDeleted: false, _syncUpdatedAt: now }, ...list];
+                });
+            }
+            const kep = { id: genId('SOK-'), buktiId: buktiId || '', status: 'diterima', nominal: soBulat(nominal), tanggal, metode, catatan, dpId: dpRow ? dpRow.id : '', bayarId, alokasi: perInv, clientId: klienId, oleh, at: now, ...(tahapKe ? { tahapKe } : {}), ...(sebutan ? { sebutan } : {}) };
+            return { kep, perInv, sisaUangMuka, bayarId };
+        };
+        // Klien (Saldo DP) milik SO: clientId dulu, lalu nama pemesan
+        const soKlien = (so, clients) => {
+            const list = safeArray(clients).filter(isVisibleRecord);
+            const byId = so && so.clientId ? list.find(c => String(c.id) === String(so.clientId)) : null;
+            if (byId) return byId;
+            const k = klienNorm(so && so.pemesan);
+            return k ? list.find(c => [c.name, ...safeArray(c.namaLain)].some(n => klienNorm(n) === k)) || null : null;
+        };
+        // Hapus 1 pembayaran SO (hanya Super Admin, bukan bulan yang sudah Tutup Buku): bagian di invoice kiriman + uang muka + catatan SO
+        const soHapusBayar = ({ so, kepId, invoices, clients, setInvoices, setClients, updateSalesOrders, oleh = '-', showToast }) => {
+            const kep = safeArray(so && so.dpKeputusan).find(k => String(k.id) === String(kepId));
+            if (!kep || kep.status !== 'diterima') return false;
+            if (tolakTerkunci(showToast, kep.tanggal)) return false;
+            const barisDp = kep.dpId ? safeArray(clients).flatMap(c => safeArray(c.clientDpPayments)).find(d => d && !d.isDeleted && String(d.id) === String(kep.dpId)) : null;
+            const bagianDp = barisDp ? safeMoney(barisDp.amount) : 0;
+            if (bagianDp > 0 && soSaldoUangMuka(so, clients, invoices) < bagianDp - 0.5) { showToast('Uang muka dari pembayaran ini sudah terpakai untuk tagihan kiriman. Hapus dulu tagihan kiriman terakhirnya di menu Invoice.', 'error'); return false; }
+            const now = new Date().toISOString();
+            if (kep.bayarId && setInvoices) setInvoices(prev => safeArray(prev).map(i => {
+                if (!safeArray(i.payments).some(p => p && !p.isDeleted && p.bayarId === kep.bayarId)) return i;
+                const baru = { ...i, payments: safeArray(i.payments).map(p => p && p.bayarId === kep.bayarId ? { ...p, isDeleted: true, _syncUpdatedAt: now } : p), _syncUpdatedAt: now };
+                return { ...baru, paymentStatus: getInvoicePaymentStatus(baru) };
+            }));
+            if (barisDp && setClients) setClients(prev => safeArray(prev).map(c => safeArray(c.clientDpPayments).some(d => String(d.id) === String(barisDp.id)) ? { ...c, clientDpPayments: safeArray(c.clientDpPayments).map(d => String(d.id) === String(barisDp.id) ? { ...d, isDeleted: true, _syncUpdatedAt: now } : d), _syncUpdatedAt: now } : c));
+            updateSalesOrders(prev => safeArray(prev).map(x => {
+                if (String(x.id) !== String(so.id)) return x;
+                const dpKeputusan = safeArray(x.dpKeputusan).map(k => String(k.id) === String(kep.id) ? { ...k, status: 'dihapus', dihapusOleh: oleh, dihapusAt: now } : k);
+                return { ...x, dpKeputusan, dpDiterima: soTotalDpDiterima({ dpKeputusan }), riwayat: [...safeArray(x.riwayat), { at: now, oleh, aksi: 'Pembayaran dihapus', ket: `${formatRupiah(soAngka(kep.nominal))} · ${kep.tanggal}` }], _syncUpdatedAt: now };
+            }));
+            return true;
+        };
         const htmlKwitansiSO = (so, k, templates) => htmlKwitansiSaldo(soBarisKwitansi(so, k), so.pemesan, templates).replace('</body>', '<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body>');
         // Foto bukti transfer di HP customer: dikecilkan (± 300 KB) sebelum dikirim
         const kompresFotoBuktiSO = async (file) => {
@@ -10867,7 +11118,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             id: s.id, nomor: s.nomor, status: s.status || 'draf', pemesan: s.pemesan, instansi: s.instansi, tanggal: s.tanggal, deadline: s.deadline,
             items: safeArray(s.items), dpMode: s.dpMode || '', dpPersen: s.dpPersen, dpNominal: s.dpNominal, shareToken: s.shareToken,
             dpTahap: safeArray(s.dpTahap).map(t => ({ id: t.id, mode: t.mode, persen: t.persen, nominal: t.nominal, kapan: t.kapan, tanggal: t.tanggal || '', ditagihAt: t.ditagihAt || '' })),
-            dpKeputusan: safeArray(s.dpKeputusan).map(k => ({ id: k.id, buktiId: k.buktiId || '', status: k.status, alasan: k.alasan || '', nominal: k.nominal, tanggal: k.tanggal, metode: k.metode, dpId: k.dpId || '' })),
+            dpKeputusan: safeArray(s.dpKeputusan).map(k => ({ id: k.id, buktiId: k.buktiId || '', status: k.status, alasan: k.alasan || '', nominal: k.nominal, tanggal: k.tanggal, metode: k.metode, dpId: k.dpId || '', at: k.at || '', ...(k.sebutan ? { sebutan: k.sebutan } : {}) })),
+            kirimRekap: safeArray(s.kirimRekap).map(r => ({ sjId: r.sjId, ke: r.ke, date: r.date, pcs: r.pcs, nilai: r.nilai })),
         } : null;
         const SoShareView = ({ token }) => {
             const CACHE_KEY = `simpati_so_share_${token}`;
@@ -10930,7 +11182,10 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const total = so ? soTotal(so) : 0;
             // DP bertahap: yang ditagih sekarang = kekurangan tahap aktif (DP 1 saat menunggu DP, DP 2+ saat ditagih kasir / tanggalnya tiba)
             const tahapAktif = so ? soTahapAktif(so) : null;
-            const dpDiminta = !so ? 0 : tahapAktif ? tahapAktif.kurang : (so.dpMode && so.dpMode !== 'bertahap') ? soDpDiminta(so, total) : 0;
+            // Sesudah barang dikirim: tagihan sekarang = nilai barang dikirim − sudah dibayar (pelunasan per kiriman)
+            const angkaTagih = so ? soAngkaTagih(so, null) : null;
+            const tagihKirim = !!(so && ['siap', 'produksi', 'sebagian', 'selesai'].includes(so.status) && safeArray(so.kirimRekap).length && angkaTagih.tagihan > 0 && !(tahapAktif && tahapAktif.no > 1));
+            const dpDiminta = !so ? 0 : tagihKirim ? angkaTagih.tagihan : tahapAktif ? tahapAktif.kurang : (so.dpMode && so.dpMode !== 'bertahap') ? soDpDiminta(so, total) : 0;
             const salin = async (teks, kunci) => { const ok = await salinTeksAman(teks); setDisalin(ok ? kunci : ''); if (ok) setTimeout(() => setDisalin(d => d === kunci ? '' : d), 2000); };
             const pilihFoto = async (e) => {
                 const files = [...(e.target.files || [])];
@@ -10993,7 +11248,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     }
                     const r = data && typeof data === 'object' ? data : {};
                     if (!r.ok) {
-                        const teks = { link: 'Link ini sudah tidak berlaku. Minta link baru ke admin kami.', status: tahapAktif && tahapAktif.no > 1 && so.status !== 'tungguDp' ? `Upload bukti DP ${tahapAktif.no} belum aktif. Silakan kirim foto bukti transfer lewat WhatsApp ke admin kami.` : 'Status pesanan sudah berubah. Tampilan diperbarui.', batas: 'Bukti untuk pesanan ini sudah terlalu banyak. Hubungi admin kami.', foto: 'Foto tidak bisa dipakai. Coba foto ulang.', nominal: 'Nominal tidak valid.' }[r.alasan] || 'Bukti belum terkirim. Coba lagi.';
+                        const teks = { link: 'Link ini sudah tidak berlaku. Minta link baru ke admin kami.', status: tagihKirim ? 'Upload bukti pembayaran belum aktif. Silakan kirim foto bukti transfer lewat WhatsApp ke admin kami.' : tahapAktif && tahapAktif.no > 1 && so.status !== 'tungguDp' ? `Upload bukti DP ${tahapAktif.no} belum aktif. Silakan kirim foto bukti transfer lewat WhatsApp ke admin kami.` : 'Status pesanan sudah berubah. Tampilan diperbarui.', batas: 'Bukti untuk pesanan ini sudah terlalu banyak. Hubungi admin kami.', foto: 'Foto tidak bisa dipakai. Coba foto ulang.', nominal: 'Nominal tidak valid.' }[r.alasan] || 'Bukti belum terkirim. Coba lagi.';
                         setPesan({ jenis: 'error', teks });
                         if (r.alasan === 'status' || r.alasan === 'link') { try { pasang(await ambil(), tpl); } catch (e) {} }
                         return;
@@ -11062,6 +11317,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const pill = st === 'batal' ? ['✖ DIBATALKAN', 'bg-red-100 text-red-800']
                 : !disetujui ? ['⏳ PESANAN DIPERBARUI', 'bg-amber-100 text-amber-900']
                 : (st === 'tungguDp' || tagihLanjut) ? (menunggu.length ? ['🔎 BUKTI SEDANG DICEK', 'bg-blue-100 text-blue-900'] : ditolak ? ['⚠️ KIRIM ULANG BUKTI', 'bg-red-100 text-red-800'] : [`⏳ MENUNGGU DP${tahapAktif ? ` ${tahapAktif.no}` : ''}`, 'bg-amber-100 text-amber-900'])
+                : (tagihKirim && menunggu.length) ? ['🔎 BUKTI SEDANG DICEK', 'bg-blue-100 text-blue-900']
                 : st === 'siap' ? ['✅ DP DITERIMA', 'bg-green-100 text-green-800'] : st === 'produksi' ? ['🏭 SEDANG DIPRODUKSI', 'bg-green-100 text-green-800']
                 : st === 'sebagian' ? ['🚚 SEBAGIAN DIKIRIM', 'bg-indigo-100 text-indigo-800'] : ['✔ SELESAI', 'bg-green-100 text-green-800'];
             const usaha = String(tpl.companyName || 'Simpati Konveksi');
@@ -11069,7 +11325,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const banks = [1, 2].map(n => tpl[`paymentBank${n}`] ? { n, bank: tpl[`paymentBank${n}`], no: tpl[`paymentBank${n}No`] || '', an: tpl[`paymentBank${n}Name`] || '' } : null).filter(Boolean);
             const jam = (v) => v ? new Date(v).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
             const sibuk = !!proses;
-            const bisaKirim = st === 'tungguDp' || tagihLanjut;
+            const bisaKirim = st === 'tungguDp' || tagihLanjut || tagihKirim;
+            const daftarBayar = soDaftarBayar(so);
             const tampilForm = bisaKirim && (unggah || (!menunggu.length));
 
             const pesanBox = pesan && (
@@ -11166,8 +11423,10 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 <div data-sos-bayar className="rounded-2xl p-4 mt-4 border-2 border-blue-300" style={{ background: 'linear-gradient(135deg,#eff6ff,#e0e7ff)' }}>
                                     {ditolak && <div data-sos-ditolak className="bg-red-50 border border-red-200 rounded-xl p-3 mb-3 text-sm text-red-800"><b>Bukti sebelumnya belum bisa kami terima:</b> {ditolak.alasan || '-'}<div className="mt-1">Silakan kirim ulang bukti transfer.</div></div>}
                                     <div className="text-sm font-bold text-blue-900">Langkah Anda sekarang:</div>
-                                    <div className="text-[15px] mt-1">1️⃣ Transfer DP{tahapAktif ? ` ${tahapAktif.no}` : ''} <b data-sos-dp className="block text-2xl text-blue-700">{so.dpMode ? formatRupiah(dpDiminta) : 'sesuai kesepakatan'}</b></div>
-                                    {!so.dpMode && <div className="text-xs text-slate-600">Tulis nominal yang Anda transfer saat mengirim bukti.</div>}
+                                    {tagihKirim
+                                        ? <div className="text-[15px] mt-1">1️⃣ Transfer tagihan barang yang sudah dikirim <b data-sos-dp className="block text-2xl text-blue-700">{formatRupiah(dpDiminta)}</b></div>
+                                        : <div className="text-[15px] mt-1">1️⃣ Transfer DP{tahapAktif ? ` ${tahapAktif.no}` : ''} <b data-sos-dp className="block text-2xl text-blue-700">{so.dpMode ? formatRupiah(dpDiminta) : 'sesuai kesepakatan'}</b></div>}
+                                    {!so.dpMode && !tagihKirim && <div className="text-xs text-slate-600">Tulis nominal yang Anda transfer saat mengirim bukti.</div>}
                                     {banks.map(bk => (
                                         <div key={bk.n} data-sos-bank={bk.n} className="bg-white rounded-xl px-3 py-2.5 my-2 flex items-center justify-between gap-2">
                                             <div className="min-w-0"><div className="text-[11px] text-slate-500 truncate">{bk.bank}{bk.an ? ` · a.n. ${bk.an}` : ''}</div><div className="font-extrabold text-lg tracking-wide break-all">{bk.no}</div></div>
@@ -11177,19 +11436,29 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                     <div className="text-[15px] mt-3">2️⃣ Kirim bukti transfernya</div>
                                     {formUnggah}
                                     {pesanBox}
-                                    <div className="text-xs text-slate-700 mt-3 leading-relaxed">{tagihLanjut
+                                    <div className="text-xs text-slate-700 mt-3 leading-relaxed">{tagihKirim ? <>ℹ️ Boleh transfer sebagian (DP berikutnya) atau semua sekaligus. Tulis nominal sesuai yang Anda transfer.</> : tagihLanjut
                                         ? (tahapAktif.kapan === 'tanggal' && tahapAktif.tanggal ? <>ℹ️ Mohon transfer <b>paling lambat {fmtTglStruk(tahapAktif.tanggal)}</b>.</> : <>ℹ️ Barang <b>kami kirim setelah DP {tahapAktif.no} kami cek</b>.</>)
                                         : <>ℹ️ Pesanan <b>mulai kami produksi setelah bukti DP kami cek</b>.</>}</div>
                                 </div>
                             )}
                             {!tampilForm && pesanBox}
 
+                            {disetujui && st !== 'tungguDp' && (safeArray(so.kirimRekap).length > 0 || daftarBayar.length > 1) && (
+                                <div data-sos-rekap className="bg-white border border-slate-300 rounded-2xl p-3.5 mt-4 text-sm">
+                                    <div className="text-xs font-extrabold text-slate-600 tracking-wider">PENGIRIMAN & PEMBAYARAN</div>
+                                    {[['Total pesanan', angkaTagih.total, 'total', ''], ['Sudah dikirim', angkaTagih.dikirim, 'dikirim', ''], ['Sudah dibayar', angkaTagih.dibayar, 'dibayar', 'text-green-700'], ['Tagihan sekarang', angkaTagih.tagihan, 'tagihan', angkaTagih.tagihan > 0 ? 'text-red-600' : 'text-green-700'], ['Sisa seluruh pesanan', angkaTagih.sisa, 'sisa', '']].map(([l, v, k, c]) => (
+                                        <div key={k} data-sos-angka={k} className={`flex justify-between gap-2 py-1 ${k === 'tagihan' ? 'border-t border-slate-200 mt-1 pt-1.5 font-extrabold' : ''}`}><span className="text-slate-600">{l}</span><b className={`whitespace-nowrap ${c}`}>{formatRupiah(v)}</b></div>
+                                    ))}
+                                    {safeArray(so.kirimRekap).length > 0 && <div className="mt-2 border-t border-slate-200 pt-2 text-xs text-slate-600">{safeArray(so.kirimRekap).slice().sort((a, b) => soAngka(a.ke) - soAngka(b.ke)).map(r => <div key={r.sjId} data-sos-kiriman={r.ke} className="flex justify-between gap-2 py-0.5"><span>🚚 Kiriman ke-{r.ke} · {fmtTglStruk(r.date)} · {r.pcs} pcs</span><b className="whitespace-nowrap">{formatRupiah(r.nilai)}</b></div>)}</div>}
+                                    {daftarBayar.length > 0 && <div className="mt-2 border-t border-slate-200 pt-2 text-xs text-slate-600">{daftarBayar.map(k => <div key={k.id} data-sos-bayar-no={k.no} className="flex justify-between gap-2 py-0.5"><span>💰 {k.sebutan} · {fmtTglStruk(k.tanggal)}</span><b className="whitespace-nowrap text-green-700">{formatRupiah(k.nominal)}</b></div>)}</div>}
+                                </div>
+                            )}
                             {disetujui && st !== 'tungguDp' && (
                                 <div data-sos-dp-diterima className="rounded-2xl p-4 mt-4 border-2 border-green-300 text-center" style={{ background: 'linear-gradient(135deg,#f0fdf4,#dcfce7)' }}>
                                     <div className="text-4xl">🎉</div>
-                                    <div className="font-extrabold text-green-800 text-lg">{totalDiterima > 0 ? `DP ${formatRupiah(totalDiterima)} diterima` : 'Pesanan dikonfirmasi'}</div>
-                                    <div className="text-sm text-green-900 mt-1">{st === 'selesai' ? 'Pesanan sudah selesai. Terima kasih!' : 'Pesanan Anda sudah masuk antrean produksi. Terima kasih!'}</div>
-                                    {diterima.length > 0 && <div className="flex flex-wrap gap-2 mt-3 justify-center">{diterima.map((k, i) => <button key={k.id || i} type="button" data-sos-kwitansi={i} disabled={sibuk} onClick={() => cetakKwitansi(k)} className="bg-white border border-green-300 text-green-800 rounded-xl px-4 py-2.5 font-extrabold text-sm">🧾 Kwitansi DP{diterima.length > 1 ? ` ${i + 1}` : ''}</button>)}</div>}
+                                    <div className="font-extrabold text-green-800 text-lg">{totalDiterima > 0 ? `${daftarBayar.length > 1 ? 'Pembayaran' : 'DP'} ${formatRupiah(totalDiterima)} diterima` : 'Pesanan dikonfirmasi'}</div>
+                                    <div className="text-sm text-green-900 mt-1">{st === 'selesai' ? 'Pesanan sudah selesai. Terima kasih!' : st === 'sebagian' ? 'Sebagian pesanan sudah kami kirim. Terima kasih!' : 'Pesanan Anda sudah masuk antrean produksi. Terima kasih!'}</div>
+                                    {diterima.length > 0 && <div className="flex flex-wrap gap-2 mt-3 justify-center">{daftarBayar.map((k, i) => <button key={k.id || i} type="button" data-sos-kwitansi={i} disabled={sibuk} onClick={() => cetakKwitansi(k)} className="bg-white border border-green-300 text-green-800 rounded-xl px-4 py-2.5 font-extrabold text-sm">🧾 Kwitansi {daftarBayar.length > 1 || k.sebutan !== 'DP 1' ? k.sebutan : 'DP'}</button>)}</div>}
                                 </div>
                             )}
 
@@ -11269,7 +11538,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             );
         };
 
-        const SalesOrderView = ({ onBuatOrder = null, salesOrders = [], updateSalesOrders, ambilSalesOrders = null, clients = [], setClients = null, soBukti = [], employees = [], orders = [], invoices = [], showToast, authUser, templates = null }) => {
+        const SalesOrderView = ({ onBuatOrder = null, salesOrders = [], updateSalesOrders, ambilSalesOrders = null, clients = [], setClients = null, soBukti = [], employees = [], orders = [], invoices = [], setInvoices = null, riwayatPengiriman = [], showToast, authUser, templates = null }) => {
             const semua = safeArray(salesOrders);
             const daftarTampil = semua.filter(isVisibleRecord);
             const [mode, setMode] = useState('daftar'); // daftar | form | detail
@@ -11287,6 +11556,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const [izinTanpaDpBuka, setIzinTanpaDpBuka] = useState(false);
             const [alasanTanpaDp, setAlasanTanpaDp] = useState('');
             const [catatDp, setCatatDp] = useState(false); // form "Catat DP diterima" (tanpa upload customer)
+            const [ubahSebutan, setUbahSebutan] = useState(null); // { id, teks }: ubah sebutan pembayaran (DP 1 / Pelunasan)
+            const [hapusBayarId, setHapusBayarId] = useState(null); // konfirmasi hapus pembayaran (Super Admin)
             const [cabutTanya, setCabutTanya] = useState(false);
             const namaPengguna = authUser?.name || authUser?.username || '-';
             const superAdmin = isSuperAdmin(authUser);
@@ -11863,14 +12134,9 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 const catatan = String(isian.catatan || '').trim();
                 // DP bertahap: DP ini mengisi tahap pertama yang belum lunas (DP 1, lalu DP 2, …)
                 const tahapKe = soDpBertahap(terbaru) ? ((soStatusTahapDp(terbaru).find(x => !x.lunas) || {}).no || 0) : 0;
-                const labelDp = tahapKe ? `DP ${tahapKe}` : 'DP';
-                const dpRow = { id: genId('DP-'), date: isian.tanggal, amount: nominal, method: metode, note: `${labelDp} ${so.nomor}${catatan ? ' · ' + catatan : ''}`, orderId: so.nomor, soId: so.id, _syncUpdatedAt: now };
-                setClients(prev => {
-                    const list = safeArray(prev);
-                    if (list.some(c => String(c.id) === String(klienId))) return list.map(c => String(c.id) === String(klienId) ? { ...c, clientDpPayments: [dpRow, ...safeArray(c.clientDpPayments)], _syncUpdatedAt: now } : c);
-                    return [{ id: klienId, name: so.pemesan, address: '', phone: so.hpCustomer || '', pic: '', note: `Dibuat otomatis dari ${so.nomor}`, clientDpPayments: [dpRow], isDeleted: false, _syncUpdatedAt: now }, ...list];
-                });
-                const kep = { id: genId('SOK-'), buktiId: bukti ? bukti.id : '', status: 'diterima', nominal, tanggal: isian.tanggal, metode, catatan, dpId: dpRow.id, clientId: klienId, oleh: namaPengguna, at: now, ...(tahapKe ? { tahapKe } : {}) };
+                const labelDp = tahapKe ? `DP ${tahapKe}` : (['tungguDp', 'dpDicek'].includes(terbaru.status) ? 'DP' : 'Pembayaran');
+                // Bagi ke tagihan kiriman yang belum lunas (FIFO); sisanya jadi uang muka di Saldo DP klien
+                const { kep, perInv, sisaUangMuka } = soTerapkanBayar({ so: terbaru, invoices, setInvoices, setClients, updateSalesOrders, klienId, nominal, tanggal: isian.tanggal, metode, catatan, oleh: namaPengguna, buktiId: bukti ? bukti.id : '', tahapKe });
                 updateSalesOrders(prev => safeArray(prev).map(x => {
                     if (String(x.id) !== String(so.id)) return x;
                     if (bukti && soKeputusanBukti(x, bukti.id)) return x;
@@ -11878,10 +12144,10 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     const naik = x.status === 'tungguDp';
                     return { ...x, dpKeputusan, dpDiterima: soTotalDpDiterima({ dpKeputusan }), clientId: x.clientId || klienId, status: naik ? 'siap' : x.status,
                         ...(naik ? { siapAt: now } : {}),
-                        riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: tahapKe ? `${labelDp} diterima` : 'DP diterima', ket: `${formatRupiah(nominal)} · ${metode}${bukti ? ' · bukti customer' : ''}${naik ? ' → Siap produksi' : ''}` }], _syncUpdatedAt: now };
+                        riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: `${labelDp} diterima`, ket: `${formatRupiah(nominal)} · ${metode}${bukti ? ' · bukti customer' : ''}${perInv.length ? ` · ${perInv.map(x => x.invId).join(', ')}` : ''}${naik ? ' → Siap produksi' : ''}` }], _syncUpdatedAt: now };
                 }));
                 setCatatDp(false);
-                showToast(`${labelDp} ${formatRupiah(nominal)} diterima → Saldo DP ${so.pemesan}${klien ? '' : ' (klien baru dibuat)'}.${so.status === 'tungguDp' ? ' Status: Siap produksi.' : ''}`, 'success');
+                showToast(`${labelDp} ${formatRupiah(nominal)} diterima${perInv.length ? ` → melunasi tagihan ${perInv.map(x => x.invId).join(', ')}` : ''}${sisaUangMuka > 0 ? ` → Saldo DP ${so.pemesan}${klien ? '' : ' (klien baru dibuat)'}` : ''}.${so.status === 'tungguDp' ? ' Status: Siap produksi.' : ''}`, 'success');
             };
             const tolakDp = (so, bukti, alasan) => {
                 if (!bolehCekDp) { showToast('Akun ini tidak punya akses Cek bukti DP.', 'error'); return; }
@@ -11895,6 +12161,25 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 showToast('Bukti ditolak. Customer melihat alasannya di link dan bisa upload ulang.', 'success');
             };
             const cetakKwitansiSO = (so, k) => bukaJendelaCetak(htmlKwitansiSO(so, k, templates), showToast);
+            const cetakInvoiceGabungSO = (so) => {
+                const rec = soInvoiceKiriman(so, invoices);
+                if (!rec.length) { showToast('Belum ada kiriman yang ditagih. Tagihkan dulu di menu Invoice → Siap Ditagih.', 'error'); return; }
+                bukaJendelaCetak(htmlCetakInvoiceSO(so, rec, templates), showToast);
+            };
+            const simpanSebutan = (so, kepId, teks) => {
+                const now = new Date().toISOString();
+                const baru = String(teks || '').trim().slice(0, 40);
+                updateSalesOrders(prev => safeArray(prev).map(x => String(x.id) !== String(so.id) ? x : {
+                    ...x, dpKeputusan: safeArray(x.dpKeputusan).map(k => String(k.id) === String(kepId) ? { ...k, sebutan: baru } : k),
+                    riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: 'Sebutan pembayaran diubah', ket: baru || '(otomatis)' }], _syncUpdatedAt: now }));
+                setUbahSebutan(null);
+            };
+            const hapusBayar = (so, kepId) => {
+                if (!superAdmin) { showToast('Hanya Super Admin yang bisa menghapus pembayaran.', 'error'); return; }
+                const ok = soHapusBayar({ so, kepId, invoices, clients, setInvoices, setClients, updateSalesOrders, oleh: namaPengguna, showToast });
+                setHapusBayarId(null);
+                if (ok) showToast('Pembayaran dihapus (tagihan & Saldo DP ikut dikoreksi).', 'success');
+            };
             // DP bertahap: tandai DP n sudah ditagih (link customer menampilkan tempat upload DP n)
             const tandaiDitagih = (so, tahap) => {
                 const now = new Date().toISOString();
@@ -12071,20 +12356,99 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 </Card>
                             );
                         })()}
+                        {st !== 'batal' && SO_SUDAH_SETUJU.has(st) && (() => {
+                            // Paket 1 (E): 5 angka SO + daftar kiriman; SO jadi patokan tagihan (invoice per kiriman tetap tercatat di menu Invoice)
+                            const a = soAngkaTagih(detail, invoices);
+                            const kiriman = soSjAktif(detail.id, riwayatPengiriman);
+                            const recInv = soInvoiceKiriman(detail, invoices);
+                            const angka = [
+                                ['total', 'Total pesanan', a.total, 'text-gray-800'],
+                                ['dikirim', 'Sudah dikirim', a.dikirim, 'text-blue-700'],
+                                ['dibayar', 'Sudah dibayar', a.dibayar, 'text-emerald-700'],
+                                ['tagihan', 'Tagihan sekarang', a.tagihan, a.tagihan > 0 ? 'text-red-600' : 'text-gray-500'],
+                                ['sisa', 'Sisa seluruh pesanan', a.sisa, 'text-amber-700'],
+                            ];
+                            return (
+                                <Card className="p-4" data-so-tagihan>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <b className="text-gray-800">📦 Pengiriman & tagihan</b>
+                                        {recInv.length > 0 && <button type="button" data-so-cetak-invoice onClick={() => cetakInvoiceGabungSO(detail)} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold">🖨 Cetak invoice SO ({soInvGrup(detail)})</button>}
+                                    </div>
+                                    <div className="grid grid-cols-2 md:grid-cols-5 gap-2 mt-3">
+                                        {angka.map(([kode, label, nilai, warna]) => (
+                                            <div key={kode} data-so-angka={kode} data-nilai={Math.round(nilai)} className="rounded-lg border border-gray-200 bg-gray-50 p-2">
+                                                <div className="text-[11px] font-bold text-gray-500">{label}</div>
+                                                <div className={`font-black ${warna}`}>{formatRupiah(nilai)}</div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div className="text-[11px] text-gray-500 mt-1">Tagihan sekarang = sudah dikirim − sudah dibayar. Uang yang masuk sebelum barang dikirim = uang muka (Saldo DP), otomatis dipakai untuk kiriman berikutnya.</div>
+                                    <div className="mt-3 space-y-1.5">
+                                        {!kiriman.length && <p className="text-sm text-gray-500">Belum ada kiriman. Kirim barang lewat menu Pengiriman (per setel), nanti muncul di sini.</p>}
+                                        {kiriman.map(sj => {
+                                            const inv = recInv.find(i => String(i.sjId || '') === String(sj.id));
+                                            const rekap = safeArray(detail.kirimRekap).find(r => String(r.sjId) === String(sj.id));
+                                            const nilai = inv ? getInvoiceTotals(inv).total : soAngka(rekap ? rekap.nilai : sj.nilai);
+                                            return (
+                                                <div key={sj.id} data-so-kiriman={sj.id} className="flex flex-wrap items-center gap-2 text-sm border border-gray-200 rounded-lg px-3 py-2">
+                                                    <b className="text-gray-800">Kiriman ke-{sj.kirimanKe || '?'}</b>
+                                                    <span className="text-gray-600">{sj.id} · {fmtTglStruk(sj.date)}{rekap ? ` · ${rekap.pcs} pcs` : ''}</span>
+                                                    <b className="ml-auto">{formatRupiah(nilai)}</b>
+                                                    {inv
+                                                        ? <span data-so-kiriman-status="ditagih" className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-xs font-bold">Ditagih · {inv.id}</span>
+                                                        : <span data-so-kiriman-status="siap" className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">Siap ditagih (menu Invoice)</span>}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </Card>
+                            );
+                        })()}
                         {(() => {
                             const daftarBukti = soBuktiDari(soBukti, detail.id);
                             const manual = safeArray(detail.dpKeputusan).filter(k => k && !k.buktiId);
                             const totalDp = soTotalDpDiterima(detail);
                             const bisaCatat = bolehCekDp && st !== 'batal' && SO_SUDAH_SETUJU.has(st);
                             if (!daftarBukti.length && !manual.length && !bisaCatat && !(st === 'tungguDp')) return null;
-                            const kepTeks = (k) => k.status === 'diterima'
-                                ? <div data-so-keputusan="diterima" className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2 flex flex-wrap items-center gap-2"><span>✅ Diterima <b>{formatRupiah(k.nominal)}</b> · {k.metode || '-'} · {fmtTglStruk(k.tanggal)} · oleh {k.oleh || '-'}{k.catatan ? ` · ${k.catatan}` : ''}</span><button type="button" data-so-kwitansi onClick={() => cetakKwitansiSO(detail, k)} className="ml-auto px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 text-xs font-bold">🖨 Kwitansi Saldo</button></div>
-                                : <div data-so-keputusan="ditolak" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-2">✖ Ditolak oleh {k.oleh || '-'} · {jamTgl(k.at)} — {k.alasan || '-'}</div>;
+                            const infoBayar = new Map(soDaftarBayar(detail).map(b => [String(b.id), b]));
+                            const kepTeks = (k) => {
+                                if (k.status === 'dihapus') return <div data-so-keputusan="dihapus" className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-2 line-through decoration-gray-400">🗑 {formatRupiah(k.nominal)} · {fmtTglStruk(k.tanggal)} — dihapus oleh {k.dihapusOleh || '-'}{k.dihapusAt ? ` · ${jamTgl(k.dihapusAt)}` : ''}</div>;
+                                if (k.status !== 'diterima') return <div data-so-keputusan="ditolak" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg p-2">✖ Ditolak oleh {k.oleh || '-'} · {jamTgl(k.at)} — {k.alasan || '-'}</div>;
+                                const b = infoBayar.get(String(k.id)) || { sebutan: 'DP', kw: '' };
+                                const lagiUbah = ubahSebutan && String(ubahSebutan.id) === String(k.id);
+                                return (
+                                    <div data-so-keputusan="diterima" data-so-bayar-sebutan={b.sebutan} className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            {lagiUbah ? (
+                                                <span className="flex items-center gap-1">
+                                                    <input data-so-sebutan-input autoFocus className="border border-emerald-300 rounded px-2 py-0.5 text-sm w-32" value={ubahSebutan.teks} placeholder={b.sebutan} onChange={e => setUbahSebutan({ id: k.id, teks: e.target.value })} />
+                                                    <button type="button" data-so-sebutan-simpan onClick={() => simpanSebutan(detail, k.id, ubahSebutan.teks)} className="px-2 py-0.5 rounded bg-emerald-600 text-white text-xs font-bold">Simpan</button>
+                                                    <button type="button" onClick={() => setUbahSebutan(null)} className="px-2 py-0.5 rounded bg-white border text-xs">Batal</button>
+                                                </span>
+                                            ) : <b className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-xs">{b.sebutan}</b>}
+                                            <span>✅ <b>{formatRupiah(k.nominal)}</b> · {k.metode || '-'} · {fmtTglStruk(k.tanggal)} · oleh {k.oleh || '-'}{k.catatan ? ` · ${k.catatan}` : ''}{b.kw ? <span className="text-emerald-700/80"> · {b.kw}</span> : null}</span>
+                                            <span className="ml-auto flex flex-wrap gap-1">
+                                                {bolehCekDp && !lagiUbah && <button type="button" data-so-sebutan-ubah onClick={() => setUbahSebutan({ id: k.id, teks: String(k.sebutan || '') })} className="px-2 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 text-xs">✏️ Sebutan</button>}
+                                                <button type="button" data-so-kwitansi onClick={() => cetakKwitansiSO(detail, k)} className="px-2.5 py-1 rounded-md bg-white border border-emerald-300 text-emerald-800 text-xs font-bold">🖨 Kwitansi</button>
+                                                {superAdmin && <button type="button" data-so-bayar-hapus onClick={() => setHapusBayarId(k.id)} className="px-2 py-1 rounded-md bg-white border border-red-300 text-red-700 text-xs">🗑 Hapus</button>}
+                                            </span>
+                                        </div>
+                                        {safeArray(k.alokasi).length > 0 && <div data-so-bayar-alokasi className="text-[11px] text-emerald-700 mt-1">Dipakai untuk: {safeArray(k.alokasi).map(a => `${a.invId} ${formatRupiah(a.amount)}`).join(', ')}{soAngka(k.nominal) - safeArray(k.alokasi).reduce((t, a) => t + soAngka(a.amount), 0) > 0.5 ? ` · uang muka ${formatRupiah(soAngka(k.nominal) - safeArray(k.alokasi).reduce((t, a) => t + soAngka(a.amount), 0))}` : ''}</div>}
+                                        {hapusBayarId && String(hapusBayarId) === String(k.id) && (
+                                            <div data-so-bayar-hapus-tanya className="mt-2 bg-red-50 border border-red-200 rounded-lg p-2 text-red-800 flex flex-wrap items-center gap-2">
+                                                <span>Hapus {b.sebutan} {formatRupiah(k.nominal)}? Tagihan invoice & Saldo DP ikut dikoreksi.</span>
+                                                <button type="button" data-so-bayar-hapus-ya onClick={() => hapusBayar(detail, k.id)} className="px-2.5 py-1 rounded-md bg-red-600 text-white text-xs font-bold">Ya, hapus</button>
+                                                <button type="button" onClick={() => setHapusBayarId(null)} className="px-2.5 py-1 rounded-md bg-white border text-xs">Tidak</button>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            };
                             return (
                                 <Card className="p-4" data-so-cek-dp>
                                     <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <b className="text-gray-800">🧾 DP & bukti transfer</b>
-                                        <span className="text-sm">DP diterima: <b data-so-dp-total className="text-emerald-700">{formatRupiah(totalDp)}</b>{detail.dpMode ? <span className="text-gray-500"> · diminta {formatRupiah(soDpDiminta(detail))}</span> : null}</span>
+                                        <b className="text-gray-800">🧾 Pembayaran & bukti transfer</b>
+                                        <span className="text-sm">Sudah dibayar: <b data-so-dp-total className="text-emerald-700">{formatRupiah(totalDp)}</b>{detail.dpMode ? <span className="text-gray-500"> · diminta {formatRupiah(soDpDiminta(detail))}</span> : null}</span>
                                     </div>
                                     {!daftarBukti.length && !manual.length && <p className="text-sm text-gray-500 mt-2">{st === 'tungguDp' ? (detail.shareToken ? 'Belum ada bukti transfer dari customer.' : 'Belum ada bukti transfer. Buat & kirim link customer agar customer bisa upload bukti DP.') : 'Belum ada DP tercatat.'}</p>}
                                     <div className="space-y-3 mt-3">
@@ -12117,10 +12481,10 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                     </div>
                                     {bisaCatat && (catatDp ? (
                                         <div className="mt-3 border border-gray-200 rounded-xl p-3 bg-gray-50">
-                                            <b className="text-sm text-gray-800">Catat DP diterima (tanpa upload customer)</b>
-                                            <div className="mt-2"><SoFormCekDp manual nominalAwal={soDpBertahap(detail) ? ((soStatusTahapDp(detail).find(x => !x.lunas) || {}).kurang || '') : st === 'tungguDp' && detail.dpMode ? soDpDiminta(detail) : ''} onTerima={(isian) => terimaDp(detail, null, isian)} onBatal={() => setCatatDp(false)} /></div>
+                                            <b className="text-sm text-gray-800">{['tungguDp', 'dpDicek'].includes(st) || soDpBertahap(detail) ? 'Catat DP diterima (tanpa upload customer)' : 'Catat pembayaran diterima (tanpa upload customer)'}</b>
+                                            <div className="mt-2"><SoFormCekDp manual nominalAwal={soDpBertahap(detail) ? ((soStatusTahapDp(detail).find(x => !x.lunas) || {}).kurang || '') : st === 'tungguDp' && detail.dpMode ? soDpDiminta(detail) : (soAngkaTagih(detail, invoices).tagihan || '')} onTerima={(isian) => terimaDp(detail, null, isian)} onBatal={() => setCatatDp(false)} /></div>
                                         </div>
-                                    ) : <button data-so-catat-dp type="button" onClick={() => setCatatDp(true)} className="mt-3 text-sm font-bold text-emerald-700 underline underline-offset-2">＋ Catat DP diterima (tunai / bukti lewat WA)</button>)}
+                                    ) : <button data-so-catat-dp type="button" onClick={() => setCatatDp(true)} className="mt-3 text-sm font-bold text-emerald-700 underline underline-offset-2">{['tungguDp', 'dpDicek'].includes(st) ? '＋ Catat DP diterima (tunai / bukti lewat WA)' : '＋ Catat pembayaran (tunai / transfer)'}</button>)}
                                 </Card>
                             );
                         })()}
@@ -14084,7 +14448,7 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
             );
         };
 
-        const PengirimanView = ({ orders, setOrders, showToast, templates, riwayatPengiriman, setRiwayatPengiriman, salesOrders = [], updateSalesOrders = null, authUser = null }) => {
+        const PengirimanView = ({ orders, setOrders, showToast, templates, riwayatPengiriman, setRiwayatPengiriman, salesOrders = [], updateSalesOrders = null, authUser = null, invoices = [] }) => {
             // Order dari SO dengan DP bertahap "sebelum kirim" yang belum lunas → kirim ditahan (Super Admin bisa mengizinkan)
             const [izinKirim, setIzinKirim] = useState({ centang: false, alasan: '' });
             const superAdminKirim = isSuperAdmin(authUser);
@@ -14404,14 +14768,15 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             setel: hs.setel, setelTotal: hs.total, lengkap: hs.lengkap,
                             isi: soIsiPaket(g.it).map(x => ({ isiId: String(x.id), jenis: x.jenis, perSetel: soPerSetel(x), sizes: qtyIsi[String(x.id)] || {} })) });
                     });
-                    Object.assign(newHistoryRecord, { soId: String(soKirim.id), soNomor: soKirim.nomor, kirimanKe: soSjAktif(soKirim.id, riwayatPengiriman).length + 1, soKirim: rincian });
+                    Object.assign(newHistoryRecord, { soId: String(soKirim.id), soNomor: soKirim.nomor, kirimanKe: soSjAktif(soKirim.id, riwayatPengiriman).length + 1, soKirim: rincian, nilai: soNilaiKirim(soKirim, rincian) });
                     if (updateSalesOrders) {
                         const ordersBaru = (orders || []).map(o => perubahan[String(o.id)] ? { ...o, ...perubahan[String(o.id)] } : o);
                         const oleh = authUser?.name || authUser?.username || '-';
                         updateSalesOrders(prev => safeArray(prev).map(x => {
                             if (String(x.id) !== String(soKirim.id)) return x;
                             const st = soStatusSesudahKirim(x, ordersBaru, true);
-                            return { ...x, status: st, riwayat: [...safeArray(x.riwayat), { at: now, oleh, aksi: `Dikirim ${sjId} (kiriman ke-${newHistoryRecord.kirimanKe}, ${newHistoryRecord.total} pcs)${st !== x.status ? ` · status ${soStatusInfo(st).label}` : ''}` }] };
+                            const kirimRekap = [...safeArray(x.kirimRekap).filter(r => r && String(r.sjId) !== String(sjId)), { sjId, ke: newHistoryRecord.kirimanKe, date: shipDateFinal, pcs: newHistoryRecord.total, nilai: newHistoryRecord.nilai }];
+                            return { ...x, status: st, kirimRekap, riwayat: [...safeArray(x.riwayat), { at: now, oleh, aksi: `Dikirim ${sjId} (kiriman ke-${newHistoryRecord.kirimanKe}, ${newHistoryRecord.total} pcs)${st !== x.status ? ` · status ${soStatusInfo(st).label}` : ''}` }] };
                         }));
                     }
                 }
@@ -14449,7 +14814,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             <button onClick={() => setActiveShippingTab('manajemen')} className="pb-2 px-1 font-bold text-sm border-b-2 border-transparent text-gray-500 hover:text-gray-700">Manajemen Pengiriman</button>
                             <button onClick={() => setActiveShippingTab('riwayat')} className="pb-2 px-1 font-bold text-sm border-b-2 border-blue-600 text-blue-600">Riwayat Pengiriman</button>
                         </div>
-                        <RiwayatPengirimanView orders={orders} setOrders={setOrders} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={setRiwayatPengiriman} templates={templates} showToast={showToast} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} />
+                        <RiwayatPengirimanView orders={orders} setOrders={setOrders} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={setRiwayatPengiriman} templates={templates} showToast={showToast} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} invoices={invoices} />
                     </div>
                 );
             }
@@ -14466,7 +14831,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     </div>
 
                     {activeShippingTab === 'riwayat' ? (
-                        <RiwayatPengirimanView orders={orders} setOrders={setOrders} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={setRiwayatPengiriman} templates={templates} showToast={showToast} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} />
+                        <RiwayatPengirimanView orders={orders} setOrders={setOrders} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={setRiwayatPengiriman} templates={templates} showToast={showToast} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} invoices={invoices} />
                     ) : (
                         <div className="space-y-4">
                             {/* KPI Cards */}
@@ -14793,7 +15158,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
         const SjTandaSO = ({ r }) => !r || !r.soNomor ? null : (
             <div data-sj-so={r.soNomor} className="text-[11px] font-bold text-indigo-700">📋 {r.soNomor} · kiriman ke-{r.kirimanKe || 1}{safeArray(r.soKirim).filter(k => k.tipe === 'paket').map(k => <span key={k.itemId} className="ml-1 text-indigo-500">· 📦 {k.judul} {k.setelTotal} {k.satuan || 'setel'}{k.lengkap === false ? ' (pcs lepas)' : ''}</span>)}</div>
         );
-        const RiwayatPengirimanView = ({ orders, setOrders, riwayatPengiriman, setRiwayatPengiriman, templates, showToast, salesOrders = [], updateSalesOrders = null, authUser = null }) => {
+        const RiwayatPengirimanView = ({ orders, setOrders, riwayatPengiriman, setRiwayatPengiriman, templates, showToast, salesOrders = [], updateSalesOrders = null, authUser = null, invoices = [] }) => {
             const [deleteConfirmId, setDeleteConfirmId] = useState(null);
             const [searchTerm, setSearchTerm] = useState('');
             const [expandedIds, setExpandedIds] = useState({});
@@ -15121,6 +15486,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 }
                 // Surat jalan dari SO: hanya kiriman terakhir yang boleh dibatalkan (urutan kiriman & tagihan tetap rapi)
                 if (riwayatToDelete.soId) {
+                    const tagih = safeArray(invoices).find(i => i && !i.isDeleted && String(i.sjId || '') === String(riwayatToDelete.id));
+                    if (tagih) { showToast(`Kiriman ini sudah ditagih (${tagih.id}). Hapus dulu tagihannya di menu Invoice.`, 'error'); setDeleteConfirmId(null); return; }
                     const sjSo = soSjAktif(riwayatToDelete.soId, riwayatPengiriman);
                     const terakhir = sjSo[sjSo.length - 1];
                     if (terakhir && String(terakhir.id) !== String(riwayatToDelete.id)) { showToast(`Hanya kiriman terakhir ${riwayatToDelete.soNomor} (${terakhir.id}) yang bisa dibatalkan.`, 'error'); setDeleteConfirmId(null); return; }
@@ -15204,7 +15571,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     updateSalesOrders(prev => safeArray(prev).map(x => {
                         if (String(x.id) !== String(riwayatToDelete.soId)) return x;
                         const st = soStatusSesudahKirim(x, ordersBaru, masihAda);
-                        return { ...x, status: st, riwayat: [...safeArray(x.riwayat), { at: now, oleh, aksi: `Kiriman ${riwayatToDelete.id} dibatalkan${st !== x.status ? ` · status ${soStatusInfo(st).label}` : ''}` }] };
+                        return { ...x, status: st, kirimRekap: safeArray(x.kirimRekap).filter(r => r && String(r.sjId) !== String(riwayatToDelete.id)), riwayat: [...safeArray(x.riwayat), { at: now, oleh, aksi: `Kiriman ${riwayatToDelete.id} dibatalkan${st !== x.status ? ` · status ${soStatusInfo(st).label}` : ''}` }] };
                     }));
                 }
                 setDeleteConfirmId(null);
@@ -21551,7 +21918,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 </div>
             );
         };
-        const EnhancedInvoiceView = ({ invoices, setInvoices, clients, setClients, employees, setEmployees, showToast, templates, bagiHasilPromosi, updateBagiHasilPromosi, danaOperasional, purchaseNotes, expenses, rekapKinerja, gajiSensitif = null, bukaBhpDana = null, penggunaNama = '', bukaRekapGaji = null, isAdmin = false }) => {
+        const EnhancedInvoiceView = ({ invoices, setInvoices, clients, setClients, employees, setEmployees, showToast, templates, bagiHasilPromosi, updateBagiHasilPromosi, danaOperasional, purchaseNotes, expenses, rekapKinerja, gajiSensitif = null, bukaBhpDana = null, penggunaNama = '', bukaRekapGaji = null, isAdmin = false, superAdmin = false, salesOrders = [], updateSalesOrders = null, riwayatPengiriman = [] }) => {
             // Komisi marketing hanya untuk akun dengan akses "Lihat Gaji Direksi & Marketing"
             const canViewKomisi = gajiSensitif ? !!gajiSensitif.lihat : true;
             // Pemberitahuan setelah menyimpan invoice yang komisinya sudah direkap (isi sesuai hak akses)
@@ -21825,12 +22192,87 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 showToast((editId ? "Invoice diperbarui." : "Invoice dibuat.") + (_luarPeriode ? ` Tanggalnya di luar periode ${invLabelPeriode} — ganti Periode untuk melihatnya.` : ''), "success");
             };
             // Pengaman: invoice yang sudah menerima DP/cicilan tunai tidak dihapus (hapus pembayarannya dulu)
-            const deleteInvoice = (id) => tolakTerkunci(showToast, ((invoices || []).find(i => String(i.id) === String(id)) || {}).date) ? null : setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => String(inv.id) === String(id) && (getInvoiceDpAmount(inv) + getInvoicePayments(inv).reduce((t, p) => t + safeMoney(p.amount), 0)) <= 0 ? { ...inv, isDeleted: true, linkedDpAmount: 0, deletedAt: new Date().toISOString(), _syncUpdatedAt: new Date().toISOString() } : inv));
+            // ===== 1 SO = 1 invoice: kiriman SO yang siap ditagih =====
+            const siapDitagih = React.useMemo(() => {
+                const sudah = new Set(safeInvoiceRows.filter(isVisibleRecord).map(i => String(i.sjId || '')).filter(Boolean));
+                return safeArray(riwayatPengiriman).filter(r => r && !r.isDeleted && r.soId && !sudah.has(String(r.id)))
+                    .map(r => ({ sj: r, so: soDariId(r.soId, salesOrders) })).filter(x => x.so && !x.so.isDeleted && x.so.status !== 'batal')
+                    .sort((a, b) => String(a.so.nomor).localeCompare(String(b.so.nomor)) || (soAngka(a.sj.kirimanKe) - soAngka(b.sj.kirimanKe)));
+            }, [riwayatPengiriman, salesOrders, invoices]);
+            const tagihkanKiriman = (sj) => {
+                const so = soDariId(sj.soId, salesOrders);
+                if (!so) { showToast('Sales Order kiriman ini tidak ditemukan.', 'error'); return; }
+                if (safeInvoiceRows.some(i => !i.isDeleted && String(i.sjId || '') === String(sj.id))) { showToast('Kiriman ini sudah ditagih.', 'error'); return; }
+                const lebihDulu = siapDitagih.find(x => String(x.so.id) === String(so.id) && soAngka(x.sj.kirimanKe) < soAngka(sj.kirimanKe));
+                if (lebihDulu) { showToast(`Tagihkan dulu ${lebihDulu.sj.id} (kiriman ke-${lebihDulu.sj.kirimanKe}).`, 'error'); return; }
+                if (tolakTerkunci(showToast, sj.date)) return;
+                const items = soBarisTagihKirim(so, sj.soKirim);
+                if (!items.length) { showToast('Rincian barang kiriman ini kosong.', 'error'); return; }
+                const grup = soInvGrup(so);
+                const pakai = new Set(safeInvoiceRows.map(i => String(i.id)));
+                let id = `${grup}-K${sj.kirimanKe || 1}`; let n = 2; while (pakai.has(id)) { id = `${grup}-K${sj.kirimanKe || 1}-${n}`; n += 1; }
+                const sebelum = soInvoiceKiriman(so, safeInvoiceRows);
+                const contoh = sebelum[sebelum.length - 1] || null;
+                const klien = soKlien(so, clients);
+                const total = getInvoiceTotals({ invoiceItems: items }).total;
+                const poolKlien = klien ? Math.max(0, safeArray(klien.clientDpPayments).filter(isVisibleRecord).reduce((t, d) => t + safeMoney(d.amount), 0) - safeInvoiceRows.filter(isVisibleRecord).filter(i => isInvoiceOfClient(i, klien)).reduce((t, i) => t + getInvoiceLinkedDpAmount(i), 0)) : 0;
+                const linked = Math.min(total, soSaldoUangMuka(so, clients, safeInvoiceRows), poolKlien);
+                const mkt = safeEmployeeRows.find(e2 => !e2.isDeleted && normalizeText(e2.name) === normalizeText(so.marketing));
+                const now = new Date().toISOString();
+                const rec = { id, date: sj.date, customer: klien ? klien.name : so.pemesan, ...(klien ? { clientId: klien.id } : {}), address: so.instansi && so.instansi !== so.pemesan ? so.instansi : '',
+                    marketing: so.marketing || '', ...(mkt ? { marketingEmpId: mkt.id } : {}), invoiceItems: items, invoiceDp: { date: sj.date, amount: 0, method: 'Transfer', note: '' }, payments: [],
+                    note: `${so.nomor} · kiriman ke-${sj.kirimanKe || 1} (${sj.id})`, commissionType: contoh ? contoh.commissionType : (mkt && mkt.commissionType) || 'Persen', commissionValue: contoh ? contoh.commissionValue : safeMoney(mkt && mkt.commissionValue),
+                    linkedDpAmount: linked > 0 ? linked : 0, globalDiscountType: 'Rp', globalDiscountValue: '', shippingCost: '', shippingNote: '',
+                    soId: String(so.id), soNomor: so.nomor, invGrup: grup, kirimanKe: sj.kirimanKe || 1, sjId: sj.id, riwayatUbah: [{ at: now, oleh: penggunaNama || '-', jenis: 'dibuat' }], _syncUpdatedAt: now };
+                rec.paymentStatus = getInvoicePaymentStatus(rec);
+                setInvoices(prev => [rec, ...(Array.isArray(prev) ? prev : [])]);
+                showToast(`Kiriman ${sj.id} ditagihkan ke ${grup} (kiriman ke-${rec.kirimanKe}, ${formatRupiah(total)}${linked > 0 ? `, dipotong uang muka ${formatRupiah(linked)}` : ''}).`, 'success');
+            };
+            const cetakInvoiceSO = (inv) => {
+                const so = soDariId(inv.soId, salesOrders);
+                if (!so) return false;
+                bukaJendelaCetak(htmlCetakInvoiceSO(so, soInvoiceKiriman(so, safeInvoiceRows), templates), showToast);
+                return true;
+            };
+            // Bayar invoice kiriman SO → dicatat sebagai pembayaran SO (1 daftar), dibagi ke tagihan kiriman (FIFO), sisa jadi uang muka
+            const bayarInvoiceSO = (inv) => {
+                const so = soDariId(inv.soId, salesOrders);
+                if (!so || !updateSalesOrders) return false;
+                const amt = soBulat(payForm.amount);
+                const klien = soKlien(so, clients);
+                const klienId = klien ? klien.id : genId('CLI-');
+                const { kep, perInv, sisaUangMuka } = soTerapkanBayar({ so, invoices: safeInvoiceRows, setInvoices, setClients, updateSalesOrders, klienId, nominal: amt, tanggal: payForm.date, metode: payForm.method, catatan: payForm.note || '', oleh: penggunaNama || '-', proofImage: payForm.proofImage || '' });
+                const now = new Date().toISOString();
+                updateSalesOrders(prev => safeArray(prev).map(x => {
+                    if (String(x.id) !== String(so.id)) return x;
+                    const dpKeputusan = [...safeArray(x.dpKeputusan), kep];
+                    return { ...x, dpKeputusan, dpDiterima: soTotalDpDiterima({ dpKeputusan }), clientId: x.clientId || klienId, riwayat: [...safeArray(x.riwayat), { at: now, oleh: penggunaNama || '-', aksi: 'Pembayaran diterima (dari Invoice)', ket: `${formatRupiah(amt)} · ${payForm.method}${perInv.length ? ` · ${perInv.map(a => a.invId).join(', ')}` : ''}` }], _syncUpdatedAt: now };
+                }));
+                showToast(`Pembayaran ${formatRupiah(amt)} dicatat di ${so.nomor}${perInv.length ? ` → ${perInv.map(a => a.invId).join(', ')}` : ''}${sisaUangMuka > 0 ? ` · sisa ${formatRupiah(sisaUangMuka)} jadi uang muka kiriman berikutnya` : ''}.`, 'success');
+                return true;
+            };
+            const deleteInvoice = (id) => {
+                const target = safeInvoiceRows.find(i => String(i.id) === String(id));
+                if (target && target.soId && target.invGrup) {
+                    const so = soDariId(target.soId, salesOrders);
+                    const kel = so ? soInvoiceKiriman(so, safeInvoiceRows) : [];
+                    const akhir = kel[kel.length - 1];
+                    if (akhir && String(akhir.id) !== String(target.id)) { showToast(`Hanya tagihan kiriman terakhir (${akhir.id}) yang bisa dihapus.`, 'error'); return false; }
+                    if (getInvoicePayments(target).length) { showToast('Tagihan kiriman ini sudah ada pembayaran. Hapus pembayarannya dulu di Detail Sales Order (Super Admin).', 'error'); return false; }
+                }
+                return deleteInvoiceBiasa(id);
+            };
+            const deleteInvoiceBiasa = (id) => tolakTerkunci(showToast, ((invoices || []).find(i => String(i.id) === String(id)) || {}).date) ? null : setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => String(inv.id) === String(id) && (getInvoiceDpAmount(inv) + getInvoicePayments(inv).reduce((t, p) => t + safeMoney(p.amount), 0)) <= 0 ? { ...inv, isDeleted: true, linkedDpAmount: 0, deletedAt: new Date().toISOString(), _syncUpdatedAt: new Date().toISOString() } : inv));
             const saveInvoicePayment = () => {
                 const amt = safeMoney(payForm.amount);
                 if (amt <= 0) return showToast('Isi nominal pembayaran.', 'error');
                 if (tolakTerkunci(showToast, payForm.date || toLocalDateStr())) return;
                 const targetInv = (invoices || []).find(inv => String(inv.id) === String(payInvId));
+                if (targetInv && targetInv.soId && targetInv.invGrup && bayarInvoiceSO(targetInv)) {
+                    setPayInvId(null);
+                    setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '', proofImage: '' });
+                    return;
+                }
                 if (targetInv) {
                     const invTotal = getInvoiceTotals(targetInv).total;
                     const currentPaid = getInvoicePaidTotal(targetInv);
@@ -21854,6 +22296,13 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 {
                     const invD = (invoices || []).find(i => String(i.id) === String(invId));
                     const payD = invD && getInvoicePayments(invD).find(p => String(p.id) === String(payId));
+                    // Pembayaran SO (1 daftar): dihapus utuh dari SO, hanya Super Admin
+                    if (payD && payD.bayarId && invD.soId) {
+                        if (!superAdmin) { showToast('Pembayaran Sales Order hanya bisa dihapus Super Admin.', 'error'); return; }
+                        const so = soDariId(invD.soId, salesOrders);
+                        const kep = so && safeArray(so.dpKeputusan).find(k => k.bayarId === payD.bayarId && k.status === 'diterima');
+                        if (so && kep && updateSalesOrders) { if (soHapusBayar({ so, kepId: kep.id, invoices: safeInvoiceRows, clients, setInvoices, setClients, updateSalesOrders, oleh: penggunaNama || '-', showToast })) showToast(`Pembayaran ${formatRupiah(soAngka(kep.nominal))} dihapus dari ${so.nomor}.`, 'success'); return; }
+                    }
                     if (payD && tolakTerkunci(showToast, payD.date || invD.date)) return;
                 }
                 const now = new Date().toISOString();
@@ -21924,6 +22373,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 setInvoices(prev => (Array.isArray(prev) ? prev : []).map(i => String(i.id) === String(invId) ? { ...i, invoiceShareToken: null, _syncUpdatedAt: new Date().toISOString() } : i));
             };
             const printInvoice = (inv) => {
+                if (inv && inv.soId && inv.invGrup && cetakInvoiceSO(inv)) return;
                 const safe = (value) => String(value ?? '-').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
                 const totals = getInvoiceTotals(inv);
                 const paid = getInvoicePaidTotal(inv);
@@ -22292,11 +22742,32 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     {/* Tab Nav */}
                     <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
                         <button onClick={() => setActiveInvoiceTab('invoice')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'invoice' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Daftar Invoice</button>
+                        {(siapDitagih.length > 0 || activeInvoiceTab === 'siap_tagih') && <button data-inv-tab="siap_tagih" onClick={() => setActiveInvoiceTab('siap_tagih')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'siap_tagih' ? 'bg-white text-amber-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>📦 Siap Ditagih{siapDitagih.length > 0 && <span className="ml-1 bg-amber-500 text-white rounded-full px-1.5 text-[11px]">{siapDitagih.length}</span>}</button>}
                         <button data-inv-tab="pricelist" onClick={() => setActiveInvoiceTab('pricelist')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'pricelist' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Price List</button>
                         <button onClick={() => setActiveInvoiceTab('marketing')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'marketing' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Laporan Marketing</button>
                         <button onClick={() => setActiveInvoiceTab('bagi_hasil')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'bagi_hasil' ? 'bg-white text-teal-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Bagi Hasil Promosi</button>
                     </div>
 
+                    {activeInvoiceTab === 'siap_tagih' && (
+                        <div data-inv-siap-tagih className="space-y-3">
+                            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-900">Barang dari Sales Order yang <b>sudah dikirim</b> tetapi belum ditagih. Ketuk <b>Tagihkan</b>: kiriman masuk ke invoice SO-nya (1 nomor invoice per SO, bertambah tiap kiriman). Harga mengikuti SO; uang muka (DP) SO otomatis dipotong.</div>
+                            {siapDitagih.length === 0 ? <Card className="p-8 text-center text-gray-500">Tidak ada kiriman yang menunggu ditagih.</Card> : siapDitagih.map(({ sj, so }) => {
+                                const nilai = soNilaiKirim(so, sj.soKirim);
+                                const sudahAda = soInvoiceKiriman(so, safeInvoiceRows).length > 0;
+                                return (
+                                    <div key={sj.id} data-inv-siap={sj.id} className="bg-white border border-gray-200 rounded-xl p-3 flex flex-wrap items-center gap-3">
+                                        <div className="flex-1 min-w-[220px]">
+                                            <div className="font-black text-gray-900">{so.instansi || so.pemesan} <span className="text-xs font-bold text-indigo-700 ml-1">{so.nomor}</span></div>
+                                            <div className="text-xs text-gray-600 mt-0.5">🚚 <b>{sj.id}</b> · kiriman ke-{sj.kirimanKe || 1} · {fmtTglStruk(sj.date)} · {sj.total} pcs{safeArray(sj.soKirim).filter(k => k.tipe === 'paket').map(k => <span key={k.itemId}> · 📦 {k.judul} {k.setelTotal} {k.satuan || 'setel'}</span>)}</div>
+                                            <div className="text-xs text-gray-500 mt-0.5">Masuk ke <b>{soInvGrup(so)}</b> {sudahAda ? '(invoice sudah ada, ditambah kiriman ini)' : '(invoice baru)'}</div>
+                                        </div>
+                                        <div className="text-right"><div className="font-black text-gray-900">{formatRupiah(nilai)}</div><div className="text-[11px] text-gray-500">harga SO</div></div>
+                                        <button type="button" data-inv-tagihkan={sj.id} onClick={() => tagihkanKiriman(sj)} className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold">🧾 Tagihkan</button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
                     {activeInvoiceTab === 'invoice' && <>
                     {/* ── FORM CARD ── (inline untuk create, modal overlay untuk edit) */}
                     {editModalOpen && <div className="fixed inset-0 bg-black/60 z-[190]" />}
@@ -22614,6 +23085,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                         <div className="flex items-center gap-2 flex-wrap">
                                                             <span className="font-black text-gray-800 text-sm">{inv.customer}</span>
                                                             <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${style.badge}`}>{status}</span>
+                                                            {inv.invGrup && <span data-inv-grup={inv.invGrup} className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">📋 {inv.invGrup} · kiriman ke-{inv.kirimanKe}</span>}
                                                         </div>
                                                         <div className="text-xs text-gray-500 mt-0.5 flex gap-1.5 flex-wrap items-center">
                                                             <span>{inv.date}</span>
@@ -22639,9 +23111,9 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                     {status !== 'Lunas' && <button data-inv-bayar-buka={inv.id} onClick={() => { setPayInvId(inv.id); setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '' }); }} title="Bayar" className="bg-green-50 hover:bg-green-100 text-green-700 p-2 rounded-lg border border-green-100 transition-colors"><IconCash /></button>}
                                                     {status !== 'Lunas' && <button onClick={() => { const token = getOrCreateInvShareToken(inv.id); if (token) setInvShareModal({ inv, token }); }} title="Tagih via WhatsApp" className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 p-2 rounded-lg border border-emerald-200 transition-colors flex items-center justify-center"><svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.123.553 4.112 1.523 5.837L.057 23.25a.75.75 0 00.921.921l5.45-1.467A11.945 11.945 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.9 0-3.7-.5-5.27-1.38l-.38-.22-3.93 1.06 1.03-3.84-.24-.38A9.96 9.96 0 012 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg></button>}
                                                     <button onClick={() => { setEditId(inv.id); setForm({ ...emptyInvoice, ...inv, invoiceItems: prepareItemsForForm(getInvoiceItems(inv)), invoiceDp: getInvoiceDp(inv) }); setEditModalOpen(true); }} title="Edit Invoice" className="bg-purple-50 hover:bg-purple-100 text-purple-700 p-2 rounded-lg border border-purple-100 transition-colors"><IconEdit /></button>
-                                                    <button onClick={() => printInvoice(inv)} title="Cetak Invoice" className="bg-slate-50 hover:bg-slate-100 text-slate-700 p-2 rounded-lg border border-slate-100 transition-colors"><IconPrinter /></button>
+                                                    <button data-inv-cetak={inv.id} onClick={() => printInvoice(inv)} title="Cetak Invoice" className="bg-slate-50 hover:bg-slate-100 text-slate-700 p-2 rounded-lg border border-slate-100 transition-colors"><IconPrinter /></button>
                                                     {status === 'Lunas' && <button onClick={() => printKwitansiPelunasan(inv)} title="Cetak Kwitansi Pelunasan" className="bg-green-50 hover:bg-green-100 text-green-700 px-2 py-2 rounded-lg border border-green-100 transition-colors text-xs font-bold">Kwt</button>}
-                                                    <button onClick={() => setDeleteInvConfirmId(inv.id)} title="Hapus Invoice" className="bg-red-50 hover:bg-red-100 text-red-600 p-2 rounded-lg border border-red-100 transition-colors"><IconTrash /></button>
+                                                    <button data-inv-hapus={inv.id} onClick={() => setDeleteInvConfirmId(inv.id)} title="Hapus Invoice" className="bg-red-50 hover:bg-red-100 text-red-600 p-2 rounded-lg border border-red-100 transition-colors"><IconTrash /></button>
                                                 </div>
                                             </div>
                                         </div>
@@ -22684,6 +23156,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     <div>
                                         <h3 className="font-black text-lg">Pembayaran Invoice</h3>
                                         <p className="text-sm text-gray-500">{inv?.customer || '-'} · <span className="font-mono text-blue-600">{inv?.id}</span></p>
+                                        {inv?.invGrup && <p data-inv-bayar-so className="text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1 mt-1">📋 Dicatat di {inv.soNomor} (1 daftar pembayaran SO). Dipakai untuk tagihan kiriman paling lama dulu; kelebihan jadi uang muka kiriman berikutnya.</p>}
                                     </div>
                                     <button onClick={() => setPayInvId(null)} className="text-gray-400 hover:text-gray-700 text-xl font-bold">✕</button>
                                 </div>
@@ -22714,7 +23187,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     <div className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-3">Tambah Pembayaran</div>
                                     <div className="space-y-3">
                                         <div className="grid grid-cols-2 gap-3">
-                                            <div><label className="block text-xs font-bold text-gray-600 mb-1">Nominal *</label><input type="number" min="1" className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400 text-right" placeholder="0" value={payForm.amount} onChange={e => setPayForm(p => ({ ...p, amount: e.target.value }))} autoFocus /></div>
+                                            <div><label className="block text-xs font-bold text-gray-600 mb-1">Nominal *</label><input data-inv-bayar-nominal type="number" min="1" className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400 text-right" placeholder="0" value={payForm.amount} onChange={e => setPayForm(p => ({ ...p, amount: e.target.value }))} autoFocus /></div>
                                             <div><label className="block text-xs font-bold text-gray-600 mb-1">Tanggal</label><input type="date" className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400" value={payForm.date} onChange={e => setPayForm(p => ({ ...p, date: e.target.value }))} /></div>
                                         </div>
                                         <div><label className="block text-xs font-bold text-gray-600 mb-1">Diterima di</label><PilihCaraTerima className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400" value={payForm.method} onChange={v => setPayForm(p => ({ ...p, method: v }))} dataAttr="data-inv-bayar-diterima" /></div>
@@ -22735,7 +23208,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     </div>
                                     <div className="flex gap-2 mt-4">
                                         <button onClick={() => setPayInvId(null)} className="flex-1 py-2.5 bg-gray-100 rounded-xl font-bold text-sm">Batal</button>
-                                        <button onClick={saveInvoicePayment} className="flex-1 py-2.5 bg-green-600 text-white rounded-xl font-bold text-sm">Simpan</button>
+                                        <button data-inv-bayar-simpan onClick={saveInvoicePayment} className="flex-1 py-2.5 bg-green-600 text-white rounded-xl font-bold text-sm">Simpan</button>
                                     </div>
                                 </div>
                             </div>
@@ -22751,7 +23224,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     const saldoDpH = invH ? getInvoiceLinkedDpAmount(invH) : 0;
                     const rkH = invH && invH.commissionRekapId ? safeArray(rekapKinerja).filter(isVisibleRecord).find(r => String(r.id) === String(invH.commissionRekapId)) : null;
                     const tglH = (d) => String(d || '').replace(/^(\d{4})-(\d{2})-(\d{2}).*$/, '$3/$2/$1') || '-';
-                    const hapusSekarang = () => { deleteInvoice(deleteInvConfirmId); setDeleteInvConfirmId(null); showToast('Invoice dihapus.', 'success'); };
+                    const hapusSekarang = () => { const r = deleteInvoice(deleteInvConfirmId); setDeleteInvConfirmId(null); if (r !== false && r !== null) showToast('Invoice dihapus.', 'success'); };
                     return (
                     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4">
                         <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-xl">
@@ -22774,7 +23247,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             )}
                             <div className="flex justify-end gap-2">
                                 <button onClick={() => setDeleteInvConfirmId(null)} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">{tunaiH > 0 ? 'Tutup' : 'Batal'}</button>
-                                {tunaiH <= 0 && <button onClick={hapusSekarang} className="px-4 py-2 bg-red-600 text-white rounded-lg font-bold">Hapus</button>}
+                                {tunaiH <= 0 && <button data-inv-hapus-ya onClick={hapusSekarang} className="px-4 py-2 bg-red-600 text-white rounded-lg font-bold">Hapus</button>}
                             </div>
                         </div>
                     </div>
@@ -25785,7 +26258,17 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 </div>
             );
         };
-        const LaporanKeuanganView = ({ orders, employees, rekapKinerja, expenses = [], invoices = [], clients = [], templates, setTemplates, showToast, purchaseNotes = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, driverRekapGaji = [], driverKasbon = [], danaOperasional = [], setExpenses = null, setDriverRekapGaji = null, investors = [], investorBagiHasil = [], absensiRawLogs = [], absensiEdits = [], driverTransactions = [], drivers = [] }) => {
+        const LaporanKeuanganView = ({ orders, employees, rekapKinerja, expenses = [], invoices = [], clients = [], templates, setTemplates, showToast, purchaseNotes = [], bagiHasilPromosi = [], authUser = null, gajiSensitif = null, driverRekapGaji = [], driverKasbon = [], danaOperasional = [], setExpenses = null, setDriverRekapGaji = null, investors = [], investorBagiHasil = [], absensiRawLogs = [], absensiEdits = [], driverTransactions = [], drivers = [], salesOrders = [] }) => {
+            // Pesanan berjalan (Sales Order disetujui, barang belum dikirim): info saja, BUKAN pendapatan / laba
+            const pesananBerjalan = useMemo(() => {
+                let nilai = 0, jumlah = 0;
+                safeArray(salesOrders).forEach(so => {
+                    if (!so || so.isDeleted || !['tungguDp', 'dpDicek', 'siap', 'produksi', 'sebagian'].includes(so.status)) return;
+                    const sisa = Math.max(0, soTotal(so) - safeArray(so.kirimRekap).reduce((t, r) => t + soAngka(r && r.nilai), 0));
+                    if (sisa > 0.5) { nilai += sisa; jumlah += 1; }
+                });
+                return { nilai: Math.round(nilai), jumlah };
+            }, [salesOrders]);
             // Gaji Direksi & Marketing: tanpa akses "Lihat", tetap DIHITUNG di semua total (kas & laba benar),
             // tapi ditampilkan gabungan tanpa nama/rincian per orang
             const canViewSens = gajiSensitif ? !!gajiSensitif.lihat : authUser?.role === 'Admin';
@@ -27582,6 +28065,12 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     </div>
                                 ))}
                             </div>
+                            {pesananBerjalan.jumlah > 0 && (
+                                <div data-keu-pesanan-berjalan={pesananBerjalan.nilai} className="rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+                                    <span className="text-sm font-bold text-indigo-900">📋 Pesanan berjalan (belum dikirim): <span className="tabular-nums">{formatRupiah(pesananBerjalan.nilai)}</span></span>
+                                    <span className="text-xs text-indigo-800">{pesananBerjalan.jumlah} Sales Order · info saja, <b>belum termasuk pendapatan & laba</b> (masuk pendapatan saat barang dikirim & ditagih).</span>
+                                </div>
+                            )}
                             <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
                                 <div className="lg:col-span-3 min-w-0"><Kartu judul="Pendapatan & laba 6 bulan" link="Laba Rugi lengkap" onLink={() => setActiveFinanceTab('laba-rugi')}>{blokTren6('', true)}</Kartu></div>
                                 <div className="lg:col-span-2 min-w-0"><Kartu judul="Posisi uang hari ini" link="Buku Kas" onLink={() => setActiveFinanceTab('buku-kas')}>
@@ -48910,24 +49399,24 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView employees={employees} salesOrders={salesOrders} authUser={authUser} clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersProduksi} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} superAdmin={String(authUser?.username || '') === 'admin'} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
-                                {tabMounted('sales_order', canOpen('sales_order')) && <div hidden={!tabVisible('sales_order')}><SalesOrderView onBuatOrder={canOpen('input_order') ? (so, kunci) => { setInputOrderReq({ soId: so.id, kunci, t: Date.now() }); setActiveTab('input_order'); } : null} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} ambilSalesOrders={ambilSalesOrders} clients={clients} setClients={updateClients} soBukti={soBukti} employees={employees} orders={ordersTampil} invoices={invoices} showToast={showToast} authUser={authUser} templates={templates} /></div>}
+                                {tabMounted('sales_order', canOpen('sales_order')) && <div hidden={!tabVisible('sales_order')}><SalesOrderView onBuatOrder={canOpen('input_order') ? (so, kunci) => { setInputOrderReq({ soId: so.id, kunci, t: Date.now() }); setActiveTab('input_order'); } : null} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} ambilSalesOrders={ambilSalesOrders} clients={clients} setClients={updateClients} soBukti={soBukti} employees={employees} orders={ordersTampil} invoices={invoices} setInvoices={updateInvoices} riwayatPengiriman={riwayatPengiriman} showToast={showToast} authUser={authUser} templates={templates} /></div>}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView employees={employees} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} soReq={inputOrderReq} clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersProduksi} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersProduksi} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersProduksi} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
-                                {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
+                                {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} superAdmin={isSuperAdmin(authUser)} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} riwayatPengiriman={riwayatPengiriman} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView isAdmin={authUser?.role === 'Admin'} templates={templates} setTemplates={updateTemplates} showToast={showToast} izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
                                     karyawanProps={{ employees, setEmployees: updateEmployees, showToast, templates, gajiSensitif, danaOperasional, purchaseNotes, expenses: expensesSamar, rekapKinerja, bagiHasilPromosi, bukaKasbonReq: danaBukaReq && danaBukaReq.jenis === 'kasbon' ? danaBukaReq : null }}
                                     klienProps={{ clients, setClients: updateClients, invoices, setInvoices: updateInvoices, showToast, templates, orders: ordersTampil, salesOrders, setSalesOrders: updateSalesOrders }}
                                     marketingProps={{ employees, setEmployees: updateEmployees, orders, setOrders: updateOrders, invoices, setInvoices: updateInvoices, salesOrders, setSalesOrders: updateSalesOrders, showToast, bolehUbah: gajiSensitif ? !!gajiSensitif.edit : authUser?.role === 'Admin' }}
                                     onLihatNotaVendor={canOpen('pembelian_bahan') ? (vendor) => { setNotaVendorReq({ vendor, t: Date.now() }); setActiveTab('pembelian_bahan'); } : null} /></div>}
-                                {tabMounted('laporan_keuangan', canOpen('laporan_keuangan')) && <div hidden={!tabVisible('laporan_keuangan')}><MenuBeku aktif={tabVisible('laporan_keuangan')}><LaporanKeuanganView orders={ordersTampil} employees={employees} rekapKinerja={rekapKinerja} driverRekapGaji={driverRekapGaji} driverKasbon={driverKasbon} expenses={expensesSamar} invoices={invoices} clients={clients} templates={templates} setTemplates={updateTemplates} showToast={showToast} purchaseNotes={purchaseNotes} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} danaOperasional={danaOperasional} setExpenses={setExpensesAman} setDriverRekapGaji={updateDriverRekapGaji} investors={investors} investorBagiHasil={investorBagiHasil} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} driverTransactions={driverTransactions} drivers={drivers} /></MenuBeku></div>}
+                                {tabMounted('laporan_keuangan', canOpen('laporan_keuangan')) && <div hidden={!tabVisible('laporan_keuangan')}><MenuBeku aktif={tabVisible('laporan_keuangan')}><LaporanKeuanganView salesOrders={salesOrders} orders={ordersTampil} employees={employees} rekapKinerja={rekapKinerja} driverRekapGaji={driverRekapGaji} driverKasbon={driverKasbon} expenses={expensesSamar} invoices={invoices} clients={clients} templates={templates} setTemplates={updateTemplates} showToast={showToast} purchaseNotes={purchaseNotes} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} danaOperasional={danaOperasional} setExpenses={setExpensesAman} setDriverRekapGaji={updateDriverRekapGaji} investors={investors} investorBagiHasil={investorBagiHasil} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} driverTransactions={driverTransactions} drivers={drivers} /></MenuBeku></div>}
                                 {tabMounted('laporan_order', canOpen('laporan_order')) && <div hidden={!tabVisible('laporan_order')}><MenuBeku aktif={tabVisible('laporan_order')}><LaporanOrderView orders={ordersTampil} employees={employees} templates={templates} showToast={showToast} /></MenuBeku></div>}
                                 {tabMounted('investor', canOpen('investor')) && <div hidden={!tabVisible('investor')}><InvestorView investors={investors} setInvestors={updateInvestors} investorBagiHasil={investorBagiHasil} setInvestorBagiHasil={updateInvestorBagiHasil} invoices={invoices} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('ekspedisi', canOpen('ekspedisi')) && <div hidden={!tabVisible('ekspedisi')}><MenuBeku aktif={tabVisible('ekspedisi')}><EkspedisiView drivers={drivers} setDrivers={updateDrivers} driverTarifs={driverTarifs} setDriverTarifs={updateDriverTarifs} driverTransactions={driverTransactions} setDriverTransactions={updateDriverTransactions} driverRekapGaji={driverRekapGaji} setDriverRekapGaji={updateDriverRekapGaji} driverKasbon={driverKasbon} setDriverKasbon={updateDriverKasbon} showToast={showToast} templates={templates} setTemplates={updateTemplates} isAdmin={authUser?.role === 'Admin'} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} namaPengguna={authUser?.name || authUser?.username || ''} bukaDanaReq={danaBukaReq && (danaBukaReq.jenis === 'gajidrv' || danaBukaReq.jenis === 'kasbondrv') ? danaBukaReq : null} /></MenuBeku></div>}
                                 {tabMounted('tracking_instansi', canOpen('tracking_instansi')) && <div hidden={!tabVisible('tracking_instansi')}><TrackingInstansiView orders={ordersProduksi} templates={templates} showToast={showToast} klienMaster={clients} riwayatPengiriman={riwayatPengiriman} /></div>}
-                                {tabMounted('pengiriman', canOpen('pengiriman')) && <div hidden={!tabVisible('pengiriman')}><PengirimanView salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} orders={ordersProduksi} setOrders={updateOrders} showToast={showToast} templates={templates} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} /></div>}
+                                {tabMounted('pengiriman', canOpen('pengiriman')) && <div hidden={!tabVisible('pengiriman')}><PengirimanView salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} invoices={invoices} authUser={authUser} orders={ordersProduksi} setOrders={updateOrders} showToast={showToast} templates={templates} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} /></div>}
                                 {tabMounted('pengaturan', canOpen('pengaturan')) && <div hidden={!tabVisible('pengaturan')}><TemplateView templates={templates} setTemplates={updateTemplates} showToast={showToast} getDataSizeReport={authUser?.role === 'Admin' ? getDataSizeReport : null} arsipOrder={authUser?.role === 'Admin' ? { info: arsipInfo, jumlahUtama: orders.filter(isVisibleRecord).length, jalankan: () => jalankanArsipRef.current({ paksa: true }), ubahUmur: ubahUmurArsip } : null} /></div>}
                                 {tabMounted('master_akun', canOpen('master_akun')) && <div hidden={!tabVisible('master_akun')}><MasterAkunView accounts={accounts} setAccounts={updateAccounts} employees={employees} showToast={showToast} authUser={authUser} maintenance={maintenance} onSetMaintenance={setMaintenanceMode} /></div>}
                                 {tabMounted('stock_barang', canOpen('stock_barang')) && <div hidden={!tabVisible('stock_barang')}><StockBarangView stockItems={stockItems} setStockItems={updateStockItems} clients={clients} showToast={showToast} templates={templates} /></div>}

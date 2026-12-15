@@ -50,3 +50,6 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `uji-sales-order-tahap3.cjs`: uji Sales Order Tahap 3 (link customer buat/ganti/cabut, halaman link HP, upload bukti DP lewat fungsi uji so_kirim_bukti, cek bukti DP tolak/terima → Saldo DP + Kwitansi, catat DP manual).
 - `screenshot-so-tahap3.cjs`: screenshot hasil Sales Order Tahap 3.
 - `app.cjs` mendukung `rpc: { namaFungsi: (argumen, data) => hasil }` untuk mengganti fungsi Supabase lain saat uji, dan `select=kolom:data->kolom`.
+- `uji-so-daftar.cjs`: Paket 1 A — daftar SO ke bawah (kelompok, urut, filter marketing, sisa hari, HP).
+- `uji-kirim-per-setel.cjs`: Paket 1 B — pengiriman per setel, 1 SJ = 1 SO, nomor SJ-…-n, izin Admin, status SO, batal kirim terakhir.
+- `uji-so-invoice-bayar.cjs`: Paket 1 C/D/E — Siap Ditagih (INV-…-K1/K2), cetak invoice gabungan, bayar dari invoice/SO (dibagi FIFO, uang muka), DP n / Pelunasan, hapus pembayaran Super Admin, link customer 5 angka + upload tagihan, kotak Pesanan berjalan.

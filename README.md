@@ -156,16 +156,17 @@ Hasil fungsi tetap disaring ulang oleh aplikasi dengan aturan yang sama seperti 
 ### 5. Fungsi Upload Bukti DP dari Link Customer (Sales Order Tahap 3)
 
 Customer mengirim foto bukti transfer DP lewat link Sales Order (`#so=…`) **tanpa login**. Fungsi kecil di bawah ini hanya bisa
-**menambah bukti** untuk SO yang kode link-nya cocok dan statusnya "Disetujui · tunggu DP", atau SO dengan **DP bertahap** yang sedang
-produksi (untuk DP 2, DP 3, …) (maks. 3 foto JPEG ± 300 KB, maks. 20 kiriman per SO). Data lain tidak bisa diubah lewat fungsi ini. Jalankan **sekali** di Supabase → **SQL Editor** → tempel semua teks di bawah →
+**menambah bukti** untuk SO yang kode link-nya cocok dan sudah disetujui: "Disetujui · tunggu DP", siap/produksi (DP 2, DP 3, …),
+sebagian dikirim / selesai (bayar tagihan kiriman & pelunasan) (maks. 3 foto JPEG ± 300 KB, maks. 30 kiriman per SO). **Versi Paket 1: jalankan ulang sekali.** Data lain tidak bisa diubah lewat fungsi ini. Jalankan **sekali** di Supabase → **SQL Editor** → tempel semua teks di bawah →
 **Run**. Aman dijalankan ulang. Tidak perlu kunci rahasia apa pun. Sebelum fungsi ini dipasang, link customer tetap bisa dibuka
 (rincian pesanan, DP, rekening), tetapi tombol kirim bukti menampilkan "Upload bukti belum aktif — kirim lewat WhatsApp"; Kasir tetap
 bisa mencatat DP lewat **＋ Catat DP diterima** di detail SO.
 
 ```sql
 -- Sales Order: customer mengirim bukti transfer DP lewat link (#so=…) tanpa login.
--- Hanya menambah bukti untuk SO yang kode link-nya cocok & statusnya "Disetujui · tunggu DP", atau DP bertahap yang sedang produksi
--- (maks. 3 foto JPEG, maks. 20 kiriman per SO). Versi v2026.12.15 (DP bertahap): jalankan ulang sekali.
+-- Hanya menambah bukti untuk SO yang kode link-nya cocok & sudah disetujui: tunggu DP, siap/produksi (DP berikutnya),
+-- sebagian dikirim / selesai (pembayaran tagihan kiriman & pelunasan) (maks. 3 foto JPEG, maks. 30 kiriman per SO).
+-- Versi Paket 1 (1 SO = 1 invoice, v2026.12.15): jalankan ulang sekali.
 -- Foto disimpan di baris sendiri (img:sob:…), daftar bukti di baris 'soBukti'. Data lain tidak bisa diubah lewat fungsi ini.
 create or replace function public.so_kirim_bukti(token text, nominal numeric, catatan text, foto text[], kunci text default '')
 returns jsonb language plpgsql volatile security definer set search_path = public as $$
@@ -177,9 +178,8 @@ begin
     cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
     where a.id = 'salesOrders' and e ->> 'shareToken' = token and coalesce(e ->> 'isDeleted', 'false') <> 'true' limit 1;
   if so is null then return jsonb_build_object('ok', false, 'alasan', 'link'); end if;
-  -- Menunggu DP, atau DP bertahap (DP 2, DP 3, …) selama produksi berjalan
-  if not (coalesce(so ->> 'status', '') = 'tungguDp'
-          or (coalesce(so ->> 'dpMode', '') = 'bertahap' and coalesce(so ->> 'status', '') in ('siap', 'produksi', 'sebagian'))) then
+  -- Menunggu DP, DP berikutnya selama produksi, atau pembayaran tagihan kiriman / pelunasan
+  if not (coalesce(so ->> 'status', '') in ('tungguDp', 'siap', 'produksi', 'sebagian', 'selesai')) then
     return jsonb_build_object('ok', false, 'alasan', 'status');
   end if;
   if nominal is null or nominal <= 0 or nominal > 100000000000 then return jsonb_build_object('ok', false, 'alasan', 'nominal'); end if;
@@ -200,7 +200,7 @@ begin
   select count(*) into jml from app_data a
     cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
     where a.id = 'soBukti' and e ->> 'soId' = so_id;
-  if jml >= 20 then return jsonb_build_object('ok', false, 'alasan', 'batas'); end if;
+  if jml >= 30 then return jsonb_build_object('ok', false, 'alasan', 'batas'); end if;
   sekarang := to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   bid := 'SOB-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint || '-' || substr(md5(random()::text), 1, 8);
   foreach f in array foto loop
@@ -1015,10 +1015,21 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - **Detail SO**: kartu **🏭 Order produksi** (barang mana yang sudah/belum jadi order) + **＋ Buat order** (membuka Input Order terisi). **🟢 Izinkan produksi tanpa DP** khusus Super Admin, alasan wajib (`izinTanpaDp`, dicatat di riwayat) → status Siap produksi.
 - **Pengiriman**: order dari SO dengan DP bertahap "sebelum kirim" yang belum lunas → peringatan **"DP n belum masuk"** di jendela kirim dan kirim ditahan. Super Admin bisa mencentang **Izinkan kirim** + alasan wajib (tercatat di catatan surat jalan).
 - Uji: `node scripts/uji/uji-input-order-dari-so.cjs` (35 cek; gagal di versi lama).
-- Belum (Tahap 5): pengiriman per setel, Invoice "Siap Ditagih", nomor SJ/INV/KW mengikuti SO.
+- Tahap 5 dikerjakan di **Paket 1** (di bawah).
+
+## Sales Order — Paket 1 (daftar SO, kirim per setel, 1 SO = 1 invoice berjalan, 1 daftar pembayaran)
+
+- **A. Daftar SO ke bawah**: 1 baris = 1 SO, kelompok ⚡ Perlu tindakan / 🏭 Sedang berjalan / selesai, garis warna status, 6 ruas tahap, sisa hari deadline (merah ≤ 3, oranye ≤ 7), ringkasan tipis, Urut + filter Marketing, 20 per halaman. Uji `uji-so-daftar.cjs`.
+- **B. Pengiriman per setel**: 1 surat jalan = 1 SO. Paket: pilih 1 isi → isi lain ikut; isi jumlah **setel per ukuran** → pcs tiap isi terisi otomatis (terkunci). Setel tidak lengkap: non-Admin tidak bisa; Admin wajib centang izin + alasan. Nomor **SJ-YYMM-NNNN-1, -2, …** (mengikuti SO), cetak SJ ada baris "Paket … n setel". Status SO otomatis Sebagian dikirim → Selesai; SO menyimpan `kirimRekap`. Batal kirim hanya kiriman terakhir, dan tidak bisa bila kiriman sudah ditagih. Uji `uji-kirim-per-setel.cjs`.
+- **C. 1 SO = 1 invoice berjalan**: menu Invoice → tab **📦 Siap Ditagih** (kiriman SO yang belum ditagih, harus berurutan). **🧾 Tagihkan** membuat catatan tagihan per kiriman `INV-YYMM-NNNN-K1`, `-K2`, … (harga dari SO, tanggal = tanggal SJ, uang muka SO di Saldo DP dipotong otomatis, komisi mengikuti marketing SO). **Pelanggan hanya melihat 1 nomor `INV-YYMM-NNNN`**: cetak invoice dari catatan mana pun = invoice gabungan per kiriman ("Kiriman ke-n · SJ · tanggal", subtotal per kiriman), barang belum dikirim abu-abu "belum ditagih", "diperbarui (tanggal)". Pendapatan, komisi, umur piutang & Tutup Buku tetap per kiriman (tanggal SJ) — laporan tidak berubah cara hitungnya. Hapus tagihan: hanya kiriman terakhir dan yang belum ada pembayaran. Invoice manual/lama & order tanpa SO tidak berubah.
+- **D. 1 daftar pembayaran** (milik SO, `dpKeputusan`): dicatat dari detail SO (**＋ Catat pembayaran**), dari Invoice (tombol Bayar pada tagihan SO), atau dari bukti customer — tidak dobel. Uang dibagi ke tagihan kiriman paling lama dulu; sisanya jadi **uang muka** di Saldo DP klien (`soId`) dan dipakai kiriman berikutnya. Sebutan otomatis **DP 1, DP 2, … / Pelunasan** (bisa diubah), nomor kwitansi **KW-YYMM-NNNN-n**. Hapus pembayaran hanya **Super Admin** dan tidak di bulan yang sudah Tutup Buku (bagian di invoice & Saldo DP ikut dikoreksi; tercatat "dihapus").
+- **E. Detail SO**: kartu **📦 Pengiriman & tagihan** dengan 5 angka (total pesanan, sudah dikirim, sudah dibayar, **tagihan sekarang = dikirim − dibayar**, sisa seluruh pesanan), daftar kiriman (Ditagih / Siap ditagih), tombol **🖨 Cetak invoice SO**. **Link customer**: 5 angka + daftar kiriman & pembayaran; bila ada tagihan kiriman, customer bisa upload bukti tagihan/pelunasan (perlu SQL `so_kirim_bukti` versi Paket 1 — Setup Supabase bagian 5, **jalankan ulang sekali**).
+- **Laporan Keuangan → Ringkasan**: kotak **📋 Pesanan berjalan (belum dikirim)** = nilai SO yang disetujui tetapi barangnya belum dikirim. Info saja, **bukan** pendapatan / laba.
+- Uji: `node scripts/uji/uji-so-invoice-bayar.cjs` (36 cek; gagal di versi sebelum Paket 1 C/D/E).
 
 ## Changelog Versi Terbaru
 
+- ✅ Sales Order Paket 1 (v2026.12.15-10): daftar SO ke bawah, pengiriman per setel + SJ-YYMM-NNNN-n, 1 SO = 1 invoice berjalan (tab Siap Ditagih, cetak gabungan), 1 daftar pembayaran (DP n / Pelunasan, KW-…-n), detail SO & link customer 5 angka, kotak Pesanan berjalan; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`
 - ✅ Sales Order A–D (v2026.12.15-7): nama tidak dobel (tab 📣 Marketing, Klien & Instansi + nama ganda, marketing dipilih dari daftar, peringatan nama mirip), Input Order dari SO (ORD-YYMM-NNNN-A) + order langsung perlu approval Super Admin + izin produksi tanpa DP + peringatan DP sebelum kirim, rincian harga per ukuran & cetak SO = invoice, DP bertahap; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`
 - ✅ Sales Order Tahap 3: link customer (buat/kirim WA/ganti/cabut), halaman HP dengan rekening + upload bukti DP, Cek bukti DP (terima → Saldo DP klien + Kwitansi Saldo + Siap produksi; tolak wajib alasan), Catat DP manual; perlu fungsi Supabase `so_kirim_bukti` (v2026.12.15-3)
 - ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)
