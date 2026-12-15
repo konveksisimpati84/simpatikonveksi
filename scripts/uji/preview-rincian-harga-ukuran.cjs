@@ -31,11 +31,6 @@ const foto = async (p, nama) => { await p.waitForTimeout(400); await p.screensho
       const c = sat.children; c[3].innerHTML = '<span style="color:#64748b;font-size:12px">2 harga ↓</span>';
       const sub = (uk, qty, h, st) => `<tr style="border-top:1px solid #e0e7ff;background:#f8fbff;${BARU}"><td class="p-2 pl-8 text-gray-700" style="padding:8px 12px 8px 32px">${uk}</td><td class="p-2 text-xs" style="padding:8px 12px;font-size:12px">${qty}</td><td style="padding:8px 12px;text-align:right">${st.pcs} pcs</td><td style="padding:8px 12px;text-align:right;font-weight:700">${h}<span style="color:#64748b;font-weight:400">/pcs</span></td><td style="padding:8px 12px;text-align:right;font-weight:700">${st.sub}</td></tr>`;
       sat.insertAdjacentHTML('afterend', sub(`↳ Harga 1 ${TAG}`, 'S:5 · M:5 · L:5', 'Rp 10.000', { pcs: 15, sub: 'Rp 150.000' }) + sub(`↳ Harga 2 ${TAG}`, 'XL:10', 'Rp 40.000', { pcs: 10, sub: 'Rp 400.000' }));
-      // komponen paket: tambah subtotal per komponen
-      trs.filter(t => /Kaos Olahraga|Training Olahraga/.test(t.textContent) && !t.textContent.includes('Setelan')).forEach(t => {
-        const k = t.textContent.includes('Kaos') ? ['Rp 15.000', 'Rp 450.000'] : ['Rp 20.000', 'Rp 600.000'];
-        const td = t.children; td[3].innerHTML = `<b>${k[0]}</b>/pcs`; td[4].innerHTML = `<span style="color:#475569">${k[1]}</span>${TAG}`; td[4].style.cssText += 'text-align:right;' + BARU;
-      });
       tbl.scrollIntoView({ block: 'start' }); window.scrollBy(0, -20);
     }, [BARU, TAG]);
     await foto(p, '1-detail-so-admin'); await b.close(); }
@@ -51,8 +46,8 @@ const foto = async (p, nama) => { await p.waitForTimeout(400); await p.screensho
         ${g('S 5 · M 5 · L 5', 15, 'Rp 10.000', 'Rp 150.000')}${g('XL 10', 10, 'Rp 40.000', 'Rp 400.000')}
         <div style="display:flex;justify-content:space-between;font-size:13.5px;border-top:1px dashed #cbd5e1;margin-top:3px;padding-top:4px"><span>Subtotal</span><b>Rp 550.000</b></div></div>`;
       rows[1].outerHTML = `<div style="margin-top:10px;border-radius:10px;padding:6px 8px;${BARU}"><div style="display:flex;justify-content:space-between;font-size:14px"><span>📦 <b style="color:#5b21b6">Setelan Olah Raga</b>${TAG}</span><span>30 setel</span></div>
-        ${g('Kaos Olahraga', 30, 'Rp 15.000', 'Rp 450.000')}${g('Training Olahraga', 30, 'Rp 20.000', 'Rp 600.000')}<div style="font-size:11.5px;color:#64748b;padding-left:20px">Ukuran: S 10 · M 10 · L 10 (tiap barang)</div>
-        <div style="display:flex;justify-content:space-between;font-size:13.5px;border-top:1px dashed #cbd5e1;margin-top:3px;padding-top:4px"><span>Subtotal <span style="color:#64748b;font-size:12px">(30 setel × Rp 35.000)</span></span><b style="white-space:nowrap">Rp 1.050.000</b></div></div>`;
+        <div style="font-size:12.5px;color:#64748b;padding:2px 0 2px 20px">Isi: Kaos Olahraga + Training Olahraga<br>Ukuran: S 10 · M 10 · L 10</div>
+        <div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:#334155;padding:3px 0 3px 20px"><span>30 setel × Rp 35.000</span><b style="white-space:nowrap">Rp 1.050.000</b></div></div>`;
       kotak.scrollIntoView({ block: 'start' }); window.scrollBy(0, -10);
     }, [BARU, TAG]);
     await foto(p, '2-link-customer-hp'); await b.close(); }
@@ -70,8 +65,7 @@ const foto = async (p, nama) => { await p.waitForTimeout(400); await p.screensho
       td[2].innerHTML = `<div style="${BARU};padding:4px 6px;border-radius:6px;line-height:1.6"><b>S: 5 · M: 5 · L: 5</b><br/>15 pcs × Rp 10.000 = <b>Rp 150.000</b><br/><b>XL: 10</b><br/>10 pcs × Rp 40.000 = <b>Rp 400.000</b></div>`;
       td[4].innerHTML = '<span style="font-size:11px;color:#475569">2 harga<br/>(lihat rincian)</span>';
       const trP = [...document.querySelectorAll('tr')].find(t => t.textContent.includes('Setelan Olah Raga'));
-      const isi = trP.querySelector('.isi'); if (isi) isi.innerHTML = 'Isi per setel:<br/>1. Kaos Olahraga · Rp 15.000<br/>2. Training Olahraga · Rp 20.000';
-      const ukP = trP.children[2]; ukP.innerHTML = `<div style="${BARU};padding:4px 6px;border-radius:6px;line-height:1.6"><b>Kaos Olahraga</b> · S: 10 · M: 10 · L: 10<br/>30 pcs × Rp 15.000 = <b>Rp 450.000</b><br/><b>Training Olahraga</b> · S: 10 · M: 10 · L: 10<br/>30 pcs × Rp 20.000 = <b>Rp 600.000</b></div>`;
+      const isi = trP.querySelector('.isi'); if (isi) isi.innerHTML = `<div style="${BARU};padding:3px 5px;border-radius:6px">Isi per setel:<br/>1. Kaos Olahraga<br/>2. Training Olahraga</div>`;
     }, [BARU, TAG]);
     await pop.screenshot({ path: `${OUT}/3-cetak-so.jpg`, type: 'jpeg', quality: 85 }); await b.close(); }
 
@@ -80,11 +74,11 @@ const foto = async (p, nama) => { await p.waitForTimeout(400); await p.screensho
 <style>body{font-family:Inter,system-ui,sans-serif;background:#f3f4f6;color:#1f2937;margin:0;padding:20px;line-height:1.55}.w{max-width:1100px;margin:auto}h1{font-size:23px;margin:0 0 6px}.t{color:#6b7280;font-size:13px}.k{background:#fff;border-radius:14px;padding:18px 20px;margin:16px 0;box-shadow:0 1px 3px rgba(0,0,0,.06)}h2{font-size:18px;margin:0 0 10px}img{max-width:100%;border:1px solid #e5e7eb;border-radius:10px;display:block;margin:auto}.ket{background:#eff6ff;border-left:4px solid #3b82f6;padding:9px 13px;border-radius:8px;font-size:14px;margin-bottom:10px}.saran{background:#f0fdf4;border:2px solid #16a34a;border-radius:12px;padding:12px 16px}.hp{max-width:420px}</style></head><body><div class="w">
 <h1>💰 Rincian harga per ukuran di Sales Order</h1><div class="t">Tampilan asli aplikasi v2026.12.15-3 · data contoh · garis biru putus-putus = usulan BARU (belum dikerjakan)</div>
 <div class="k saran"><b>Masalah:</b> Detail SO hanya menulis “Rp 10.000 / Rp 40.000”, dan link customer tidak menampilkan harga sama sekali — tidak jelas ukuran mana harga berapa.<br>
-<b>Usulan:</b> ukuran dikelompokkan <b>per harga</b>, tiap kelompok ada jumlah pcs × harga = subtotal. Bila semua ukuran harganya sama, cukup 1 baris. Paket: tiap isi paket ditampilkan harga &amp; subtotalnya. Dipakai sama di <b>Detail SO, link customer, dan Cetak SO</b>.<br>
+<b>Usulan:</b> ukuran dikelompokkan <b>per harga</b>, tiap kelompok ada jumlah pcs × harga = subtotal. Bila semua ukuran harganya sama, cukup 1 baris. <b>Setelan / paket: cukup harga per setel</b> (30 setel × Rp 35.000) — harga tiap isi tidak ditampilkan ke customer. Dipakai di <b>Detail SO, link customer, dan Cetak SO</b>.<br>
 Contoh: S 5 · M 5 · L 5 → 15 pcs × Rp 10.000 = Rp 150.000 · XL 10 → 10 pcs × Rp 40.000 = Rp 400.000 · total Rp 550.000.</div>
-<div class="k"><h2>1. Detail SO (admin / kasir / marketing)</h2><div class="ket">Baris barang diberi rincian “Harga 1, Harga 2”. Isi paket diberi subtotal per komponen.</div>${img('1-detail-so-admin')}</div>
-<div class="k"><h2>2. Halaman link customer (HP)</h2><div class="ket">Customer bisa mengecek sendiri hitungannya sebelum transfer DP.</div><div class="hp">${img('2-link-customer-hp')}</div></div>
-<div class="k"><h2>3. Cetak SO</h2><div class="ket">Cetak SO sekarang sudah menulis harga per ukuran; dirapikan sama: dikelompokkan per harga + subtotal.</div>${img('3-cetak-so')}</div>
+<div class="k"><h2>1. Detail SO (admin / kasir / marketing)</h2><div class="ket">Barang satuan diberi rincian “Harga 1, Harga 2”. Setelan <b>tetap seperti sekarang</b> (harga isi hanya terlihat di sini sebagai pegangan internal).</div>${img('1-detail-so-admin')}</div>
+<div class="k"><h2>2. Halaman link customer (HP)</h2><div class="ket">Barang satuan dirinci per harga. Setelan cukup: isi, ukuran, dan 30 setel × Rp 35.000.</div><div class="hp">${img('2-link-customer-hp')}</div></div>
+<div class="k"><h2>3. Cetak SO</h2><div class="ket">Barang satuan dikelompokkan per harga + subtotal. Setelan: harga tiap isi (“Kaos · Rp 15.000”) dihapus, cukup harga per setel.</div>${img('3-cetak-so')}</div>
 <div class="k"><p style="margin:0;font-size:13.5px;color:#4b5563">Hanya tampilan — angka total tidak berubah, data SO lama tidak diubah. Tidak menambah biaya Supabase.</p></div>
 </div></body></html>`;
   fs.writeFileSync(path.join(__dirname, '..', '..', 'docs', 'preview-rincian-harga-ukuran.html'), html);
