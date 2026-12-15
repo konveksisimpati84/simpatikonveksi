@@ -5609,7 +5609,13 @@
 
         // Urutan input order. Urutan simpan di cloud tidak bisa dipakai (order baru bisa tergeser ke belakang saat
         // data perangkat digabung dengan cloud), jadi dipakai nomor ORD-### yang selalu naik saat order dibuat/diduplikat.
-        const orderInputSeq = (o) => { const m = String(o?.id || '').match(/^ORD-(\d+)/); return m ? Number(m[1]) : -1; };
+        // Nomor baru ORD-2612-0001(-A) selalu sesudah nomor lama (ORD-415 / ORD-<waktu>); dulu terbaca 2612.
+        const orderInputSeq = (o) => {
+            const id = String(o?.id || '');
+            const b = id.match(/^ORD-(\d{4})-(\d{4,})(?:-([A-Z]+))?$/);
+            if (b) { const h = b[3] ? [...b[3]].reduce((t, c) => t * 26 + c.charCodeAt(0) - 64, 0) : 0; return 1e13 + Number(b[1]) * 1e6 + Math.min(9999, Number(b[2])) * 100 + Math.min(99, h); }
+            const m = id.match(/^ORD-(\d+)/); return m ? Number(m[1]) : -1;
+        };
         const ORDER_SORT_VALUES = ['terbaru', 'terlama', 'deadline'];
         const sortOrderList = (list, sort) => {
             // Kunci urutan dihitung sekali per order (bukan di setiap perbandingan)
@@ -7625,7 +7631,51 @@ ${totalHtml}
             );
         };
 
-        const DashboardView = ({ orders, setOrders, employees = [], showToast, riwayatPengiriman, setRiwayatPengiriman, purchaseNotes = [], masterBahan = [], stokBahan = [], templates, setTemplates, clients = [] }) => {
+        // Tanda & panel approval order langsung (tanpa SO)
+        const OrderTandaApproval = ({ order }) => {
+            if (order && order.soNomor) return <span data-order-so={order.soNomor} title={order.soBarang || ''} className="ml-1.5 inline-block align-middle text-[10px] font-bold px-1.5 py-0.5 rounded border bg-emerald-50 text-emerald-800 border-emerald-200">📄 {order.soNomor}</span>;
+            if (!orderMenungguApproval(order)) return null;
+            const tolak = order.approval === 'ditolak';
+            return <span data-order-approval={order.approval} title={tolak ? `Ditolak: ${order.approvalAlasan || ''}` : 'Belum masuk Proses Produksi'} className={`ml-1.5 inline-block align-middle text-[10px] font-bold px-1.5 py-0.5 rounded border ${tolak ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>{tolak ? '✖ Ditolak' : '⏳ Menunggu approval'}</span>;
+        };
+        const PanelApprovalOrder = ({ orders = [], setOrders, authUser = null, showToast }) => {
+            const daftar = useMemo(() => safeArray(orders).filter(o => o && !o.isDeleted && orderMenungguApproval(o)), [orders]);
+            const [alasan, setAlasan] = useState({});
+            if (!daftar.length) return null;
+            const superAdmin = isSuperAdmin(authUser);
+            const oleh = (authUser && (authUser.name || authUser.username)) || '-';
+            const putuskan = (o, setuju) => {
+                const als = String(alasan[o.id] || '').trim();
+                if (!setuju && !als) { showToast('Tulis alasan penolakan.', 'error'); return; }
+                const now = new Date().toISOString();
+                setOrders(prev => safeArray(prev).map(x => String(x.id) !== String(o.id) ? x : { ...x, approval: setuju ? 'disetujui' : 'ditolak', approvalOleh: oleh, approvalAt: now, approvalAlasan: setuju ? '' : als, _syncUpdatedAt: now }), { segera: true });
+                showToast(setuju ? `${o.id} disetujui, masuk Proses Produksi.` : `${o.id} ditolak.`, 'success');
+            };
+            return (
+                <Card className="p-4 border-2 border-amber-300 bg-amber-50/40">
+                    <div data-panel-approval-order className="font-bold text-amber-900">⏳ {daftar.length} order langsung (tanpa SO) menunggu approval Super Admin</div>
+                    <p className="text-xs text-amber-800 mt-0.5">Belum masuk Proses Produksi, Pembelian Bahan, dan SPK sebelum disetujui.</p>
+                    <div className="mt-3 space-y-2">
+                        {daftar.map(o => (
+                            <div key={o.id} data-approval-order={o.id} className="bg-white border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2">
+                                <div className="flex-1 min-w-[200px] text-sm">
+                                    <b className="text-blue-700">{o.id}</b><OrderTandaApproval order={o} /> · {o.client} · {o.type} ({o.total} pcs)
+                                    <div className="text-[11px] text-gray-500">Diajukan {o.diajukanOleh || '-'}{o.deadline ? ` · deadline ${o.deadline}` : ''}{o.approval === 'ditolak' && o.approvalAlasan ? ` · alasan tolak: ${o.approvalAlasan}` : ''}</div>
+                                </div>
+                                {superAdmin ? (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <input data-approval-alasan={o.id} className="p-1.5 border rounded-lg text-xs w-40" placeholder="Alasan bila ditolak" value={alasan[o.id] || ''} onChange={e => setAlasan(prev => ({ ...prev, [o.id]: e.target.value }))} />
+                                        <button type="button" data-approval-setujui={o.id} onClick={() => putuskan(o, true)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white">✅ Setujui</button>
+                                        {o.approval !== 'ditolak' && <button type="button" data-approval-tolak={o.id} onClick={() => putuskan(o, false)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-red-300 text-red-700">Tolak</button>}
+                                    </div>
+                                ) : <span className="text-xs text-gray-500">Menunggu Super Admin</span>}
+                            </div>
+                        ))}
+                    </div>
+                </Card>
+            );
+        };
+        const DashboardView = ({ orders, setOrders, employees = [], salesOrders = [], authUser = null, showToast, riwayatPengiriman, setRiwayatPengiriman, purchaseNotes = [], masterBahan = [], stokBahan = [], templates, setTemplates, clients = [] }) => {
             const [dashChartRef, dashChartW] = useElementWidth();
             const safeOrders = React.useMemo(() => (orders || []).filter(isVisibleOrder), [orders]);
             // Status bahan dari Daftar Belanja (Pembelian Bahan / Bahan Sudah Dibeli) untuk order yang belum dikerjakan
@@ -7804,20 +7854,14 @@ ${totalHtml}
 
             const duplicateOrder = (order) => {
                 const allOrds = orders || [];
-                let maxIdNum = 0;
-                allOrds.forEach(o => {
-                    if (o.id) {
-                        const match = String(o.id).match(/ORD-(\d+)/);
-                        if (match) { const num = parseInt(match[1], 10); if (!isNaN(num) && num > maxIdNum) maxIdNum = num; }
-                    }
-                });
-                let nextNum = maxIdNum + 1;
-                let newId = `ORD-${String(nextNum).padStart(3, '0')}`;
-                while (allOrds.some(o => o.id === newId)) { nextNum++; newId = `ORD-${String(nextNum).padStart(3, '0')}`; }
                 const today = toLocalDateStr();
+                // Duplikat = order langsung (tanpa SO): nomor ORD-YYMM-NNNN, kaitan SO tidak ikut, perlu approval Super Admin
+                const newId = buatNomorOrderLangsung(today, salesOrders, allOrds);
+                const { soId: _so1, soNomor: _so2, soItemId: _so3, soIsiId: _so4, soBarang: _so5, paketJudul: _so6, approval: _ap1, approvalOleh: _ap2, approvalAt: _ap3, approvalAlasan: _ap4, diajukanOleh: _ap5, diajukanAt: _ap6, izinKirimDp: _ap7, ...orderAsal } = order;
                 const now = new Date().toISOString();
                 const duped = {
-                    ...order,
+                    ...orderAsal,
+                    ...approvalOrderBaru(authUser),
                     id: newId,
                     date: today,
                     status: 'Pending',
@@ -7837,7 +7881,7 @@ ${totalHtml}
                     deletedAt: null,
                 };
                 setOrders(prev => [duped, ...(prev || [])]);
-                showToast(`Order ${newId} berhasil dibuat sebagai duplikat dari ${order.id}`, 'success');
+                showToast(`Order ${newId} berhasil dibuat sebagai duplikat dari ${order.id}${orderMenungguApproval(duped) ? ' — menunggu approval Super Admin' : ''}`, 'success');
             };
             const openEditModal = (order) => {
                 setEditOrder({
@@ -8024,6 +8068,7 @@ ${totalHtml}
                         </button>
                     </div>
 
+                    <PanelApprovalOrder orders={orders} setOrders={setOrders} authUser={authUser} showToast={showToast} />
                     {insight && (
                         <div className="bg-indigo-50 border border-indigo-200 p-4 rounded-lg flex items-start gap-3">
                             <IconSparkles className="text-indigo-600" />
@@ -8284,7 +8329,7 @@ ${totalHtml}
                                 <tbody>
                                     {paginatedOrders.map(order => (
                                         <tr key={order.id} className={`border-b border-gray-100 transition-colors ${dashPins.pinSet.has(String(order.id)) ? 'bg-amber-50' : 'hover:bg-gray-50'}`}>
-                                            <td className="p-3 text-sm font-medium text-blue-600 whitespace-nowrap">{pinButton(order)}{order.id}</td>
+                                            <td className="p-3 text-sm font-medium text-blue-600 whitespace-nowrap">{pinButton(order)}{order.id}<OrderTandaApproval order={order} /></td>
                                             <td className="p-3 text-sm text-gray-800">{order.client}</td>
                                             <td className="p-3 text-sm text-gray-600">
                                                 {order.type} ({order.total} pcs)
@@ -8345,7 +8390,7 @@ ${totalHtml}
                                         {pinButton(order)}
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-center gap-2 flex-wrap mb-1">
-                                                <span className="text-blue-600 font-bold text-sm">{order.id}</span>
+                                                <span className="text-blue-600 font-bold text-sm">{order.id}</span><OrderTandaApproval order={order} />
                                                 <Badge status={statusTampilOrder(order, statusBahan)} ket={keteranganStatusBahan(order, statusBahan)} />
                                             </div>
                                             <div className="font-semibold text-gray-800 text-sm break-words">{order.client}</div>
@@ -10298,6 +10343,39 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             || safeArray(orders).some(o => o && !o.isDeleted && String(o.soId || '') === String(so.id))
             || safeArray(invoices).some(i => i && !i.isDeleted && String(i.soId || '') === String(so.id))
         );
+        // ===== Tahap 4: order produksi dari SO & order langsung =====
+        // SO boleh dibuat order bila DP sudah diterima (siap) atau Super Admin mengizinkan produksi tanpa DP.
+        const SO_BISA_ORDER = new Set(['siap', 'produksi', 'sebagian']);
+        // Barang SO yang dijadikan order: barang satuan = 1 order, paket = 1 order per isi (ukuran isi = jumlah pcs)
+        const soBarangProduksi = (so) => safeArray(so && so.items).flatMap(it => {
+            const rapi = (sizes) => safeArray(sizes).filter(z => soBulat(z && z.qty) > 0).map(z => ({ size: String(z.size || '').trim() || 'All size', qty: soBulat(z.qty) }));
+            if (it && it.tipe === 'paket') return safeArray(it.isi).filter(x => x && String(x.jenis || '').trim()).map(x => ({ kunci: `${it.id}|${x.id}`, itemId: String(it.id), isiId: String(x.id), jenis: String(x.jenis).trim(), judulPaket: it.judul || 'Paket', label: `📦 ${it.judul || 'Paket'} · ${x.jenis}`, sizes: rapi(x.sizes) }));
+            return it ? [{ kunci: `${it.id}|`, itemId: String(it.id), isiId: '', jenis: String(it.jenis || '').trim(), judulPaket: '', label: `👕 ${it.jenis || '-'}`, sizes: rapi(it.sizes) }] : [];
+        }).map(b => ({ ...b, total: b.sizes.reduce((t, z) => t + z.qty, 0) }));
+        const soOrderBarang = (so, b, orders) => safeArray(orders).filter(o => o && !o.isDeleted && String(o.soId || '') === String(so.id) && String(o.soItemId || '') === String(b.itemId) && String(o.soIsiId || '') === String(b.isiId || ''));
+        const hurufUrut = (n) => { let s = ''; n += 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
+        // Nomor order dari SO: SO-2612-0001 → ORD-2612-0001-A, -B, … (huruf yang sudah dipakai, termasuk order terhapus, dilewati)
+        const buatNomorOrderSO = (so, orders) => {
+            const induk = String((so && so.nomor) || '').replace(/^SO-/, 'ORD-');
+            const pakai = new Set(safeArray(orders).map(o => String((o && o.id) || '')));
+            for (let i = 0; i < 702; i++) { const id = `${induk}-${hurufUrut(i)}`; if (!pakai.has(id)) return id; }
+            return `${induk}-${Date.now()}`;
+        };
+        // Nomor order langsung (tanpa SO): urutan bulan yang sama dengan SO → ORD-2612-0002. Nomor lama (ORD-415) tidak diubah.
+        const buatNomorOrderLangsung = (tgl, salesOrders, orders) => {
+            const yymm = soYymm(tgl);
+            const pakai = new Set(safeArray(orders).map(o => String((o && o.id) || '')));
+            let n = soUrutBerikut(yymm, salesOrders, orders), id;
+            do { id = `ORD-${yymm}-${String(n).padStart(4, '0')}`; n += 1; } while (pakai.has(id));
+            return id;
+        };
+        // Order langsung dari akun selain Super Admin menunggu approval: belum masuk Proses Produksi / SPK / Pembelian Bahan
+        const orderMenungguApproval = (o) => !!o && (o.approval === 'menunggu' || o.approval === 'ditolak');
+        const approvalOrderBaru = (authUser) => {
+            const now = new Date().toISOString();
+            const nama = (authUser && (authUser.name || authUser.username)) || '-';
+            return isSuperAdmin(authUser) ? { approval: 'disetujui', approvalOleh: nama, approvalAt: now, diajukanOleh: nama } : { approval: 'menunggu', diajukanOleh: nama, diajukanAt: now };
+        };
         const SO_UKURAN_AWAL = ['S', 'M', 'L', 'XL'];
         const soBarisUkuran = (labels = SO_UKURAN_AWAL, pakaiHarga = true) => labels.map((l, i) => pakaiHarga ? { id: genId('UK-') + i, size: l, qty: '', harga: '' } : { id: genId('UK-') + i, size: l, qty: '' });
         const soItemSatuanBaru = () => ({ id: genId('SOI-'), tipe: 'satuan', jenis: '', sizes: soBarisUkuran() });
@@ -11082,7 +11160,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             );
         };
 
-        const SalesOrderView = ({ salesOrders = [], updateSalesOrders, ambilSalesOrders = null, clients = [], setClients = null, soBukti = [], employees = [], orders = [], invoices = [], showToast, authUser, templates = null }) => {
+        const SalesOrderView = ({ onBuatOrder = null, salesOrders = [], updateSalesOrders, ambilSalesOrders = null, clients = [], setClients = null, soBukti = [], employees = [], orders = [], invoices = [], showToast, authUser, templates = null }) => {
             const semua = safeArray(salesOrders);
             const daftarTampil = semua.filter(isVisibleRecord);
             const [mode, setMode] = useState('daftar'); // daftar | form | detail
@@ -11095,6 +11173,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const [alasanBatal, setAlasanBatal] = useState('');
             const [menyimpan, setMenyimpan] = useState(false);
             const [catatanApproval, setCatatanApproval] = useState('');
+            const [izinTanpaDpBuka, setIzinTanpaDpBuka] = useState(false);
+            const [alasanTanpaDp, setAlasanTanpaDp] = useState('');
             const [catatDp, setCatatDp] = useState(false); // form "Catat DP diterima" (tanpa upload customer)
             const [cabutTanya, setCabutTanya] = useState(false);
             const namaPengguna = authUser?.name || authUser?.username || '-';
@@ -11585,6 +11665,16 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 setCatatanApproval('');
                 showToast(`${so.nomor} disetujui. Cetak SO sudah terbuka.`, 'success');
             };
+            // Super Admin: izinkan produksi walau DP belum masuk (mis. sekolah bayar di akhir) — alasan wajib, tercatat di riwayat
+            const izinkanTanpaDp = (so) => {
+                if (!superAdmin || !['tungguDp', 'dpDicek'].includes(so.status)) return;
+                const alasan = String(alasanTanpaDp || '').trim();
+                if (!alasan) { showToast('Tulis alasan mengizinkan produksi tanpa DP.', 'error'); return; }
+                const now = new Date().toISOString();
+                ubahStatus(so, 'siap', 'Izin produksi tanpa DP', alasan, { siapAt: now, izinTanpaDp: { alasan, oleh: namaPengguna, at: now } });
+                setIzinTanpaDpBuka(false); setAlasanTanpaDp('');
+                showToast(`${so.nomor} boleh diproduksi tanpa DP.`, 'success');
+            };
             const mintaRevisi = (so) => {
                 if (!superAdmin || so.status !== 'menunggu') return;
                 const alasan = String(catatanApproval || '').trim();
@@ -11738,6 +11828,46 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                         <button data-so-minta-revisi type="button" onClick={() => mintaRevisi(detail)} className="px-5 py-2 rounded-lg border border-orange-300 bg-white text-orange-700 hover:bg-orange-50 font-bold">↩ Minta revisi</button>
                                     </div>
                                 </div>
+                            );
+                        })()}
+                        {detail.izinTanpaDp && <div data-so-info="tanpa-dp" className="bg-violet-50 border border-violet-200 rounded-lg p-3 text-sm text-violet-900">🟢 Diizinkan produksi <b>tanpa DP</b> oleh {detail.izinTanpaDp.oleh || '-'}: {detail.izinTanpaDp.alasan}</div>}
+                        {['tungguDp', 'dpDicek'].includes(st) && superAdmin && (
+                            <div data-so-panel-tanpa-dp className="border border-violet-200 bg-violet-50/50 rounded-xl p-3 text-sm">
+                                {!izinTanpaDpBuka ? (
+                                    <button type="button" data-so-izin-tanpa-dp onClick={() => setIzinTanpaDpBuka(true)} className="font-bold text-violet-800 underline underline-offset-2">🟢 Izinkan produksi tanpa DP (khusus Super Admin)</button>
+                                ) : (<>
+                                    <label className={lbl}>Alasan produksi tanpa DP *</label>
+                                    <textarea data-so-alasan-tanpa-dp rows="2" className={inp} value={alasanTanpaDp} onChange={e => setAlasanTanpaDp(e.target.value)} placeholder="mis. sekolah langganan, bayar setelah barang diterima" />
+                                    <div className="flex gap-2 mt-2">
+                                        <button type="button" data-so-izin-tanpa-dp-ya onClick={() => izinkanTanpaDp(detail)} className="px-4 py-2 rounded-lg bg-violet-600 text-white font-bold">Izinkan produksi</button>
+                                        <button type="button" onClick={() => setIzinTanpaDpBuka(false)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-gray-700">Batal</button>
+                                    </div>
+                                </>)}
+                            </div>
+                        )}
+                        {['siap', 'produksi', 'sebagian', 'selesai'].includes(st) && (() => {
+                            const barang = soBarangProduksi(detail);
+                            const belum = barang.filter(b => !soOrderBarang(detail, b, orders).length).length;
+                            return (
+                                <Card className="p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <b data-so-order-judul className="text-gray-800">🏭 Order produksi <span className="text-xs font-normal text-gray-500">{barang.length - belum}/{barang.length} barang sudah jadi order</span></b>
+                                        {belum > 0 && SO_BISA_ORDER.has(st) && <span className="text-xs text-gray-500">Order dibuat lewat Input Order → Dari Sales Order</span>}
+                                    </div>
+                                    <div className="mt-2 divide-y border rounded-lg">
+                                        {barang.map(b => {
+                                            const ord = soOrderBarang(detail, b, orders);
+                                            return (
+                                                <div key={b.kunci} data-so-order-barang={b.kunci} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                                                    <div className="flex-1 min-w-0"><b>{b.label}</b> <span className="text-gray-500">· {b.total} pcs</span></div>
+                                                    {ord.length ? <span data-so-order-sudah className="text-xs font-bold text-emerald-700">✓ {ord.map(o => `${o.id} (${o.status || '-'})`).join(', ')}</span>
+                                                        : <span data-so-order-belum className="text-xs font-bold text-amber-700">belum jadi order</span>}
+                                                    {!ord.length && onBuatOrder && SO_BISA_ORDER.has(st) && <button type="button" data-so-buat-order={b.kunci} onClick={() => onBuatOrder(detail, b.kunci)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white">＋ Buat order</button>}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </Card>
                             );
                         })()}
                         {st !== 'batal' && (() => {
@@ -11985,7 +12115,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             );
         };
 
-        const InputOrderView = ({ orders, setOrders, employees = [], setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [], templates, setTemplates }) => {
+        const InputOrderView = ({ orders, setOrders, employees = [], salesOrders = [], updateSalesOrders = null, authUser = null, soReq = null, setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [], templates, setTemplates }) => {
             const allOrders = orders || [];
             const safeOrders = allOrders.filter(isVisibleOrder);
             const [newOrder, setNewOrder] = useState({ client: '', type: '', date: toLocalDateStr(), deadline: '', notes: '', designImage1: '', designImage2: '', marketing: '', processFlow: getDefaultOrderProcessFlow(), productionPrices: getDefaultProductionPrices() });
@@ -12000,6 +12130,39 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             // Ambil dan urutkan daftar nama marketing yang sudah pernah diinput
 
             const totalQty = sizeInputs.reduce((sum, item) => sum + (parseInt(item.qty) || 0), 0);
+
+            // ===== Sumber order: 📄 Dari Sales Order (terisi otomatis) atau ✍️ Langsung (perlu approval Super Admin) =====
+            const soAktif = useMemo(() => safeArray(salesOrders).filter(isVisibleRecord).filter(so => so.status !== 'batal'), [salesOrders]);
+            const soSiap = useMemo(() => soAktif.filter(so => SO_BISA_ORDER.has(so.status)), [soAktif]);
+            const soTerkunci = useMemo(() => soAktif.filter(so => ['tungguDp', 'menunggu', 'draf', 'revisi'].includes(so.status)).slice(0, 8), [soAktif]);
+            const [sumber, setSumber] = useState(() => soSiap.length ? 'so' : 'langsung');
+            const [dariSO, setDariSO] = useState(null); // { soId, kunci }
+            const [pilihSoId, setPilihSoId] = useState('');
+            const soTerpilih = dariSO ? soAktif.find(x => String(x.id) === String(dariSO.soId)) : null;
+            const barangTerpilih = soTerpilih ? soBarangProduksi(soTerpilih).find(b => b.kunci === dariSO.kunci) : null;
+            const superAdminIni = isSuperAdmin(authUser);
+            const isiDariSO = (so, b) => {
+                setDariSO({ soId: so.id, kunci: b.kunci });
+                setSumber('so');
+                setNewOrder(prev => ({ ...prev, client: so.instansi || so.pemesan || '', type: b.jenis, deadline: so.deadline || prev.deadline, marketing: so.marketing || '', notes: prev.notes || (b.judulPaket ? `Isi paket ${b.judulPaket}` : '') }));
+                setSizeInputs(b.sizes.length ? b.sizes.map((z, k) => ({ id: Date.now() + k, label: z.size, qty: String(z.qty) })) : [{ id: 1, label: 'S', qty: '' }]);
+            };
+            // Tombol "Buat order" dari menu Sales Order
+            useEffect(() => {
+                if (!soReq || !soReq.soId) return;
+                const so = soAktif.find(x => String(x.id) === String(soReq.soId));
+                const b = so ? soBarangProduksi(so).find(x => x.kunci === soReq.kunci) : null;
+                if (so) setPilihSoId(String(so.id));
+                if (so && b && SO_BISA_ORDER.has(so.status)) isiDariSO(so, b);
+            }, [soReq && soReq.t]);
+            const bedaSO = (() => {
+                if (!soTerpilih || !barangTerpilih) return [];
+                const beda = [];
+                if (normalizeText(newOrder.client) !== normalizeText(soTerpilih.instansi || soTerpilih.pemesan)) beda.push('instansi');
+                if (normalizeText(newOrder.type) !== normalizeText(barangTerpilih.jenis)) beda.push('jenis');
+                if (totalQty !== barangTerpilih.total) beda.push(`jumlah (SO ${barangTerpilih.total} pcs)`);
+                return beda;
+            })();
 
             const handleSizeLabelChange = (index, val) => {
                 const newSizes = [...sizeInputs];
@@ -12059,26 +12222,13 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     if (parsedQty > 0) finalSizes[item.label || 'Custom'] = parsedQty;
                 });
 
-                let maxIdNum = 0;
-                allOrders.forEach(o => {
-                    if (o.id) {
-                        const match = String(o.id).match(/ORD-(\d+)/);
-                        if (match) {
-                            const num = parseInt(match[1], 10);
-                            if (!isNaN(num) && num > maxIdNum) {
-                                maxIdNum = num;
-                            }
-                        }
-                    }
-                });
-                
-                let nextNum = maxIdNum + 1;
-                let newOrderId = `ORD-${String(nextNum).padStart(3, '0')}`;
-                
-                while (allOrders.some(o => o.id === newOrderId)) {
-                    nextNum++;
-                    newOrderId = `ORD-${String(nextNum).padStart(3, '0')}`;
-                }
+                if (sumber === 'so' && (!soTerpilih || !barangTerpilih)) { showToast('Pilih Sales Order dan barangnya dulu, atau pilih "Langsung".', 'error'); return; }
+                if (sumber === 'so' && !SO_BISA_ORDER.has(soTerpilih.status)) { showToast(`${soTerpilih.nomor} belum siap produksi (DP belum diterima).`, 'error'); return; }
+                // Nomor baru: dari SO → ORD-2612-0001-A; langsung → ORD-2612-0002 (urutan bulan yang sama dengan SO)
+                const newOrderId = sumber === 'so' ? buatNomorOrderSO(soTerpilih, allOrders) : buatNomorOrderLangsung(newOrder.date, salesOrders, allOrders);
+                const kaitan = sumber === 'so'
+                    ? { soId: String(soTerpilih.id), soNomor: soTerpilih.nomor, soItemId: barangTerpilih.itemId, soIsiId: barangTerpilih.isiId || '', soBarang: barangTerpilih.label, ...(barangTerpilih.judulPaket ? { paketJudul: barangTerpilih.judulPaket } : {}) }
+                    : approvalOrderBaru(authUser);
 
                 const rencanaBahanBaru = cleanRencanaBahan(newOrder.rencanaBahan);
                 // tahapDari: sisa draft lama (kolom Tahap Pesanan sudah dihapus) — tidak disimpan
@@ -12086,6 +12236,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 const orderToAdd = {
                     ...newOrderTanpaRencana,
                     ...(rencanaBahanBaru.length > 0 ? { rencanaBahan: rencanaBahanBaru } : {}),
+                    ...kaitan,
                     id: newOrderId,
                     sizes: finalSizes,
                     total: totalQty,
@@ -12106,16 +12257,76 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 };
                 
                 setOrders(prev => [orderToAdd, ...(prev||[])], { segera: true });
-                const selectedProcessLabels = orderProcessOptions.filter(opt => orderToAdd.processFlow[opt.id] !== false).map(opt => opt.label).join(', ');
-                showToast("Order ditambahkan ke antrean!", "success");
+                // SO yang pertama kali dibuat order → status Produksi
+                if (sumber === 'so' && updateSalesOrders) {
+                    const nowSo = new Date().toISOString();
+                    const oleh = (authUser && (authUser.name || authUser.username)) || '-';
+                    updateSalesOrders(prev => safeArray(prev).map(x => String(x.id) !== String(soTerpilih.id) ? x : { ...x, status: x.status === 'siap' ? 'produksi' : x.status, ...(x.status === 'siap' ? { produksiAt: nowSo } : {}),
+                        riwayat: [...safeArray(x.riwayat), { at: nowSo, oleh, aksi: 'Order dibuat', ket: `${newOrderId} · ${barangTerpilih.label} · ${totalQty} pcs` }], _syncUpdatedAt: nowSo }));
+                }
+                const menunggu = orderMenungguApproval(orderToAdd);
+                showToast(menunggu ? `${newOrderId} tersimpan, menunggu approval Super Admin. Belum masuk Proses Produksi.` : `${newOrderId} ditambahkan ke antrean!`, "success");
+                setDariSO(null);
                 setNewOrder({ client: '', type: '', date: toLocalDateStr(), deadline: '', notes: '', designImage1: '', designImage2: '', marketing: '', processFlow: getDefaultOrderProcessFlow(), productionPrices: getDefaultProductionPrices() });
                 setSizeInputs([{ id: 1, label: 'S', qty: '' }, { id: 2, label: 'M', qty: '' }, { id: 3, label: 'L', qty: '' }, { id: 4, label: 'XL', qty: '' }]);
-                setActiveTab('produksi');
+                setActiveTab(menunggu ? 'dashboard' : 'produksi');
             };
 
             return (
                 <div className="space-y-6 max-w-4xl">
                     <h2 className="text-2xl font-bold text-gray-800">Input Order Produksi</h2>
+
+                    <Card className="p-4">
+                        <div data-io-sumber className="flex gap-1 bg-gray-100 p-1 rounded-xl">
+                            <button type="button" data-io-sumber-btn="so" onClick={() => setSumber('so')} className={`flex-1 py-2 rounded-lg text-sm font-bold ${sumber === 'so' ? 'bg-white text-blue-700 shadow' : 'text-gray-500'}`}>📄 Dari Sales Order <span className="font-normal text-gray-400">{soSiap.length}</span></button>
+                            <button type="button" data-io-sumber-btn="langsung" onClick={() => { setSumber('langsung'); setDariSO(null); }} className={`flex-1 py-2 rounded-lg text-sm font-bold ${sumber === 'langsung' ? 'bg-white text-blue-700 shadow' : 'text-gray-500'}`}>✍️ Langsung (tanpa SO)</button>
+                        </div>
+                        {sumber === 'langsung' && (
+                            <p data-io-info-langsung className={`mt-3 text-sm rounded-lg px-3 py-2 border ${superAdminIni ? 'bg-gray-50 border-gray-200 text-gray-600' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                                {superAdminIni ? 'Order langsung dari akun Super Admin langsung masuk produksi.' : <>⏳ Order langsung (tanpa SO) disimpan dengan status <b>menunggu approval Super Admin</b>. Sebelum disetujui, order belum masuk Proses Produksi dan SPK belum bisa dicetak.</>}
+                            </p>
+                        )}
+                        {sumber === 'so' && (
+                            <div className="mt-3 space-y-3">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-1">Sales Order (DP sudah diterima)</label>
+                                    <select data-io-pilih-so className="w-full p-2 border border-gray-300 rounded-lg bg-white" value={pilihSoId} onChange={e => { setPilihSoId(e.target.value); setDariSO(null); }}>
+                                        <option value="">— Pilih Sales Order —</option>
+                                        {soSiap.map(so => <option key={so.id} value={so.id}>{so.nomor} · {so.instansi || so.pemesan}{so.izinTanpaDp ? ' · tanpa DP (izin)' : ''}</option>)}
+                                    </select>
+                                    {soSiap.length === 0 && <p className="text-xs text-gray-500 mt-1">Belum ada SO yang siap produksi.</p>}
+                                    {soTerkunci.length > 0 && <p data-io-so-kunci className="text-[11px] text-gray-500 mt-1">🔒 Belum bisa dipilih (belum disetujui / DP belum diterima): {soTerkunci.map(x => x.nomor).join(', ')}</p>}
+                                </div>
+                                {(() => {
+                                    const so = soSiap.find(x => String(x.id) === String(pilihSoId));
+                                    if (!so) return null;
+                                    return (
+                                        <div data-io-barang-so className="border rounded-lg divide-y">
+                                            {soBarangProduksi(so).map(b => {
+                                                const sudah = soOrderBarang(so, b, allOrders);
+                                                const aktif = dariSO && dariSO.soId === so.id && dariSO.kunci === b.kunci;
+                                                return (
+                                                    <div key={b.kunci} data-io-barang={b.kunci} className={`flex flex-wrap items-center gap-2 px-3 py-2 ${aktif ? 'bg-blue-50' : ''}`}>
+                                                        <div className="flex-1 min-w-0 text-sm">
+                                                            <b>{b.label}</b> <span className="text-gray-500">· {b.total} pcs ({b.sizes.map(z => `${z.size} ${z.qty}`).join(', ')})</span>
+                                                            {sudah.length > 0 && <div data-io-sudah className="text-[11px] text-emerald-700 font-bold">✓ Sudah jadi order: {sudah.map(o => o.id).join(', ')}</div>}
+                                                        </div>
+                                                        <button type="button" data-io-pakai={b.kunci} onClick={() => isiDariSO(so, b)} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${aktif ? 'bg-blue-600 text-white' : sudah.length ? 'bg-white border border-gray-300 text-gray-600' : 'bg-blue-50 border border-blue-300 text-blue-700'}`}>{aktif ? '✓ Dipakai' : sudah.length ? 'Buat lagi' : 'Pakai'}</button>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    );
+                                })()}
+                                {soTerpilih && barangTerpilih && (
+                                    <div data-io-dari-so className="text-sm bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-emerald-900">
+                                        📄 Dari <b>{soTerpilih.nomor}</b> · {barangTerpilih.label}. Instansi, jenis, marketing, deadline, dan ukuran sudah terisi. Lengkapi alur, upah, desain, dan bahan. Nomor order: <b>{String(soTerpilih.nomor || '').replace(/^SO-/, 'ORD-')}-…</b>
+                                        {bedaSO.length > 0 && <div data-io-beda-so className="mt-1 text-amber-800 font-bold">⚠ Beda dari SO: {bedaSO.join(', ')}</div>}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </Card>
 
                     <Card>
                         <form onSubmit={handleSubmit} className="space-y-6">
@@ -12228,6 +12439,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
 
         // Cetak Lembar Kerja Produksi (SPK) — dipakai bersama oleh menu Proses Produksi & Dashboard
         const printLembarKerjaOrder = async (orderIn, { templates, showToast }) => {
+                if (orderMenungguApproval(orderIn)) { showToast(`${orderIn.id} masih menunggu approval Super Admin. SPK bisa dicetak setelah disetujui.`, 'error'); return; }
                 // Jendela dibuka langsung saat tombol diklik (agar tidak diblokir pop-up), gambar desain dimuat setelahnya
                 const printWindow = window.open('', '_blank');
                 if (!printWindow) { showToast("Gagal mencetak. Harap izinkan Pop-up di browser Anda!", "error"); return; }
@@ -13647,7 +13859,22 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
             );
         };
 
-        const PengirimanView = ({ orders, setOrders, showToast, templates, riwayatPengiriman, setRiwayatPengiriman }) => {
+        const PengirimanView = ({ orders, setOrders, showToast, templates, riwayatPengiriman, setRiwayatPengiriman, salesOrders = [], authUser = null }) => {
+            // Order dari SO dengan DP bertahap "sebelum kirim" yang belum lunas → kirim ditahan (Super Admin bisa mengizinkan)
+            const [izinKirim, setIzinKirim] = useState({ centang: false, alasan: '' });
+            const superAdminKirim = isSuperAdmin(authUser);
+            const dpKirimKurang = (daftarOrder) => {
+                const hasil = [];
+                const sudah = new Set();
+                safeArray(daftarOrder).forEach(o => {
+                    if (!o || !o.soId || sudah.has(String(o.soId))) return;
+                    sudah.add(String(o.soId));
+                    const so = safeArray(salesOrders).find(x => x && String(x.id) === String(o.soId));
+                    if (!so || so.isDeleted || so.status === 'batal') return;
+                    soDpSebelumKirimKurang(so).forEach(t => hasil.push({ so, t }));
+                });
+                return hasil;
+            };
             const [shippingInputs, setShippingInputs] = useState({});
             const [selectedOrders, setSelectedOrders] = useState({});
             const [searchTerm, setSearchTerm] = useState('');
@@ -13813,6 +14040,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             };
 
             const executeKirimGabungan = (client, clientOrders, note = '', date = null) => {
+                const kurangDp = dpKirimKurang(clientOrders);
+                if (kurangDp.length) {
+                    if (!superAdminKirim || !izinKirim.centang) { showToast(`DP ${kurangDp[0].t.no} ${kurangDp[0].so.nomor} belum masuk. Barang belum boleh dikirim (Super Admin bisa mengizinkan).`, 'error'); return false; }
+                    const als = String(izinKirim.alasan || '').trim();
+                    if (!als) { showToast('Tulis alasan mengizinkan kirim sebelum DP masuk.', 'error'); return false; }
+                    note = [note, `Dikirim sebelum ${kurangDp.map(x => `DP ${x.t.no} ${x.so.nomor}`).join(', ')} lunas (izin Super Admin: ${als})`].filter(Boolean).join(' · ');
+                }
                 // Validasi: pastikan jumlah kirim tidak melebihi stok produksi
                 for (const order of clientOrders) {
                     const currentOrderInputs = shippingInputs[order.id] || {};
@@ -14166,6 +14400,21 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 })}
                                             </div>
                                             <div className="px-5 py-3 border-t border-gray-100 bg-gray-50 flex-shrink-0 space-y-3">
+                                                {(() => {
+                                                    const kurang = dpKirimKurang(clientSelectedOrders);
+                                                    if (!kurang.length) return null;
+                                                    return (
+                                                        <div data-kirim-dp-kurang className="rounded-lg border-2 border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">
+                                                            {kurang.map(({ so, t }) => <div key={so.id + t.no}>⚠ <b>DP {t.no} belum masuk</b> untuk {so.nomor} (kurang {formatRupiah(t.kurang)}). Sesuai SO, DP {t.no} dibayar sebelum barang dikirim.</div>)}
+                                                            {superAdminKirim ? (
+                                                                <div className="mt-2 space-y-1.5">
+                                                                    <label className="flex items-center gap-2 font-bold"><input type="checkbox" data-kirim-izin checked={izinKirim.centang} onChange={e => setIzinKirim(v => ({ ...v, centang: e.target.checked }))} /> Izinkan kirim (Super Admin)</label>
+                                                                    {izinKirim.centang && <input data-kirim-izin-alasan className="w-full text-sm border border-red-300 rounded-lg px-2 py-1.5 bg-white" placeholder="Alasan (wajib), mis. customer janji transfer besok" value={izinKirim.alasan} onChange={e => setIzinKirim(v => ({ ...v, alasan: e.target.value }))} />}
+                                                                </div>
+                                                            ) : <div className="mt-1 text-xs">Barang dari SO ini belum bisa dikirim. Hubungi Super Admin bila perlu dikirim lebih dulu.</div>}
+                                                        </div>
+                                                    );
+                                                })()}
                                                 <div>
                                                     <label className="block text-xs font-semibold text-gray-600 mb-1">Tanggal Surat Jalan</label>
                                                     <input type="date" value={shipDate} onChange={e => setShipDate(e.target.value)} className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-300" />
@@ -14177,7 +14426,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 </div>
                                                 <div className="flex justify-end gap-2">
                                                     <button onClick={() => { setShipModalOrderId(null); setShipNote(''); setShipDate(toLocalDateStr()); }} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl font-bold text-sm">Batal</button>
-                                                    <button onClick={() => { executeKirimGabungan(clientName, clientSelectedOrders, shipNote, shipDate); setShipModalOrderId(null); setSelectedOrders({}); setShipNote(''); setShipDate(toLocalDateStr()); }} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm flex items-center gap-2"><IconPrinter /> Cetak SJ & Kirim</button>
+                                                    <button data-kirim-proses onClick={() => { if (executeKirimGabungan(clientName, clientSelectedOrders, shipNote, shipDate) === false) return; setIzinKirim({ centang: false, alasan: '' }); setShipModalOrderId(null); setSelectedOrders({}); setShipNote(''); setShipDate(toLocalDateStr()); }} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm flex items-center gap-2"><IconPrinter /> Cetak SJ & Kirim</button>
                                                 </div>
                                             </div>
                                         </div>
@@ -44094,6 +44343,8 @@ ${getRekapShareLink(rekap)}
             const salesOrdersRef = useRef([]);
             salesOrdersRef.current = salesOrders;
             const ambilSalesOrders = React.useCallback(() => salesOrdersRef.current, []);
+            // Tombol "Buat order" di Sales Order → buka Input Order dengan barang SO terisi
+            const [inputOrderReq, setInputOrderReq] = useState(null);
             // Bukti DP dari link customer (data 'soBukti'): hanya dibaca di aplikasi; ditambah lewat fungsi so_kirim_bukti
             const [soBukti, setSoBukti] = useState([]);
             const [absensiEdits, setAbsensiEdits] = useState([]);
@@ -45172,6 +45423,8 @@ ${getRekapShareLink(rekap)}
             };
             // Semua menu memakai order utama + arsip, jadi tampilan & laporan tetap lengkap
             const ordersTampil = React.useMemo(() => gabungArsip(orders, arsipOrders), [orders, arsipOrders]);
+            // Order langsung yang belum disetujui Super Admin tidak tampil di menu produksi (Antrean, Proses Produksi, Pembelian Bahan, Kinerja, Pengiriman, Tracking)
+            const ordersProduksi = React.useMemo(() => ordersTampil.some(orderMenungguApproval) ? ordersTampil.filter(o => !orderMenungguApproval(o)) : ordersTampil, [ordersTampil]);
 
             // Merge dua payment dict ({batchKey: [{id, amount, ...}]})
             // Union by id per batchKey — remote menang jika id duplikat.
@@ -47936,7 +48189,7 @@ ${getRekapShareLink(rekap)}
                         <CustomerTrackingView
                             client={trackingInfo.nama}
                             namaJuga={trackingInfo.juga}
-                            orders={ordersTampil}
+                            orders={ordersProduksi}
                             templates={templates}
                         />
                         {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
@@ -48059,7 +48312,7 @@ ${getRekapShareLink(rekap)}
             if (isTVMode) {
                 return (
                     <React.Fragment>
-                        <AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} />
+                        <AntreanProduksiView orders={ordersProduksi} isTVMode={isTVMode} setIsTVMode={setIsTVMode} />
                         {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
                     </React.Fragment>
                 );
@@ -48276,14 +48529,14 @@ ${getRekapShareLink(rekap)}
                         <main className={`flex-1 overflow-x-hidden print:p-0 print:bg-white print:overflow-visible ${activeTab === 'label_maker' ? 'pt-0 px-0 pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0 bg-gray-100 overflow-hidden' : 'p-4 pb-20 md:px-8 md:pt-8 lg:pb-8 bg-gray-50/50 overflow-y-auto'}`}>
                             {tabMounted('label_maker', canOpen('label_maker')) && <div hidden={!tabVisible('label_maker')} className="h-full min-h-0"><LabelMakerView templates={templates} setTemplates={updateTemplates} /></div>}
                             <div className={`max-w-6xl mx-auto print:max-w-none print:mx-0 pb-12 ${activeTab === 'label_maker' ? 'hidden' : ''}`}>
-                                {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView employees={employees} clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
-                                {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
+                                {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView employees={employees} salesOrders={salesOrders} authUser={authUser} clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
+                                {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersProduksi} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} superAdmin={String(authUser?.username || '') === 'admin'} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
-                                {tabMounted('sales_order', canOpen('sales_order')) && <div hidden={!tabVisible('sales_order')}><SalesOrderView salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} ambilSalesOrders={ambilSalesOrders} clients={clients} setClients={updateClients} soBukti={soBukti} employees={employees} orders={ordersTampil} invoices={invoices} showToast={showToast} authUser={authUser} templates={templates} /></div>}
-                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView employees={employees} clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
-                                {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
-                                {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
-                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
+                                {tabMounted('sales_order', canOpen('sales_order')) && <div hidden={!tabVisible('sales_order')}><SalesOrderView onBuatOrder={canOpen('input_order') ? (so, kunci) => { setInputOrderReq({ soId: so.id, kunci, t: Date.now() }); setActiveTab('input_order'); } : null} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} ambilSalesOrders={ambilSalesOrders} clients={clients} setClients={updateClients} soBukti={soBukti} employees={employees} orders={ordersTampil} invoices={invoices} showToast={showToast} authUser={authUser} templates={templates} /></div>}
+                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView employees={employees} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} soReq={inputOrderReq} clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
+                                {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersProduksi} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
+                                {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersProduksi} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
+                                {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersProduksi} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView isAdmin={authUser?.role === 'Admin'} templates={templates} setTemplates={updateTemplates} showToast={showToast} izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
@@ -48295,8 +48548,8 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('laporan_order', canOpen('laporan_order')) && <div hidden={!tabVisible('laporan_order')}><MenuBeku aktif={tabVisible('laporan_order')}><LaporanOrderView orders={ordersTampil} employees={employees} templates={templates} showToast={showToast} /></MenuBeku></div>}
                                 {tabMounted('investor', canOpen('investor')) && <div hidden={!tabVisible('investor')}><InvestorView investors={investors} setInvestors={updateInvestors} investorBagiHasil={investorBagiHasil} setInvestorBagiHasil={updateInvestorBagiHasil} invoices={invoices} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('ekspedisi', canOpen('ekspedisi')) && <div hidden={!tabVisible('ekspedisi')}><MenuBeku aktif={tabVisible('ekspedisi')}><EkspedisiView drivers={drivers} setDrivers={updateDrivers} driverTarifs={driverTarifs} setDriverTarifs={updateDriverTarifs} driverTransactions={driverTransactions} setDriverTransactions={updateDriverTransactions} driverRekapGaji={driverRekapGaji} setDriverRekapGaji={updateDriverRekapGaji} driverKasbon={driverKasbon} setDriverKasbon={updateDriverKasbon} showToast={showToast} templates={templates} setTemplates={updateTemplates} isAdmin={authUser?.role === 'Admin'} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} namaPengguna={authUser?.name || authUser?.username || ''} bukaDanaReq={danaBukaReq && (danaBukaReq.jenis === 'gajidrv' || danaBukaReq.jenis === 'kasbondrv') ? danaBukaReq : null} /></MenuBeku></div>}
-                                {tabMounted('tracking_instansi', canOpen('tracking_instansi')) && <div hidden={!tabVisible('tracking_instansi')}><TrackingInstansiView orders={ordersTampil} templates={templates} showToast={showToast} klienMaster={clients} riwayatPengiriman={riwayatPengiriman} /></div>}
-                                {tabMounted('pengiriman', canOpen('pengiriman')) && <div hidden={!tabVisible('pengiriman')}><PengirimanView orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} /></div>}
+                                {tabMounted('tracking_instansi', canOpen('tracking_instansi')) && <div hidden={!tabVisible('tracking_instansi')}><TrackingInstansiView orders={ordersProduksi} templates={templates} showToast={showToast} klienMaster={clients} riwayatPengiriman={riwayatPengiriman} /></div>}
+                                {tabMounted('pengiriman', canOpen('pengiriman')) && <div hidden={!tabVisible('pengiriman')}><PengirimanView salesOrders={salesOrders} authUser={authUser} orders={ordersProduksi} setOrders={updateOrders} showToast={showToast} templates={templates} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} /></div>}
                                 {tabMounted('pengaturan', canOpen('pengaturan')) && <div hidden={!tabVisible('pengaturan')}><TemplateView templates={templates} setTemplates={updateTemplates} showToast={showToast} getDataSizeReport={authUser?.role === 'Admin' ? getDataSizeReport : null} arsipOrder={authUser?.role === 'Admin' ? { info: arsipInfo, jumlahUtama: orders.filter(isVisibleRecord).length, jalankan: () => jalankanArsipRef.current({ paksa: true }), ubahUmur: ubahUmurArsip } : null} /></div>}
                                 {tabMounted('master_akun', canOpen('master_akun')) && <div hidden={!tabVisible('master_akun')}><MasterAkunView accounts={accounts} setAccounts={updateAccounts} employees={employees} showToast={showToast} authUser={authUser} maintenance={maintenance} onSetMaintenance={setMaintenanceMode} /></div>}
                                 {tabMounted('stock_barang', canOpen('stock_barang')) && <div hidden={!tabVisible('stock_barang')}><StockBarangView stockItems={stockItems} setStockItems={updateStockItems} clients={clients} showToast={showToast} templates={templates} /></div>}
