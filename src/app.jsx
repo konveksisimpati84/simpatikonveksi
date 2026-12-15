@@ -10379,6 +10379,89 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             return it ? [{ kunci: `${it.id}|`, itemId: String(it.id), isiId: '', jenis: String(it.jenis || '').trim(), judulPaket: '', label: `👕 ${it.jenis || '-'}`, sizes: rapi(it.sizes) }] : [];
         }).map(b => ({ ...b, total: b.sizes.reduce((t, z) => t + z.qty, 0) }));
         const soOrderBarang = (so, b, orders) => safeArray(orders).filter(o => o && !o.isDeleted && String(o.soId || '') === String(so.id) && String(o.soItemId || '') === String(b.itemId) && String(o.soIsiId || '') === String(b.isiId || ''));
+        // ===== Tahap 5: pengiriman dari SO =====
+        const soDariId = (soId, salesOrders) => soId ? safeArray(salesOrders).find(s => s && String(s.id) === String(soId)) || null : null;
+        const soItemDari = (so, itemId) => safeArray(so && so.items).find(it => it && String(it.id) === String(itemId)) || null;
+        const soIsiPaket = (it) => safeArray(it && it.isi).filter(x => x && String(x.jenis || '').trim());
+        // Hitung jumlah setel dari pcs isi paket. qtyIsi = { isiId: { ukuran: pcs } }.
+        // Ukuran semua isi sama → setel per ukuran (min isi ÷ per setel); beda → jumlah setel dari total pcs.
+        // lengkap = semua isi pas kelipatan setel (tidak ada pcs lepas).
+        const soHitungSetel = (it, qtyIsi) => {
+            const isi = soIsiPaket(it);
+            const q = (x) => (qtyIsi && qtyIsi[String(x.id)]) || {};
+            const ukuranAda = (x) => Object.keys(q(x)).filter(s => soBulat(q(x)[s]) > 0).sort();
+            const ada = isi.some(x => ukuranAda(x).length > 0);
+            if (!isi.length || !ada) return { setel: null, total: 0, lengkap: false, ada };
+            const semua = [...new Set(isi.flatMap(ukuranAda))].sort();
+            const sejajar = isi.every(x => ukuranAda(x).join('|') === semua.join('|'));
+            if (sejajar) {
+                const setel = {}; let lengkap = true;
+                semua.forEach(s => {
+                    const n = Math.min(...isi.map(x => Math.floor(soBulat(q(x)[s]) / soPerSetel(x))));
+                    setel[s] = n;
+                    isi.forEach(x => { if (soBulat(q(x)[s]) !== n * soPerSetel(x)) lengkap = false; });
+                });
+                const total = Object.values(setel).reduce((a, b) => a + b, 0);
+                return { setel, total, lengkap: lengkap && total > 0, ada };
+            }
+            const jml = (x) => Object.values(q(x)).reduce((a, v) => a + soBulat(v), 0);
+            const total = Math.min(...isi.map(x => Math.floor(jml(x) / soPerSetel(x))));
+            return { setel: null, total, lengkap: total > 0 && isi.every(x => jml(x) === total * soPerSetel(x)), ada };
+        };
+        // Nomor surat jalan dari SO: SO-2612-0001 → SJ-2612-0001-1, -2, … (nomor yang pernah dipakai, termasuk yang dihapus, dilewati)
+        const soNomorSJ = (so, riwayat) => {
+            const induk = String((so && so.nomor) || '').replace(/^SO-/, 'SJ-');
+            const pakai = new Set(safeArray(riwayat).map(r => String((r && r.id) || '')));
+            let n = 1; while (pakai.has(`${induk}-${n}`)) n += 1;
+            return `${induk}-${n}`;
+        };
+        const soSjAktif = (soId, riwayat) => safeArray(riwayat).filter(r => r && !r.isDeleted && r.soId && String(r.soId) === String(soId))
+            .sort((a, b) => (soAngka(a.kirimanKe) - soAngka(b.kirimanKe)) || String(a.date || '').localeCompare(String(b.date || '')) || String(a.id).localeCompare(String(b.id)));
+        // Kemajuan kirim SO (pcs terkirim dibanding pesanan) dari order.shipped
+        const soKemajuanKirim = (so, orders) => {
+            let target = 0, kirim = 0;
+            soBarangProduksi(so).forEach(b => {
+                target += b.total;
+                const terkirim = soOrderBarang(so, b, orders).reduce((t, o) => t + Object.values((o && o.shipped) || {}).reduce((a, v) => a + (parseInt(v) || 0), 0), 0);
+                kirim += Math.min(b.total, terkirim);
+            });
+            return { target, kirim, selesai: target > 0 && kirim >= target };
+        };
+        // Status SO sesudah kirim / batal kirim: sebagian ↔ selesai ↔ produksi
+        const soStatusSesudahKirim = (so, orders, adaSJ) => {
+            if (!so || !['siap', 'produksi', 'sebagian', 'selesai'].includes(so.status)) return so && so.status;
+            const k = soKemajuanKirim(so, orders);
+            if (k.selesai) return 'selesai';
+            if (k.kirim > 0 || adaSJ) return 'sebagian';
+            return so.status === 'siap' ? 'siap' : 'produksi';
+        };
+        // Baris cetak surat jalan: judul paket (n setel) disisipkan sebelum isi paket
+        const sjItemsCetak = (rec) => {
+            const items = safeArray(rec && rec.items);
+            const paket = safeArray(rec && rec.soKirim).filter(k => k && k.tipe === 'paket');
+            if (!paket.length) return items;
+            const out = []; const sudah = new Set();
+            items.forEach(it => {
+                const pk = paket.find(k => safeArray(k.orderIds).map(String).includes(String(it.orderId)));
+                if (pk && !sudah.has(String(pk.itemId))) {
+                    sudah.add(String(pk.itemId));
+                    const rinci = pk.setel ? sortSizeKeys(Object.keys(pk.setel)).filter(s => pk.setel[s] > 0).map(s => `${s}: ${pk.setel[s]}`).join(', ') : '';
+                    out.push({ header: true, orderId: '', type: '', details: '', total: 0, label: `Paket ${pk.judul || ''} — ${pk.setelTotal || 0} ${pk.satuan || 'setel'}${rinci ? ` (${rinci})` : ''}${pk.lengkap === false ? ' · ada pcs lepas' : ''}` });
+                }
+                out.push(it);
+            });
+            return out;
+        };
+        // Isi tabel surat jalan (dipakai cetak baru & cetak ulang)
+        const sjBarisTabelHtml = (items, safe) => {
+            let no = 0;
+            return items.map(item => {
+                if (item.header) return `<tr><td colspan="5" style="background:#e0e7ff;color:#1e3a5f;font-weight:800;font-size:12px;padding:7px 10px">${safe(item.label)}</td></tr>`;
+                no += 1;
+                const rows = (item.details || '').split(', ').map(p => { const m = p.match(/^(.+?)\s*\((\d+)\)$/); return m ? `<div class="sz-row"><span class="sz-lbl">${safe(m[1].trim())}</span><span class="sz-sep">:</span><span class="sz-qty">${m[2]} pcs</span></div>` : (p ? `<div class="sz-row"><span class="sz-lbl">${safe(p)}</span></div>` : ''); }).join('');
+                return `<tr><td class="c">${no}</td><td class="b">${safe(item.orderId)}</td><td>${safe(item.type)}</td><td>${rows}</td><td class="c b">${item.total}</td></tr>`;
+            }).join('');
+        };
         const hurufUrut = (n) => { let s = ''; n += 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
         // Nomor order dari SO: SO-2612-0001 → ORD-2612-0001-A, -B, … (huruf yang sudah dipakai, termasuk order terhapus, dilewati)
         const buatNomorOrderSO = (so, orders) => {
@@ -14001,7 +14084,7 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
             );
         };
 
-        const PengirimanView = ({ orders, setOrders, showToast, templates, riwayatPengiriman, setRiwayatPengiriman, salesOrders = [], authUser = null }) => {
+        const PengirimanView = ({ orders, setOrders, showToast, templates, riwayatPengiriman, setRiwayatPengiriman, salesOrders = [], updateSalesOrders = null, authUser = null }) => {
             // Order dari SO dengan DP bertahap "sebelum kirim" yang belum lunas → kirim ditahan (Super Admin bisa mengizinkan)
             const [izinKirim, setIzinKirim] = useState({ centang: false, alasan: '' });
             const superAdminKirim = isSuperAdmin(authUser);
@@ -14018,6 +14101,56 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                 return hasil;
             };
             const [shippingInputs, setShippingInputs] = useState({});
+            // Kirim per setel (paket dari SO): jumlah setel per ukuran, izin Admin untuk setel tidak lengkap / ubah per pcs
+            const [setelInputs, setSetelInputs] = useState({});
+            const [izinSetel, setIzinSetel] = useState({ centang: false, alasan: '' });
+            const [ubahPcs, setUbahPcs] = useState({});
+            const adminKirim = !!authUser && !authUser.isDeleted && authUser.role === 'Admin';
+            const orderSelesaiKirim = (o) => Object.keys(o.sizes || {}).every(sz => ((o.shipped && o.shipped[sz]) || 0) >= (o.sizes[sz] || 0));
+            // Order di jendela kirim: yang dipilih + isi lain dari paket SO yang sama (paket dikirim per setel)
+            const lengkapiPaket = (dipilih) => {
+                const ids = new Set(dipilih.map(o => String(o.id)));
+                const hasil = [...dipilih];
+                dipilih.forEach(o => {
+                    if (!o.soId || !o.soIsiId) return;
+                    (orders || []).filter(isVisibleOrder).forEach(x => {
+                        if (ids.has(String(x.id)) || x.isArchived || !x.soIsiId || String(x.soId) !== String(o.soId) || String(x.soItemId) !== String(o.soItemId) || orderSelesaiKirim(x)) return;
+                        ids.add(String(x.id)); hasil.push(x);
+                    });
+                });
+                return hasil;
+            };
+            const grupPaket = (list) => {
+                const m = new Map();
+                list.forEach(o => {
+                    if (!o.soId || !o.soIsiId) return;
+                    const so = soDariId(o.soId, salesOrders); const it = soItemDari(so, o.soItemId);
+                    if (!so || !it || it.tipe !== 'paket') return;
+                    const k = `${o.soId}|${o.soItemId}`;
+                    if (!m.has(k)) m.set(k, { kunci: k, so, it, orders: [] });
+                    m.get(k).orders.push(o);
+                });
+                return [...m.values()].map(g => {
+                    const isiDari = (o) => soIsiPaket(g.it).find(x => String(x.id) === String(o.soIsiId)) || null;
+                    const kunciUk = (o) => sortSizeKeys(Object.keys(o.sizes || {})).join('|');
+                    const sejajar = g.orders.length > 0 && g.orders.every(o => isiDari(o) && kunciUk(o) === kunciUk(g.orders[0]));
+                    return { ...g, isiDari, sejajar, ukuran: sejajar ? sortSizeKeys(Object.keys(g.orders[0].sizes || {})) : [] };
+                });
+            };
+            // 1 surat jalan = 1 Sales Order (nomor SJ & tagihan mengikuti SO)
+            const cekCampurSO = (list) => {
+                const so = new Set(list.map(o => o.soId ? String(o.soId) : ''));
+                return so.size > 1 ? '1 surat jalan hanya untuk 1 Sales Order. Pilih order dari SO yang sama saja (order tanpa SO dikirim terpisah).' : '';
+            };
+            const setSetel = (g, size, value, max) => {
+                const n = value === '' ? '' : Math.max(0, Math.min(parseInt(value) || 0, max));
+                setSetelInputs(prev => ({ ...prev, [g.kunci]: { ...(prev[g.kunci] || {}), [size]: n === '' ? '' : String(n) } }));
+                setShippingInputs(prev => {
+                    const next = { ...prev };
+                    g.orders.forEach(o => { const x = g.isiDari(o); next[o.id] = { ...(next[o.id] || {}), [size]: n === '' ? '' : String(n * soPerSetel(x)) }; });
+                    return next;
+                });
+            };
             const [selectedOrders, setSelectedOrders] = useState({});
             const [searchTerm, setSearchTerm] = useState('');
             const [activeShippingTab, setActiveShippingTab] = useState('manajemen');
@@ -14147,7 +14280,7 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
   <table>
     <thead><tr><th style="width:34px" class="c">No.</th><th style="width:110px">ID Order</th><th style="width:110px">Jenis Produksi</th><th>Rincian Ukuran</th><th style="width:80px" class="c">Total (Pcs)</th></tr></thead>
     <tbody>
-      ${items.map((item, idx) => { const rows = (item.details||'').split(', ').map(p=>{const m=p.match(/^(.+?)\s*\((\d+)\)$/);return m?`<div class="sz-row"><span class="sz-lbl">${safe(m[1].trim())}</span><span class="sz-sep">:</span><span class="sz-qty">${m[2]} pcs</span></div>`:(p?`<div class="sz-row"><span class="sz-lbl">${safe(p)}</span></div>`:'');}).join(''); return `<tr><td class="c">${idx + 1}</td><td class="b">${safe(item.orderId)}</td><td>${safe(item.type)}</td><td>${rows}</td><td class="c b">${item.total}</td></tr>`; }).join('')}
+      ${sjBarisTabelHtml(items, safe)}
       <tr><td colspan="4" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px;text-align:right">Total Keseluruhan</td><td class="c b" style="background:#1e3a5f;color:#fff;padding:9px 10px">${totalBarang} pcs</td></tr>
     </tbody>
   </table>
@@ -14189,6 +14322,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     if (!als) { showToast('Tulis alasan mengizinkan kirim sebelum DP masuk.', 'error'); return false; }
                     note = [note, `Dikirim sebelum ${kurangDp.map(x => `DP ${x.t.no} ${x.so.nomor}`).join(', ')} lunas (izin Super Admin: ${als})`].filter(Boolean).join(' · ');
                 }
+                const campur = cekCampurSO(clientOrders);
+                if (campur) { showToast(campur, 'error'); return false; }
                 // Validasi: pastikan jumlah kirim tidak melebihi stok produksi
                 for (const order of clientOrders) {
                     const currentOrderInputs = shippingInputs[order.id] || {};
@@ -14198,63 +14333,52 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             const available = getAvailableToShip(order, size);
                             if (qtyToShip > available) {
                                 showToast(`Order ${order.id} ukuran ${size}: stok tersedia ${available} pcs, tidak bisa kirim ${qtyToShip} pcs.`, "error");
-                                return;
+                                return false;
                             }
                         }
                     }
                 }
+                // Paket dari SO: dikirim per setel lengkap. Setel tidak lengkap (pcs lepas) hanya Admin + alasan.
+                const qtyKirim = (o) => { const m = {}; Object.keys(o.sizes || {}).forEach(sz => { const q = parseInt((shippingInputs[o.id] || {})[sz]) || 0; if (q > 0) m[sz] = q; }); return m; };
+                const hasilPaket = grupPaket(clientOrders).map(g => {
+                    const qtyIsi = {};
+                    g.orders.forEach(o => { const x = g.isiDari(o); if (!x) return; const k = String(x.id); qtyIsi[k] = qtyIsi[k] || {}; Object.entries(qtyKirim(o)).forEach(([sz, q]) => { qtyIsi[k][sz] = (qtyIsi[k][sz] || 0) + q; }); });
+                    return { g, qtyIsi, hs: soHitungSetel(g.it, qtyIsi) };
+                });
+                const tidakLengkap = hasilPaket.filter(x => x.hs.ada && !x.hs.lengkap);
+                if (tidakLengkap.length) {
+                    const nama = tidakLengkap.map(x => x.g.it.judul || 'Paket').join(', ');
+                    if (!adminKirim) { showToast(`${nama}: jumlah isi belum membentuk setel lengkap. Kirim per setel, atau minta Admin bila memang harus dikirim terpisah.`, 'error'); return false; }
+                    if (!izinSetel.centang || !String(izinSetel.alasan || '').trim()) { showToast(`${nama}: setel tidak lengkap. Centang izin Admin dan tulis alasannya.`, 'error'); return false; }
+                    note = [note, `Setel tidak lengkap ${nama} (izin Admin: ${String(izinSetel.alasan).trim()})`].filter(Boolean).join(' · ');
+                }
 
                 const now = new Date().toISOString();
-                let anyShipped = false;
-                let processedItems = [];
-
-                setOrders(prevOrders => {
-                    const updatedOrders = [...prevOrders];
-
-                    clientOrders.forEach(order => {
-                        const currentOrderInputs = shippingInputs[order.id] || {};
-                        const newShipped = { ...order.shipped };
-                        let orderHasNewShipment = false;
-                        let shippedDetails = [];
-                        let totalOrderShipment = 0;
-
-                        Object.keys(order.sizes || {}).forEach(size => {
-                            const qtyToShip = parseInt(currentOrderInputs[size]) || 0;
-                            if (qtyToShip > 0) {
-                                newShipped[size] = (newShipped[size] || 0) + qtyToShip;
-                                orderHasNewShipment = true;
-                                anyShipped = true;
-                                shippedDetails.push(`${size} (${qtyToShip})`);
-                                totalOrderShipment += qtyToShip;
-                            }
-                        });
-
-                        if (orderHasNewShipment) {
-                            let isFullyShipped = true;
-                            Object.keys(order.sizes).forEach(size => {
-                                if ((newShipped[size] || 0) < order.sizes[size]) isFullyShipped = false;
-                            });
-
-                            const newStatus = isFullyShipped ? 'Terkirim' : order.status;
-                            const orderIndex = updatedOrders.findIndex(o => String(o.id) === String(order.id));
-                            if(orderIndex > -1) {
-                                updatedOrders[orderIndex] = { ...order, shipped: newShipped, status: newStatus, _syncUpdatedAt: now };
-                            }
-                            processedItems.push({ orderId: order.id, type: order.type, details: shippedDetails.join(', '), total: totalOrderShipment });
-                        }
-                    });
-                    return updatedOrders;
+                const perubahan = {};
+                const processedItems = [];
+                clientOrders.forEach(order => {
+                    const kirim = qtyKirim(order);
+                    const sizes = sortSizeKeys(Object.keys(kirim));
+                    if (!sizes.length) return;
+                    const newShipped = { ...(order.shipped || {}) };
+                    sizes.forEach(sz => { newShipped[sz] = (newShipped[sz] || 0) + kirim[sz]; });
+                    const isFullyShipped = Object.keys(order.sizes || {}).every(sz => (newShipped[sz] || 0) >= order.sizes[sz]);
+                    perubahan[String(order.id)] = { shipped: newShipped, status: isFullyShipped ? 'Terkirim' : order.status };
+                    processedItems.push({ orderId: order.id, type: order.paketJudul ? `${order.paketJudul} · ${order.type}` : order.type, details: sizes.map(sz => `${sz} (${kirim[sz]})`).join(', '), total: sizes.reduce((t, sz) => t + kirim[sz], 0) });
                 });
+                if (!processedItems.length) { showToast("Masukkan setidaknya satu jumlah barang untuk dikirim.", "error"); return false; }
 
-                if (!anyShipped) { showToast("Masukkan setidaknya satu jumlah barang untuk dikirim.", "error"); return; }
+                setOrders(prevOrders => (prevOrders || []).map(o => perubahan[String(o.id)] ? { ...o, ...perubahan[String(o.id)], _syncUpdatedAt: now } : o));
 
                 const newInputs = { ...shippingInputs };
                 clientOrders.forEach(o => delete newInputs[o.id]);
                 setShippingInputs(newInputs);
+                setSetelInputs({});
 
-                const sjId = genId('SJ-');
-                
                 const shipDateFinal = date || toLocalDateStr();
+                const soKirimId = clientOrders.find(o => o.soId && perubahan[String(o.id)])?.soId;
+                const soKirim = soKirimId ? soDariId(soKirimId, salesOrders) : null;
+                const sjId = soKirim ? soNomorSJ(soKirim, riwayatPengiriman) : genId('SJ-');
                 const newHistoryRecord = {
                     id: sjId,
                     date: shipDateFinal,
@@ -14263,10 +14387,38 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     total: processedItems.reduce((sum, item) => sum + item.total, 0),
                     note: note || ''
                 };
+                if (soKirim) {
+                    // Rincian barang SO yang dikirim (dipakai untuk tagihan per kiriman)
+                    const rincian = [];
+                    clientOrders.forEach(o => {
+                        if (!perubahan[String(o.id)] || String(o.soId) !== String(soKirim.id)) return;
+                        const it = soItemDari(soKirim, o.soItemId);
+                        if (it && it.tipe === 'paket') return;
+                        const ada = rincian.find(r => r.tipe === 'satuan' && String(r.itemId) === String(o.soItemId));
+                        const kirim = qtyKirim(o);
+                        if (ada) { ada.orderIds.push(String(o.id)); Object.entries(kirim).forEach(([sz, q]) => { ada.sizes[sz] = (ada.sizes[sz] || 0) + q; }); }
+                        else rincian.push({ itemId: String(o.soItemId || ''), tipe: 'satuan', jenis: (it && it.jenis) || o.type || '', orderIds: [String(o.id)], sizes: { ...kirim } });
+                    });
+                    hasilPaket.filter(x => x.hs.ada && String(x.g.so.id) === String(soKirim.id)).forEach(({ g, qtyIsi, hs }) => {
+                        rincian.push({ itemId: String(g.it.id), tipe: 'paket', judul: g.it.judul || 'Paket', satuan: g.it.satuan || 'setel', orderIds: g.orders.filter(o => perubahan[String(o.id)]).map(o => String(o.id)),
+                            setel: hs.setel, setelTotal: hs.total, lengkap: hs.lengkap,
+                            isi: soIsiPaket(g.it).map(x => ({ isiId: String(x.id), jenis: x.jenis, perSetel: soPerSetel(x), sizes: qtyIsi[String(x.id)] || {} })) });
+                    });
+                    Object.assign(newHistoryRecord, { soId: String(soKirim.id), soNomor: soKirim.nomor, kirimanKe: soSjAktif(soKirim.id, riwayatPengiriman).length + 1, soKirim: rincian });
+                    if (updateSalesOrders) {
+                        const ordersBaru = (orders || []).map(o => perubahan[String(o.id)] ? { ...o, ...perubahan[String(o.id)] } : o);
+                        const oleh = authUser?.name || authUser?.username || '-';
+                        updateSalesOrders(prev => safeArray(prev).map(x => {
+                            if (String(x.id) !== String(soKirim.id)) return x;
+                            const st = soStatusSesudahKirim(x, ordersBaru, true);
+                            return { ...x, status: st, riwayat: [...safeArray(x.riwayat), { at: now, oleh, aksi: `Dikirim ${sjId} (kiriman ke-${newHistoryRecord.kirimanKe}, ${newHistoryRecord.total} pcs)${st !== x.status ? ` · status ${soStatusInfo(st).label}` : ''}` }] };
+                        }));
+                    }
+                }
 
                 setRiwayatPengiriman(prev => [...(prev || []), { ...newHistoryRecord, _syncUpdatedAt: new Date().toISOString() }]);
 
-                printSuratJalan(client, processedItems, sjId, note, shipDateFinal);
+                printSuratJalan(client, sjItemsCetak(newHistoryRecord), sjId, note, shipDateFinal);
                 showToast(`Surat Jalan ${sjId} berhasil dibuat dan barang dikirim!`, "success");
             };
 
@@ -14297,7 +14449,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             <button onClick={() => setActiveShippingTab('manajemen')} className="pb-2 px-1 font-bold text-sm border-b-2 border-transparent text-gray-500 hover:text-gray-700">Manajemen Pengiriman</button>
                             <button onClick={() => setActiveShippingTab('riwayat')} className="pb-2 px-1 font-bold text-sm border-b-2 border-blue-600 text-blue-600">Riwayat Pengiriman</button>
                         </div>
-                        <RiwayatPengirimanView orders={orders} setOrders={setOrders} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={setRiwayatPengiriman} templates={templates} showToast={showToast} />
+                        <RiwayatPengirimanView orders={orders} setOrders={setOrders} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={setRiwayatPengiriman} templates={templates} showToast={showToast} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} />
                     </div>
                 );
             }
@@ -14314,7 +14466,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     </div>
 
                     {activeShippingTab === 'riwayat' ? (
-                        <RiwayatPengirimanView orders={orders} setOrders={setOrders} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={setRiwayatPengiriman} templates={templates} showToast={showToast} />
+                        <RiwayatPengirimanView orders={orders} setOrders={setOrders} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={setRiwayatPengiriman} templates={templates} showToast={showToast} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} />
                     ) : (
                         <div className="space-y-4">
                             {/* KPI Cards */}
@@ -14463,7 +14615,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                                     <button onClick={() => { const desel={}; clientOrders.forEach(o=>{ desel[o.id]=false; }); setSelectedOrders(prev=>({...prev,...desel})); }} className="text-xs text-gray-500 hover:underline">Batal Pilih</button>
                                                                 </div>
                                                                 <button disabled={selectedInClient.length === 0}
-                                                                    onClick={() => { if (!selectedInClient.length) { showToast("Pilih minimal 1 order.", "error"); return; } setShipModalOrderId(clientName); }}
+                                                                    onClick={() => { if (!selectedInClient.length) { showToast("Pilih minimal 1 order.", "error"); return; } const campur = cekCampurSO(selectedInClient); if (campur) { showToast(campur, "error"); return; } setSetelInputs({}); setUbahPcs({}); setIzinSetel({ centang: false, alasan: '' }); setShipModalOrderId(clientName); }}
                                                                     className="text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white px-4 py-2 rounded-lg flex items-center gap-1.5">
                                                                     <IconPrinter /> Kirim{selectedInClient.length > 0 ? ` (${selectedInClient.length} Order)` : ' Order Terpilih'}
                                                                 </button>
@@ -14481,8 +14633,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             {/* Modal Kirim Gabungan Per Klien */}
                             {shipModalOrderId && (() => {
                                 const clientName = shipModalOrderId;
-                                const clientSelectedOrders = activeOrders.filter(o => o.client === clientName && selectedOrders[o.id]);
+                                const clientSelectedOrders = lengkapiPaket(activeOrders.filter(o => o.client === clientName && selectedOrders[o.id]));
                                 if (!clientSelectedOrders.length) return null;
+                                const paketModal = grupPaket(clientSelectedOrders);
+                                const paketDariOrder = (o) => paketModal.find(g => g.orders.some(x => String(x.id) === String(o.id))) || null;
+                                const soModal = clientSelectedOrders.find(o => o.soId) ? soDariId(clientSelectedOrders.find(o => o.soId).soId, salesOrders) : null;
                                 const totalPcsAll = clientSelectedOrders.reduce((s,o)=>s+(parseInt(o.total)||0),0);
                                 const totalAvailAll = clientSelectedOrders.reduce((s,o)=>s+Object.keys(o.sizes||{}).reduce((ss,sz)=>ss+getAvailableToShip(o,sz),0),0);
                                 const totalShippedAll = clientSelectedOrders.reduce((s,o)=>s+Object.values(o.shipped||{}).reduce((ss,v)=>ss+(parseInt(v)||0),0),0);
@@ -14492,7 +14647,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                             <div className="bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-4 flex items-center justify-between flex-shrink-0">
                                                 <div>
                                                     <div className="text-white font-black text-base">{clientName}</div>
-                                                    <div className="text-blue-200 text-xs mt-0.5">{clientSelectedOrders.length} order dipilih · Surat Jalan Gabungan</div>
+                                                    <div className="text-blue-200 text-xs mt-0.5">{clientSelectedOrders.length} order dipilih · {soModal ? <span data-kirim-sj-nomor>{soNomorSJ(soModal, riwayatPengiriman)} · {soModal.nomor} kiriman ke-{soSjAktif(soModal.id, riwayatPengiriman).length + 1}</span> : 'Surat Jalan Gabungan'}</div>
                                                 </div>
                                                 <button onClick={() => setShipModalOrderId(null)} className="text-white/80 hover:text-white w-8 h-8 flex items-center justify-center rounded-xl hover:bg-white/20 text-xl font-bold flex-shrink-0">✕</button>
                                             </div>
@@ -14502,12 +14657,42 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <div className="bg-orange-50 border border-orange-100 rounded-xl p-3 text-center"><div className="text-xs text-gray-400 mb-1">Tersedia Kirim</div><div className="font-black text-orange-700 text-lg">{totalAvailAll} pcs</div></div>
                                                     <div className="bg-green-50 border border-green-100 rounded-xl p-3 text-center"><div className="text-xs text-gray-400 mb-1">Sudah Terkirim</div><div className="font-black text-green-700 text-lg">{totalShippedAll} pcs</div></div>
                                                 </div>
+                                                {paketModal.map(g => {
+                                                    const ukur = g.sejajar ? g.ukuran : [];
+                                                    const maxSetel = (sz) => Math.min(...g.orders.map(o => Math.floor(getAvailableToShip(o, sz) / soPerSetel(g.isiDari(o)))));
+                                                    const sudahSetel = (sz) => Math.min(...g.orders.map(o => Math.floor(((o.shipped && o.shipped[sz]) || 0) / soPerSetel(g.isiDari(o)))));
+                                                    const isiTanpaOrder = soIsiPaket(g.it).filter(x => !g.orders.some(o => String(o.soIsiId) === String(x.id)));
+                                                    return (
+                                                        <div key={g.kunci} data-kirim-paket={g.it.judul || 'Paket'} className="border-2 border-indigo-300 rounded-xl overflow-hidden">
+                                                            <div className="px-4 py-2 bg-indigo-600 text-white flex flex-wrap items-center justify-between gap-2">
+                                                                <div><span className="font-black text-sm">📦 {g.it.judul || 'Paket'}</span><span className="text-xs text-indigo-100 ml-2">{g.so.nomor} · isi per {g.it.satuan || 'setel'}: {soIsiPaket(g.it).map(x => `${soPerSetel(x)} ${x.jenis}`).join(' + ')}</span></div>
+                                                                {adminKirim && g.sejajar && <button type="button" data-kirim-ubah-pcs onClick={() => setUbahPcs(v => ({ ...v, [g.kunci]: !v[g.kunci] }))} className="text-[11px] font-bold bg-white/20 hover:bg-white/30 rounded-lg px-2 py-1">{ubahPcs[g.kunci] ? '↩ Kembali per setel' : '✏️ Ubah per pcs (Admin)'}</button>}
+                                                            </div>
+                                                            {isiTanpaOrder.length > 0 && <div className="px-4 py-1.5 bg-amber-50 text-xs text-amber-800 border-b border-amber-200">⚠ Isi {isiTanpaOrder.map(x => x.jenis).join(', ')} belum dibuat order produksi — setel belum bisa lengkap.</div>}
+                                                            {g.sejajar ? (
+                                                                <div className="p-3 grid grid-cols-2 sm:grid-cols-4 gap-2 bg-indigo-50/50">
+                                                                    {ukur.map(sz => { const mx = maxSetel(sz); return (
+                                                                        <div key={sz} className="p-2 rounded-lg border border-indigo-200 bg-white">
+                                                                            <div className="flex justify-between items-center mb-1"><span className="text-xs font-black text-gray-700">Ukuran {sz}</span><span className={`text-[9px] px-1 py-0.5 rounded font-bold ${mx > 0 ? 'bg-orange-100 text-orange-700' : 'bg-gray-200 text-gray-500'}`}>Siap: {mx} {g.it.satuan || 'setel'}</span></div>
+                                                                            <div className="text-[10px] text-gray-400 mb-1">Sudah kirim: {sudahSetel(sz)}</div>
+                                                                            <input type="number" min="0" max={mx} data-kirim-setel={sz} disabled={mx === 0 || !!ubahPcs[g.kunci]} placeholder="0"
+                                                                                className="w-full text-sm p-1.5 border rounded text-center font-bold focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-200"
+                                                                                value={(setelInputs[g.kunci] || {})[sz] || ''} onChange={e => setSetel(g, sz, e.target.value, mx)} />
+                                                                        </div>
+                                                                    ); })}
+                                                                </div>
+                                                            ) : <div className="px-4 py-2 text-xs text-indigo-900 bg-indigo-50">Ukuran tiap isi berbeda — isi jumlah pcs per isi di bawah. Harus membentuk {g.it.satuan || 'setel'} lengkap.</div>}
+                                                        </div>
+                                                    );
+                                                })}
                                                 {clientSelectedOrders.map(shipOrder => {
+                                                    const gPaket = paketDariOrder(shipOrder);
+                                                    const kunciPcs = !!(gPaket && gPaket.sejajar && !ubahPcs[gPaket.kunci]);
                                                     const totalAvailOrd = Object.keys(shipOrder.sizes||{}).reduce((s,sz)=>s+getAvailableToShip(shipOrder,sz),0);
                                                     return (
                                                         <div key={shipOrder.id} className="border border-gray-200 rounded-xl overflow-hidden">
                                                             <div className="px-4 py-2 bg-indigo-50 border-b border-indigo-100 flex items-center justify-between">
-                                                                <div><span className="font-black text-indigo-700 text-sm">{shipOrder.id}</span><span className="text-xs text-gray-500 ml-2">{shipOrder.type} · {shipOrder.total} pcs</span></div>
+                                                                <div><span className="font-black text-indigo-700 text-sm">{shipOrder.id}</span><span className="text-xs text-gray-500 ml-2">{gPaket ? `📦 ${gPaket.it.judul || 'Paket'} · ` : ''}{shipOrder.type} · {shipOrder.total} pcs</span>{kunciPcs && <span className="text-[10px] text-indigo-600 font-bold ml-2">dihitung dari jumlah setel</span>}</div>
                                                                 <span className="text-xs text-orange-600 font-bold">Avail: {totalAvailOrd} pcs</span>
                                                             </div>
                                                             <div className="p-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -14528,7 +14713,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                                                 <div className="flex justify-between text-[10px]"><span className="text-gray-400">Sudah kirim</span><span className="font-bold text-green-600">{shipped}</span></div>
                                                                                 <div className="flex justify-between text-[10px]"><span className="text-gray-400">Sisa target</span><span className={`font-bold ${target - shipped > 0 ? 'text-red-500' : 'text-green-600'}`}>{Math.max(0, target - shipped)}</span></div>
                                                                             </div>
-                                                                            <input type="number" min="0" max={avail} disabled={isCompleted || avail === 0}
+                                                                            <input type="number" min="0" max={avail} disabled={isCompleted || avail === 0 || kunciPcs} data-kirim-pcs={`${shipOrder.id}|${size}`}
                                                                                 placeholder={isCompleted ? 'Lengkap' : '0'}
                                                                                 className="w-full text-sm p-1.5 border rounded text-center font-bold focus:ring-2 focus:ring-blue-500 disabled:bg-gray-200 disabled:cursor-not-allowed"
                                                                                 value={shippingInputs[shipOrder.id]?.[size] || ''}
@@ -14542,6 +14727,29 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 })}
                                             </div>
                                             <div className="px-5 py-3 border-t border-gray-100 bg-gray-50 flex-shrink-0 space-y-3">
+                                                {(() => {
+                                                    const kurangSetel = paketModal.map(g => {
+                                                        const qtyIsi = {};
+                                                        g.orders.forEach(o => { const x = g.isiDari(o); if (!x) return; const k = String(x.id); qtyIsi[k] = qtyIsi[k] || {}; Object.entries(shippingInputs[o.id] || {}).forEach(([sz, v]) => { const q = parseInt(v) || 0; if (q > 0) qtyIsi[k][sz] = (qtyIsi[k][sz] || 0) + q; }); });
+                                                        return { g, hs: soHitungSetel(g.it, qtyIsi) };
+                                                    }).filter(x => x.hs.ada);
+                                                    if (!kurangSetel.length) return null;
+                                                    return (
+                                                        <div data-kirim-setel-info className="space-y-1">
+                                                            {kurangSetel.map(({ g, hs }) => (
+                                                                <div key={g.kunci} className={`rounded-lg border px-3 py-2 text-sm ${hs.lengkap ? 'border-green-300 bg-green-50 text-green-800' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>
+                                                                    {hs.lengkap ? <>✓ <b>{g.it.judul || 'Paket'}</b>: {hs.total} {g.it.satuan || 'setel'} lengkap.</> : <>⚠ <b>{g.it.judul || 'Paket'}</b>: belum membentuk {g.it.satuan || 'setel'} lengkap ({hs.total} {g.it.satuan || 'setel'} + pcs lepas).{adminKirim ? '' : ' Hanya Admin yang bisa mengirim terpisah.'}</>}
+                                                                </div>
+                                                            ))}
+                                                            {adminKirim && kurangSetel.some(x => !x.hs.lengkap) && (
+                                                                <div className="rounded-lg border-2 border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 space-y-1.5">
+                                                                    <label className="flex items-center gap-2 font-bold"><input type="checkbox" data-kirim-izin-setel checked={izinSetel.centang} onChange={e => setIzinSetel(v => ({ ...v, centang: e.target.checked }))} /> Izinkan kirim setel tidak lengkap (Admin)</label>
+                                                                    {izinSetel.centang && <input data-kirim-izin-setel-alasan className="w-full text-sm border border-amber-300 rounded-lg px-2 py-1.5 bg-white" placeholder="Alasan (wajib), mis. celana menyusul minggu depan" value={izinSetel.alasan} onChange={e => setIzinSetel(v => ({ ...v, alasan: e.target.value }))} />}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })()}
                                                 {(() => {
                                                     const kurang = dpKirimKurang(clientSelectedOrders);
                                                     if (!kurang.length) return null;
@@ -14567,8 +14775,8 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <textarea rows={2} placeholder="Misal: titipan, order di luar alur produksi, dll." value={shipNote} onChange={e => setShipNote(e.target.value)} className="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-blue-300" />
                                                 </div>
                                                 <div className="flex justify-end gap-2">
-                                                    <button onClick={() => { setShipModalOrderId(null); setShipNote(''); setShipDate(toLocalDateStr()); }} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl font-bold text-sm">Batal</button>
-                                                    <button data-kirim-proses onClick={() => { if (executeKirimGabungan(clientName, clientSelectedOrders, shipNote, shipDate) === false) return; setIzinKirim({ centang: false, alasan: '' }); setShipModalOrderId(null); setSelectedOrders({}); setShipNote(''); setShipDate(toLocalDateStr()); }} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm flex items-center gap-2"><IconPrinter /> Cetak SJ & Kirim</button>
+                                                    <button onClick={() => { setShipModalOrderId(null); setShipNote(''); setShipDate(toLocalDateStr()); setSetelInputs({}); setUbahPcs({}); }} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl font-bold text-sm">Batal</button>
+                                                    <button data-kirim-proses onClick={() => { if (executeKirimGabungan(clientName, clientSelectedOrders, shipNote, shipDate) === false) return; setIzinKirim({ centang: false, alasan: '' }); setIzinSetel({ centang: false, alasan: '' }); setUbahPcs({}); setShipModalOrderId(null); setSelectedOrders({}); setShipNote(''); setShipDate(toLocalDateStr()); }} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm flex items-center gap-2"><IconPrinter /> Cetak SJ & Kirim</button>
                                                 </div>
                                             </div>
                                         </div>
@@ -14581,7 +14789,11 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             );
         };
 
-        const RiwayatPengirimanView = ({ orders, setOrders, riwayatPengiriman, setRiwayatPengiriman, templates, showToast }) => {
+        // Tanda SO di riwayat surat jalan: "SO-2612-0001 · kiriman ke-2" + rincian setel
+        const SjTandaSO = ({ r }) => !r || !r.soNomor ? null : (
+            <div data-sj-so={r.soNomor} className="text-[11px] font-bold text-indigo-700">📋 {r.soNomor} · kiriman ke-{r.kirimanKe || 1}{safeArray(r.soKirim).filter(k => k.tipe === 'paket').map(k => <span key={k.itemId} className="ml-1 text-indigo-500">· 📦 {k.judul} {k.setelTotal} {k.satuan || 'setel'}{k.lengkap === false ? ' (pcs lepas)' : ''}</span>)}</div>
+        );
+        const RiwayatPengirimanView = ({ orders, setOrders, riwayatPengiriman, setRiwayatPengiriman, templates, showToast, salesOrders = [], updateSalesOrders = null, authUser = null }) => {
             const [deleteConfirmId, setDeleteConfirmId] = useState(null);
             const [searchTerm, setSearchTerm] = useState('');
             const [expandedIds, setExpandedIds] = useState({});
@@ -14860,7 +15072,7 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
   <table>
     <thead><tr><th style="width:34px" class="c">No.</th><th style="width:110px">ID Order</th><th style="width:100px">Jenis Produksi</th><th>Rincian Ukuran</th><th style="width:80px" class="c">Total (Pcs)</th></tr></thead>
     <tbody>
-      ${items.map((item, idx) => { const rows = (item.details||'').split(', ').map(p=>{const m=p.match(/^(.+?)\s*\((\d+)\)$/);return m?`<div class="sz-row"><span class="sz-lbl">${safe(m[1].trim())}</span><span class="sz-sep">:</span><span class="sz-qty">${m[2]} pcs</span></div>`:(p?`<div class="sz-row"><span class="sz-lbl">${safe(p)}</span></div>`:'');}).join(''); return `<tr><td class="c">${idx + 1}</td><td class="b">${safe(item.orderId)}</td><td>${safe(item.type)}</td><td>${rows}</td><td class="c b">${item.total}</td></tr>`; }).join('')}
+      ${sjBarisTabelHtml(items, safe)}
       <tr><td colspan="4" style="background:#1e3a5f;color:#fff;font-size:11px;font-weight:700;padding:9px 10px;text-align:right">Total Keseluruhan</td><td class="c b" style="background:#1e3a5f;color:#fff;padding:9px 10px">${totalBarang} pcs</td></tr>
     </tbody>
   </table>
@@ -14906,6 +15118,12 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     setDeleteConfirmId(null);
                     showToast("Order dipulihkan ke antrean pengiriman.", "success");
                     return;
+                }
+                // Surat jalan dari SO: hanya kiriman terakhir yang boleh dibatalkan (urutan kiriman & tagihan tetap rapi)
+                if (riwayatToDelete.soId) {
+                    const sjSo = soSjAktif(riwayatToDelete.soId, riwayatPengiriman);
+                    const terakhir = sjSo[sjSo.length - 1];
+                    if (terakhir && String(terakhir.id) !== String(riwayatToDelete.id)) { showToast(`Hanya kiriman terakhir ${riwayatToDelete.soNomor} (${terakhir.id}) yang bisa dibatalkan.`, 'error'); setDeleteConfirmId(null); return; }
                 }
 
                 setOrders(prevOrders => {
@@ -14972,6 +15190,23 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 
                 const now = new Date().toISOString();
                 setRiwayatPengiriman(prev => (prev || []).map(r => String(r.id) === String(deleteConfirmId) ? { ...r, isDeleted: true, deletedAt: now, _syncUpdatedAt: now } : r));
+                if (riwayatToDelete.soId && updateSalesOrders) {
+                    // Status SO dihitung ulang dari jumlah terkirim sesudah kiriman ini dibatalkan
+                    const ordersBaru = (orders || []).map(o => {
+                        const it = (riwayatToDelete.items || []).filter(i => String(i.orderId) === String(o.id));
+                        if (!it.length) return o;
+                        const sh = { ...(o.shipped || {}) };
+                        it.forEach(i => String(i.details || '').split(', ').forEach(part => { const m = part.match(/(.+?)\s*\((\d+)\)/); if (m) sh[m[1].trim()] = Math.max(0, (sh[m[1].trim()] || 0) - (parseInt(m[2], 10) || 0)); }));
+                        return { ...o, shipped: sh };
+                    });
+                    const masihAda = soSjAktif(riwayatToDelete.soId, riwayatPengiriman).some(r => String(r.id) !== String(riwayatToDelete.id));
+                    const oleh = authUser?.name || authUser?.username || '-';
+                    updateSalesOrders(prev => safeArray(prev).map(x => {
+                        if (String(x.id) !== String(riwayatToDelete.soId)) return x;
+                        const st = soStatusSesudahKirim(x, ordersBaru, masihAda);
+                        return { ...x, status: st, riwayat: [...safeArray(x.riwayat), { at: now, oleh, aksi: `Kiriman ${riwayatToDelete.id} dibatalkan${st !== x.status ? ` · status ${soStatusInfo(st).label}` : ''}` }] };
+                    }));
+                }
                 setDeleteConfirmId(null);
                 showToast("Pengiriman dibatalkan, barang dikembalikan ke antrean.", "success");
             };
@@ -15139,7 +15374,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         <React.Fragment key={riwayat.id}>
                                         <tr className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
                                             <td className="p-3 text-sm text-gray-600">{riwayat.date}</td>
-                                            <td className="p-3 text-sm font-bold text-blue-600">{riwayat.id}</td>
+                                            <td className="p-3 text-sm font-bold text-blue-600">{riwayat.id}<SjTandaSO r={riwayat} /></td>
                                             <td className="p-3 text-sm font-bold text-gray-800">{riwayat.client}</td>
                                             <td className="p-3 text-sm text-gray-600"><Badge status="Terkirim" /></td>
                                             <td className="p-3 text-sm font-bold text-green-600">{riwayat.total} pcs</td>
@@ -15148,7 +15383,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     {expandedIds[riwayat.id] ? 'Sembunyikan Rincian' : 'Lihat Rincian'}
                                                 </button>
                                                 <button
-                                                    onClick={() => printSuratJalan(riwayat.client, riwayat.items, riwayat.id, riwayat.date, riwayat.note || '')}
+                                                    onClick={() => printSuratJalan(riwayat.client, sjItemsCetak(riwayat), riwayat.id, riwayat.date, riwayat.note || '')}
                                                     className="text-gray-600 hover:text-blue-600 bg-white hover:bg-blue-50 border border-gray-200 p-2 rounded shadow-sm transition-colors flex items-center justify-center gap-1 text-xs font-bold"
                                                     title="Cetak PDF Ulang"
                                                 >
@@ -15193,6 +15428,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 <span className="text-blue-600 font-bold text-sm">{riwayat.id}</span>
                                                 <Badge status="Terkirim" />
                                             </div>
+                                            <SjTandaSO r={riwayat} />
                                             <div className="font-bold text-gray-800 text-sm truncate">{riwayat.client}</div>
                                             <div className="text-xs text-gray-400 mt-0.5">{riwayat.date} · <span className="font-bold text-green-600">{riwayat.total} pcs</span></div>
                                         </div>
@@ -15201,7 +15437,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 {expandedIds[riwayat.id] ? 'Tutup' : 'Rincian'}
                                             </button>
                                             <div className="flex gap-1">
-                                                <button onClick={() => printSuratJalan(riwayat.client, riwayat.items, riwayat.id, riwayat.date, riwayat.note || '')} className="text-gray-600 bg-white border border-gray-200 p-1.5 rounded text-xs flex items-center" title="Cetak Ulang"><IconPrinter /></button>
+                                                <button onClick={() => printSuratJalan(riwayat.client, sjItemsCetak(riwayat), riwayat.id, riwayat.date, riwayat.note || '')} className="text-gray-600 bg-white border border-gray-200 p-1.5 rounded text-xs flex items-center" title="Cetak Ulang"><IconPrinter /></button>
                                                 <button onClick={() => setDeleteConfirmId(riwayat.id)} className="text-red-500 bg-white border border-red-200 p-1.5 rounded text-xs flex items-center" title="Batal Kirim"><IconTrash /></button>
                                             </div>
                                         </div>
@@ -48691,7 +48927,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('investor', canOpen('investor')) && <div hidden={!tabVisible('investor')}><InvestorView investors={investors} setInvestors={updateInvestors} investorBagiHasil={investorBagiHasil} setInvestorBagiHasil={updateInvestorBagiHasil} invoices={invoices} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('ekspedisi', canOpen('ekspedisi')) && <div hidden={!tabVisible('ekspedisi')}><MenuBeku aktif={tabVisible('ekspedisi')}><EkspedisiView drivers={drivers} setDrivers={updateDrivers} driverTarifs={driverTarifs} setDriverTarifs={updateDriverTarifs} driverTransactions={driverTransactions} setDriverTransactions={updateDriverTransactions} driverRekapGaji={driverRekapGaji} setDriverRekapGaji={updateDriverRekapGaji} driverKasbon={driverKasbon} setDriverKasbon={updateDriverKasbon} showToast={showToast} templates={templates} setTemplates={updateTemplates} isAdmin={authUser?.role === 'Admin'} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} employees={employees} namaPengguna={authUser?.name || authUser?.username || ''} bukaDanaReq={danaBukaReq && (danaBukaReq.jenis === 'gajidrv' || danaBukaReq.jenis === 'kasbondrv') ? danaBukaReq : null} /></MenuBeku></div>}
                                 {tabMounted('tracking_instansi', canOpen('tracking_instansi')) && <div hidden={!tabVisible('tracking_instansi')}><TrackingInstansiView orders={ordersProduksi} templates={templates} showToast={showToast} klienMaster={clients} riwayatPengiriman={riwayatPengiriman} /></div>}
-                                {tabMounted('pengiriman', canOpen('pengiriman')) && <div hidden={!tabVisible('pengiriman')}><PengirimanView salesOrders={salesOrders} authUser={authUser} orders={ordersProduksi} setOrders={updateOrders} showToast={showToast} templates={templates} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} /></div>}
+                                {tabMounted('pengiriman', canOpen('pengiriman')) && <div hidden={!tabVisible('pengiriman')}><PengirimanView salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} orders={ordersProduksi} setOrders={updateOrders} showToast={showToast} templates={templates} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} /></div>}
                                 {tabMounted('pengaturan', canOpen('pengaturan')) && <div hidden={!tabVisible('pengaturan')}><TemplateView templates={templates} setTemplates={updateTemplates} showToast={showToast} getDataSizeReport={authUser?.role === 'Admin' ? getDataSizeReport : null} arsipOrder={authUser?.role === 'Admin' ? { info: arsipInfo, jumlahUtama: orders.filter(isVisibleRecord).length, jalankan: () => jalankanArsipRef.current({ paksa: true }), ubahUmur: ubahUmurArsip } : null} /></div>}
                                 {tabMounted('master_akun', canOpen('master_akun')) && <div hidden={!tabVisible('master_akun')}><MasterAkunView accounts={accounts} setAccounts={updateAccounts} employees={employees} showToast={showToast} authUser={authUser} maintenance={maintenance} onSetMaintenance={setMaintenanceMode} /></div>}
                                 {tabMounted('stock_barang', canOpen('stock_barang')) && <div hidden={!tabVisible('stock_barang')}><StockBarangView stockItems={stockItems} setStockItems={updateStockItems} clients={clients} showToast={showToast} templates={templates} /></div>}
