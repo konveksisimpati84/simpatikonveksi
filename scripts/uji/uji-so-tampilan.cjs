@@ -58,6 +58,10 @@ const salesOrdersTerkirim = (reqs) => { let last = null; reqs.forEach(x => { (Ar
       cek('Barang jadi kartu: 2 barang, 2 baris kelompok harga', (await p.$$('[data-so-barang-item]')).length === 2 && (await p.$$('[data-so-grup-harga]')).length === 2);
       cek('Pembayaran: DP 1 Rp 600.000 ✓ diterima di garis waktu', /DP 1/.test(await teks(p, '[data-so-keputusan="diterima"]')) && /600\.000/.test(await teks(p, '[data-so-keputusan="diterima"]')));
       cek('Pembayaran: "Pelunasan · Rp 1.000.000" yang akan datang', /Pelunasan · Rp\s?1\.000\.000/.test(await teks(p, '[data-so-bayar-nanti="Pelunasan"]')), await teks(p, '[data-so-bayar-nanti="Pelunasan"]'));
+      // Komputer: kolom kanan jadi baris ringkas (dropdown) — buka semua dulu
+      const tutupAwal = !(await terlihat(p, '[data-so-cek-dp]')) && await terlihat(p, '[data-so-ringkas="bayar"]') && /600\.000/.test(await teks(p, '[data-so-ringkas="bayar"]'));
+      for (const k of ['bayar', 'kirim', 'link', 'riwayat']) { await p.click(`[data-so-ringkas="${k}"]`); await p.waitForTimeout(80); }
+      cek('Komputer: Pembayaran · Kirim · Link · Riwayat jadi baris ringkas, terbuka saat diklik', tutupAwal && await terlihat(p, '[data-so-cek-dp]') && await terlihat(p, '[data-so-tagihan]') && await terlihat(p, '[data-so-link]'));
       const sebelum = await terlihat(p, '[data-so-sebutan-ubah]');
       await p.click('[data-so-bayar-lain]'); await p.waitForTimeout(150);
       cek('⋯ Lainnya: Ganti sebutan & Hapus tersembunyi, muncul setelah ditekan', !sebelum && await terlihat(p, '[data-so-sebutan-ubah]') && await terlihat(p, '[data-so-bayar-hapus]'));

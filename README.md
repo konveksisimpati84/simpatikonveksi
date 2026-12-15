@@ -1053,8 +1053,20 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Data, perhitungan, hak akses, link customer & cetak tidak berubah. Tidak ada data/SQL baru (biaya Supabase tetap).
 - Uji: `node scripts/uji/uji-so-tampilan.cjs` (51 cek, komputer + iPad + HP; gagal di versi sebelumnya). Penanda baru: `data-so-hero*`, `data-so-langkah`, `data-so-tab`, `data-so-bagian`, `data-so-aksi`, `data-so-barang`, `data-so-bayar-lain`, `data-so-bayar-nanti`, `data-so-lihat-pesan`, `data-so-langkah-form-item`, `data-so-periksa`, `data-so-deadline-cepat`, `data-so-item-ringkas`, `data-so-simpan-ajukan`.
 
+## Sales Order — Revisi SO, order tambahan, foto bayar wajib, HPP & popup produksi (v2026.12.16-1)
+
+- **Input Order → Dari SO**: barang yang sudah diorder lengkap terkunci (**🔒 Sudah lengkap**, tidak bisa dibuat ulang). Barang yang baru sebagian / ada tambahan revisi: tombol **＋ Order sisa/tambahan N pcs**, hanya ukuran yang tersisa yang terisi. Simpan ditolak bila jumlah melebihi sisa SO ("Melebihi sisa …").
+- **📝 Revisi SO** (detail SO, status Siap produksi / Produksi / Sebagian dikirim): tambah ukuran/jumlah/barang. Pcs yang sudah diorder terkunci (🔒 sudah diorder), yang belum diorder boleh dikurangi; harga lama terkunci. Admin → menunggu persetujuan Super Admin (panel Setujui / Tolak + alasan, tombol 📝 Periksa revisi di daftar). Super Admin → langsung berlaku. Tambahan masuk ke sisa tagihan; DP yang sudah dibayar tidak dihitung ulang (DP persen dibekukan jadi nominal). Riwayat "Revisi N disetujui", cetak SO "(Revisi N)", link customer ikut data baru. Data: `so.revisi[]`, `so.revisiKe`.
+- **Detail SO di komputer lebih ringkas**: status order per barang pindah ke kartu barang (＋ Order tambahan/sisa), Rincian harga dilipat, Data pemesan 1 baris (**Lihat ▾**), "Disetujui oleh" pindah ke Riwayat, kolom kanan jadi baris ringkasan yang bisa dibuka (Pembayaran / Kirim & tagih / Link / Riwayat). HP/iPad tetap tab.
+- **Kalkulator HPP**: hitungan yang sedang dikerjakan disimpan otomatis di perangkat (`localStorage.simpati_hpp_draf_<akun>`); saat kembali muncul **♻️ Hitungan terakhir dipulihkan** + **↺ Mulai baru**.
+- **Proses Produksi**: popup Ambil menampilkan Target / Sudah diambil / Sisa + siapa yang mengambil; popup Setor menampilkan Diambil / Sudah setor / Belum setor. Isian tidak diisi otomatis.
+- **Foto bukti pembayaran wajib** (SO "Catat pembayaran" dan semua Invoice → Bayar, tunai maupun transfer), maks. 3 foto. Hanya Super Admin boleh simpan tanpa foto dengan alasan (tercatat di riwayat). Di bawah pembayaran: **👤 Dicatat oleh <akun> · tanggal jam** + foto kecil. Pembayaran lama: "📷 Belum ada foto · + Tambah foto"; pencatat invoice lama yang tidak diketahui tampil "—". Kwitansi tidak berubah.
+  - Foto disimpan sebagai baris terpisah `app_data` id `img:bb:<so-/inv-…>:<n>:<hash>` (sama seperti foto driver), data SO/invoice hanya menyimpan referensi → data tetap ringan, egress tidak naik. Tidak ada SQL baru.
+- Uji baru (gagal di versi sebelumnya): `uji-so-revisi.cjs` (35 cek), `uji-bayar-foto-wajib.cjs` (21), `uji-hpp-draf.cjs` (7), `uji-produksi-popup-info.cjs` (7).
+
 ## Changelog Versi Terbaru
 
+- ✅ Revisi SO + order tambahan, detail SO ringkas di komputer, foto bukti bayar wajib + "Dicatat oleh", HPP tersimpan otomatis, popup Ambil/Setor berisi jumlah (v2026.12.16-1)
 - ✅ Tampilan baru Detail SO & Input SO (v2026.12.15-12): kartu atas berwarna, 👉 Langkah berikutnya, tab di iPad/HP (2 kolom di komputer), pembayaran garis waktu, form 4 bagian + Periksa, tombol 📤 Simpan & ajukan
 - ✅ Paket 2 Panduan (v2026.12.15-11): tombol ❓ Panduan, sambutan pertama kali, 7 tur sorotan per menu (mengikuti hak akses), tawaran tur saat pertama buka menu, 💬 Tanya ± 65 tanya-jawab bawaan + cari + Tunjukkan caranya + Tanya Admin lewat WA; disimpan di perangkat (tanpa biaya Supabase)
 - ✅ Sales Order Paket 1 (v2026.12.15-10): daftar SO ke bawah, pengiriman per setel + SJ-YYMM-NNNN-n, 1 SO = 1 invoice berjalan (tab Siap Ditagih, cetak gabungan), 1 daftar pembayaran (DP n / Pelunasan, KW-…-n), detail SO & link customer 5 angka, kotak Pesanan berjalan; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`

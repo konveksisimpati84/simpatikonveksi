@@ -192,6 +192,7 @@ const fotoContoh = async (p) => ({ name: 'bukti.png', mimeType: 'image/png', buf
     await p.fill('[data-so-form-cek-dp="manual"] [data-so-dp-terima-nominal]', '250000');
     await p.selectOption('[data-so-form-cek-dp="manual"] [data-so-dp-terima-metode]', 'Tunai');
     await p.fill('[data-so-dp-terima-catatan]', 'bayar tunai di toko');
+    await p.setInputFiles('[data-so-form-cek-dp="manual"] [data-foto-bayar-file]', buka.fotoUji); await p.waitForSelector('[data-foto-bayar-isi]');
     await p.click('[data-so-form-cek-dp="manual"] [data-so-terima-dp]'); await p.waitForTimeout(2000);
     cek('Catat DP tanpa upload → Siap produksi', (await p.getAttribute('[data-so-detail] [data-so-status]', 'data-so-status')) === 'siap');
     const errs = await selesai(); const s3 = cari(3);

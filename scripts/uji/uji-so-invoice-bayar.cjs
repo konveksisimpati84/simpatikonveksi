@@ -72,7 +72,7 @@ const bukaSO = async (p) => { await keMenu(p, 'Sales Order'); await p.waitForTim
     // Bayar dari invoice K2: 250.000 → K1 kurang 100.000 dulu, lalu K2 150.000
     await p.click(`[data-inv-bayar-buka="${INV}-K2"]`); await p.waitForTimeout(300);
     cek('Jendela bayar: info "1 daftar pembayaran SO"', !!(await p.$('[data-inv-bayar-so]')));
-    await p.fill('[data-inv-bayar-nominal]', '250000'); await p.click('[data-inv-bayar-simpan]'); await p.waitForTimeout(600);
+    await p.fill('[data-inv-bayar-nominal]', '250000'); await p.setInputFiles('[data-foto-bayar-file]', buka.fotoUji); await p.waitForSelector('[data-foto-bayar-isi]'); await p.click('[data-inv-bayar-simpan]'); await p.waitForTimeout(600);
     const inv2 = (await ls(p, 'simpati_invoices_sync')) || [];
     const bayar = (id) => (inv2.find(i => i.id === id) || {}).payments || [];
     cek('Pembayaran 250.000 dibagi: K1 100.000 (lunas) + K2 150.000', bayar(`${INV}-K1`).reduce((t, x) => t + x.amount, 0) === 100000 && bayar(`${INV}-K2`).reduce((t, x) => t + x.amount, 0) === 150000
@@ -104,7 +104,7 @@ const bukaSO = async (p) => { await keMenu(p, 'Sales Order'); await p.waitForTim
     await p.click('[data-so-catat-dp]'); await p.waitForTimeout(200);
     const awal = await p.inputValue('[data-so-dp-terima-nominal]').catch(() => '');
     cek('Isian nominal otomatis = tagihan sekarang (150.000)', String(awal) === '150000', awal);
-    await p.fill('[data-so-dp-terima-nominal]', '450000'); await p.click('[data-so-terima-dp]'); await p.waitForTimeout(700);
+    await p.fill('[data-so-dp-terima-nominal]', '450000'); await p.setInputFiles('[data-so-form-cek-dp="manual"] [data-foto-bayar-file]', buka.fotoUji); await p.waitForSelector('[data-foto-bayar-isi]'); await p.click('[data-so-terima-dp]'); await p.waitForTimeout(700);
     let s = ((await ls(p, 'simpati_sales_orders_sync')) || []).find(x => x.id === 'SO-i1');
     const seb2 = await p.evaluate(() => [...document.querySelectorAll('[data-so-bayar-sebutan]')].map(e => e.dataset.soBayarSebutan));
     cek('Pembayaran ke-3 = "Pelunasan" (dibayar 1.000.000)', seb2.join(',') === 'DP 1,DP 2,Pelunasan' && s.dpDiterima === 1000000, seb2.join(',') + ' ' + (s && s.dpDiterima));
