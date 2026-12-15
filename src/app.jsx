@@ -147,6 +147,7 @@
         // tiap tab memakai centang lama ('karyawan', 'klien_instansi', 'pembelian_bahan').
         const DATA_MASTER_TABS = [
             { id: 'karyawan', label: 'Karyawan', icon: '👷', izin: 'karyawan' },
+            { id: 'marketing', label: 'Marketing', icon: '📣', izin: 'karyawan' },
             { id: 'klien', label: 'Klien & Instansi', labelPendek: 'Klien', icon: '🏫', izin: 'klien_instansi' },
             { id: 'vendor', label: 'Vendor', icon: '🏪', izin: 'pembelian_bahan' },
         ];
@@ -2562,6 +2563,38 @@
             if (inv.clientId) return String(inv.clientId) === String(client.id);
             const clientName = normalizeText(client.name);
             return clientName !== '' && normalizeText(inv.customer) === clientName;
+        };
+
+        // ===== Marketing resmi (Data Master → 📣 Marketing) =====
+        // Daftar marketing = Data Karyawan divisi / jenis gaji Marketing. Kolom Marketing di form dipilih dari daftar ini.
+        const isKaryawanMarketing = (e) => !!e && (getEmployeeDivisions(e).includes('Marketing') || getEmployeeSalaryTypes(e).includes('Marketing'));
+        const karyawanAktif = (e) => !!e && e.status !== 'Nonaktif' && e.isActive !== false;
+        const marketingResmi = (employees, semua = false) => safeArray(employees).filter(isVisibleRecord).filter(e => e && String(e.name || '').trim() && isKaryawanMarketing(e) && (semua || karyawanAktif(e)));
+        const namaKaryawanSemua = (e) => [e && e.name, ...safeArray(e && e.namaLain)].map(n => String(n || '').trim()).filter(Boolean);
+        // Bentuk baku nama orang untuk deteksi mirip: gelar & sapaan dibuang ("Rina Lestari, S.Pd" = "Bu Rina Lestari")
+        const MKT_GELAR = new Set(['s', 'pd', 'spd', 'se', 'sh', 'st', 'sk', 'skom', 'kom', 'ag', 'sag', 'sos', 'ssos', 'mpd', 'mm', 'dr', 'drs', 'dra', 'ir', 'h', 'hj', 'pak', 'bu', 'ibu', 'bpk', 'bapak', 'mas', 'mbak', 'amd', 'md', 'a', 'm']);
+        const mktKanon = (v) => normalizeText(v).replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).filter(w => w && !MKT_GELAR.has(w)).join(' ');
+        const cariMarketingMirip = (daftar, nama) => {
+            const k = mktKanon(nama);
+            if (!k) return null;
+            const w0 = k.split(' ')[0];
+            const list = safeArray(daftar);
+            return list.find(e => namaKaryawanSemua(e).some(n => mktKanon(n) === k))
+                || list.find(e => { const ke = mktKanon(e.name); return ke && (ke.startsWith(k + ' ') || k.startsWith(ke + ' ')); })
+                || (w0.length >= 3 ? list.find(e => mktKanon(e.name).split(' ')[0] === w0) : null) || null;
+        };
+        // Kolom Marketing: dipilih dari daftar marketing aktif (tidak diketik bebas). Nama lama yang belum terdaftar tetap tampil.
+        const PilihMarketing = ({ employees, value, onChange, className = '', attr = null, kosong = '— Pilih marketing —' }) => {
+            const daftar = useMemo(() => [...new Set(marketingResmi(employees).map(e => String(e.name).trim()))].sort((a, b) => a.localeCompare(b)), [employees]);
+            const v = String(value || '').trim();
+            const resmi = v ? daftar.find(n => normalizeText(n) === normalizeText(v)) : '';
+            return (
+                <select {...(attr || {})} data-pilih-marketing className={className} value={resmi || v} onChange={e => onChange(e.target.value)}>
+                    <option value="">{kosong}</option>
+                    {daftar.map(n => <option key={n} value={n}>{n}</option>)}
+                    {v && !resmi && <option value={v}>{v} · belum terdaftar</option>}
+                </select>
+            );
         };
 
         // ===== Penajam hasil cetak =====
@@ -7338,6 +7371,21 @@ ${totalHtml}
             if (!k) return null;
             return safeArray(clients).find(c => c && !c.isDeleted && klienNamaSemua(c).some(x => klienKanon(x) === k)) || null;
         };
+        // Mirip versi luas (form SO): ejaan baku sama, atau nama orang sama setelah sapaan/gelar dibuang ("andris" ≈ "Pak Andris"),
+        // atau No. HP sama
+        const hpKlienNorm = (v) => String(v || '').replace(/\D/g, '').replace(/^62/, '0');
+        const cariKlienMiripLuas = (clients, name, hp) => {
+            const aktif = safeArray(clients).filter(c => c && !c.isDeleted);
+            const ejaan = cariKlienMirip(aktif, name);
+            if (ejaan) return ejaan;
+            const k = mktKanon(name);
+            if (k.length >= 4) {
+                const orang = aktif.find(c => klienNamaSemua(c).some(x => mktKanon(x) === k));
+                if (orang) return orang;
+            }
+            const h = hpKlienNorm(hp);
+            return h.length >= 9 ? aktif.find(c => hpKlienNorm(c.phone) === h) || null : null;
+        };
         // Nama mirip klien lain yang peringatannya belum dijawab (Pakai / Tetap klien baru) → kembalikan klien yang mirip
         const klienMiripBelumDijawab = (clients, name, abaikan) => {
             if (!normBahanText(name) || cariKlienTepat(clients, name)) return null;
@@ -7577,7 +7625,7 @@ ${totalHtml}
             );
         };
 
-        const DashboardView = ({ orders, setOrders, showToast, riwayatPengiriman, setRiwayatPengiriman, purchaseNotes = [], masterBahan = [], stokBahan = [], templates, setTemplates, clients = [] }) => {
+        const DashboardView = ({ orders, setOrders, employees = [], showToast, riwayatPengiriman, setRiwayatPengiriman, purchaseNotes = [], masterBahan = [], stokBahan = [], templates, setTemplates, clients = [] }) => {
             const [dashChartRef, dashChartW] = useElementWidth();
             const safeOrders = React.useMemo(() => (orders || []).filter(isVisibleOrder), [orders]);
             // Status bahan dari Daftar Belanja (Pembelian Bahan / Bahan Sudah Dibeli) untuk order yang belum dikerjakan
@@ -7735,7 +7783,6 @@ ${totalHtml}
             const paginatedOrders = dashboardOrders.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
 
             // Ambil dan urutkan daftar nama marketing untuk auto-typing di Edit Modal
-            const uniqueMarketingDashboard = [...new Set(safeOrders.map(o => o.marketing).filter(Boolean))].sort();
 
             const executeDeleteOrder = () => {
                 if (deleteConfirmId !== null && deleteConfirmId !== undefined) {
@@ -8362,10 +8409,7 @@ ${totalHtml}
                                         <div><label className="block text-sm mb-1 font-semibold">Deadline Produksi</label><input required type="date" className="w-full p-2 border rounded focus:ring-2 focus:ring-blue-500" value={editOrder.deadline} onChange={e => setEditOrder({...editOrder, deadline: e.target.value})} /></div>
                                         <div>
                                             <label className="block text-sm mb-1 font-semibold">Nama Marketing</label>
-                                            <input list="edit-marketing-list" type="text" className="w-full p-2 border rounded focus:ring-2 focus:ring-blue-500" value={editOrder.marketing || ''} onChange={e => setEditOrder({...editOrder, marketing: e.target.value})} placeholder="Opsional" />
-                                            <datalist id="edit-marketing-list">
-                                                {uniqueMarketingDashboard.map((m, i) => <option key={i} value={m} />)}
-                                            </datalist>
+                                            <PilihMarketing employees={employees} attr={{ 'data-edit-order-marketing': '' }} className="w-full p-2 border rounded focus:ring-2 focus:ring-blue-500 bg-white" value={editOrder.marketing || ''} onChange={v => setEditOrder({...editOrder, marketing: v})} kosong="— Tanpa marketing —" />
                                         </div>
                                     </div>
 
@@ -11059,11 +11103,12 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const statusTampil = (so) => soStatusTampil(so, soBukti);
 
             const klienAktif = useMemo(() => safeArray(clients).filter(isVisibleRecord).filter(c => c && c.name), [clients]);
-            const daftarMarketing = useMemo(() => [...new Set([
-                ...safeArray(employees).filter(isVisibleRecord).filter(e => getEmployeeDivisions(e).includes('Marketing') && e.isActive !== false).map(e => e.name),
-                ...safeArray(orders).map(o => o && o.marketing),
-            ].map(n => String(n || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [employees, orders]);
-            const daftarInstansi = useMemo(() => [...new Set(safeArray(orders).filter(isVisibleOrder).map(o => String(o.client || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [orders]);
+            // Instansi: dari Data Master Klien & Instansi dulu; nama instansi di order lama yang belum terdaftar ikut ditawarkan
+            const daftarInstansi = useMemo(() => {
+                const dm = klienAktif.filter(c => c.jenis !== 'pemesan').map(c => String(c.name).trim());
+                const lain = safeArray(orders).filter(isVisibleOrder).map(o => String(o.client || '').trim()).filter(n => n && !cariKlienTepat(klienAktif, n));
+                return [...new Set([...dm, ...lain])].sort((a, b) => a.localeCompare(b));
+            }, [orders, klienAktif]);
             const daftarJenis = useMemo(() => [...new Set(['Kaos', 'Kemeja', 'Jaket', 'Wearpack', 'Wangki / Polo Shirt', 'Celana', 'Topi', ...safeArray(orders).filter(isVisibleOrder).map(o => String(o.type || '').trim())].filter(Boolean))].sort((a, b) => a.localeCompare(b)), [orders]);
             // Price List hanya disusun saat form terbuka (membaca invoice)
             // ... dan untuk panel persetujuan Super Admin (detail SO yang menunggu approval)
@@ -11108,8 +11153,33 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const setItem = (idx, patch) => setForm(prev => ({ ...prev, items: prev.items.map((it, i) => i === idx ? { ...it, ...patch } : it) }));
             const setIsi = (idx, isiIdx, patch) => setForm(prev => ({ ...prev, items: prev.items.map((it, i) => i === idx ? { ...it, isi: it.isi.map((x, j) => j === isiIdx ? { ...x, ...patch } : x) } : it) }));
             const pilihPemesan = (nama) => {
-                const k = klienAktif.find(c => plNorm(c.name) === plNorm(nama));
+                const k = cariKlienTepat(klienAktif, nama);
                 setForm(prev => ({ ...prev, pemesan: nama, clientId: k ? k.id : '', hpCustomer: (!prev.hpCustomer && k && k.phone) ? k.phone : prev.hpCustomer }));
+            };
+            // Pemesan & Instansi dicocokkan ke Data Master → Klien & Instansi: ada / MIRIP (belum dijawab) / baru
+            const [abaikanMirip, setAbaikanMirip] = useState({ pemesan: '', instansi: '' });
+            const cekNamaKlien = (jenis, nama, hp) => {
+                const n = String(nama || '').trim();
+                if (!n) return { st: 'kosong' };
+                const tepat = cariKlienTepat(klienAktif, n);
+                if (tepat) return { st: 'ada', klien: tepat };
+                if (abaikanMirip[jenis] && abaikanMirip[jenis] === klienNorm(n)) return { st: 'baru' };
+                const mirip = cariKlienMiripLuas(klienAktif, n, jenis === 'pemesan' ? hp : '');
+                return mirip ? { st: 'mirip', klien: mirip } : { st: 'baru' };
+            };
+            const InfoNamaKlien = ({ jenis, cek }) => {
+                if (cek.st === 'kosong') return null;
+                if (cek.st === 'ada') return <p data-so-klien-cek={jenis} data-st="ada" className="text-[11px] text-teal-700 font-bold mt-1">✓ Terhubung ke Data Master{klienNorm(cek.klien.name) !== klienNorm(jenis === 'pemesan' ? form.pemesan : form.instansi) ? ` (nama lain dari "${cek.klien.name}")` : ''}</p>;
+                if (cek.st === 'mirip') return (
+                    <div data-so-klien-cek={jenis} data-st="mirip" className="mt-1 text-[11px] text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-2 py-1.5">
+                        <b>⚠ MIRIP</b> dengan <b>"{cek.klien.name}"</b>{cek.klien.phone ? ` (${cek.klien.phone})` : ''} di Data Master. Orang/instansi yang sama?
+                        <div className="flex flex-wrap gap-1.5 mt-1">
+                            <button type="button" data-so-mirip-pakai={jenis} onClick={() => jenis === 'pemesan' ? pilihPemesan(cek.klien.name) : setF('instansi', cek.klien.name)} className="px-2 py-0.5 rounded-md font-bold bg-amber-600 text-white">Pakai "{cek.klien.name}"</button>
+                            <button type="button" data-so-mirip-baru={jenis} onClick={() => setAbaikanMirip(prev => ({ ...prev, [jenis]: klienNorm(jenis === 'pemesan' ? form.pemesan : form.instansi) }))} className="px-2 py-0.5 rounded-md font-bold bg-white border border-amber-500 text-amber-800">Bukan, nama baru</button>
+                        </div>
+                    </div>
+                );
+                return <p data-so-klien-cek={jenis} data-st="baru" className="text-[11px] text-blue-800 mt-1"><b>＋ {jenis === 'pemesan' ? 'Pemesan' : 'Instansi'} baru</b> <span className="text-gray-500">— otomatis masuk Data Master → Klien &amp; Instansi saat SO disimpan.</span></p>;
             };
 
             // Paket: harga beda per ukuran → jumlah setel = jumlah ukuran setel; ukuran isi mengikuti ukuran setel (× isi per setel) kecuali diubah sendiri
@@ -11193,6 +11263,28 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 const d = rapikanForm(form);
                 const salah = cekForm(d);
                 if (salah) { showToast(salah, 'error'); return; }
+                const cekP = cekNamaKlien('pemesan', d.pemesan, d.hpCustomer);
+                const cekI = cekNamaKlien('instansi', d.instansi, '');
+                if (cekP.st === 'mirip') { showToast(`Nama pemesan MIRIP "${cekP.klien.name}" di Data Master. Pilih "Pakai" atau "Bukan, nama baru".`, 'error'); return; }
+                if (cekI.st === 'mirip') { showToast(`Nama instansi MIRIP "${cekI.klien.name}" di Data Master. Pilih "Pakai" atau "Bukan, nama baru".`, 'error'); return; }
+                // Pemesan & instansi baru langsung masuk Data Master → Klien & Instansi (pemesan tersambung lewat clientId)
+                if (setClients) {
+                    const nowK = new Date().toISOString();
+                    const baru = [];
+                    let daftarK = safeArray(clients);
+                    const tambahKlien = (nama, jenis, hp) => {
+                        const ada = cariKlienTepat(daftarK, nama);
+                        if (ada) return ada.id;
+                        const { clientId, baru: row } = siapkanKodeKlien(daftarK, nama, nowK);
+                        if (!row) return clientId;
+                        const r = { ...row, phone: hp || '', jenis, note: 'Dibuat otomatis dari Sales Order' };
+                        baru.push(r); daftarK = [r, ...daftarK];
+                        return clientId;
+                    };
+                    d.clientId = cekP.st === 'ada' ? cekP.klien.id : tambahKlien(d.pemesan, klienNorm(d.pemesan) === klienNorm(d.instansi) ? 'instansi' : 'pemesan', d.hpCustomer);
+                    if (cekI.st === 'baru') tambahKlien(d.instansi, 'instansi', '');
+                    if (baru.length) setClients(prev => { const list = safeArray(prev); return [...baru.filter(r => !list.some(c => String(c.id) === String(r.id))), ...list]; });
+                } else if (cekP.st === 'ada') d.clientId = cekP.klien.id;
                 setMenyimpan(true);
                 try {
                     // Ambil SO terbaru dari perangkat lain dulu (permintaan kecil) supaya nomor tidak dobel
@@ -11273,16 +11365,16 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 <div><label className={lbl}>Pemesan (yang ditagih) *</label>
                                     <input data-so-pemesan list="so-klien-list" className={inp} placeholder="Nama klien / pemesan" value={form.pemesan} onChange={e => pilihPemesan(e.target.value)} />
                                     <datalist id="so-klien-list">{klienAktif.map(c => <option key={c.id} value={c.name} />)}</datalist>
-                                    {form.pemesan && !form.clientId && <p className="text-[11px] text-amber-700 mt-1">Belum ada di Data Master Klien (tetap bisa disimpan).</p>}
+                                    <InfoNamaKlien jenis="pemesan" cek={cekNamaKlien('pemesan', form.pemesan, form.hpCustomer)} />
                                 </div>
                                 <div><label className={lbl}>Instansi / Sekolah *</label>
                                     <input data-so-instansi list="so-instansi-list" className={inp} placeholder="Pemilik pesanan" value={form.instansi} onChange={e => setF('instansi', e.target.value)} />
                                     <datalist id="so-instansi-list">{daftarInstansi.map(n => <option key={n} value={n} />)}</datalist>
+                                    <InfoNamaKlien jenis="instansi" cek={cekNamaKlien('instansi', form.instansi, '')} />
                                     {form.pemesan && !form.instansi && <button type="button" onClick={() => setF('instansi', form.pemesan)} className="text-[11px] text-blue-700 font-bold mt-1">= sama dengan pemesan</button>}
                                 </div>
                                 <div><label className={lbl}>Marketing</label>
-                                    <input data-so-marketing list="so-marketing-list" className={inp} placeholder="Nama marketing" value={form.marketing} onChange={e => setF('marketing', e.target.value)} />
-                                    <datalist id="so-marketing-list">{daftarMarketing.map(n => <option key={n} value={n} />)}</datalist>
+                                    <PilihMarketing employees={employees} attr={{ 'data-so-marketing': '' }} className={inp} value={form.marketing} onChange={v => setF('marketing', v)} />
                                 </div>
                                 <div><label className={lbl}>Tanggal *</label><input data-so-tanggal type="date" className={inp} value={form.tanggal} onChange={e => setF('tanggal', e.target.value)} disabled={!!editId} /></div>
                                 <div><label className={lbl}>Deadline *</label><input data-so-deadline type="date" className={inp} value={form.deadline} onChange={e => setF('deadline', e.target.value)} /></div>
@@ -11893,7 +11985,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             );
         };
 
-        const InputOrderView = ({ orders, setOrders, setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [], templates, setTemplates }) => {
+        const InputOrderView = ({ orders, setOrders, employees = [], setActiveTab, showToast, purchaseNotes = [], masterBahan = [], stokBahan = [], clients = [], templates, setTemplates }) => {
             const allOrders = orders || [];
             const safeOrders = allOrders.filter(isVisibleOrder);
             const [newOrder, setNewOrder] = useState({ client: '', type: '', date: toLocalDateStr(), deadline: '', notes: '', designImage1: '', designImage2: '', marketing: '', processFlow: getDefaultOrderProcessFlow(), productionPrices: getDefaultProductionPrices() });
@@ -11906,7 +11998,6 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const uniqueTypes = [...new Set([...defaultTypes, ...safeOrders.map(o => o.type).filter(Boolean)])].sort();
 
             // Ambil dan urutkan daftar nama marketing yang sudah pernah diinput
-            const uniqueMarketing = [...new Set(safeOrders.map(o => o.marketing).filter(Boolean))].sort();
 
             const totalQty = sizeInputs.reduce((sum, item) => sum + (parseInt(item.qty) || 0), 0);
 
@@ -12051,12 +12142,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 </div>
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-1">Nama Marketing (Opsional)</label>
-                                    <input list="marketing-list" type="text" className="w-full p-2 border border-gray-300 rounded-lg focus:ring-blue-500" placeholder="Nama sales/marketing..." value={newOrder.marketing || ''} onChange={e => setNewOrder({...newOrder, marketing: e.target.value})} />
-                                    <datalist id="marketing-list">
-                                        {uniqueMarketing.map((m, idx) => (
-                                            <option key={idx} value={m} />
-                                        ))}
-                                    </datalist>
+                                    <PilihMarketing employees={employees} attr={{ 'data-order-marketing': '' }} className="w-full p-2 border border-gray-300 rounded-lg focus:ring-blue-500 bg-white" value={newOrder.marketing || ''} onChange={v => setNewOrder({...newOrder, marketing: v})} />
                                 </div>
                             </div>
 
@@ -19440,7 +19526,183 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 </div>
             );
         };
-        const DataMasterView = ({ izin = [], karyawanProps, klienProps, purchaseNotes, onLihatNotaVendor, isAdmin = false, templates = null, setTemplates = null, showToast = null }) => {
+        // ===== Data Master → 📣 Marketing =====
+        // Isi: karyawan divisi Marketing (bukan data baru) + nama marketing di order / invoice / SO yang belum terdaftar.
+        // Gabungkan: tulisan nama lama di order (data utama), invoice (yang belum direkap komisi), dan SO diganti ke nama resmi.
+        // Nama lama dicatat di record (marketingLama) & di karyawan (namaLain), jadi bisa dibatalkan.
+        const MarketingPanel = ({ employees = [], setEmployees, orders = [], setOrders, invoices = [], setInvoices, salesOrders = [], setSalesOrders, showToast, bolehUbah = false }) => {
+            const [gabung, setGabung] = useState(null); // { nama, targetId }
+            const [batal, setBatal] = useState(null); // { emp, alias }
+            const resmi = useMemo(() => marketingResmi(employees, true).sort((a, b) => String(a.name).localeCompare(String(b.name))), [employees]);
+            const resmiAktif = useMemo(() => resmi.filter(karyawanAktif), [resmi]);
+            const semuaKaryawan = useMemo(() => safeArray(employees).filter(isVisibleRecord), [employees]);
+            const ordUtama = useMemo(() => safeArray(orders).filter(o => o && !o.isDeleted), [orders]);
+            const invAktif = useMemo(() => safeArray(invoices).filter(isVisibleRecord), [invoices]);
+            const soAktif = useMemo(() => safeArray(salesOrders).filter(isVisibleRecord), [salesOrders]);
+            // Pemakaian per nama (dinormalkan): jumlah order, invoice, SO
+            const pakai = useMemo(() => {
+                const m = new Map();
+                const tambah = (nama, kunci) => {
+                    const n = normalizeText(nama);
+                    if (!n) return;
+                    if (!m.has(n)) m.set(n, { nama: String(nama).trim(), order: 0, invoice: 0, so: 0 });
+                    m.get(n)[kunci] += 1;
+                };
+                ordUtama.forEach(o => tambah(o.marketing, 'order'));
+                invAktif.forEach(i => tambah(i.marketing, 'invoice'));
+                soAktif.forEach(x => tambah(x.marketing, 'so'));
+                return m;
+            }, [ordUtama, invAktif, soAktif]);
+            const hitung = (nama) => pakai.get(normalizeText(nama)) || { order: 0, invoice: 0, so: 0 };
+            const terdaftar = useMemo(() => new Set(semuaKaryawan.flatMap(e => namaKaryawanSemua(e).map(normalizeText))), [semuaKaryawan]);
+            const belum = useMemo(() => [...pakai.entries()].filter(([n]) => !terdaftar.has(n)).map(([, v]) => ({ ...v, mirip: cariMarketingMirip(resmi, v.nama) }))
+                .sort((a, b) => (b.order + b.invoice + b.so) - (a.order + a.invoice + a.so) || a.nama.localeCompare(b.nama)), [pakai, terdaftar, resmi]);
+            const sama = (a, b) => normalizeText(a) === normalizeText(b);
+            // Apa saja yang ikut berubah bila nama digabung ke karyawan tertentu
+            const rencanaGabung = (nama, emp) => {
+                const ord = ordUtama.filter(o => sama(o.marketing, nama));
+                const invSemua = invAktif.filter(i => sama(i.marketing, nama) && (!i.marketingEmpId || String(i.marketingEmpId) === String(emp.id)));
+                const inv = invSemua.filter(i => !i.commissionRekapId);
+                const so = soAktif.filter(x => sama(x.marketing, nama));
+                return { ord, inv, invRekap: invSemua.length - inv.length, so };
+            };
+            const jalankanGabung = () => {
+                if (!gabung || !bolehUbah) return;
+                const emp = resmi.find(e => String(e.id) === String(gabung.targetId));
+                if (!emp) { showToast('Pilih marketing tujuan.', 'error'); return; }
+                const nama = gabung.nama;
+                const r = rencanaGabung(nama, emp);
+                const now = new Date().toISOString();
+                const idOrd = new Set(r.ord.map(o => String(o.id)));
+                const idInv = new Set(r.inv.map(i => String(i.id)));
+                const idSo = new Set(r.so.map(x => String(x.id)));
+                const ganti = (x) => ({ ...x, marketing: emp.name, marketingLama: x.marketingLama || x.marketing, _syncUpdatedAt: now });
+                // Hanya order di data utama yang diubah (order arsip tidak dipindah kembali ke data utama)
+                if (idOrd.size && setOrders) setOrders(prev => safeArray(prev).map(o => o && idOrd.has(String(o.id)) && sama(o.marketing, nama) ? ganti(o) : o));
+                if (idInv.size && setInvoices) setInvoices(prev => safeArray(prev).map(i => i && idInv.has(String(i.id)) && sama(i.marketing, nama) && !i.commissionRekapId ? ganti(i) : i));
+                if (idSo.size && setSalesOrders) setSalesOrders(prev => safeArray(prev).map(x => x && idSo.has(String(x.id)) && sama(x.marketing, nama) ? ganti(x) : x));
+                setEmployees(prev => safeArray(prev).map(e => String(e.id) !== String(emp.id) ? e : { ...e, namaLain: [...safeArray(e.namaLain).filter(n => !sama(n, nama)), nama], _syncUpdatedAt: now }));
+                showToast(`"${nama}" digabung ke ${emp.name}: ${r.ord.length} order, ${r.inv.length} invoice, ${r.so.length} SO.`, 'success');
+                setGabung(null);
+            };
+            const jalankanBatal = () => {
+                if (!batal || !bolehUbah) return;
+                const { emp, alias } = batal;
+                const now = new Date().toISOString();
+                const balik = (x) => x && sama(x.marketingLama, alias) && sama(x.marketing, emp.name) ? (() => { const { marketingLama, ...sisa } = x; return { ...sisa, marketing: marketingLama, _syncUpdatedAt: now }; })() : x;
+                const idOrd = new Set(ordUtama.filter(o => sama(o.marketingLama, alias)).map(o => String(o.id)));
+                if (idOrd.size && setOrders) setOrders(prev => safeArray(prev).map(o => o && idOrd.has(String(o.id)) ? balik(o) : o));
+                if (setInvoices && invAktif.some(i => sama(i.marketingLama, alias))) setInvoices(prev => safeArray(prev).map(i => i && !i.commissionRekapId ? balik(i) : i));
+                if (setSalesOrders && soAktif.some(x => sama(x.marketingLama, alias))) setSalesOrders(prev => safeArray(prev).map(balik));
+                setEmployees(prev => safeArray(prev).map(e => String(e.id) !== String(emp.id) ? e : { ...e, namaLain: safeArray(e.namaLain).filter(n => !sama(n, alias)), _syncUpdatedAt: now }));
+                showToast(`Gabungan "${alias}" dibatalkan.`, 'success');
+                setBatal(null);
+            };
+            const tambahMarketing = (nama) => {
+                if (!bolehUbah) return;
+                const n = String(nama || '').trim();
+                if (!n || terdaftar.has(normalizeText(n))) return;
+                const now = new Date().toISOString();
+                setEmployees(prev => [...safeArray(prev), { id: genId('EMP-'), name: n, divisions: ['Marketing'], phone: '', status: 'Aktif', salaryTypes: ['Marketing'], commissionType: 'Persen', commissionValue: '0', dailySalary: '', _syncUpdatedAt: now }]);
+                showToast(`${n} ditambahkan sebagai marketing. Atur komisinya di tab Karyawan.`, 'success');
+            };
+            const teksPakai = (h) => [h.order ? `${h.order} order` : '', h.invoice ? `${h.invoice} invoice` : '', h.so ? `${h.so} SO` : ''].filter(Boolean).join(' · ') || 'belum dipakai';
+            const empGabung = gabung ? resmi.find(e => String(e.id) === String(gabung.targetId)) : null;
+            const rGabung = gabung && empGabung ? rencanaGabung(gabung.nama, empGabung) : null;
+            return (
+                <div data-mkt-panel className="space-y-5">
+                    <div>
+                        <h2 className="text-2xl font-bold text-gray-800">📣 Marketing</h2>
+                        <p className="text-sm text-gray-500 mt-1">Daftar dari Data Karyawan divisi Marketing. Kolom Marketing di Sales Order, Input Order, Edit Order, dan Invoice dipilih dari daftar ini. Komisi tetap diatur di tab Karyawan.</p>
+                    </div>
+                    {belum.length > 0 && (
+                        <Card className="p-4 border-2 border-amber-300 bg-amber-50/40">
+                            <div data-mkt-belum-judul className="font-bold text-amber-900">⚠ {belum.length} nama marketing di order / invoice / SO belum terdaftar</div>
+                            <p className="text-xs text-amber-800 mt-0.5">Satu orang bisa tercatat dengan 2 tulisan berbeda. <b>Gabungkan</b> ke nama resmi supaya komisi dan Rekap Komisi tidak terpecah, atau <b>＋ Tambah</b> bila memang marketing baru.</p>
+                            <div className="mt-3 divide-y divide-amber-200 bg-white rounded-lg border border-amber-200">
+                                {belum.map(b => (
+                                    <div key={b.nama} data-mkt-belum={b.nama} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                                        <div className="min-w-0 flex-1">
+                                            <div className="font-bold text-gray-900 text-sm break-words">{b.nama}</div>
+                                            <div className="text-[11px] text-gray-500">{teksPakai(b)}{b.mirip ? <span data-mkt-mirip className="ml-1 text-amber-800 font-bold">· mirip <b>{b.mirip.name}</b></span> : null}</div>
+                                        </div>
+                                        {bolehUbah && resmi.length > 0 && <button type="button" data-mkt-gabung={b.nama} onClick={() => setGabung({ nama: b.nama, targetId: b.mirip ? b.mirip.id : (resmiAktif[0] || resmi[0]).id })} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 text-white hover:bg-amber-700">Gabungkan</button>}
+                                        {bolehUbah && <button type="button" data-mkt-tambah={b.nama} onClick={() => tambahMarketing(b.nama)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-blue-300 text-blue-700 hover:bg-blue-50">＋ Tambah</button>}
+                                    </div>
+                                ))}
+                            </div>
+                            {!bolehUbah && <p className="text-[11px] text-gray-500 mt-2">Gabungkan / Tambah hanya untuk akun dengan akses Edit Gaji Direksi &amp; Marketing.</p>}
+                        </Card>
+                    )}
+                    <Card className="p-0 overflow-hidden">
+                        <div className="px-4 py-3 border-b bg-gray-50 flex items-center justify-between"><b className="text-gray-800">Marketing resmi</b><span className="text-xs text-gray-500">{resmiAktif.length} aktif</span></div>
+                        <div className="divide-y divide-gray-100">
+                            {resmi.map(e => {
+                                const h = hitung(e.name);
+                                return (
+                                    <div key={e.id} data-mkt-resmi={e.name} className="px-4 py-2.5 flex flex-wrap items-start gap-2">
+                                        <div className="min-w-0 flex-1">
+                                            <div className="font-bold text-sm text-gray-900">{e.name} {!karyawanAktif(e) && <span className="ml-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">Nonaktif · tidak muncul di form</span>}</div>
+                                            <div className="text-[11px] text-gray-500">{teksPakai(h)}{e.phone ? ` · ${e.phone}` : ''}</div>
+                                            {safeArray(e.namaLain).length > 0 && (
+                                                <div data-mkt-nama-lain className="flex flex-wrap gap-1 mt-1">
+                                                    {e.namaLain.map(n => (
+                                                        <span key={n} className="inline-flex items-center gap-1 text-[11px] bg-blue-50 border border-blue-200 text-blue-800 rounded-full px-2 py-0.5">nama lain: {n}
+                                                            {bolehUbah && <button type="button" data-mkt-batal={n} onClick={() => setBatal({ emp: e, alias: n })} className="font-bold text-red-600 hover:underline">batalkan</button>}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                            {resmi.length === 0 && <div className="p-6 text-center text-sm text-gray-500">Belum ada karyawan divisi Marketing. Tambahkan lewat tab Karyawan.</div>}
+                        </div>
+                    </Card>
+                    {gabung && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4">
+                            <div data-mkt-popup className="bg-white rounded-xl p-5 max-w-md w-full shadow-xl space-y-3">
+                                <h3 className="font-bold text-gray-800">Gabungkan nama marketing?</h3>
+                                <div className="text-sm">"<b>{gabung.nama}</b>" digabung ke:</div>
+                                <select data-mkt-tujuan className="w-full p-2 border rounded-lg bg-white" value={gabung.targetId} onChange={e => setGabung({ ...gabung, targetId: e.target.value })}>
+                                    {resmi.map(e => <option key={e.id} value={e.id}>{e.name}{karyawanAktif(e) ? '' : ' (nonaktif)'}</option>)}
+                                </select>
+                                {rGabung && (
+                                    <div data-mkt-rencana className="text-sm bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-amber-900">
+                                        Tulisan nama di data lama akan diganti menjadi <b>{empGabung.name}</b>:
+                                        <ul className="list-disc ml-5 mt-1">
+                                            <li>{rGabung.ord.length} order</li>
+                                            <li>{rGabung.inv.length} invoice (komisinya ikut terhitung ke {empGabung.name})</li>
+                                            <li>{rGabung.so.length} Sales Order</li>
+                                        </ul>
+                                        {rGabung.invRekap > 0 && <div className="mt-1 text-xs">{rGabung.invRekap} invoice yang komisinya sudah direkap tidak diubah.</div>}
+                                        <div className="mt-1 text-xs">Nama lama disimpan sebagai "nama lain" dan bisa dibatalkan.</div>
+                                    </div>
+                                )}
+                                <div className="flex justify-end gap-2">
+                                    <button type="button" onClick={() => setGabung(null)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-sm">Batal</button>
+                                    <button type="button" data-mkt-gabung-ya onClick={jalankanGabung} className="px-4 py-2 rounded-lg bg-amber-600 text-white font-bold text-sm">Ya, gabungkan</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {batal && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4">
+                            <div data-mkt-popup-batal className="bg-white rounded-xl p-5 max-w-sm w-full shadow-xl space-y-3">
+                                <h3 className="font-bold text-gray-800">Batalkan gabungan?</h3>
+                                <p className="text-sm text-gray-600">Order, invoice, dan SO yang tadinya bertuliskan "<b>{batal.alias}</b>" dikembalikan ke tulisan lama (kecuali invoice yang komisinya sudah direkap).</p>
+                                <div className="flex justify-end gap-2">
+                                    <button type="button" onClick={() => setBatal(null)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-sm">Tidak</button>
+                                    <button type="button" data-mkt-batal-ya onClick={jalankanBatal} className="px-4 py-2 rounded-lg bg-red-600 text-white font-bold text-sm">Ya, batalkan</button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+        const DataMasterView = ({ izin = [], karyawanProps, klienProps, marketingProps = null, purchaseNotes, onLihatNotaVendor, isAdmin = false, templates = null, setTemplates = null, showToast = null }) => {
             const tabs = [...DATA_MASTER_TABS.filter(t => izin.includes(t.izin)), ...(isAdmin && setTemplates ? [{ id: 'divisi', label: 'Divisi', icon: '🏷️' }] : [])];
             const [tab, setTab] = useState(() => { try { return localStorage.getItem(DATA_MASTER_TAB_KEY) || ''; } catch (e) { return ''; } });
             const reqKasbon = karyawanProps && karyawanProps.bukaKasbonReq;
@@ -19454,7 +19716,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 <div data-data-master className="space-y-5">
                     <div>
                         <h2 className="text-2xl font-bold text-gray-800">Data Master</h2>
-                        <p className="text-sm text-gray-500 mt-1">Data karyawan, klien &amp; instansi, dan vendor di satu tempat.</p>
+                        <p className="text-sm text-gray-500 mt-1">Data karyawan, marketing, klien &amp; instansi, dan vendor di satu tempat.</p>
                     </div>
                     {tabs.length > 1 && (
                         <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
@@ -19467,6 +19729,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         </div>
                     )}
                     {tampil('karyawan') && <div data-dm-isi="karyawan" hidden={aktif !== 'karyawan'}><KaryawanView {...karyawanProps} /></div>}
+                    {tampil('marketing') && marketingProps && <div data-dm-isi="marketing" hidden={aktif !== 'marketing'}><MarketingPanel {...marketingProps} /></div>}
                     {tampil('klien') && <div data-dm-isi="klien" hidden={aktif !== 'klien'}><ClientsView {...klienProps} /></div>}
                     {tampil('vendor') && <div data-dm-isi="vendor" hidden={aktif !== 'vendor'}><VendorPanel purchaseNotes={purchaseNotes} onLihatNota={onLihatNotaVendor} /></div>}
                     {tampil('divisi') && <div data-dm-isi="divisi" hidden={aktif !== 'divisi'}><DivisiPanel templates={templates} setTemplates={setTemplates} showToast={showToast} /></div>}
@@ -19474,7 +19737,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             );
         };
 
-        const ClientsView = ({ clients, setClients, invoices = [], setInvoices, showToast, templates }) => {
+        const ClientsView = ({ clients, setClients, invoices = [], setInvoices, showToast, templates, orders = [], salesOrders = [], setSalesOrders = null }) => {
             const emptyClient = { name: '', address: '', phone: '', pic: '', note: '' };
             const emptyDp = { date: toLocalDateStr(), amount: '', method: 'Transfer', note: '', orderId: '' };
             const [form, setForm] = useState(emptyClient);
@@ -19486,7 +19749,107 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const [deleteClientConfirmId, setDeleteClientConfirmId] = useState(null);
             const safeClients = safeArray(clients);
             const safeInvoices = safeArray(invoices);
-            const visibleClients = safeClients.filter(isVisibleRecord).filter(client => matchesSearch([client.name, ...safeArray(client.namaLain), client.address, client.phone, client.pic, client.note], searchTerm));
+            // ===== Jenis (🏫 Instansi / 👤 Pemesan) & pemakaian tiap nama =====
+            const [filterJenis, setFilterJenis] = useState('semua');
+            const [gabungKlien, setGabungKlien] = useState(null); // { utamaId, dobelId }
+            const [tukarGanda, setTukarGanda] = useState({});
+            const klienHidup = useMemo(() => safeClients.filter(isVisibleRecord), [clients]);
+            const pakaiIndex = useMemo(() => {
+                const ordN = new Map(), soId = new Map(), soPem = new Map(), soIns = new Map(), invId = new Map(), invN = new Map();
+                const inc = (m, k) => { if (k) m.set(k, (m.get(k) || 0) + 1); };
+                safeArray(orders).forEach(o => { if (o && !o.isDeleted) inc(ordN, klienNorm(o.client)); });
+                safeArray(salesOrders).filter(isVisibleRecord).forEach(x => { if (x.clientId) inc(soId, String(x.clientId)); else inc(soPem, klienNorm(x.pemesan)); inc(soIns, klienNorm(x.instansi)); });
+                safeInvoices.filter(isVisibleRecord).forEach(i => { if (i.clientId) inc(invId, String(i.clientId)); else inc(invN, normalizeText(i.customer)); });
+                return { ordN, soId, soPem, soIns, invId, invN };
+            }, [orders, salesOrders, invoices]);
+            const pakaiKlien = (c) => {
+                const P = pakaiIndex;
+                const nama = [...new Set(klienNamaSemua(c).map(klienNorm))];
+                const jml = (m) => nama.reduce((t, n) => t + (m.get(n) || 0), 0);
+                const order = jml(P.ordN);
+                const soPemesan = (P.soId.get(String(c.id)) || 0) + jml(P.soPem);
+                const soInstansi = jml(P.soIns);
+                const invoice = (P.invId.get(String(c.id)) || 0) + (P.invN.get(normalizeText(c.name)) || 0);
+                const setoran = setoranDpKlien(c).length;
+                return { order, soPemesan, soInstansi, so: soPemesan + soInstansi, invoice, setoran, terkunci: invoice > 0 || setoran > 0 };
+            };
+            const infoKlien = useMemo(() => new Map(klienHidup.map(c => {
+                const u = pakaiKlien(c);
+                // Jenis disimpan bila pernah dikoreksi; data lama ditebak: hanya dipakai sebagai pemesan SO → Pemesan, selain itu Instansi
+                const jenis = c.jenis === 'pemesan' || c.jenis === 'instansi' ? c.jenis : (u.soPemesan > 0 && u.order === 0 && u.soInstansi === 0 && u.invoice === 0 ? 'pemesan' : 'instansi');
+                return [String(c.id), { ...u, jenis }];
+            })), [klienHidup, pakaiIndex]);
+            const infoDari = (c) => infoKlien.get(String(c && c.id)) || { order: 0, so: 0, soPemesan: 0, soInstansi: 0, invoice: 0, setoran: 0, terkunci: false, jenis: 'instansi' };
+            const gantiJenis = (c) => {
+                if (!setClients) return;
+                const now = new Date().toISOString();
+                const baru = infoDari(c).jenis === 'pemesan' ? 'instansi' : 'pemesan';
+                setClients(prev => safeArray(prev).map(x => String(x.id) === String(c.id) ? { ...x, jenis: baru, _syncUpdatedAt: now } : x));
+            };
+            const LabelJenis = ({ c }) => {
+                const j = infoDari(c).jenis;
+                return <button type="button" data-klien-jenis={j} onClick={() => gantiJenis(c)} title="Klik untuk mengganti jenis" className={`ml-1 align-middle text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${j === 'pemesan' ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>{j === 'pemesan' ? '👤 Pemesan' : '🏫 Instansi'}</button>;
+            };
+            // Nama ganda: ejaan baku sama (SMAN 1 = SMA Negeri 1) atau No. HP sama
+            const namaGanda = useMemo(() => {
+                const byKey = new Map();
+                klienHidup.forEach(c => {
+                    const keys = new Set(klienNamaSemua(c).map(n => klienKanon(n)).filter(k => k.length >= 3).map(k => 'k:' + k));
+                    const h = hpKlienNorm(c.phone);
+                    if (h.length >= 9) keys.add('h:' + h);
+                    keys.forEach(k => { if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(c); });
+                });
+                const bukan = (a, b) => safeArray(a.bukanGanda).map(String).includes(String(b.id)) || safeArray(b.bukanGanda).map(String).includes(String(a.id));
+                const pasang = new Map();
+                byKey.forEach((arr, key) => {
+                    for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
+                        const [a, b] = [arr[i], arr[j]].sort((x, y) => String(x.id).localeCompare(String(y.id)));
+                        const id = `${a.id}|${b.id}`;
+                        if (bukan(a, b) || pasang.has(id)) continue;
+                        pasang.set(id, { id, a, b, olehHp: key.startsWith('h:') });
+                    }
+                });
+                return [...pasang.values()];
+            }, [klienHidup]);
+            // Yang dipertahankan (utama): yang sudah punya invoice / Saldo DP, lalu yang paling banyak dipakai
+            const susunGanda = (g) => {
+                const ia = infoDari(g.a), ib = infoDari(g.b);
+                const bobot = (u) => (u.terkunci ? 1e6 : 0) + u.invoice * 100 + u.setoran * 100 + u.order + u.so;
+                let [utama, dobel] = bobot(ib) > bobot(ia) ? [g.b, g.a] : [g.a, g.b];
+                const keduaKunci = ia.terkunci && ib.terkunci;
+                if (tukarGanda[g.id] && !infoDari(utama).terkunci && !infoDari(dobel).terkunci) [utama, dobel] = [dobel, utama];
+                const ud = infoDari(dobel);
+                const hasil = keduaKunci || ud.terkunci ? 'kunci' : (ud.order + ud.so === 0 ? 'hapus' : 'namaLain');
+                return { utama, dobel, hasil };
+            };
+            const bukanGanda = (g) => {
+                if (!setClients) return;
+                const now = new Date().toISOString();
+                setClients(prev => safeArray(prev).map(x => String(x.id) === String(g.a.id) ? { ...x, bukanGanda: [...new Set([...safeArray(x.bukanGanda).map(String), String(g.b.id)])], _syncUpdatedAt: now } : x));
+            };
+            const jalankanGabungKlien = () => {
+                if (!gabungKlien || !setClients) return;
+                const utama = klienHidup.find(c => String(c.id) === String(gabungKlien.utamaId));
+                const dobel = klienHidup.find(c => String(c.id) === String(gabungKlien.dobelId));
+                if (!utama || !dobel) { setGabungKlien(null); return; }
+                const ud = pakaiKlien(dobel);
+                if (ud.terkunci) { showToast(`"${dobel.name}" sudah punya invoice / Saldo DP — tidak bisa digabung.`, 'error'); setGabungKlien(null); return; }
+                const now = new Date().toISOString();
+                const dipakai = ud.order + ud.so > 0;
+                let namaLain = safeArray(utama.namaLain);
+                if (dipakai) klienNamaSemua(dobel).forEach(n => { if (klienNorm(n) !== klienNorm(utama.name) && !namaLain.some(x => klienNorm(x) === klienNorm(n))) namaLain = [...namaLain, n]; });
+                setClients(prev => safeArray(prev).map(c => {
+                    if (String(c.id) === String(utama.id)) return { ...c, ...(dipakai ? { namaLain } : {}), phone: c.phone || dobel.phone || '', address: c.address || dobel.address || '', pic: c.pic || dobel.pic || '', _syncUpdatedAt: now };
+                    if (String(c.id) === String(dobel.id)) return { ...c, isDeleted: true, deletedAt: now, digabungKe: String(utama.id), _syncUpdatedAt: now };
+                    return c;
+                }));
+                // SO yang tersambung ke nama dobel dipindah ke nama utama (tulisan di SO tidak diubah)
+                if (setSalesOrders && safeArray(salesOrders).some(x => x && String(x.clientId) === String(dobel.id))) setSalesOrders(prev => safeArray(prev).map(x => x && String(x.clientId) === String(dobel.id) ? { ...x, clientId: String(utama.id), _syncUpdatedAt: now } : x));
+                showToast(dipakai ? `"${dobel.name}" jadi nama lain dari ${utama.name}.` : `"${dobel.name}" (belum pernah dipakai) dihapus.`, 'success');
+                setGabungKlien(null);
+            };
+            const visibleClients = safeClients.filter(isVisibleRecord).filter(client => matchesSearch([client.name, ...safeArray(client.namaLain), client.address, client.phone, client.pic, client.note], searchTerm))
+                .filter(client => filterJenis === 'semua' || infoDari(client).jenis === filterJenis);
             const { page: clientPage, setPage: setClientPage, totalPages: clientTotalPages, paged: pagedClients, total: clientTotal } = usePagination(visibleClients, 15);
             const getClientDpRows = (client) => Array.isArray(client?.clientDpPayments) ? client.clientDpPayments.filter(isVisibleRecord) : [];
             const getClientInvoices = (client) => safeInvoices.filter(isVisibleRecord).filter(inv => isInvoiceOfClient(inv, client));
@@ -19650,8 +20013,70 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 <div className="space-y-6">
                     <div><h2 className="text-2xl font-bold text-gray-800">Klien / Instansi</h2><p className="text-sm text-gray-500 mt-1">Data customer, invoice, piutang, dan saldo klien.</p></div>
                     <Card><form onSubmit={saveClient} className="grid grid-cols-1 md:grid-cols-5 gap-3"><input className="p-2 border rounded" placeholder="Nama instansi/klien" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required/><input className="p-2 border rounded" placeholder="Alamat" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })}/><input className="p-2 border rounded" placeholder="No HP/WA" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })}/><input className="p-2 border rounded" placeholder="PIC" value={form.pic} onChange={e => setForm({ ...form, pic: e.target.value })}/><input className="p-2 border rounded" placeholder="Catatan" value={form.note} onChange={e => setForm({ ...form, note: e.target.value })}/><div className="md:col-span-5 flex justify-end gap-2"><button type="button" onClick={() => { setForm(emptyClient); setEditId(null); }} className="px-4 py-2 bg-gray-200 rounded font-bold">Reset</button><button className="px-4 py-2 bg-blue-600 text-white rounded font-bold">{editId ? 'Simpan Edit' : 'Tambah Klien'}</button></div></form></Card>
+                    {namaGanda.length > 0 && (
+                        <Card className="p-4 border-2 border-amber-300 bg-amber-50/40">
+                            <div data-klien-ganda-judul className="font-bold text-amber-900">⚠ {namaGanda.length} kemungkinan nama ganda</div>
+                            <p className="text-xs text-amber-800 mt-0.5">Ejaan baku sama (mis. "SMAN 1" = "SMA Negeri 1") atau No. HP sama. Belum pernah dipakai → dihapus · hanya dipakai di order/SO → jadi "nama lain" · sudah ada invoice / Saldo DP / piutang → 🔒 tidak bisa digabung.</p>
+                            <div className="mt-3 space-y-2">
+                                {namaGanda.map(g => {
+                                    const { utama, dobel, hasil } = susunGanda(g);
+                                    const iu = infoDari(utama), id = infoDari(dobel);
+                                    const teks = (u) => [u.order ? `${u.order} order` : '', u.so ? `${u.so} SO` : '', u.invoice ? `${u.invoice} invoice` : '', u.setoran ? `${u.setoran} setoran Saldo DP` : ''].filter(Boolean).join(' · ') || 'belum pernah dipakai';
+                                    const bisaTukar = !iu.terkunci && !id.terkunci;
+                                    return (
+                                        <div key={g.id} data-klien-ganda={g.id} data-hasil={hasil} className="bg-white border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2">
+                                            <div className="min-w-0 flex-1 text-sm">
+                                                <div><span className="text-[10px] font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded px-1 mr-1">UTAMA</span><b>{utama.name}</b><LabelJenis c={utama} /> <span className="text-[11px] text-gray-500">{teks(iu)}</span></div>
+                                                <div className="mt-0.5"><span className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1 mr-1">DOBEL</span><b data-klien-ganda-dobel>{dobel.name}</b> <span className="text-[11px] text-gray-500">{teks(id)}</span>{g.olehHp && <span className="ml-1 text-[11px] text-gray-500">· No. HP sama</span>}</div>
+                                                <div data-klien-ganda-hasil className={`text-[11px] mt-0.5 font-bold ${hasil === 'kunci' ? 'text-red-700' : 'text-amber-800'}`}>{hasil === 'kunci' ? '🔒 Terkunci: sudah ada invoice / Saldo DP / piutang, supaya uang & tagihan tidak tercampur.' : hasil === 'hapus' ? `→ "${dobel.name}" belum pernah dipakai, langsung dihapus.` : `→ "${dobel.name}" jadi nama lain dari "${utama.name}" (tulisan di order/SO lama tidak diubah).`}</div>
+                                            </div>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {setClients && hasil !== 'kunci' && <button type="button" data-klien-gabung={g.id} onClick={() => setGabungKlien({ utamaId: utama.id, dobelId: dobel.id })} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-600 text-white hover:bg-amber-700">Gabungkan</button>}
+                                                {setClients && bisaTukar && <button type="button" data-klien-tukar={g.id} onClick={() => setTukarGanda(prev => ({ ...prev, [g.id]: !prev[g.id] }))} className="px-2 py-1.5 rounded-lg text-xs font-bold bg-white border border-gray-300 text-gray-700" title="Tukar mana yang utama">⇄</button>}
+                                                {setClients && <button type="button" data-klien-bukan-ganda={g.id} onClick={() => bukanGanda(g)} className="px-2 py-1.5 rounded-lg text-xs font-bold bg-white border border-gray-300 text-gray-600">Bukan dobel</button>}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </Card>
+                    )}
+                    {gabungKlien && (() => {
+                        const utama = klienHidup.find(c => String(c.id) === String(gabungKlien.utamaId));
+                        const dobel = klienHidup.find(c => String(c.id) === String(gabungKlien.dobelId));
+                        if (!utama || !dobel) return null;
+                        const id = infoDari(dobel);
+                        const dipakai = id.order + id.so > 0;
+                        return (
+                            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4">
+                                <div data-klien-popup-gabung className="bg-white rounded-xl p-5 max-w-md w-full shadow-xl space-y-3">
+                                    <h3 className="font-bold text-gray-800">Gabungkan nama?</h3>
+                                    <div className="text-sm text-gray-700">"<b>{dobel.name}</b>" → "<b>{utama.name}</b>"</div>
+                                    <div className="text-sm bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-amber-900">
+                                        {dipakai
+                                            ? <>"{dobel.name}" dipakai di {id.order} order dan {id.so} SO. Namanya disimpan sebagai <b>nama lain</b> dari "{utama.name}", jadi riwayatnya ikut terhitung. Tulisan di order/SO lama tidak diubah.</>
+                                            : <>"{dobel.name}" belum pernah dipakai (0 order, 0 SO, 0 invoice, 0 Saldo DP), jadi <b>dihapus</b>.</>}
+                                        {(dobel.phone || dobel.address) && <div className="mt-1 text-xs">No. HP / alamat yang kosong di "{utama.name}" diisi dari "{dobel.name}".</div>}
+                                    </div>
+                                    <div className="flex justify-end gap-2">
+                                        <button type="button" onClick={() => setGabungKlien(null)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-sm">Batal</button>
+                                        <button type="button" data-klien-gabung-ya onClick={jalankanGabungKlien} className="px-4 py-2 rounded-lg bg-amber-600 text-white font-bold text-sm">Ya, gabungkan</button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
                     <Card>
-                        <div className="mb-4 max-w-lg"><SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari nama, alamat, HP, PIC, catatan..." /></div>
+                        <div className="mb-4 flex flex-wrap items-center gap-3">
+                            <div className="flex-1 min-w-[220px] max-w-lg"><SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari nama, alamat, HP, PIC, catatan..." /></div>
+                            <div data-klien-filter className="flex gap-1 bg-gray-100 p-1 rounded-xl">
+                                {[['semua', 'Semua'], ['instansi', '🏫 Instansi'], ['pemesan', '👤 Pemesan']].map(([k, t]) => (
+                                    <button key={k} type="button" data-klien-filter-btn={k} onClick={() => { setFilterJenis(k); setClientPage(1); }} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${filterJenis === k ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>
+                                        {t} <span className="text-gray-400 font-normal">{k === 'semua' ? klienHidup.length : klienHidup.filter(c => infoDari(c).jenis === k).length}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
                         <div className="overflow-x-auto -mx-4 sm:-mx-6"><div className="divide-y divide-gray-100 md:min-w-[520px]">
                             <div className="hidden md:grid grid-cols-12 gap-2 px-4 py-2 bg-gray-50 text-xs font-bold text-gray-500 uppercase tracking-wide">
                                 <div className="col-span-3">Nama / Alamat</div>
@@ -19668,7 +20093,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                                     <React.Fragment key={client.id}>
                                         <div data-hp-kartu="klien" className={`md:hidden px-4 py-3 border-l-4 ${borderColor} hover:bg-gray-50/70 transition-colors`}>
                                             <div className="min-w-0">
-                                                <div className="font-bold text-gray-900 text-sm break-words">{client.name}</div>
+                                                <div className="font-bold text-gray-900 text-sm break-words">{client.name}<LabelJenis c={client} /></div>
                                                 {safeArray(client.namaLain).length > 0 && <div data-klien-nama-lain className="text-[11px] text-gray-500 truncate">Nama lain: {client.namaLain.join(', ')}</div>}
                                                 <div className="text-xs text-gray-400 truncate">{client.address || '-'}</div>
                                                 <div className="text-xs text-gray-500 mt-0.5">{client.pic || '-'}{client.phone ? ` · ${client.phone}` : ''}</div>
@@ -19686,7 +20111,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                                         </div>
                                         <div className={`hidden md:grid grid-cols-12 gap-2 px-4 py-2.5 items-center border-l-4 ${borderColor} hover:bg-gray-50/70 transition-colors`}>
                                             <div className="col-span-3 min-w-0">
-                                                <div className="font-bold text-gray-900 text-sm truncate">{client.name}</div>
+                                                <div className="font-bold text-gray-900 text-sm truncate">{client.name}<LabelJenis c={client} /></div>
                                                 {safeArray(client.namaLain).length > 0 && <div data-klien-nama-lain className="text-[11px] text-gray-500 truncate">Nama lain: {client.namaLain.join(', ')}</div>}
                                                 <div className="text-xs text-gray-400 truncate">{client.address || '-'}</div>
                                             </div>
@@ -21286,8 +21711,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                         </div>
                                         <input list="client-address-list" className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" placeholder="Alamat instansi" value={form.address} onChange={e => setForm({ ...form, address: e.target.value })}/>
                                         <datalist id="client-address-list">{clientAddressSuggestions.map((a,i)=><option key={i} value={a}/>)}</datalist>
-                                        <input list="marketing-list-enhanced" className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" placeholder="Marketing" value={form.marketing} onChange={e => { const mName = e.target.value; const mEmp = safeEmployeeRows.filter(isVisibleRecord).find(emp => normalizeText(emp.name) === normalizeText(mName)); const asal = editId ? safeInvoiceRows.find(i => String(i.id) === String(editId)) : null; const kom = asal && normalizeText(mName) === normalizeText(asal.marketing) ? { commissionType: asal.commissionType || 'Persen', commissionValue: asal.commissionValue != null ? asal.commissionValue : '0' } : mEmp ? { commissionType: mEmp.commissionType || 'Persen', commissionValue: String(safeMoney(mEmp.commissionValue)) } : {}; setForm({ ...form, marketing: mName, ...kom }); }}/>
-                                        <datalist id="marketing-list-enhanced">{marketingEmployees.map(emp => <option key={emp.id} value={emp.name}/>)}</datalist>
+                                        <PilihMarketing employees={safeEmployeeRows} attr={{ 'data-inv-marketing': '' }} className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" value={form.marketing} kosong="— Marketing —" onChange={mName => { const mEmp = safeEmployeeRows.filter(isVisibleRecord).find(emp => normalizeText(emp.name) === normalizeText(mName)); const asal = editId ? safeInvoiceRows.find(i => String(i.id) === String(editId)) : null; const kom = asal && normalizeText(mName) === normalizeText(asal.marketing) ? { commissionType: asal.commissionType || 'Persen', commissionValue: asal.commissionValue != null ? asal.commissionValue : '0' } : mEmp ? { commissionType: mEmp.commissionType || 'Persen', commissionValue: String(safeMoney(mEmp.commissionValue)) } : {}; setForm({ ...form, marketing: mName, ...kom }); }} />
                                     </div>
                                 </div>
 
@@ -47852,11 +48276,11 @@ ${getRekapShareLink(rekap)}
                         <main className={`flex-1 overflow-x-hidden print:p-0 print:bg-white print:overflow-visible ${activeTab === 'label_maker' ? 'pt-0 px-0 pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0 bg-gray-100 overflow-hidden' : 'p-4 pb-20 md:px-8 md:pt-8 lg:pb-8 bg-gray-50/50 overflow-y-auto'}`}>
                             {tabMounted('label_maker', canOpen('label_maker')) && <div hidden={!tabVisible('label_maker')} className="h-full min-h-0"><LabelMakerView templates={templates} setTemplates={updateTemplates} /></div>}
                             <div className={`max-w-6xl mx-auto print:max-w-none print:mx-0 pb-12 ${activeTab === 'label_maker' ? 'hidden' : ''}`}>
-                                {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
+                                {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView employees={employees} clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} superAdmin={String(authUser?.username || '') === 'admin'} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('sales_order', canOpen('sales_order')) && <div hidden={!tabVisible('sales_order')}><SalesOrderView salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} ambilSalesOrders={ambilSalesOrders} clients={clients} setClients={updateClients} soBukti={soBukti} employees={employees} orders={ordersTampil} invoices={invoices} showToast={showToast} authUser={authUser} templates={templates} /></div>}
-                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
+                                {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView employees={employees} clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
@@ -47864,7 +48288,8 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView isAdmin={authUser?.role === 'Admin'} templates={templates} setTemplates={updateTemplates} showToast={showToast} izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
                                     karyawanProps={{ employees, setEmployees: updateEmployees, showToast, templates, gajiSensitif, danaOperasional, purchaseNotes, expenses: expensesSamar, rekapKinerja, bagiHasilPromosi, bukaKasbonReq: danaBukaReq && danaBukaReq.jenis === 'kasbon' ? danaBukaReq : null }}
-                                    klienProps={{ clients, setClients: updateClients, invoices, setInvoices: updateInvoices, showToast, templates }}
+                                    klienProps={{ clients, setClients: updateClients, invoices, setInvoices: updateInvoices, showToast, templates, orders: ordersTampil, salesOrders, setSalesOrders: updateSalesOrders }}
+                                    marketingProps={{ employees, setEmployees: updateEmployees, orders, setOrders: updateOrders, invoices, setInvoices: updateInvoices, salesOrders, setSalesOrders: updateSalesOrders, showToast, bolehUbah: gajiSensitif ? !!gajiSensitif.edit : authUser?.role === 'Admin' }}
                                     onLihatNotaVendor={canOpen('pembelian_bahan') ? (vendor) => { setNotaVendorReq({ vendor, t: Date.now() }); setActiveTab('pembelian_bahan'); } : null} /></div>}
                                 {tabMounted('laporan_keuangan', canOpen('laporan_keuangan')) && <div hidden={!tabVisible('laporan_keuangan')}><MenuBeku aktif={tabVisible('laporan_keuangan')}><LaporanKeuanganView orders={ordersTampil} employees={employees} rekapKinerja={rekapKinerja} driverRekapGaji={driverRekapGaji} driverKasbon={driverKasbon} expenses={expensesSamar} invoices={invoices} clients={clients} templates={templates} setTemplates={updateTemplates} showToast={showToast} purchaseNotes={purchaseNotes} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} danaOperasional={danaOperasional} setExpenses={setExpensesAman} setDriverRekapGaji={updateDriverRekapGaji} investors={investors} investorBagiHasil={investorBagiHasil} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} driverTransactions={driverTransactions} drivers={drivers} /></MenuBeku></div>}
                                 {tabMounted('laporan_order', canOpen('laporan_order')) && <div hidden={!tabVisible('laporan_order')}><MenuBeku aktif={tabVisible('laporan_order')}><LaporanOrderView orders={ordersTampil} employees={employees} templates={templates} showToast={showToast} /></MenuBeku></div>}
