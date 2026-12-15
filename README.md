@@ -156,15 +156,16 @@ Hasil fungsi tetap disaring ulang oleh aplikasi dengan aturan yang sama seperti 
 ### 5. Fungsi Upload Bukti DP dari Link Customer (Sales Order Tahap 3)
 
 Customer mengirim foto bukti transfer DP lewat link Sales Order (`#so=…`) **tanpa login**. Fungsi kecil di bawah ini hanya bisa
-**menambah bukti** untuk SO yang kode link-nya cocok dan statusnya "Disetujui · tunggu DP" (maks. 3 foto JPEG ± 300 KB, maks. 10 kiriman
-per SO). Data lain tidak bisa diubah lewat fungsi ini. Jalankan **sekali** di Supabase → **SQL Editor** → tempel semua teks di bawah →
+**menambah bukti** untuk SO yang kode link-nya cocok dan statusnya "Disetujui · tunggu DP", atau SO dengan **DP bertahap** yang sedang
+produksi (untuk DP 2, DP 3, …) (maks. 3 foto JPEG ± 300 KB, maks. 20 kiriman per SO). Data lain tidak bisa diubah lewat fungsi ini. Jalankan **sekali** di Supabase → **SQL Editor** → tempel semua teks di bawah →
 **Run**. Aman dijalankan ulang. Tidak perlu kunci rahasia apa pun. Sebelum fungsi ini dipasang, link customer tetap bisa dibuka
 (rincian pesanan, DP, rekening), tetapi tombol kirim bukti menampilkan "Upload bukti belum aktif — kirim lewat WhatsApp"; Kasir tetap
 bisa mencatat DP lewat **＋ Catat DP diterima** di detail SO.
 
 ```sql
 -- Sales Order: customer mengirim bukti transfer DP lewat link (#so=…) tanpa login.
--- Hanya menambah bukti untuk SO yang kode link-nya cocok & statusnya "Disetujui · tunggu DP" (maks. 3 foto JPEG, maks. 10 kiriman per SO).
+-- Hanya menambah bukti untuk SO yang kode link-nya cocok & statusnya "Disetujui · tunggu DP", atau DP bertahap yang sedang produksi
+-- (maks. 3 foto JPEG, maks. 20 kiriman per SO). Versi v2026.12.15 (DP bertahap): jalankan ulang sekali.
 -- Foto disimpan di baris sendiri (img:sob:…), daftar bukti di baris 'soBukti'. Data lain tidak bisa diubah lewat fungsi ini.
 create or replace function public.so_kirim_bukti(token text, nominal numeric, catatan text, foto text[], kunci text default '')
 returns jsonb language plpgsql volatile security definer set search_path = public as $$
@@ -176,7 +177,11 @@ begin
     cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
     where a.id = 'salesOrders' and e ->> 'shareToken' = token and coalesce(e ->> 'isDeleted', 'false') <> 'true' limit 1;
   if so is null then return jsonb_build_object('ok', false, 'alasan', 'link'); end if;
-  if coalesce(so ->> 'status', '') <> 'tungguDp' then return jsonb_build_object('ok', false, 'alasan', 'status'); end if;
+  -- Menunggu DP, atau DP bertahap (DP 2, DP 3, …) selama produksi berjalan
+  if not (coalesce(so ->> 'status', '') = 'tungguDp'
+          or (coalesce(so ->> 'dpMode', '') = 'bertahap' and coalesce(so ->> 'status', '') in ('siap', 'produksi', 'sebagian'))) then
+    return jsonb_build_object('ok', false, 'alasan', 'status');
+  end if;
   if nominal is null or nominal <= 0 or nominal > 100000000000 then return jsonb_build_object('ok', false, 'alasan', 'nominal'); end if;
   if foto is null or coalesce(array_length(foto, 1), 0) < 1 or array_length(foto, 1) > 3 then return jsonb_build_object('ok', false, 'alasan', 'foto'); end if;
   foreach f in array foto loop
@@ -195,7 +200,7 @@ begin
   select count(*) into jml from app_data a
     cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
     where a.id = 'soBukti' and e ->> 'soId' = so_id;
-  if jml >= 10 then return jsonb_build_object('ok', false, 'alasan', 'batas'); end if;
+  if jml >= 20 then return jsonb_build_object('ok', false, 'alasan', 'batas'); end if;
   sekarang := to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   bid := 'SOB-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint || '-' || substr(md5(random()::text), 1, 8);
   foreach f in array foto loop

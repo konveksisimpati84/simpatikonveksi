@@ -10191,17 +10191,57 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             return daftar[0].map(z => ({ size: z.size, qty: z.qty, harga }));
         };
         const soTotal = (so) => safeArray(so && so.items).reduce((t, it) => t + soTotalItem(it), 0);
+        // ----- DP bertahap (dpMode 'bertahap'): dpTahap = [{ id, mode: 'persen'|'nominal', persen, nominal, kapan: 'produksi'|'kirim'|'tanggal', tanggal, ditagihAt }] -----
+        // DP 1 selalu "sebelum produksi". Status tiap tahap dihitung dari total DP diterima (diisi berurutan: DP 1 dulu, lalu DP 2, …).
+        const SO_KAPAN_DP = { produksi: 'Sebelum produksi', kirim: 'Sebelum kirim', tanggal: 'Tanggal tertentu' };
+        const soDpBertahap = (so) => !!(so && so.dpMode === 'bertahap' && safeArray(so.dpTahap).length);
+        const soNominalTahap = (t, total) => (t && t.mode === 'nominal') ? soBulat(t.nominal) : Math.round(total * Math.min(100, soAngka(t && t.persen)) / 100);
+        const soKapanTahap = (t, i) => i === 0 ? 'produksi' : (t && SO_KAPAN_DP[t.kapan] ? t.kapan : 'kirim');
+        const soTeksKapanTahap = (t, i) => { const k = soKapanTahap(t, i); return k === 'tanggal' ? `Tanggal ${fmtTglStruk(t.tanggal)}` : SO_KAPAN_DP[k]; };
         const soDpDiminta = (so, total = soTotal(so)) => {
             if (!so) return 0;
+            if (so.dpMode === 'bertahap') return safeArray(so.dpTahap).reduce((t, x) => t + soNominalTahap(x, total), 0);
             if (so.dpMode === 'persen') return Math.round(total * Math.min(100, soAngka(so.dpPersen)) / 100);
             if (so.dpMode === 'nominal') return soBulat(so.dpNominal);
             return 0;
         };
         const soTeksDp = (so) => {
             if (!so || !so.dpMode) return 'Sesuai customer';
+            if (so.dpMode === 'bertahap') return `Bertahap ${safeArray(so.dpTahap).length}× · ${formatRupiah(soDpDiminta(so))}`;
             if (so.dpMode === 'persen') return `${soAngka(so.dpPersen)}% · ${formatRupiah(soDpDiminta(so))}`;
             return formatRupiah(soDpDiminta(so));
         };
+        // Status tiap tahap: [{ no, nominal, dibayar, kurang, lunas, kapan, teksKapan, ditagih, aktif }]
+        //   ditagih = sudah ditagih kasir (ditagihAt) atau tanggalnya sudah tiba; aktif = tahap yang sedang ditagih ke customer
+        const soStatusTahapDp = (so, hariIni = toLocalDateStr()) => {
+            if (!soDpBertahap(so)) return [];
+            const total = soTotal(so);
+            let sisaBayar = safeArray(so.dpKeputusan).filter(k => k && k.status === 'diterima').reduce((t, k) => t + soAngka(k.nominal), 0);
+            const st = so.status || 'draf';
+            const daftar = safeArray(so.dpTahap).map((t, i) => {
+                const nominal = soNominalTahap(t, total);
+                const dibayar = Math.min(nominal, Math.max(0, sisaBayar)); sisaBayar -= dibayar;
+                const kapan = soKapanTahap(t, i);
+                const ditagih = i === 0 ? st === 'tungguDp' : !!(t.ditagihAt || (kapan === 'tanggal' && t.tanggal && t.tanggal <= hariIni));
+                return { no: i + 1, id: t.id, nominal, dibayar, kurang: Math.max(0, nominal - dibayar), lunas: nominal > 0 && dibayar >= nominal, kapan, teksKapan: soTeksKapanTahap(t, i), tanggal: t.tanggal || '', ditagih, ditagihAt: t.ditagihAt || '', aktif: false };
+            });
+            // Tahap yang sedang ditagih: DP 1 saat menunggu DP; DP 2+ saat produksi berjalan dan sudah ditagih / tanggalnya tiba
+            const pertamaBelum = daftar.find(x => !x.lunas);
+            if (pertamaBelum) {
+                if (st === 'tungguDp' && pertamaBelum.no === 1) pertamaBelum.aktif = true;
+                else if (['siap', 'produksi', 'sebagian'].includes(st) && pertamaBelum.no > 1 && pertamaBelum.ditagih) pertamaBelum.aktif = true;
+            }
+            return daftar;
+        };
+        const soTahapAktif = (so, hariIni) => soStatusTahapDp(so, hariIni).find(x => x.aktif) || null;
+        // DP 2+ yang belum ditagih padahal tanggalnya tiba / belum ditagih sama sekali (untuk pengingat kasir)
+        const soTahapPerluDitagih = (so, hariIni = toLocalDateStr()) => {
+            if (!soDpBertahap(so) || !['siap', 'produksi', 'sebagian'].includes(so.status)) return null;
+            const t = soStatusTahapDp(so, hariIni).find(x => !x.lunas);
+            return t && t.no > 1 && t.kapan === 'tanggal' && t.tanggal && t.tanggal <= hariIni && !t.ditagihAt ? t : null;
+        };
+        // DP "sebelum kirim" yang belum lunas (peringatan di Pengiriman)
+        const soDpSebelumKirimKurang = (so) => soStatusTahapDp(so).filter(x => x.no > 1 && x.kapan === 'kirim' && !x.lunas);
         const soPcsItem = (it) => (it && it.tipe === 'paket') ? safeArray(it.isi).reduce((t, x) => t + soBulat(it.jumlahSetel) * soPerSetel(x), 0) : soQtyUkuran(it && it.sizes);
         const soRingkasItem = (it) => (it && it.tipe === 'paket')
             ? `📦 ${it.judul || 'Paket'} · ${soBulat(it.jumlahSetel)} ${it.satuan || 'setel'}`
@@ -10219,7 +10259,8 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
         const soItemSatuanBaru = () => ({ id: genId('SOI-'), tipe: 'satuan', jenis: '', sizes: soBarisUkuran() });
         const soIsiPaketBaru = () => ({ id: genId('SOP-'), jenis: '', perSetel: 1, harga: '', sizes: soBarisUkuran(SO_UKURAN_AWAL, false) });
         const soItemPaketBaru = () => ({ id: genId('SOI-'), tipe: 'paket', judul: '', satuan: 'setel', jumlahSetel: '', hargaSetel: '', hargaSetelManual: false, isi: [soIsiPaketBaru(), soIsiPaketBaru()] });
-        const soFormKosong = (marketing = '') => ({ tanggal: toLocalDateStr(), deadline: '', pemesan: '', clientId: '', instansi: '', marketing, hpCustomer: '', catatan: '', items: [soItemSatuanBaru()], dpMode: '', dpPersen: '', dpNominal: '' });
+        const soFormKosong = (marketing = '') => ({ tanggal: toLocalDateStr(), deadline: '', pemesan: '', clientId: '', instansi: '', marketing, hpCustomer: '', catatan: '', items: [soItemSatuanBaru()], dpMode: '', dpPersen: '', dpNominal: '', dpTahap: [] });
+        const soTahapDpBaru = (kapan = 'kirim', persen = '30') => ({ id: genId('SOT-'), mode: 'persen', persen, nominal: '', kapan, tanggal: '' });
         // Saran harga dari Price List customer (invoice terakhir customer itu): Map ukuran → harga, plus daftar teks
         const soSaranHarga = (priceList, pemesan, jenis) => {
             const ck = plNorm(pemesan), jk = plNorm(jenis);
@@ -10271,6 +10312,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             });
             const total = soTotal(so);
             if (!so.dpMode) hasil.push({ tingkat: 'warn', teks: 'DP kosong — sesuai customer (customer menulis sendiri nominal yang ditransfer)' });
+            else if (so.dpMode === 'bertahap') { const dp = soDpDiminta(so, total); hasil.push({ tingkat: 'ok', teks: `DP bertahap: ${safeArray(so.dpTahap).map((t, i) => `DP ${i + 1} ${formatRupiah(soNominalTahap(t, total))} (${soTeksKapanTahap(t, i).toLowerCase()})`).join(' · ')} — total ${formatRupiah(dp)} (${soPersen(total > 0 ? dp / total * 100 : 0)}%)` }); }
             else { const dp = soDpDiminta(so, total); hasil.push({ tingkat: 'ok', teks: `DP diminta ${formatRupiah(dp)} (${soPersen(total > 0 ? dp / total * 100 : 0)}% dari total)` }); }
             const hari = Math.round((new Date(`${so.deadline}T00:00:00`) - new Date(`${hariIni}T00:00:00`)) / 864e5);
             if (!Number.isFinite(hari)) hasil.push({ tingkat: 'warn', teks: 'Deadline belum diisi' });
@@ -10387,6 +10429,12 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
         // Baris DP di kotak total cetak SO (dipakai juga DP bertahap)
         const soBarisDpCetak = (so, total, rp) => {
             const dpDiterima = soAngka(so.dpDiterima);
+            if (soDpBertahap(so)) {
+                const tahap = soStatusTahapDp(so);
+                return tahap.map(t => `<div class="amount-row"><span class="label">DP ${t.no} <span style="font-size:9.5px">(${escapeHtmlText(t.teksKapan.toLowerCase())})</span>${t.lunas ? ' ✓' : ''}</span><span class="val" style="color:#2563eb">${rp(t.nominal)}</span></div>`).join('')
+                    + (dpDiterima > 0 ? `<div class="amount-row"><span class="label">DP Diterima</span><span class="val" style="color:#16a34a">- ${rp(dpDiterima)}</span></div><div class="amount-row total-final"><span>Sisa (perkiraan)</span><span style="color:#dc2626">${rp(Math.max(0, total - dpDiterima))}</span></div>`
+                        : `<div class="amount-row total-final"><span>Sisa setelah DP</span><span style="color:#1e3a5f">${rp(Math.max(0, total - soDpDiminta(so, total)))}</span></div>`);
+            }
             const dpDiminta = soDpDiminta(so, total);
             if (dpDiterima > 0) return `<div class="amount-row"><span class="label">DP Diterima</span><span class="val" style="color:#16a34a">- ${rp(dpDiterima)}</span></div><div class="amount-row total-final"><span>Sisa (perkiraan)</span><span style="color:#dc2626">${rp(Math.max(0, total - dpDiterima))}</span></div>`;
             if (so.dpMode) return `<div class="amount-row"><span class="label">DP Diminta${so.dpMode === 'persen' ? ` (${soAngka(so.dpPersen)}%)` : ''}</span><span class="val" style="color:#2563eb">${rp(dpDiminta)}</span></div><div class="amount-row total-final"><span>Sisa setelah DP</span><span style="color:#1e3a5f">${rp(Math.max(0, total - dpDiminta))}</span></div>`;
@@ -10507,8 +10555,19 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const total = soTotal(so);
             const kepala = `Halo ${sapa} 👋\nTerima kasih sudah memesan di *${usaha}*.\nRincian pesanan *${so.nomor}* (${rpWa(total)}) bisa dilihat di link berikut:\n🔗 ${url}`;
             if (so.status !== 'tungguDp') return `${kepala}\n\nStatus pesanan bisa dipantau di link tersebut. 🙏`;
-            const dp = so.dpMode ? `*DP ${rpWa(soDpDiminta(so, total))}*` : '*DP sesuai kesepakatan*';
+            const dp = so.dpMode === 'bertahap' ? `*DP 1: ${rpWa(soNominalTahap(safeArray(so.dpTahap)[0], total))}*` : so.dpMode ? `*DP ${rpWa(soDpDiminta(so, total))}*` : '*DP sesuai kesepakatan*';
             return `${kepala}\n\nAgar pesanan segera kami produksi, mohon transfer ${dp} lalu *foto / upload bukti transfer* di link tersebut. 🙏`;
+        };
+        // Pesan WhatsApp tagih DP 2, DP 3, … (DP bertahap)
+        const soPesanTagihDp = (so, tahap, url, templates) => {
+            const usaha = String(templates?.companyName || 'Simpati Konveksi').trim() || 'Simpati Konveksi';
+            const sapa = punyaSapaan(so.pemesan) ? so.pemesan : `Bapak/Ibu ${so.pemesan}`;
+            const sebelum = soStatusTahapDp(so).filter(x => x.no < tahap.no && x.dibayar > 0);
+            const kapan = tahap.kapan === 'kirim' ? 'sebelum barang kami kirim' : tahap.kapan === 'tanggal' && tahap.tanggal ? `paling lambat ${fmtTglStruk(tahap.tanggal)}` : '';
+            return `Halo ${sapa} 🙏\n\nPesanan *${so.nomor}* di *${usaha}* sedang kami kerjakan.\nMohon pembayaran *DP ${tahap.no}: ${rpWa(tahap.kurang)}*${kapan ? ` ${kapan}` : ''}.`
+                + (sebelum.length ? `\n\n${sebelum.map(x => `DP ${x.no} ${rpWa(x.dibayar)} sudah kami terima ✅`).join('\n')}` : '')
+                + (url ? `\nTransfer & kirim bukti lewat link berikut:\n🔗 ${url}` : '')
+                + `\n\nTerima kasih 🙏`;
         };
         const soNomorWa = (hp) => String(hp || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
         const salinTeksAman = async (teks) => {
@@ -10576,6 +10635,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
         const soUntukCustomer = (s) => s ? {
             id: s.id, nomor: s.nomor, status: s.status || 'draf', pemesan: s.pemesan, instansi: s.instansi, tanggal: s.tanggal, deadline: s.deadline,
             items: safeArray(s.items), dpMode: s.dpMode || '', dpPersen: s.dpPersen, dpNominal: s.dpNominal, shareToken: s.shareToken,
+            dpTahap: safeArray(s.dpTahap).map(t => ({ id: t.id, mode: t.mode, persen: t.persen, nominal: t.nominal, kapan: t.kapan, tanggal: t.tanggal || '', ditagihAt: t.ditagihAt || '' })),
             dpKeputusan: safeArray(s.dpKeputusan).map(k => ({ id: k.id, buktiId: k.buktiId || '', status: k.status, alasan: k.alasan || '', nominal: k.nominal, tanggal: k.tanggal, metode: k.metode, dpId: k.dpId || '' })),
         } : null;
         const SoShareView = ({ token }) => {
@@ -10637,7 +10697,9 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             }, [token]);
 
             const total = so ? soTotal(so) : 0;
-            const dpDiminta = so && so.dpMode ? soDpDiminta(so, total) : 0;
+            // DP bertahap: yang ditagih sekarang = kekurangan tahap aktif (DP 1 saat menunggu DP, DP 2+ saat ditagih kasir / tanggalnya tiba)
+            const tahapAktif = so ? soTahapAktif(so) : null;
+            const dpDiminta = !so ? 0 : tahapAktif ? tahapAktif.kurang : (so.dpMode && so.dpMode !== 'bertahap') ? soDpDiminta(so, total) : 0;
             const salin = async (teks, kunci) => { const ok = await salinTeksAman(teks); setDisalin(ok ? kunci : ''); if (ok) setTimeout(() => setDisalin(d => d === kunci ? '' : d), 2000); };
             const pilihFoto = async (e) => {
                 const files = [...(e.target.files || [])];
@@ -10700,7 +10762,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     }
                     const r = data && typeof data === 'object' ? data : {};
                     if (!r.ok) {
-                        const teks = { link: 'Link ini sudah tidak berlaku. Minta link baru ke admin kami.', status: 'Status pesanan sudah berubah. Tampilan diperbarui.', batas: 'Bukti untuk pesanan ini sudah terlalu banyak. Hubungi admin kami.', foto: 'Foto tidak bisa dipakai. Coba foto ulang.', nominal: 'Nominal tidak valid.' }[r.alasan] || 'Bukti belum terkirim. Coba lagi.';
+                        const teks = { link: 'Link ini sudah tidak berlaku. Minta link baru ke admin kami.', status: tahapAktif && tahapAktif.no > 1 && so.status !== 'tungguDp' ? `Upload bukti DP ${tahapAktif.no} belum aktif. Silakan kirim foto bukti transfer lewat WhatsApp ke admin kami.` : 'Status pesanan sudah berubah. Tampilan diperbarui.', batas: 'Bukti untuk pesanan ini sudah terlalu banyak. Hubungi admin kami.', foto: 'Foto tidak bisa dipakai. Coba foto ulang.', nominal: 'Nominal tidak valid.' }[r.alasan] || 'Bukti belum terkirim. Coba lagi.';
                         setPesan({ jenis: 'error', teks });
                         if (r.alasan === 'status' || r.alasan === 'link') { try { pasang(await ambil(), tpl); } catch (e) {} }
                         return;
@@ -10762,10 +10824,13 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const totalDiterima = diterima.reduce((t, k) => t + soAngka(k.nominal), 0);
             const disetujui = SO_SUDAH_SETUJU.has(st);
             const tahap = !disetujui ? 0 : st === 'tungguDp' ? 1 : (st === 'siap' || st === 'produksi') ? 2 : st === 'sebagian' ? 3 : 4;
-            const langkah = ['Pesanan', menunggu.length && st === 'tungguDp' ? 'DP dicek' : 'Bayar DP', 'Produksi', 'Dikirim'];
+            const bertahap = soDpBertahap(so);
+            const tahapDp = soStatusTahapDp(so);
+            const tagihLanjut = !!(tahapAktif && tahapAktif.no > 1);
+            const langkah = ['Pesanan', menunggu.length && st === 'tungguDp' ? 'DP dicek' : bertahap ? 'DP 1' : 'Bayar DP', 'Produksi', 'Dikirim'];
             const pill = st === 'batal' ? ['✖ DIBATALKAN', 'bg-red-100 text-red-800']
                 : !disetujui ? ['⏳ PESANAN DIPERBARUI', 'bg-amber-100 text-amber-900']
-                : st === 'tungguDp' ? (menunggu.length ? ['🔎 BUKTI SEDANG DICEK', 'bg-blue-100 text-blue-900'] : ditolak ? ['⚠️ KIRIM ULANG BUKTI', 'bg-red-100 text-red-800'] : ['⏳ MENUNGGU DP', 'bg-amber-100 text-amber-900'])
+                : (st === 'tungguDp' || tagihLanjut) ? (menunggu.length ? ['🔎 BUKTI SEDANG DICEK', 'bg-blue-100 text-blue-900'] : ditolak ? ['⚠️ KIRIM ULANG BUKTI', 'bg-red-100 text-red-800'] : [`⏳ MENUNGGU DP${tahapAktif ? ` ${tahapAktif.no}` : ''}`, 'bg-amber-100 text-amber-900'])
                 : st === 'siap' ? ['✅ DP DITERIMA', 'bg-green-100 text-green-800'] : st === 'produksi' ? ['🏭 SEDANG DIPRODUKSI', 'bg-green-100 text-green-800']
                 : st === 'sebagian' ? ['🚚 SEBAGIAN DIKIRIM', 'bg-indigo-100 text-indigo-800'] : ['✔ SELESAI', 'bg-green-100 text-green-800'];
             const usaha = String(tpl.companyName || 'Simpati Konveksi');
@@ -10773,7 +10838,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const banks = [1, 2].map(n => tpl[`paymentBank${n}`] ? { n, bank: tpl[`paymentBank${n}`], no: tpl[`paymentBank${n}No`] || '', an: tpl[`paymentBank${n}Name`] || '' } : null).filter(Boolean);
             const jam = (v) => v ? new Date(v).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
             const sibuk = !!proses;
-            const bisaKirim = st === 'tungguDp';
+            const bisaKirim = st === 'tungguDp' || tagihLanjut;
             const tampilForm = bisaKirim && (unggah || (!menunggu.length));
 
             const pesanBox = pesan && (
@@ -10841,6 +10906,22 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                             {st === 'batal' && <div data-sos-batal className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-sm text-slate-700">Pesanan ini <b>dibatalkan</b>. Hubungi admin kami bila ada pertanyaan.</div>}
                             {st !== 'batal' && !disetujui && <div data-sos-diperbarui className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mt-4 text-sm text-amber-900">⏳ Pesanan sedang kami perbarui. Mohon tunggu konfirmasi dari kami sebelum transfer DP.</div>}
 
+                            {bertahap && disetujui && st !== 'batal' && (
+                                <div data-sos-tahap className="bg-white border border-slate-300 rounded-2xl p-3.5 mt-4 text-sm">
+                                    <div className="text-xs font-extrabold text-slate-600 tracking-wider">PEMBAYARAN DP</div>
+                                    {tahapDp.map(t => (
+                                        <div key={t.no} data-sos-tahap-no={t.no} data-sos-tahap-status={t.lunas ? 'lunas' : t.aktif ? 'ditagih' : t.dibayar > 0 ? 'kurang' : 'nanti'} className="flex justify-between items-center gap-2 py-2 border-t border-slate-200 mt-1">
+                                            <span><b>DP {t.no}</b> · {formatRupiah(t.nominal)}<span className="block text-xs text-slate-500">{t.teksKapan.toLowerCase()}</span></span>
+                                            {t.lunas ? <span className="text-green-700 font-extrabold shrink-0">✅ Lunas</span>
+                                                : t.aktif ? <span className="text-amber-700 font-extrabold shrink-0">⏳ Ditagih</span>
+                                                : t.dibayar > 0 ? <span className="text-orange-700 font-bold text-xs shrink-0">Kurang {formatRupiah(t.kurang)}</span>
+                                                : <span className="text-slate-400 font-bold text-xs shrink-0">Nanti</span>}
+                                        </div>
+                                    ))}
+                                    <div className="text-xs text-slate-500 mt-1">Sisa {formatRupiah(Math.max(0, total - soDpDiminta(so, total)))} ditagih lewat invoice setelah barang dikirim.</div>
+                                </div>
+                            )}
+
                             {bisaKirim && menunggu.length > 0 && !unggah && (
                                 <div data-sos-terkirim className="bg-blue-50 border-2 border-blue-200 rounded-2xl p-4 mt-4">
                                     <div className="font-extrabold text-blue-900 text-base">Terima kasih! 🙏</div>
@@ -10854,7 +10935,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 <div data-sos-bayar className="rounded-2xl p-4 mt-4 border-2 border-blue-300" style={{ background: 'linear-gradient(135deg,#eff6ff,#e0e7ff)' }}>
                                     {ditolak && <div data-sos-ditolak className="bg-red-50 border border-red-200 rounded-xl p-3 mb-3 text-sm text-red-800"><b>Bukti sebelumnya belum bisa kami terima:</b> {ditolak.alasan || '-'}<div className="mt-1">Silakan kirim ulang bukti transfer.</div></div>}
                                     <div className="text-sm font-bold text-blue-900">Langkah Anda sekarang:</div>
-                                    <div className="text-[15px] mt-1">1️⃣ Transfer DP <b data-sos-dp className="block text-2xl text-blue-700">{so.dpMode ? formatRupiah(dpDiminta) : 'sesuai kesepakatan'}</b></div>
+                                    <div className="text-[15px] mt-1">1️⃣ Transfer DP{tahapAktif ? ` ${tahapAktif.no}` : ''} <b data-sos-dp className="block text-2xl text-blue-700">{so.dpMode ? formatRupiah(dpDiminta) : 'sesuai kesepakatan'}</b></div>
                                     {!so.dpMode && <div className="text-xs text-slate-600">Tulis nominal yang Anda transfer saat mengirim bukti.</div>}
                                     {banks.map(bk => (
                                         <div key={bk.n} data-sos-bank={bk.n} className="bg-white rounded-xl px-3 py-2.5 my-2 flex items-center justify-between gap-2">
@@ -10865,7 +10946,9 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                     <div className="text-[15px] mt-3">2️⃣ Kirim bukti transfernya</div>
                                     {formUnggah}
                                     {pesanBox}
-                                    <div className="text-xs text-slate-700 mt-3 leading-relaxed">ℹ️ Pesanan <b>mulai kami produksi setelah bukti DP kami cek</b>.</div>
+                                    <div className="text-xs text-slate-700 mt-3 leading-relaxed">{tagihLanjut
+                                        ? (tahapAktif.kapan === 'tanggal' && tahapAktif.tanggal ? <>ℹ️ Mohon transfer <b>paling lambat {fmtTglStruk(tahapAktif.tanggal)}</b>.</> : <>ℹ️ Barang <b>kami kirim setelah DP {tahapAktif.no} kami cek</b>.</>)
+                                        : <>ℹ️ Pesanan <b>mulai kami produksi setelah bukti DP kami cek</b>.</>}</div>
                                 </div>
                             )}
                             {!tampilForm && pesanBox}
@@ -10998,7 +11081,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 return m;
             }, [salesOrders, soBukti]);
             const tersaring = useMemo(() => daftarTampil
-                .filter(so => filterStatus === 'semua' ? true : filterStatus === 'aktif' ? !['batal', 'selesai'].includes(so.status || 'draf') : filterStatus === 'bukti' ? soBuktiMenunggu(so, soBukti).length > 0 : statusTampil(so) === filterStatus)
+                .filter(so => filterStatus === 'semua' ? true : filterStatus === 'aktif' ? !['batal', 'selesai'].includes(so.status || 'draf') : filterStatus === 'bukti' ? soBuktiMenunggu(so, soBukti).length > 0 : filterStatus === 'tagihDp' ? !!soTahapPerluDitagih(so) : statusTampil(so) === filterStatus)
                 .filter(so => matchesSearch(soTeksCari(so), cari))
                 .sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')) || String(b.nomor || '').localeCompare(String(a.nomor || ''))), [salesOrders, soBukti, filterStatus, cari]);
             const { page, setPage, totalPages, paged, total } = usePagination(tersaring, 20, `${filterStatus}|${cari}`);
@@ -11014,6 +11097,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                         : { ...it, sizes: safeArray(it.sizes).map(z => ({ ...z, qty: z.qty ? String(z.qty) : '', harga: z.harga ? String(z.harga) : '' })) }),
                     dpMode: so.dpMode || '', dpPersen: so.dpPersen ? String(so.dpPersen) : '', dpNominal: so.dpNominal ? String(so.dpNominal) : '',
                     dpPersenLain: so.dpMode === 'persen' && ![10, 20, 30].includes(soAngka(so.dpPersen)),
+                    dpTahap: safeArray(so.dpTahap).map(t => ({ ...t, persen: t.persen ? String(t.persen) : '', nominal: t.nominal ? String(t.nominal) : '', tanggal: t.tanggal || '' })),
                 });
                 setEditId(so.id); setMode('form');
             };
@@ -11056,6 +11140,11 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     sizes: safeArray(it.sizes).filter(z => soBulat(z.qty) > 0).map(z => ({ id: z.id, size: String(z.size || '').trim() || 'All size', qty: soBulat(z.qty), harga: soBulat(z.harga) })),
                 }),
                 dpMode: f.dpMode || '', dpPersen: f.dpMode === 'persen' ? soAngka(f.dpPersen) : 0, dpNominal: f.dpMode === 'nominal' ? soBulat(f.dpNominal) : 0,
+                dpTahap: f.dpMode === 'bertahap' ? safeArray(f.dpTahap).map((t, i) => {
+                    const kapan = i === 0 ? 'produksi' : (SO_KAPAN_DP[t.kapan] && t.kapan !== 'produksi' ? t.kapan : 'kirim');
+                    return { id: t.id || genId('SOT-'), mode: t.mode === 'nominal' ? 'nominal' : 'persen', persen: t.mode === 'nominal' ? 0 : soAngka(t.persen), nominal: t.mode === 'nominal' ? soBulat(t.nominal) : 0,
+                        kapan, tanggal: kapan === 'tanggal' ? String(t.tanggal || '') : '', ...(t.ditagihAt ? { ditagihAt: t.ditagihAt, ditagihOleh: t.ditagihOleh || '' } : {}) };
+                }) : [],
             });
             const cekForm = (d) => {
                 if (!d.pemesan) return 'Isi nama pemesan (yang ditagih).';
@@ -11085,6 +11174,16 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 if (d.dpMode === 'persen' && !(d.dpPersen > 0 && d.dpPersen <= 100)) return 'Persen DP harus 1–100.';
                 if (d.dpMode === 'nominal' && !(d.dpNominal > 0)) return 'Isi nominal DP.';
                 if (d.dpMode === 'nominal' && d.dpNominal > total) return 'Nominal DP melebihi total SO.';
+                if (d.dpMode === 'bertahap') {
+                    if (d.dpTahap.length < 2) return 'DP bertahap minimal 2 tahap.';
+                    for (let i = 0; i < d.dpTahap.length; i++) {
+                        const t = d.dpTahap[i];
+                        if (t.mode === 'persen' && !(t.persen > 0 && t.persen <= 100)) return `DP ${i + 1}: persen harus 1–100.`;
+                        if (t.mode === 'nominal' && !(t.nominal > 0)) return `DP ${i + 1}: isi nominal.`;
+                        if (t.kapan === 'tanggal' && !t.tanggal) return `DP ${i + 1}: isi tanggal ditagih.`;
+                    }
+                    if (soDpDiminta(d, total) > total) return 'Total DP bertahap melebihi total SO.';
+                }
                 return null;
             };
 
@@ -11107,7 +11206,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                             if (String(so.id) !== String(editId)) return so;
                             const st = so.status || 'draf';
                             // Setelah disetujui: perubahan harga, jumlah, atau DP → approval diulang
-                            const berubahPenting = soTotal(so) !== soTotal(d) || soDpDiminta(so) !== soDpDiminta(d) || safeArray(so.items).map(soPcsItem).join(',') !== d.items.map(soPcsItem).join(',');
+                            const tahapTeks = (x) => safeArray(x.dpTahap).map(t => `${soNominalTahap(t, soTotal(x))}/${t.kapan}/${t.tanggal || ''}`).join(',');
+                            const berubahPenting = soTotal(so) !== soTotal(d) || soDpDiminta(so) !== soDpDiminta(d) || tahapTeks(so) !== tahapTeks(d) || safeArray(so.items).map(soPcsItem).join(',') !== d.items.map(soPcsItem).join(',');
                             const ulangApproval = st === 'tungguDp' && berubahPenting;
                             const riwayat = [...safeArray(so.riwayat), { at: now, oleh: namaPengguna, aksi: 'Diubah', ket: ulangApproval ? 'harga / jumlah / DP berubah → approval diulang' : '' }];
                             return { ...so, ...d, status: ulangApproval ? 'menunggu' : st, riwayat, diubahOleh: namaPengguna, diubahAt: now, _syncUpdatedAt: now };
@@ -11310,10 +11410,49 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 {[10, 20, 30].map(n => <button key={n} data-so-dp={n} type="button" className={chip(form.dpMode === 'persen' && soAngka(form.dpPersen) === n && !form.dpPersenLain)} onClick={() => setForm(p => ({ ...p, dpMode: 'persen', dpPersen: String(n), dpPersenLain: false }))}>{n}%</button>)}
                                 <button data-so-dp="lain" type="button" className={chip(form.dpMode === 'persen' && (form.dpPersenLain || ![10, 20, 30].includes(soAngka(form.dpPersen))))} onClick={() => setForm(p => ({ ...p, dpMode: 'persen', dpPersen: '', dpPersenLain: true }))}>% lain…</button>
                                 <button data-so-dp="nominal" type="button" className={chip(form.dpMode === 'nominal')} onClick={() => setForm(p => ({ ...p, dpMode: 'nominal' }))}>Nominal Rp…</button>
+                                <button data-so-dp="bertahap" type="button" className={chip(form.dpMode === 'bertahap')} onClick={() => setForm(p => ({ ...p, dpMode: 'bertahap', dpTahap: safeArray(p.dpTahap).length >= 2 ? p.dpTahap : [soTahapDpBaru('produksi'), soTahapDpBaru('kirim')] }))}>🪜 Bertahap</button>
                                 {form.dpMode === 'persen' && (form.dpPersenLain || ![10, 20, 30].includes(soAngka(form.dpPersen))) && <input data-so-dp-persen type="number" min="1" max="100" className="w-24 p-2 border border-gray-300 rounded-lg text-sm" placeholder="%" value={form.dpPersen} onChange={e => setF('dpPersen', e.target.value)} />}
                                 {form.dpMode === 'nominal' && <input data-so-dp-nominal type="number" min="0" inputMode="numeric" className="w-40 p-2 border border-gray-300 rounded-lg text-sm" placeholder="Rp" value={form.dpNominal} onChange={e => setF('dpNominal', e.target.value)} />}
                             </div>
-                            <p className="text-sm mt-3">{form.dpMode ? <>DP diminta <b data-so-dp-hasil className="text-blue-700">{formatRupiah(dp)}</b>{form.dpMode === 'persen' && <span className="text-gray-500"> ({soAngka(form.dpPersen)}% × {formatRupiah(total)})</span>}</> : <span className="text-gray-600">DP menyesuaikan customer (customer menulis sendiri nominal yang ditransfer).</span>}</p>
+                            {form.dpMode === 'bertahap' ? (() => {
+                                const ubahTahap = (i, patch) => setForm(p => ({ ...p, dpTahap: safeArray(p.dpTahap).map((t, j) => j === i ? { ...t, ...patch } : t) }));
+                                const tahap = safeArray(form.dpTahap);
+                                const tahapRapi = dRapi.dpTahap;
+                                return (
+                                    <div data-so-dp-tahap className="mt-3 border border-blue-200 rounded-xl p-3 bg-white">
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-sm min-w-[560px]">
+                                                <thead className="text-xs text-gray-500 bg-gray-50"><tr><th className="text-left p-2">Tahap</th><th className="text-left p-2">Persen / nominal</th><th className="text-right p-2">Nominal</th><th className="text-left p-2">Ditagih</th><th className="p-2"></th></tr></thead>
+                                                <tbody>
+                                                    {tahap.map((t, i) => (
+                                                        <tr key={t.id || i} data-so-tahap-baris={i + 1} className="border-t">
+                                                            <td className="p-2 font-bold">DP {i + 1}</td>
+                                                            <td className="p-2"><div className="flex items-center gap-1">
+                                                                <select data-so-tahap-mode className="p-1.5 border border-gray-300 rounded-lg text-sm" value={t.mode === 'nominal' ? 'nominal' : 'persen'} onChange={e => ubahTahap(i, { mode: e.target.value })}><option value="persen">%</option><option value="nominal">Rp</option></select>
+                                                                {t.mode === 'nominal'
+                                                                    ? <input data-so-tahap-nominal type="number" min="0" inputMode="numeric" className="w-32 p-1.5 border border-gray-300 rounded-lg text-sm" placeholder="Rp" value={t.nominal} onChange={e => ubahTahap(i, { nominal: e.target.value })} />
+                                                                    : <input data-so-tahap-persen type="number" min="1" max="100" className="w-20 p-1.5 border border-gray-300 rounded-lg text-sm" placeholder="%" value={t.persen} onChange={e => ubahTahap(i, { persen: e.target.value })} />}
+                                                            </div></td>
+                                                            <td className="p-2 text-right font-bold" data-so-tahap-hasil>{formatRupiah(soNominalTahap(tahapRapi[i], total))}</td>
+                                                            <td className="p-2">{i === 0 ? <b>Sebelum produksi</b> : (
+                                                                <div className="flex flex-wrap items-center gap-1">
+                                                                    <select data-so-tahap-kapan className="p-1.5 border border-gray-300 rounded-lg text-sm" value={t.kapan === 'tanggal' ? 'tanggal' : 'kirim'} onChange={e => ubahTahap(i, { kapan: e.target.value })}><option value="kirim">Sebelum kirim</option><option value="tanggal">Tanggal tertentu</option></select>
+                                                                    {t.kapan === 'tanggal' && <input data-so-tahap-tanggal type="date" className="p-1.5 border border-gray-300 rounded-lg text-sm" value={t.tanggal || ''} onChange={e => ubahTahap(i, { tanggal: e.target.value })} />}
+                                                                </div>)}</td>
+                                                            <td className="p-2 text-right">{i >= 2 && <button type="button" onClick={() => setForm(p => ({ ...p, dpTahap: safeArray(p.dpTahap).filter((_, j) => j !== i) }))} className="text-xs font-bold text-red-600">Hapus</button>}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-sm">
+                                            {tahap.length < 5 ? <button data-so-tahap-tambah type="button" onClick={() => setForm(p => ({ ...p, dpTahap: [...safeArray(p.dpTahap), soTahapDpBaru('kirim', '')] }))} className="font-bold text-blue-700">＋ Tambah tahap (DP {tahap.length + 1})</button> : <span />}
+                                            <span data-so-dp-hasil>Total DP <b className="text-blue-700">{formatRupiah(dp)}</b> ({soPersen(total > 0 ? dp / total * 100 : 0)}%) · sisa <b>{formatRupiah(Math.max(0, total - dp))}</b> ditagih lewat invoice</span>
+                                        </div>
+                                        <p className="text-[11px] text-gray-500 mt-1">DP 1 wajib sebelum produksi. DP berikutnya ditagih kasir (tombol <b>Tagih lewat WA</b> di Detail SO) atau otomatis saat tanggalnya tiba. Customer upload bukti tiap tahap lewat link yang sama.</p>
+                                    </div>
+                                );
+                            })() : <p className="text-sm mt-3">{form.dpMode ? <>DP diminta <b data-so-dp-hasil className="text-blue-700">{formatRupiah(dp)}</b>{form.dpMode === 'persen' && <span className="text-gray-500"> ({soAngka(form.dpPersen)}% × {formatRupiah(total)})</span>}</> : <span className="text-gray-600">DP menyesuaikan customer (customer menulis sendiri nominal yang ditransfer).</span>}</p>}
                         </Card>
 
                         <Card className="p-4">
@@ -11409,13 +11548,16 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 const klienId = klien ? klien.id : genId('CLI-');
                 const metode = isian.metode || 'Transfer';
                 const catatan = String(isian.catatan || '').trim();
-                const dpRow = { id: genId('DP-'), date: isian.tanggal, amount: nominal, method: metode, note: `DP ${so.nomor}${catatan ? ' · ' + catatan : ''}`, orderId: so.nomor, soId: so.id, _syncUpdatedAt: now };
+                // DP bertahap: DP ini mengisi tahap pertama yang belum lunas (DP 1, lalu DP 2, …)
+                const tahapKe = soDpBertahap(terbaru) ? ((soStatusTahapDp(terbaru).find(x => !x.lunas) || {}).no || 0) : 0;
+                const labelDp = tahapKe ? `DP ${tahapKe}` : 'DP';
+                const dpRow = { id: genId('DP-'), date: isian.tanggal, amount: nominal, method: metode, note: `${labelDp} ${so.nomor}${catatan ? ' · ' + catatan : ''}`, orderId: so.nomor, soId: so.id, _syncUpdatedAt: now };
                 setClients(prev => {
                     const list = safeArray(prev);
                     if (list.some(c => String(c.id) === String(klienId))) return list.map(c => String(c.id) === String(klienId) ? { ...c, clientDpPayments: [dpRow, ...safeArray(c.clientDpPayments)], _syncUpdatedAt: now } : c);
                     return [{ id: klienId, name: so.pemesan, address: '', phone: so.hpCustomer || '', pic: '', note: `Dibuat otomatis dari ${so.nomor}`, clientDpPayments: [dpRow], isDeleted: false, _syncUpdatedAt: now }, ...list];
                 });
-                const kep = { id: genId('SOK-'), buktiId: bukti ? bukti.id : '', status: 'diterima', nominal, tanggal: isian.tanggal, metode, catatan, dpId: dpRow.id, clientId: klienId, oleh: namaPengguna, at: now };
+                const kep = { id: genId('SOK-'), buktiId: bukti ? bukti.id : '', status: 'diterima', nominal, tanggal: isian.tanggal, metode, catatan, dpId: dpRow.id, clientId: klienId, oleh: namaPengguna, at: now, ...(tahapKe ? { tahapKe } : {}) };
                 updateSalesOrders(prev => safeArray(prev).map(x => {
                     if (String(x.id) !== String(so.id)) return x;
                     if (bukti && soKeputusanBukti(x, bukti.id)) return x;
@@ -11423,10 +11565,10 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     const naik = x.status === 'tungguDp';
                     return { ...x, dpKeputusan, dpDiterima: soTotalDpDiterima({ dpKeputusan }), clientId: x.clientId || klienId, status: naik ? 'siap' : x.status,
                         ...(naik ? { siapAt: now } : {}),
-                        riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: 'DP diterima', ket: `${formatRupiah(nominal)} · ${metode}${bukti ? ' · bukti customer' : ''}${naik ? ' → Siap produksi' : ''}` }], _syncUpdatedAt: now };
+                        riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: tahapKe ? `${labelDp} diterima` : 'DP diterima', ket: `${formatRupiah(nominal)} · ${metode}${bukti ? ' · bukti customer' : ''}${naik ? ' → Siap produksi' : ''}` }], _syncUpdatedAt: now };
                 }));
                 setCatatDp(false);
-                showToast(`DP ${formatRupiah(nominal)} diterima → Saldo DP ${so.pemesan}${klien ? '' : ' (klien baru dibuat)'}.${so.status === 'tungguDp' ? ' Status: Siap produksi.' : ''}`, 'success');
+                showToast(`${labelDp} ${formatRupiah(nominal)} diterima → Saldo DP ${so.pemesan}${klien ? '' : ' (klien baru dibuat)'}.${so.status === 'tungguDp' ? ' Status: Siap produksi.' : ''}`, 'success');
             };
             const tolakDp = (so, bukti, alasan) => {
                 if (!bolehCekDp) { showToast('Akun ini tidak punya akses Cek bukti DP.', 'error'); return; }
@@ -11440,6 +11582,13 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 showToast('Bukti ditolak. Customer melihat alasannya di link dan bisa upload ulang.', 'success');
             };
             const cetakKwitansiSO = (so, k) => bukaJendelaCetak(htmlKwitansiSO(so, k, templates), showToast);
+            // DP bertahap: tandai DP n sudah ditagih (link customer menampilkan tempat upload DP n)
+            const tandaiDitagih = (so, tahap) => {
+                const now = new Date().toISOString();
+                updateSalesOrders(prev => safeArray(prev).map(x => String(x.id) !== String(so.id) ? x : {
+                    ...x, dpTahap: safeArray(x.dpTahap).map((t, i) => (i + 1 === tahap.no && !t.ditagihAt) ? { ...t, ditagihAt: now, ditagihOleh: namaPengguna } : t),
+                    riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: `DP ${tahap.no} ditagih`, ket: formatRupiah(tahap.kurang) }], _syncUpdatedAt: now }));
+            };
 
             // ---------- DETAIL ----------
             const detail = mode === 'detail' ? semua.find(s => String(s.id) === String(detailId)) : null;
@@ -11536,6 +11685,39 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 </Card>
                             );
                         })()}
+                        {soDpBertahap(detail) && SO_SUDAH_SETUJU.has(st) && (() => {
+                            const tahap = soStatusTahapDp(detail);
+                            const diterima = soTotalDpDiterima(detail);
+                            const berikut = tahap.find(x => !x.lunas);
+                            const bisaTagih = !!berikut && berikut.no > 1 && ['siap', 'produksi', 'sebagian'].includes(st);
+                            const url = detail.shareToken ? soLinkUrl(detail.shareToken) : '';
+                            const pesan = bisaTagih ? soPesanTagihDp(detail, berikut, url, templates) : '';
+                            const hp = soNomorWa(detail.hpCustomer);
+                            const badge = (t) => t.lunas ? ['✅ Diterima', 'bg-emerald-100 text-emerald-800', 'lunas'] : (t.aktif || t.ditagih) ? ['⏳ Sedang ditagih', 'bg-amber-100 text-amber-800', 'ditagih'] : t.dibayar > 0 ? [`Kurang ${formatRupiah(t.kurang)}`, 'bg-orange-100 text-orange-800', 'kurang'] : ['Belum waktunya', 'bg-slate-100 text-slate-600', 'belum'];
+                            return (
+                                <Card className="p-4" data-so-tahap-dp>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <b className="text-gray-800">🪜 DP bertahap</b>
+                                        <span className="text-sm">Diterima <b className="text-emerald-700">{formatRupiah(diterima)}</b> dari {formatRupiah(soDpDiminta(detail))}</span>
+                                    </div>
+                                    <div className="overflow-x-auto mt-2">
+                                        <table className="w-full text-sm min-w-[520px]">
+                                            <thead className="text-xs text-gray-500 bg-gray-50"><tr><th className="text-left p-2">Tahap</th><th className="text-right p-2">Nominal</th><th className="text-left p-2">Ditagih</th><th className="text-left p-2">Status</th></tr></thead>
+                                            <tbody>{tahap.map(t => { const [lb, cls, kode] = badge(t); return (
+                                                <tr key={t.no} className="border-t" data-so-tahap-status={kode} data-so-tahap-no={t.no}><td className="p-2 font-bold">DP {t.no}</td><td className="p-2 text-right font-bold">{formatRupiah(t.nominal)}</td><td className="p-2">{t.teksKapan}{t.ditagihAt ? <span className="text-xs text-gray-500"> · ditagih {jamTgl(t.ditagihAt)}</span> : null}</td>
+                                                    <td className="p-2"><span className={`px-2 py-0.5 rounded-full text-xs font-bold ${cls}`}>{lb}</span></td></tr>); })}</tbody>
+                                        </table>
+                                    </div>
+                                    {bisaTagih && (
+                                        <div className="flex flex-wrap items-center gap-2 mt-3">
+                                            <a data-so-tagih-dp={berikut.no} href={hp ? `https://api.whatsapp.com/send?phone=${hp}&text=${encodeURIComponent(pesan)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(pesan)}`} target="_blank" rel="noopener noreferrer" onClick={() => tandaiDitagih(detail, berikut)} className="px-4 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm font-bold">📲 Tagih DP {berikut.no} lewat WA</a>
+                                            <button data-so-salin-tagih type="button" onClick={() => { tandaiDitagih(detail, berikut); salin(pesan, 'Pesan tagih disalin. Tempel di WhatsApp customer.'); }} className="px-4 py-2 rounded-lg border border-gray-300 bg-white text-gray-700 text-sm font-bold">Salin pesan</button>
+                                            <span className="text-xs text-gray-500">{url ? `Link customer otomatis menampilkan DP ${berikut.no} + tempat upload bukti.` : 'Buat link customer dulu agar customer bisa upload bukti sendiri.'}</span>
+                                        </div>
+                                    )}
+                                </Card>
+                            );
+                        })()}
                         {(() => {
                             const daftarBukti = soBuktiDari(soBukti, detail.id);
                             const manual = safeArray(detail.dpKeputusan).filter(k => k && !k.buktiId);
@@ -11583,7 +11765,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                     {bisaCatat && (catatDp ? (
                                         <div className="mt-3 border border-gray-200 rounded-xl p-3 bg-gray-50">
                                             <b className="text-sm text-gray-800">Catat DP diterima (tanpa upload customer)</b>
-                                            <div className="mt-2"><SoFormCekDp manual nominalAwal={st === 'tungguDp' && detail.dpMode ? soDpDiminta(detail) : ''} onTerima={(isian) => terimaDp(detail, null, isian)} onBatal={() => setCatatDp(false)} /></div>
+                                            <div className="mt-2"><SoFormCekDp manual nominalAwal={soDpBertahap(detail) ? ((soStatusTahapDp(detail).find(x => !x.lunas) || {}).kurang || '') : st === 'tungguDp' && detail.dpMode ? soDpDiminta(detail) : ''} onTerima={(isian) => terimaDp(detail, null, isian)} onBatal={() => setCatatDp(false)} /></div>
                                         </div>
                                     ) : <button data-so-catat-dp type="button" onClick={() => setCatatDp(true)} className="mt-3 text-sm font-bold text-emerald-700 underline underline-offset-2">＋ Catat DP diterima (tunai / bukti lewat WA)</button>)}
                                 </Card>
@@ -11630,7 +11812,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                         })}
                                     </tbody>
                                     <tfoot className="bg-gray-50"><tr className="border-t-2"><td className="p-3 font-bold" colSpan={4}>Total SO</td><td data-so-detail-total className="p-3 text-right font-black text-lg">{formatRupiah(total)}</td></tr>
-                                        <tr><td className="p-3 text-gray-600" colSpan={4}>DP diminta</td><td className="p-3 text-right font-bold text-blue-700">{detail.dpMode ? formatRupiah(dp) : 'Sesuai customer'}{detail.dpMode === 'persen' ? ` (${soAngka(detail.dpPersen)}%)` : ''}</td></tr></tfoot>
+                                        {soDpBertahap(detail) ? safeArray(detail.dpTahap).map((t, i) => <tr key={t.id || i} data-so-detail-tahap={i + 1}><td className="p-3 text-gray-600" colSpan={4}>DP {i + 1} · {soTeksKapanTahap(t, i)}</td><td className="p-3 text-right font-bold text-blue-700">{formatRupiah(soNominalTahap(t, total))}{t.mode !== 'nominal' ? ` (${soAngka(t.persen)}%)` : ''}</td></tr>)
+                                        : <tr><td className="p-3 text-gray-600" colSpan={4}>DP diminta</td><td className="p-3 text-right font-bold text-blue-700">{detail.dpMode ? formatRupiah(dp) : 'Sesuai customer'}{detail.dpMode === 'persen' ? ` (${soAngka(detail.dpPersen)}%)` : ''}</td></tr>}</tfoot>
                                 </table>
                             </div>
                         </Card>
@@ -11650,7 +11833,9 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             // ---------- DAFTAR ----------
             const jumlahAktif = daftarTampil.filter(so => !['batal', 'selesai'].includes(so.status || 'draf')).length;
             const jumlahBukti = soJumlahBuktiMenunggu(daftarTampil, soBukti);
-            const filterChips = [['aktif', 'Aktif', jumlahAktif], ...(filterStatus === 'bukti' ? [['bukti', '🧾 Bukti perlu dicek', jumlahBukti]] : []), ...SO_STATUS_URUT.filter(k => jumlahPerStatus[k]).map(k => [k, `${SO_STATUS[k].icon} ${SO_STATUS[k].label}`, jumlahPerStatus[k]]), ['semua', 'Semua', daftarTampil.length]];
+            const hariIniSO = toLocalDateStr();
+            const jumlahTagih = daftarTampil.filter(so => soTahapPerluDitagih(so, hariIniSO)).length;
+            const filterChips = [['aktif', 'Aktif', jumlahAktif], ...(filterStatus === 'bukti' ? [['bukti', '🧾 Bukti perlu dicek', jumlahBukti]] : []), ...(filterStatus === 'tagihDp' ? [['tagihDp', '🪜 Waktunya tagih DP', jumlahTagih]] : []), ...SO_STATUS_URUT.filter(k => jumlahPerStatus[k]).map(k => [k, `${SO_STATUS[k].icon} ${SO_STATUS[k].label}`, jumlahPerStatus[k]]), ['semua', 'Semua', daftarTampil.length]];
             return (
                 <div data-so-daftar className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -11663,6 +11848,11 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     {superAdmin && (jumlahPerStatus.menunggu || 0) > 0 && (
                         <button data-so-banner-menunggu type="button" onClick={() => setFilterStatus('menunggu')} className="w-full text-left bg-amber-50 border border-amber-300 rounded-xl p-3 text-sm text-amber-900 hover:bg-amber-100">
                             ⏳ <b>{jumlahPerStatus.menunggu} Sales Order</b> menunggu persetujuan Anda — ketuk untuk melihat.
+                        </button>
+                    )}
+                    {jumlahTagih > 0 && (
+                        <button data-so-banner-tagih type="button" onClick={() => setFilterStatus('tagihDp')} className="w-full text-left bg-violet-50 border border-violet-300 rounded-xl p-3 text-sm text-violet-900 hover:bg-violet-100">
+                            🪜 <b>{jumlahTagih} Sales Order</b> sudah waktunya ditagih DP berikutnya — ketuk untuk melihat.
                         </button>
                     )}
                     {bolehCekDp && jumlahBukti > 0 && (
