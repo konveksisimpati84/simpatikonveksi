@@ -1065,7 +1065,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
   - Foto disimpan sebagai baris terpisah `app_data` id `img:bb:<so-/inv-…>:<n>:<hash>` (sama seperti foto driver), data SO/invoice hanya menyimpan referensi → data tetap ringan, egress tidak naik. Tidak ada SQL baru.
 - Uji baru (gagal di versi sebelumnya): `uji-so-revisi.cjs` (35 cek), `uji-bayar-foto-wajib.cjs` (21), `uji-hpp-draf.cjs` (7), `uji-produksi-popup-info.cjs` (7).
 
-## Proses Produksi tampilan baru, konfirmasi tugaskan karyawan & karyawan nonaktif (v2026.12.16-3)
+## Proses Produksi tampilan baru, konfirmasi tugaskan karyawan & karyawan nonaktif (v2026.12.16-4)
 
 - **Daftar Proses Produksi**: 4 kotak ringkasan (🏭 Sedang dikerjakan · ⏰ Deadline ≤ 7 hari · 🔴 Terlambat · ⏳ Antrean), kolom Cari + Urutkan + pilihan **▦ Kartu / ☰ Daftar** (diingat per perangkat: `localStorage.simpati_prod_tampilan`), chip tahap **Semua · ✂️ Cutting · 🎨 Sablon · 🧵 Jahit · 🧺 Finishing · ⏳ Antrean** (+ Bordir / Pasang Kancing / ✅ Siap-Terkirim bila ada) dengan jumlah. Filter warna lama dilipat di tombol **🎨 Warna ▾**.
   - **Kartu**: gambar desain di atas (🔍 Perbesar; tanpa gambar: "👕 Belum ada gambar desain"), ID + tahap sekarang, klien, barang · pcs, **⏰ N hari lagi · tgl**, tahap ✓ selesai / ● proses N% / ○ belum, progres "Tahap X dari Y" + %, 👥 karyawan di tahap aktif, tombol **✏️ Update Pengerjaan** + ☆ prioritas.
@@ -1080,7 +1080,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
-- ✅ Proses Produksi tampilan baru (ringkasan, ▦ Kartu / ☰ Daftar, saring per tahap, langkah tahap), popup Tugaskan karyawan + ↩ Batalkan 5 detik, karyawan nonaktif disembunyikan dari menu harian (v2026.12.16-3)
+- ✅ Proses Produksi tampilan baru (ringkasan, ▦ Kartu / ☰ Daftar, saring per tahap, langkah tahap), popup Tugaskan karyawan + ↩ Batalkan 5 detik, karyawan nonaktif disembunyikan dari menu harian (v2026.12.16-4)
 - ✅ Detail SO di komputer pakai tab seperti iPad; bukti transfer menunggu → tab Bayar terbuka lebih dulu (v2026.12.16-2)
 - ✅ Revisi SO + order tambahan, detail SO ringkas di komputer, foto bukti bayar wajib + "Dicatat oleh", HPP tersimpan otomatis, popup Ambil/Setor berisi jumlah (v2026.12.16-1)
 - ✅ Tampilan baru Detail SO & Input SO (v2026.12.15-12): kartu atas berwarna, 👉 Langkah berikutnya, tab di iPad/HP (2 kolom di komputer), pembayaran garis waktu, form 4 bagian + Periksa, tombol 📤 Simpan & ajukan
