@@ -11440,6 +11440,40 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             if (!safeArray(soBukti).length) return 0;
             return safeArray(salesOrders).filter(so => soBuktiMenunggu(so, soBukti).length > 0).length;
         };
+        // ===== 🗑 Hapus SO permanen (khusus Super Admin) =====
+        // SO baru boleh dihapus bila SEMUA tahapan yang tersambung sudah bersih. Tahapan dihapus lewat menunya masing-masing
+        // (yang punya pengaman uang / stok / gaji sendiri), urut dari yang paling akhir. Fungsi ini hanya membaca data.
+        const soSambunganHapus = (so, { orders = [], invoices = [], riwayatPengiriman = [], soBukti = [], clients = [] } = {}) => {
+            if (!so) return [];
+            const id = String(so.id);
+            const batal = so.status === 'batal';
+            const sj = soSjAktif(id, riwayatPengiriman);
+            const kep = safeArray(so.dpKeputusan).filter(k => k && k.status === 'diterima');
+            const saldoDp = safeArray(clients).filter(isVisibleRecord).flatMap(c => safeArray(c.clientDpPayments)).filter(d => d && !d.isDeleted && String(d.soId || '') === id);
+            const inv = safeArray(invoices).filter(i => i && !i.isDeleted && String(i.soId || '') === id);
+            const bayarInvLain = safeArray(invoices).filter(i => i && !i.isDeleted && String(i.soId || '') !== id).flatMap(i => safeArray(i.payments).filter(p => p && !p.isDeleted && String(p.soId || '') === id).map(p => i.id));
+            const ord = safeArray(orders).filter(o => o && !o.isDeleted && String(o.soId || '') === id);
+            const bukti = soBuktiMenunggu(so, soBukti);
+            const rev = batal ? [] : safeArray(so.revisi).filter(r => r && r.status === 'menunggu');
+            const pcs = (o) => parseInt(o.total) || Object.values(o.sizes || {}).reduce((a, v) => a + (parseInt(v) || 0), 0);
+            const nBayar = kep.length || saldoDp.length || bayarInvLain.length;
+            return [
+                { kunci: 'kirim', ikon: '🚚', judul: 'Pengiriman / Surat Jalan', n: sj.length, ke: 'pengiriman', tombol: 'Pengiriman',
+                  isi: sj.length ? `${sj.map(r => `${r.id}${r.date ? ` (${r.date})` : ''}`).join(', ')} → batalkan kiriman di menu Pengiriman → Riwayat (mulai dari kiriman terakhir; pcs kembali ke order).` : 'Belum ada kiriman.' },
+                { kunci: 'bayar', ikon: '💰', judul: 'Pembayaran (DP / pelunasan)', n: nBayar, ke: 'tab:bayar', tombol: 'Tab Bayar',
+                  isi: kep.length ? `${kep.map(k => `${formatRupiah(k.nominal)}${k.tanggal ? ` · ${k.tanggal}` : ''}`).join(', ')} → hapus di tab 💰 Bayar (⋯ → 🗑 Hapus). Saldo DP klien, kas/bank & invoice ikut dikoreksi.`
+                      : saldoDp.length ? `Saldo DP klien masih mencatat ${saldoDp.length} DP untuk SO ini (${formatRupiah(saldoDp.reduce((t, d) => t + (parseFloat(d.amount) || 0), 0))}) → hapus di Data Master Klien → Saldo DP.`
+                      : bayarInvLain.length ? `Pembayaran SO ini tercatat di invoice ${[...new Set(bayarInvLain)].join(', ')} → hapus pembayarannya di menu Invoice.` : 'Belum ada pembayaran.' },
+                { kunci: 'invoice', ikon: '🧾', judul: 'Invoice', n: inv.length, ke: 'invoice', tombol: 'Invoice',
+                  isi: inv.length ? `${inv.map(i => i.id).join(', ')} → hapus di menu Invoice.` : 'Belum ada invoice untuk SO ini.' },
+                { kunci: 'order', ikon: '🏭', judul: 'Order produksi', n: ord.length, ke: 'dashboard', tombol: 'Daftar Order',
+                  isi: ord.length ? `${ord.map(o => `${o.id} ${o.type || ''} (${pcs(o)} pcs)`).join(' · ')} → hapus di Daftar Order. Setoran karyawan yang upahnya belum direkap harus direkap dulu.` : 'Belum ada order produksi.' },
+                { kunci: 'bukti', ikon: '📤', judul: 'Bukti transfer dari customer', n: bukti.length, ke: 'tab:bayar', tombol: 'Tab Bayar',
+                  isi: bukti.length ? `${bukti.length} bukti menunggu dicek → terima atau tolak dulu di tab 💰 Bayar.` : 'Tidak ada bukti yang menunggu dicek.' },
+                { kunci: 'revisi', ikon: '📝', judul: 'Revisi menunggu persetujuan', n: rev.length, ke: 'tab:pesanan', tombol: 'Lihat revisi',
+                  isi: rev.length ? `${rev.map(r => r.ringkas || 'Revisi').join(', ')} → setujui atau tolak dulu.` : 'Tidak ada.' },
+            ].map((x, i) => ({ ...x, no: i + 1, ok: !x.n }));
+        };
         const soTotalDpDiterima = (so) => safeArray(so && so.dpKeputusan).filter(k => k && k.status === 'diterima').reduce((t, k) => t + soAngka(k.nominal), 0);
         // DP dihapus (lihat soHapusBayar): kembali Menunggu DP, atau ⚠️ DP belum masuk bila order produksi sudah dibuat
         const soDpBaruDihapus = (so) => !!(so && so.dpDihapus && so.status === 'tungguDp' && soTotalDpDiterima(so) <= 0);
@@ -12042,7 +12076,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 </div>
             );
         };
-        const SalesOrderView = ({ onBuatOrder = null, salesOrders = [], updateSalesOrders, ambilSalesOrders = null, clients = [], setClients = null, soBukti = [], employees = [], orders = [], invoices = [], setInvoices = null, riwayatPengiriman = [], showToast, authUser, templates = null }) => {
+        const SalesOrderView = ({ onBuatOrder = null, salesOrders = [], updateSalesOrders, ambilSalesOrders = null, clients = [], setClients = null, soBukti = [], employees = [], orders = [], invoices = [], setInvoices = null, riwayatPengiriman = [], showToast, authUser, templates = null, onBukaMenu = null }) => {
             const semua = safeArray(salesOrders);
             const daftarTampil = semua.filter(isVisibleRecord);
             const [mode, setMode] = useState('daftar'); // daftar | form | detail
@@ -12065,6 +12099,11 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const [alasanHapusBayar, setAlasanHapusBayar] = useState('');
             const [hapusKeCustomer, setHapusKeCustomer] = useState(true);
             const [cabutTanya, setCabutTanya] = useState(false);
+            // 🗑 Hapus SO permanen (Super Admin): popup cek sambungan → alasan + ketik nomor SO
+            const [hapusSoId, setHapusSoId] = useState(null);
+            const [alasanHapusSo, setAlasanHapusSo] = useState('');
+            const [ketikNomorSo, setKetikNomorSo] = useState('');
+            const [lihatTerhapus, setLihatTerhapus] = useState(false);
             // Tampilan detail baru: tab di semua layar (Pesanan · Bayar · Kirim · Link · Riwayat), menu ⋯ bar bawah, ⋯ per pembayaran, isi pesan WA dilipat
             const [tabSo, setTabSo] = useState('pesanan');
             const [aksiLain, setAksiLain] = useState(false);
@@ -12912,7 +12951,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             };
 
             // ---------- DETAIL ----------
-            const detail = mode === 'detail' ? semua.find(s => String(s.id) === String(detailId)) : null;
+            const detail = mode === 'detail' ? semua.find(s => String(s.id) === String(detailId) && !s.isDeleted) : null;
             const modalBatal = batalSo && (
                 <div className="fixed inset-0 z-[300] bg-black/50 flex items-center justify-center p-4" onClick={() => setBatalSo(null)}>
                     <div data-so-modal-batal className="bg-white rounded-xl shadow-2xl w-full max-w-md p-5" onClick={e => e.stopPropagation()}>
@@ -12924,6 +12963,80 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                             <button type="button" onClick={() => setBatalSo(null)} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-gray-700">Tidak</button>
                             <button data-so-konfirmasi-batal type="button" onClick={konfirmasiBatal} className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold">Ya, batalkan</button>
                         </div>
+                    </div>
+                </div>
+            );
+            const soHapus = hapusSoId ? semua.find(s => String(s.id) === String(hapusSoId) && !s.isDeleted) : null;
+            const sambunganHapus = soHapus ? soSambunganHapus(soHapus, { orders, invoices, riwayatPengiriman, soBukti, clients }) : [];
+            const belumBersih = sambunganHapus.filter(x => !x.ok);
+            const tutupHapusSo = () => { setHapusSoId(null); setAlasanHapusSo(''); setKetikNomorSo(''); };
+            const bukaTahapHapus = (x) => {
+                if (String(x.ke).startsWith('tab:')) { setTabSo(x.ke.slice(4)); tutupHapusSo(); return; }
+                if (onBukaMenu) { tutupHapusSo(); onBukaMenu(x.ke); }
+            };
+            const hapusSoPermanen = () => {
+                if (!superAdmin || !soHapus) return;
+                // Cek ulang dengan data terbaru (bisa berubah dari perangkat lain)
+                const terbaru = (ambilSalesOrders ? safeArray(ambilSalesOrders()) : semua).find(s => String(s.id) === String(soHapus.id));
+                if (!terbaru || terbaru.isDeleted) { showToast('SO ini sudah dihapus.', 'error'); tutupHapusSo(); return; }
+                if (soSambunganHapus(terbaru, { orders, invoices, riwayatPengiriman, soBukti, clients }).some(x => !x.ok)) { showToast('Masih ada tahapan yang tersambung. Selesaikan dulu yang merah.', 'error'); return; }
+                const alasan = String(alasanHapusSo || '').trim();
+                if (!alasan) { showToast('Tulis alasan menghapus SO.', 'error'); return; }
+                if (String(ketikNomorSo || '').trim().toUpperCase() !== String(terbaru.nomor || '').toUpperCase()) { showToast(`Ketik nomor ${terbaru.nomor} dengan benar untuk konfirmasi.`, 'error'); return; }
+                const now = new Date().toISOString();
+                // Ditandai terhapus (bukan dibuang dari data) agar perangkat lain ikut menghapus & nomor SO tidak dipakai ulang.
+                // Link customer diputus (token dikosongkan). Data ringkas tetap ada untuk "Catatan SO dihapus".
+                updateSalesOrders(prev => safeArray(prev).map(x => String(x.id) !== String(terbaru.id) ? x : {
+                    ...x, isDeleted: true, deletedAt: now, shareToken: '',
+                    dihapusPermanen: { oleh: namaPengguna, at: now, alasan, statusSebelum: x.status || 'draf', total: soTotal(x) },
+                    riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: 'Dihapus permanen', ket: alasan }], _syncUpdatedAt: now }));
+                tutupHapusSo(); setMode('daftar'); setDetailId(null);
+                showToast(`${terbaru.nomor} dihapus permanen.`, 'success');
+            };
+            const modalHapusSo = soHapus && (
+                <div className="fixed inset-0 z-[300] bg-black/50 flex items-start justify-center p-3 sm:p-6 overflow-y-auto" onClick={tutupHapusSo}>
+                    <div data-so-modal-hapus={belumBersih.length ? 'tersambung' : 'bersih'} className="bg-white rounded-2xl shadow-2xl w-full max-w-xl p-4 sm:p-5 my-auto" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-red-100 flex items-center justify-center text-xl shrink-0">🗑</div>
+                            <div className="min-w-0">
+                                <h3 className="text-lg font-black text-red-800">Hapus {soHapus.nomor} permanen?</h3>
+                                <div className="text-xs text-gray-500 truncate">{[soHapus.pemesan, soHapus.instansi !== soHapus.pemesan ? soHapus.instansi : '', formatRupiah(soTotal(soHapus)), soStatusInfo(statusTampil(soHapus)).label].filter(Boolean).join(' · ')}</div>
+                            </div>
+                        </div>
+                        {belumBersih.length ? (
+                            <div className="mt-3 bg-orange-50 border border-orange-200 rounded-xl px-3 py-2 text-sm text-orange-900"><b>SO ini masih tersambung ke {belumBersih.length} tahapan.</b> Hapus dulu dari yang paling akhir (nomor kecil dulu), supaya uang, stok & gaji tetap benar. Tombol <b>Buka →</b> langsung ke tempatnya.</div>
+                        ) : (
+                            <div data-so-hapus-bersih className="mt-3 bg-green-50 border border-green-200 rounded-xl px-3 py-2 text-sm text-green-900"><b>✅ Semua tahapan bersih</b> — tidak ada kiriman, pembayaran, invoice, order produksi, bukti customer, atau revisi.</div>
+                        )}
+                        {belumBersih.length > 0 && <div className="mt-1">{sambunganHapus.map(x => (
+                            <div key={x.kunci} data-so-hapus-tahap={x.kunci} data-ok={x.ok ? '1' : '0'} className={`flex items-start gap-2.5 mt-2 rounded-xl border px-3 py-2.5 ${x.ok ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
+                                <span className={`shrink-0 w-6 h-6 rounded-full text-white text-xs font-black flex items-center justify-center ${x.ok ? 'bg-green-600' : 'bg-red-600'}`}>{x.ok ? '✓' : x.no}</span>
+                                <div className="flex-1 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span className="text-sm font-extrabold text-gray-900">{x.ikon} {x.judul}</span><span className={`text-[11px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${x.ok ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>{x.ok ? '✅ Bersih' : `❌ Masih tersambung (${x.n})`}</span></div>
+                                    <div className="text-xs text-gray-600 mt-0.5 break-words">{x.isi}</div>
+                                    {!x.ok && (String(x.ke).startsWith('tab:') || onBukaMenu) && <button type="button" data-so-hapus-buka={x.kunci} onClick={() => bukaTahapHapus(x)} className="mt-1.5 px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-blue-700 text-xs font-extrabold">{x.tombol} →</button>}
+                                </div>
+                            </div>
+                        ))}</div>}
+                        {!belumBersih.length && (<>
+                            <div className="mt-3 text-sm text-gray-700 leading-relaxed"><b>Yang terjadi:</b>
+                                <div>• SO hilang dari semua daftar, di semua perangkat.</div>
+                                <div>• Link customer tidak bisa dibuka lagi.</div>
+                                <div>• Nomor <b>{soHapus.nomor}</b> tidak dipakai lagi (SO berikutnya tetap nomor baru).</div>
+                                <div>• Tercatat di <b>🗑 Catatan SO dihapus</b> (daftar SO): siapa, kapan, alasan.</div>
+                                <div>• Tidak bisa dikembalikan dari aplikasi — hanya dari <b>Backup</b>.</div>
+                            </div>
+                            <label className={`${lbl} mt-3`}>Alasan menghapus *</label>
+                            <input data-so-hapus-alasan className={inp} value={alasanHapusSo} onChange={e => setAlasanHapusSo(e.target.value)} placeholder="mis. salah input / dobel dengan SO lain / percobaan" />
+                            <label className={`${lbl} mt-2`}>Ketik nomor SO untuk konfirmasi: <span className="font-mono text-red-700">{soHapus.nomor}</span></label>
+                            <input data-so-hapus-ketik className={`${inp} font-mono`} value={ketikNomorSo} onChange={e => setKetikNomorSo(e.target.value)} placeholder={soHapus.nomor} autoComplete="off" />
+                        </>)}
+                        <div className="flex flex-wrap items-center justify-end gap-2 mt-4">
+                            {belumBersih.length > 0 && <span className="mr-auto text-xs text-gray-400">Selesaikan {belumBersih.length} tahapan merah dulu</span>}
+                            <button type="button" onClick={tutupHapusSo} className="px-4 py-2 rounded-lg bg-gray-100 font-bold text-gray-700">{belumBersih.length ? 'Tutup' : 'Batal'}</button>
+                            <button data-so-hapus-ya type="button" disabled={belumBersih.length > 0} onClick={hapusSoPermanen} className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 disabled:bg-gray-200 disabled:text-gray-400 text-white font-bold">{belumBersih.length ? '🔒 Hapus permanen' : '🗑 Ya, hapus permanen'}</button>
+                        </div>
+                        {belumBersih.length > 0 && <div className="mt-3 pt-2 border-t border-dashed border-gray-200 text-xs text-gray-500">💡 SO yang sudah berjalan sebaiknya cukup <b>✖ Batalkan</b> (riwayat tetap ada). Hapus permanen untuk SO salah input / dobel / percobaan.</div>}
                     </div>
                 </div>
             );
@@ -12995,7 +13108,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 const adaUbah = SO_BISA_UBAH.has(st);
                 const adaWa = !!urlLink && disetujui && st !== 'batal';
                 const adaRevisi = SO_BISA_REVISI.has(st) && !revTunggu;
-                const barAksi = (adaAjukan || adaBatal || adaCetak || adaUbah || adaRevisi) && (
+                const adaHapus = superAdmin;
+                const barAksi = (adaAjukan || adaBatal || adaCetak || adaUbah || adaRevisi || adaHapus) && (
                     <div data-so-aksi className="order-last lg:order-none sticky bottom-1 lg:static z-20 flex items-center gap-2 bg-white border border-gray-200 rounded-2xl p-2 shadow-lg lg:shadow-none lg:border-0 lg:bg-transparent lg:p-0 lg:col-start-2 lg:row-start-1 lg:justify-end">
                         {adaCetak && (disetujui
                             ? <button data-so-cetak type="button" onClick={() => cetakSO(detail)} className={`${tbl} flex-1 lg:flex-none bg-emerald-600 hover:bg-emerald-700 text-white`}>🖨 Cetak SO</button>
@@ -13003,11 +13117,12 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                         {adaWa && <a data-so-aksi-wa href={hrefWa(pesanWa)} target="_blank" rel="noopener noreferrer" className={`${tbl} flex-1 lg:flex-none bg-green-600 hover:bg-green-700 text-white`}>💬 <span className="lg:hidden">WA</span><span className="hidden lg:inline">Kirim WA</span></a>}
                         {adaUbah && <button data-so-ubah type="button" onClick={() => bukaUbah(detail)} className={`${tbl} flex-1 lg:flex-none bg-blue-600 hover:bg-blue-700 text-white`}>✏️ Ubah</button>}
                         {adaRevisi && <button data-so-revisi type="button" onClick={() => bukaRevisi(detail)} title="Tambah / kurangi pesanan setelah SO berjalan" className={`${tbl} flex-1 lg:flex-none bg-violet-600 hover:bg-violet-700 text-white`}>📝 <span className="lg:hidden">Revisi</span><span className="hidden lg:inline">Revisi SO</span></button>}
-                        {(adaAjukan || adaBatal) && <>
+                        {(adaAjukan || adaBatal || adaHapus) && <>
                             <button type="button" data-so-aksi-lain onClick={() => setAksiLain(v => !v)} className={`${tbl} lg:hidden shrink-0 border border-gray-300 bg-white text-gray-700`} aria-label="Lainnya">⋯</button>
                             <div data-so-aksi-lain-isi className={`${aksiLain ? 'flex' : 'hidden'} lg:contents absolute right-2 bottom-full mb-2 flex-col gap-2 bg-white border border-gray-200 rounded-xl shadow-xl p-2 min-w-[12rem]`}>
                                 {adaAjukan && <button data-so-ajukan type="button" onClick={() => { setAksiLain(false); ajukan(detail); }} className={`${tbl} lg:order-first bg-amber-500 hover:bg-amber-600 text-white`}>📤 Ajukan approval</button>}
                                 {adaBatal && <button data-so-batalkan type="button" onClick={() => { setAksiLain(false); setBatalSo(detail); setAlasanBatal(''); }} className={`${tbl} border border-red-300 bg-white text-red-700 hover:bg-red-50`}>✖ Batalkan SO</button>}
+                                {adaHapus && <button data-so-hapus-permanen type="button" onClick={() => { setAksiLain(false); setHapusSoId(detail.id); setAlasanHapusSo(''); setKetikNomorSo(''); }} title="Hapus SO permanen (khusus Super Admin; hanya bila semua tahapan sudah bersih)" aria-label="Hapus permanen" className={`${tbl} bg-red-600 hover:bg-red-700 text-white lg:bg-white lg:hover:bg-red-50 lg:text-red-700 lg:border lg:border-red-300 lg:px-3`}>🗑<span className="lg:hidden">Hapus permanen</span></button>}
                             </div>
                         </>}
                     </div>
@@ -13554,7 +13669,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 </div>
                             </div>
                         </div>
-                        {modalBatal}
+                        {modalBatal}{modalHapusSo}
                     </div>
                 );
             }
@@ -13712,6 +13827,26 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                             <div className="pt-2"><Paginator page={page} setPage={setPage} totalPages={totalPages} total={total} pageSize={20} label="SO" /></div>
                         </div>
                     )}
+                    {superAdmin && (() => {
+                        // 🗑 Catatan SO dihapus (khusus Super Admin, hanya baca)
+                        const terhapus = semua.filter(x => x && x.isDeleted && x.dihapusPermanen).sort((x, y) => String(y.dihapusPermanen.at || '').localeCompare(String(x.dihapusPermanen.at || '')));
+                        if (!terhapus.length) return null;
+                        return (
+                            <div data-so-catatan-hapus className="mt-4">
+                                <button type="button" data-so-catatan-hapus-buka onClick={() => setLihatTerhapus(v => !v)} className="text-xs font-bold text-slate-500 hover:text-slate-700">🗑 Catatan SO dihapus ({terhapus.length}) {lihatTerhapus ? '▲' : '▼'}</button>
+                                {lihatTerhapus && (
+                                    <div className="mt-2 bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
+                                        {terhapus.map(x => (
+                                            <div key={x.id} data-so-terhapus={x.nomor} className="px-3.5 py-2.5 text-sm">
+                                                <div className="flex flex-wrap items-baseline gap-x-2"><b className="font-mono text-slate-800 line-through decoration-slate-400">{x.nomor}</b><span className="text-slate-700">{[x.pemesan, x.instansi !== x.pemesan ? x.instansi : ''].filter(Boolean).join(' · ')}</span><span className="text-slate-500">{formatRupiah(x.dihapusPermanen.total || 0)}</span></div>
+                                                <div className="text-xs text-slate-500 mt-0.5">Dihapus oleh <b>{x.dihapusPermanen.oleh || '-'}</b> · {fmtTglStruk(x.dihapusPermanen.at)} · status sebelumnya {soStatusInfo(x.dihapusPermanen.statusSebelum).label} — <span data-so-terhapus-alasan>{x.dihapusPermanen.alasan || '-'}</span></div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()}
                     {modalBatal}
                 </div>
             );
@@ -46567,6 +46702,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'so-hapus-dp', t: 'DP terlanjur dikonfirmasi tapi ternyata belum masuk, bagaimana?', k: 'hapus dp salah konfirmasi belum masuk batal dp kembali menunggu dp', m: ['sales_order'], j: 'Super Admin menghapus DP itu; alur SO otomatis kembali.', l: ['Buka detail SO → tab **💰 Bayar** → pada DP itu tekan **⋯ Lainnya → 🗑 Hapus**.', 'Tulis **alasan** (wajib). Centang bila alasan boleh dilihat customer di link.', 'Tekan **Ya, hapus**. Bila belum ada order produksi: status kembali **⏳ Menunggu DP**, link customer kembali menagih DP, SO terkunci di Input Order.', 'Bila order produksi sudah dibuat: produksi tetap jalan, SO diberi tanda **⚠️ DP belum masuk** sampai DP dicatat lagi.'], tip: 'Saldo DP klien & tagihan ikut dikoreksi otomatis. Semua tercatat di 🕘 Riwayat.', terkait: ['so-catat-bayar'] },
                 { id: 'so-desain', t: 'Bagaimana menyimpan gambar desain di Sales Order?', k: 'gambar desain so foto desain depan belakang otomatis input order', m: ['sales_order', 'input_order'], j: 'Gambar desain disimpan per barang di SO, lalu ikut otomatis saat Input Order dari SO.', l: ['Saat membuat / mengubah SO: di tiap barang ada kotak **🎨 Gambar desain** (Depan & Belakang).', 'Setelah SO disetujui: buka detail SO → tab **📋 Pesanan** → unggah di kotak 🎨 tiap barang.', 'Di **Input Order → 📄 Dari Sales Order**, pilih barangnya → gambar desain langsung terisi (bisa diganti).'], tip: 'Paket: gambar diisi per isi paket (mis. Kemeja & Celana). Gambar disimpan terpisah sehingga aplikasi tetap ringan.' },
                 { id: 'tempel-gambar', t: 'Bisakah gambar ditempel (Ctrl+V) atau diseret ke kotak gambar?', k: 'tempel paste ctrl+v screenshot seret drag drop gambar foto bukti nota desain clipboard dobel', m: ['input_order', 'sales_order', 'invoice', 'pembelian_bahan', 'biaya'], j: 'Bisa, di komputer / laptop: semua kotak gambar bisa diklik, diseret gambar, atau ditempel screenshot (Ctrl+V).', l: ['Ambil screenshot (mis. **Win+Shift+S**), lalu arahkan mouse / klik kotak gambar yang dituju (kotak bergaris biru = **kotak aktif**), tekan **Ctrl+V**.', 'Atau seret file gambar dari folder / WhatsApp Web ke kotak → kotak menyala **"Lepaskan untuk memasang gambar"**.', 'Atau klik tombol **📋 Tempel** di dalam kotak (browser bisa minta izin sekali).', 'Foto bukti bayar yang **sama persis** dengan pembayaran lain → muncul **⚠️ Foto dobel** (tetap bisa disimpan; cek mutasi rekening).'], tip: 'Di HP tidak berubah: pilih dari galeri / kamera seperti biasa. Foto bukti antar driver (SIJEK) tetap wajib kamera langsung.' },
+                { id: 'so-hapus-permanen', t: 'Bagaimana menghapus SO permanen (bukan dibatalkan)?', k: 'hapus so permanen delete sales order salah input dobel tahapan tersambung catatan so dihapus', m: ['sales_order'], j: 'Khusus Super Admin: buka detail SO → tombol 🗑 (di HP: ⋯ → Hapus permanen). Aplikasi menunjukkan dulu tahapan yang masih tersambung.', l: ['Ada 6 tahapan yang dicek berurutan: **1 Pengiriman** → **2 Pembayaran** → **3 Invoice** → **4 Order produksi** → **5 Bukti customer** → **6 Revisi**.', 'Tahapan merah = masih tersambung. Klik **Buka →** untuk langsung ke tempatnya, hapus / batalkan di sana (mulai nomor kecil dulu).', 'Setelah semua hijau, isi **alasan** dan **ketik nomor SO** → **Ya, hapus permanen**.', 'SO hilang dari semua daftar & link customer mati. Tercatat di **🗑 Catatan SO dihapus** (bawah Daftar SO): siapa, kapan, alasan.'], tip: 'Tidak menghapus otomatis berantai, supaya uang, stok & gaji tetap benar. Nomor SO yang dihapus tidak dipakai lagi. Mengembalikan hanya bisa dari Backup — kalau hanya batal pesan, pakai **Batalkan SO** saja.' },
                 { id: 'bayar-foto', t: 'Kenapa pembayaran wajib ada foto?', k: 'foto bukti wajib bayar tunai transfer tanpa foto dicatat oleh siapa input', m: ['sales_order', 'invoice'], j: 'Setiap pembayaran (SO maupun Invoice), tunai atau transfer, wajib ada **foto bukti** (maks. 3).', l: ['Tunai: foto uang / nota serah terima. Transfer: foto bukti transfer.', 'Hanya **Super Admin** yang boleh simpan tanpa foto, dengan **alasan** (tercatat di riwayat).', 'Di bawah pembayaran tertulis **👤 Dicatat oleh** akun + tanggal & jam.', 'Pembayaran lama tanpa foto: tekan **+ Tambah foto**.'], tip: 'Kwitansi tidak berubah.' },
                 { id: 'so-bertahap', t: 'Bagaimana DP bertahap (DP 1, DP 2)?', k: 'dp bertahap termin dp2 dp 2 tagih cicil', m: ['sales_order'], j: 'Pilih **🪜 Bertahap** di form SO.', l: ['Atur DP 1 (sebelum produksi), DP 2 dst. (sebelum kirim atau tanggal tertentu), persen atau nominal.', 'Di detail SO kartu **🪜 DP bertahap** menampilkan status tiap tahap.', 'Tekan **📲 Tagih DP n lewat WA** saat waktunya; link customer otomatis menampilkan DP itu.'], tip: 'Barang dengan DP "sebelum kirim" yang belum lunas ditahan di Pengiriman (Super Admin bisa mengizinkan dengan alasan).' },
                 { id: 'so-perlu', t: 'Apa arti "⚡ Perlu tindakan" di daftar SO?', k: 'perlu tindakan kolom tindakan periksa langkah berikutnya kelompok', m: ['sales_order'], j: 'Daftar SO dibagi: **⚡ Perlu tindakan** (menunggu Anda), **🏭 Sedang berjalan**, dan yang sudah selesai.', l: ['Kolom **Tindakan** memberi tahu langkah berikutnya (mis. Periksa, Cek bukti, Kirim, Tagih).', 'Garis warna di kiri = status; titik-titik = tahap SO.', 'Deadline merah = ≤ 3 hari, oranye = ≤ 7 hari.'], buka: 'sales_order', tunjuk: [N('sales_order', ['[data-so-kelompok="perlu"]', '[data-so-ringkas-perlu]'], '⚡ Perlu tindakan', 'SO yang menunggu Anda ada di sini.')] },
@@ -51246,7 +51382,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('dashboard', canOpen('dashboard')) && <div hidden={!tabVisible('dashboard')}><DashboardView employees={employees} salesOrders={salesOrders} authUser={authUser} clients={clients} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} riwayatPengiriman={riwayatPengiriman} setRiwayatPengiriman={updateRiwayatPengiriman} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersProduksi} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} superAdmin={String(authUser?.username || '') === 'admin'} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
-                                {tabMounted('sales_order', canOpen('sales_order')) && <div hidden={!tabVisible('sales_order')}><SalesOrderView onBuatOrder={canOpen('input_order') ? (so, kunci) => { setInputOrderReq({ soId: so.id, kunci, t: Date.now() }); setActiveTab('input_order'); } : null} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} ambilSalesOrders={ambilSalesOrders} clients={clients} setClients={updateClients} soBukti={soBukti} employees={employees} orders={ordersTampil} invoices={invoices} setInvoices={updateInvoices} riwayatPengiriman={riwayatPengiriman} showToast={showToast} authUser={authUser} templates={templates} /></div>}
+                                {tabMounted('sales_order', canOpen('sales_order')) && <div hidden={!tabVisible('sales_order')}><SalesOrderView onBuatOrder={canOpen('input_order') ? (so, kunci) => { setInputOrderReq({ soId: so.id, kunci, t: Date.now() }); setActiveTab('input_order'); } : null} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} ambilSalesOrders={ambilSalesOrders} clients={clients} setClients={updateClients} soBukti={soBukti} employees={employees} orders={ordersTampil} invoices={invoices} setInvoices={updateInvoices} riwayatPengiriman={riwayatPengiriman} showToast={showToast} authUser={authUser} templates={templates} onBukaMenu={(tab) => { if (canOpen(tab)) setActiveTab(tab); else showToast('Menu itu tidak bisa dibuka dengan akun ini.', 'error'); }} /></div>}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView employees={employees} salesOrders={salesOrders} updateSalesOrders={updateSalesOrders} authUser={authUser} soReq={inputOrderReq} clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersProduksi} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersProduksi} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}

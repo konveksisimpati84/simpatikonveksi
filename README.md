@@ -1109,8 +1109,29 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Panduan: tanya-jawab baru `tempel-gambar`.
 - Uji baru (gagal di v2026.12.16-5): `uji-tempel-seret-gambar.cjs` (19 cek, komputer + HP). Penanda baru: `data-zona-gambar`, `data-tempel-gambar`, `data-zona-pesan`, `data-foto-bayar-dobel`; kelas `zona-aktif`, `zona-seret`, `zona-hint`, `zona-tanda-aktif`.
 
+## Hapus SO permanen dengan cek tahapan tersambung (v2026.12.16-7)
+
+- **Khusus Super Admin**: detail SO → tombol **🗑** (komputer, ujung kanan baris tombol) / **⋯ → 🗑 Hapus permanen** (HP). Berlaku juga untuk SO yang sudah dibatalkan. Akun lain tidak melihat tombolnya.
+- Pop-up **"Hapus SO-… permanen?"** mengecek 6 tahapan, urut dari yang harus dihapus lebih dulu (`soSambunganHapus`):
+  1. 🚚 Pengiriman / Surat Jalan (kiriman aktif) → **Pengiriman →** (menu Pengiriman)
+  2. 💰 Pembayaran (DP / pelunasan diterima, Saldo DP klien dari SO, pembayaran invoice lain untuk SO ini) → **Tab Bayar →**
+  3. 🧾 Invoice untuk SO → **Invoice →**
+  4. 🏭 Order produksi dari SO → **Daftar Order →** (setoran karyawan yang upahnya belum direkap tetap dijaga aturan hapus order lama)
+  5. 📤 Bukti transfer dari customer yang menunggu dicek → **Tab Bayar →**
+  6. ✏️ Revisi menunggu persetujuan → **Tab Pesanan →**
+  - Merah = "❌ Masih tersambung (n)" + rinciannya; hijau = "✅ Bersih". Tombol **🔒 Hapus permanen** terkunci selama masih ada yang merah. Menu yang tidak boleh dibuka akun ini → pesan.
+  - **Tidak ada hapus berantai otomatis**: tiap tahapan dihapus / dibatalkan di tempatnya sendiri, supaya kas, stok, Saldo DP & gaji ikut terkoreksi lewat jalur yang sudah ada.
+- Semua bersih → isi **Alasan menghapus** (wajib) + **ketik nomor SO** (huruf besar/kecil sama) → **🗑 Ya, hapus permanen**. Sebelum menyimpan, sambungan dicek ulang dari data terbaru.
+- Yang terjadi: SO ditandai `isDeleted` (cara hapus yang sama dengan data lain → ikut tersinkron ke semua perangkat), `shareToken` dikosongkan (link customer: "tidak ditemukan"; SQL `so_kirim_bukti` juga menolak SO terhapus), `dihapusPermanen: {oleh, at, alasan, statusSebelum, total}` + riwayat "Dihapus permanen". Nomor SO tidak dipakai ulang.
+- **🗑 Catatan SO dihapus (n)** di bawah Daftar SO (Super Admin): nomor, klien, total, siapa, kapan, alasan.
+- Mengembalikan SO terhapus hanya dari Backup. Data lama: Saldo DP klien yang tidak terhubung ke SO lewat `dpId` tetap merah → hapus di Data Master Klien → Saldo DP.
+- Tidak ada SQL baru. Biaya Supabase & kecepatan tetap (cek dihitung hanya saat pop-up dibuka).
+- Panduan: tanya-jawab baru `so-hapus-permanen`.
+- Uji baru (gagal di v2026.12.16-5): `uji-so-hapus-permanen.cjs` (24 cek). Penanda baru: `data-so-hapus-permanen`, `data-so-modal-hapus`, `data-so-hapus-tahap`, `data-so-hapus-buka`, `data-so-hapus-bersih`, `data-so-hapus-alasan`, `data-so-hapus-ketik`, `data-so-hapus-ya`, `data-so-catatan-hapus(-buka)`, `data-so-terhapus(-alasan)`.
+
 ## Changelog Versi Terbaru
 
+- ✅ Hapus SO permanen (Super Admin): cek 6 tahapan tersambung + tombol Buka, alasan + ketik nomor SO, Catatan SO dihapus (v2026.12.16-7)
 - ✅ Tempel screenshot (Ctrl+V) & seret gambar ke semua kotak gambar di komputer + ⚠️ peringatan foto bukti bayar dobel (v2026.12.16-6)
 - ✅ Hapus DP yang belum masuk → SO kembali ⏳ Menunggu DP (alasan wajib; bila sudah ada order: tanda ⚠️ DP belum masuk), gambar desain per barang di SO otomatis ikut Input Order (v2026.12.16-5)
 - ✅ Proses Produksi tampilan baru (ringkasan, ▦ Kartu / ☰ Daftar, saring per tahap, langkah tahap), popup Tugaskan karyawan + ↩ Batalkan 5 detik, karyawan nonaktif disembunyikan dari menu harian (v2026.12.16-4)
