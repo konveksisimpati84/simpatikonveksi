@@ -59,5 +59,7 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `uji-bayar-foto-wajib.cjs`: foto bukti wajib di SO & Invoice, maks. 3, Super Admin tanpa foto + alasan, "👤 Dicatat oleh", pembayaran lama "+ Tambah foto". `buka.fotoUji` = gambar PNG kecil untuk diunggah di uji.
 - `uji-hpp-draf.cjs`: hitungan HPP pulih sesudah pindah menu, ↺ Mulai baru.
 - `uji-produksi-popup-info.cjs`: popup Ambil/Setor menampilkan jumlah (target, sudah diambil, sisa, pengambil / diambil, sudah setor, belum setor).
+- `uji-produksi-tampilan.cjs`: Proses Produksi baru — ringkasan atas, ▦ Kartu / ☰ Daftar (diingat setelah dibuka ulang), chip tahap + jumlah, warna dilipat, kartu bergambar (tahap ✓/●/○, Tahap X dari Y, 👥), daftar komputer & HP, gambar kecil bisa diperbesar, detail langkah tahap, kotak karyawan (nonaktif tidak tampil), popup Tugaskan (peringatan order lain), Batal, ↩ Batalkan 5 detik, popup Lepas.
+- `uji-karyawan-nonaktif.cjs`: karyawan Nonaktif tidak tampil di Absensi Finger (Log, Penugasan Shift, Cek Scan Asli), Input Kinerja, Dana Operasional; yang masih punya scan/kasbon tetap tampil berlabel; tombol Tampilkan nonaktif; chip Aktif/Nonaktif/Semua di Data Karyawan.
 - `app.cjs` menekan otomatis tab detail SO (Pesanan/Bayar/Kirim/Link/Riwayat) yang berisi elemen sebelum klik/isi di dalamnya.
 - `preview-so-tab-komputer.cjs`: preview detail SO di komputer memakai tab (A: seperti iPad, B: tab kolom kanan).
