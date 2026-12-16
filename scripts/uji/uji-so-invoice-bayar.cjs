@@ -121,7 +121,7 @@ const bukaSO = async (p) => { await keMenu(p, 'Sales Order'); await p.waitForTim
     cek('Sebutan bisa diubah ("DP Kain")', s.dpKeputusan.some(k => k.sebutan === 'DP Kain') && !!(await p.$('[data-so-bayar-sebutan="DP Kain"]')));
     // Hapus Pelunasan (Super Admin)
     await p.evaluate(() => document.querySelector('[data-so-bayar-sebutan="Pelunasan"] [data-so-bayar-hapus]').click()); await p.waitForTimeout(150);
-    await p.click('[data-so-bayar-hapus-ya]'); await p.waitForTimeout(600);
+    await p.fill('[data-so-bayar-hapus-alasan]', 'Salah catat (uji)'); await p.click('[data-so-bayar-hapus-ya]'); await p.waitForTimeout(600);
     s = ((await ls(p, 'simpati_sales_orders_sync')) || []).find(x => x.id === 'SO-i1');
     const inv3 = (await ls(p, 'simpati_invoices_sync')) || [];
     const cl3 = ((await ls(p, 'simpati_clients_sync')) || []).find(c => c.id === 'C1');
