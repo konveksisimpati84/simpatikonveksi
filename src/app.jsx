@@ -887,6 +887,72 @@
             }
             return out;
         };
+        // ===== Gambar desain per barang di Sales Order (Depan / Belakang) =====
+        // Dikecilkan sama seperti desain order (lebar maks. 500 px, JPEG), langsung diunggah ke baris gambar sendiri (img:ds:…).
+        // SO hanya menyimpan penandanya; order yang dibuat dari SO memakai penanda yang sama (tidak diunggah dua kali).
+        const kompresGambarDesain = (file) => new Promise((resolve, reject) => {
+            if (!file || !/^image\//.test(file.type || '')) { reject(new Error('Berkas bukan gambar')); return; }
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const MAX = 500; let w = img.width, h = img.height;
+                    if (w > MAX) { h = Math.round(h * (MAX / w)); w = MAX; }
+                    const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h);
+                    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                    URL.revokeObjectURL(url); resolve(c.toDataURL('image/jpeg', 0.6));
+                } catch (e) { URL.revokeObjectURL(url); reject(e); }
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Gambar tidak bisa dibaca')); };
+            img.src = url;
+        });
+        const unggahGambarDesain = async (file) => {
+            const data = await kompresGambarDesain(file);
+            if (!supabaseClient) throw new Error('Belum terhubung ke cloud');
+            const ref = `${IMG_REF_PREFIX}ds:${hashImageString(data)}`;
+            const { error } = await supabaseClient.from('app_data').upsert({ id: ref, data }, { onConflict: 'id' });
+            if (error) throw error;
+            imgMem.set(ref, data); imgMissing.delete(ref); idbPutImg(ref, data);
+            return ref;
+        };
+        const SO_DESAIN_FIELD = ['desain1', 'desain2'];
+        // Hanya penanda gambar yang disimpan di SO (bukan isi gambar)
+        const soAmbilDesain = (x) => Object.fromEntries(SO_DESAIN_FIELD.filter(f => x && isImgRef(x[f])).map(f => [f, x[f]]));
+        const SoDesainBarang = ({ kunci = '', judul = '', desain1 = '', desain2 = '', onUbah = null, showToast = null }) => {
+            const [proses, setProses] = useState('');
+            const gambar = [desain1 ? { label: 'Depan', src: desain1 } : null, desain2 ? { label: 'Belakang', src: desain2 } : null].filter(Boolean);
+            const lihat = (src) => bukaPenampilGambar({ gambar, awal: Math.max(0, gambar.findIndex(g => g.src === src)), judul: judul || 'Gambar desain' });
+            const unggah = async (e, f) => {
+                const file = e && e.target && e.target.files ? e.target.files[0] : null;
+                if (e && e.target) e.target.value = '';
+                if (!file || !onUbah || proses) return;
+                setProses(f);
+                try { onUbah(f, await unggahGambarDesain(file)); }
+                catch (err) { if (showToast) showToast('Gambar desain gagal diunggah. Periksa internet lalu coba lagi.', 'error'); }
+                finally { setProses(''); }
+            };
+            if (!onUbah) {
+                if (!gambar.length) return null;
+                return (
+                    <div data-so-desain={kunci} data-so-desain-lihat className="flex flex-wrap items-center gap-2 mt-2">
+                        <span className="text-xs font-black text-slate-600">🎨 Desain</span>
+                        {gambar.map(g => <button key={g.label} type="button" data-so-desain-thumb={g.label} onClick={() => lihat(g.src)} className="text-center"><StoredImg src={g.src} alt={g.label} className="w-14 h-14 object-cover rounded-lg border border-slate-200" /><div className="text-[10px] font-bold text-slate-500">{g.label}</div></button>)}
+                    </div>
+                );
+            }
+            return (
+                <div data-so-desain={kunci} className="mt-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <div className="text-xs font-black text-slate-700 mb-1.5">🎨 Gambar desain <span className="font-semibold text-slate-500">(opsional · otomatis ikut saat Input Order dari SO)</span></div>
+                    <div className="grid grid-cols-2 gap-2 max-w-md">
+                        {[['desain1', 'Depan', desain1], ['desain2', 'Belakang', desain2]].map(([f, l, src]) => (
+                            <div key={f} data-so-desain-sisi={f} data-so-desain-isi={src ? '1' : '0'}>
+                                <KotakGambarDesain kecil sisi={f === 'desain1' ? 'depan' : 'belakang'} label={l} src={src} labelUnggah={proses === f ? 'Mengunggah…' : `Unggah ${l}`} onUpload={(e) => unggah(e, f)} onHapus={() => onUbah(f, '')} onLihat={() => lihat(src)} />
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        };
         // null = boleh disimpan; selain itu pesan salah. Tanpa foto hanya Super Admin, dengan alasan.
         const cekFotoBayar = (foto, tanpa, alasan, superAdmin) => {
             if (safeArray(foto).filter(Boolean).length) return null;
@@ -10481,6 +10547,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
         const soTindakanDaftar = (so, st, superAdmin, bolehCekDp, hariIni) => {
             if (soRevisiMenunggu(so)) return superAdmin ? { label: '📝 Periksa revisi', cls: 'bg-violet-600', perlu: true } : null;
             if (soTahapPerluDitagih(so, hariIni)) return { label: '🪜 Tagih DP', cls: 'bg-violet-600', perlu: true };
+            if (soDpBelumMasuk(so)) return { label: '⚠️ Tagih DP', cls: 'bg-red-600', perlu: true };
             if (st === 'menunggu') return superAdmin ? { label: '✅ Periksa', cls: 'bg-amber-500', perlu: true } : null;
             if (st === 'revisi') return { label: '✏️ Perbaiki', cls: 'bg-orange-500', perlu: true };
             if (st === 'tungguDp') return { label: '📲 Ingatkan DP', cls: 'bg-green-600', perlu: true };
@@ -10507,9 +10574,10 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
         const SO_BISA_ORDER = new Set(['siap', 'produksi', 'sebagian']);
         // Barang SO yang dijadikan order: barang satuan = 1 order, paket = 1 order per isi (ukuran isi = jumlah pcs)
         const soBarangProduksi = (so) => safeArray(so && so.items).flatMap(it => {
+            const ds = (x) => ({ desain1: x && isImgRef(x.desain1) ? x.desain1 : '', desain2: x && isImgRef(x.desain2) ? x.desain2 : '' });
             const rapi = (sizes) => safeArray(sizes).filter(z => soBulat(z && z.qty) > 0).map(z => ({ size: String(z.size || '').trim() || 'All size', qty: soBulat(z.qty) }));
-            if (it && it.tipe === 'paket') return safeArray(it.isi).filter(x => x && String(x.jenis || '').trim()).map(x => ({ kunci: `${it.id}|${x.id}`, itemId: String(it.id), isiId: String(x.id), jenis: String(x.jenis).trim(), judulPaket: it.judul || 'Paket', label: `📦 ${it.judul || 'Paket'} · ${x.jenis}`, sizes: rapi(x.sizes) }));
-            return it ? [{ kunci: `${it.id}|`, itemId: String(it.id), isiId: '', jenis: String(it.jenis || '').trim(), judulPaket: '', label: `👕 ${it.jenis || '-'}`, sizes: rapi(it.sizes) }] : [];
+            if (it && it.tipe === 'paket') return safeArray(it.isi).filter(x => x && String(x.jenis || '').trim()).map(x => ({ kunci: `${it.id}|${x.id}`, itemId: String(it.id), isiId: String(x.id), jenis: String(x.jenis).trim(), judulPaket: it.judul || 'Paket', label: `📦 ${it.judul || 'Paket'} · ${x.jenis}`, sizes: rapi(x.sizes), ...ds(x) }));
+            return it ? [{ kunci: `${it.id}|`, itemId: String(it.id), isiId: '', jenis: String(it.jenis || '').trim(), judulPaket: '', label: `👕 ${it.jenis || '-'}`, sizes: rapi(it.sizes), ...ds(it) }] : [];
         }).map(b => ({ ...b, total: b.sizes.reduce((t, z) => t + z.qty, 0) }));
         const soOrderBarang = (so, b, orders) => safeArray(orders).filter(o => o && !o.isDeleted && String(o.soId || '') === String(so.id) && String(o.soItemId || '') === String(b.itemId) && String(o.soIsiId || '') === String(b.isiId || ''));
         // Pcs barang SO yang sudah jadi order & sisanya per ukuran. Sisa 0 = lengkap (tidak bisa dibuat order lagi; tambahan lewat Revisi SO).
@@ -10575,6 +10643,13 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             }
             return null;
         };
+        // Gambar desain terbaru (diubah di detail SO) dipertahankan saat barang diganti revisi
+        const soSalinDesain = (itemsBaru, itemsLama) => {
+            const peta = new Map();
+            safeArray(itemsLama).forEach(it => { if (!it) return; peta.set(`${it.id}|`, it); safeArray(it.isi).forEach(x => { if (x) peta.set(`${it.id}|${x.id}`, x); }); });
+            const ambil = (k, x) => { const l = peta.get(k); if (!l || !x) return x; const out = { ...x }; SO_DESAIN_FIELD.forEach(f => { if (isImgRef(l[f])) out[f] = l[f]; else delete out[f]; }); return out; };
+            return safeArray(itemsBaru).map(it => it && it.tipe === 'paket' ? { ...it, isi: safeArray(it.isi).map(x => ambil(`${it.id}|${x && x.id}`, x)) } : ambil(`${it && it.id}|`, it));
+        };
         // Revisi disetujui: barang SO diganti, DP yang diminta TIDAK dihitung ulang (persen dibekukan jadi nominal), tambahan masuk sisa tagihan
         const soTerapkanRevisi = (so, rev, oleh, now) => {
             const totalLama = soTotal(so);
@@ -10583,7 +10658,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
             const ke = soJumlahRevisi(so) + 1;
             const totalBaru = soTotal({ items: rev.items });
             const { items: _i, ...revRingkas } = rev;
-            return { ...so, ...dpTetap, items: rev.items, revisiKe: ke,
+            return { ...so, ...dpTetap, items: soSalinDesain(rev.items, so.items), revisiKe: ke,
                 revisi: safeArray(so.revisi).map(r => r && r.id === rev.id ? { ...revRingkas, status: 'disetujui', ke, totalLama, totalBaru, disetujuiOleh: oleh, disetujuiAt: now } : r),
                 riwayat: [...safeArray(so.riwayat), { at: now, oleh, aksi: `Revisi ${ke} disetujui`, ket: `${rev.ringkas || '-'} · total ${formatRupiah(totalLama)} → ${formatRupiah(totalBaru)}` }], _syncUpdatedAt: now };
         };
@@ -11182,6 +11257,9 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             return safeArray(salesOrders).filter(so => soBuktiMenunggu(so, soBukti).length > 0).length;
         };
         const soTotalDpDiterima = (so) => safeArray(so && so.dpKeputusan).filter(k => k && k.status === 'diterima').reduce((t, k) => t + soAngka(k.nominal), 0);
+        // DP dihapus (lihat soHapusBayar): kembali Menunggu DP, atau ⚠️ DP belum masuk bila order produksi sudah dibuat
+        const soDpBaruDihapus = (so) => !!(so && so.dpDihapus && so.status === 'tungguDp' && soTotalDpDiterima(so) <= 0);
+        const soDpBelumMasuk = (so) => !!(so && so.dpDihapus && !so.izinTanpaDp && ['produksi', 'sebagian'].includes(so.status) && soTotalDpDiterima(so) <= 0);
         // Pesan WhatsApp untuk customer
         const soPesanWa = (so, url, templates) => {
             const usaha = String(templates?.companyName || 'Simpati Konveksi').trim() || 'Simpati Konveksi';
@@ -11251,7 +11329,9 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             return k ? list.find(c => [c.name, ...safeArray(c.namaLain)].some(n => klienNorm(n) === k)) || null : null;
         };
         // Hapus 1 pembayaran SO (hanya Super Admin, bukan bulan yang sudah Tutup Buku): bagian di invoice kiriman + uang muka + catatan SO
-        const soHapusBayar = ({ so, kepId, invoices, clients, setInvoices, setClients, updateSalesOrders, oleh = '-', showToast }) => {
+        // DP terakhir dihapus (mis. ternyata belum masuk): SO "Siap produksi" kembali ⏳ Menunggu DP; bila order produksi sudah dibuat,
+        // produksi tetap jalan dan SO diberi tanda ⚠️ DP belum masuk (dpDihapus) sampai ada DP diterima lagi.
+        const soHapusBayar = ({ so, kepId, invoices, clients, setInvoices, setClients, updateSalesOrders, oleh = '-', showToast, alasan = '', keCustomer = false }) => {
             const kep = safeArray(so && so.dpKeputusan).find(k => String(k.id) === String(kepId));
             if (!kep || kep.status !== 'diterima') return false;
             if (tolakTerkunci(showToast, kep.tanggal)) return false;
@@ -11267,8 +11347,17 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             if (barisDp && setClients) setClients(prev => safeArray(prev).map(c => safeArray(c.clientDpPayments).some(d => String(d.id) === String(barisDp.id)) ? { ...c, clientDpPayments: safeArray(c.clientDpPayments).map(d => String(d.id) === String(barisDp.id) ? { ...d, isDeleted: true, _syncUpdatedAt: now } : d), _syncUpdatedAt: now } : c));
             updateSalesOrders(prev => safeArray(prev).map(x => {
                 if (String(x.id) !== String(so.id)) return x;
-                const dpKeputusan = safeArray(x.dpKeputusan).map(k => String(k.id) === String(kep.id) ? { ...k, status: 'dihapus', dihapusOleh: oleh, dihapusAt: now } : k);
-                return { ...x, dpKeputusan, dpDiterima: soTotalDpDiterima({ dpKeputusan }), riwayat: [...safeArray(x.riwayat), { at: now, oleh, aksi: 'Pembayaran dihapus', ket: `${formatRupiah(soAngka(kep.nominal))} · ${kep.tanggal}` }], _syncUpdatedAt: now };
+                const teksAlasan = String(alasan || '').trim();
+                const dpKeputusan = safeArray(x.dpKeputusan).map(k => String(k.id) === String(kep.id) ? { ...k, status: 'dihapus', dihapusOleh: oleh, dihapusAt: now, ...(teksAlasan ? { alasanHapus: teksAlasan } : {}) } : k);
+                const sisaDp = soTotalDpDiterima({ dpKeputusan });
+                const tanpaDp = sisaDp <= 0 && !x.izinTanpaDp;
+                const kembali = tanpaDp && x.status === 'siap';
+                const tandai = tanpaDp && ['produksi', 'sebagian'].includes(x.status);
+                const riwayat = [...safeArray(x.riwayat), { at: now, oleh, aksi: 'Pembayaran dihapus', ket: `${formatRupiah(soAngka(kep.nominal))} · ${kep.tanggal}${teksAlasan ? ` · ${teksAlasan}` : ''}` },
+                    ...(kembali ? [{ at: now, oleh, aksi: 'Status kembali ke Menunggu DP', ket: teksAlasan || 'DP dihapus' }] : []),
+                    ...(tandai ? [{ at: now, oleh, aksi: '⚠️ DP belum masuk', ket: 'Order produksi sudah dibuat — produksi tetap jalan' }] : [])];
+                const info = (kembali || tandai) ? { at: now, oleh, nominal: soAngka(kep.nominal), alasan: teksAlasan, keCustomer: !!(keCustomer && teksAlasan), kembali } : null;
+                return { ...x, dpKeputusan, dpDiterima: sisaDp, riwayat, ...(kembali ? { status: 'tungguDp', siapAt: '' } : {}), ...(info ? { dpDihapus: info } : {}), _syncUpdatedAt: now };
             }));
             return true;
         };
@@ -11345,6 +11434,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             dpTahap: safeArray(s.dpTahap).map(t => ({ id: t.id, mode: t.mode, persen: t.persen, nominal: t.nominal, kapan: t.kapan, tanggal: t.tanggal || '', ditagihAt: t.ditagihAt || '' })),
             dpKeputusan: safeArray(s.dpKeputusan).map(k => ({ id: k.id, buktiId: k.buktiId || '', status: k.status, alasan: k.alasan || '', nominal: k.nominal, tanggal: k.tanggal, metode: k.metode, dpId: k.dpId || '', at: k.at || '', ...(k.sebutan ? { sebutan: k.sebutan } : {}) })),
             kirimRekap: safeArray(s.kirimRekap).map(r => ({ sjId: r.sjId, ke: r.ke, date: r.date, pcs: r.pcs, nilai: r.nilai })),
+            // DP dihapus: alasan hanya disertakan bila Super Admin mencentang "tampilkan ke customer"
+            ...(s.dpDihapus && s.dpDihapus.keCustomer && s.dpDihapus.alasan ? { dpDihapus: { alasan: String(s.dpDihapus.alasan), keCustomer: true, nominal: soAngka(s.dpDihapus.nominal) } } : {}),
         } : null;
         const SoShareView = ({ token }) => {
             const CACHE_KEY = `simpati_so_share_${token}`;
@@ -11646,6 +11737,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
 
                             {tampilForm && (
                                 <div data-sos-bayar className="rounded-2xl p-4 mt-4 border-2 border-blue-300" style={{ background: 'linear-gradient(135deg,#eff6ff,#e0e7ff)' }}>
+                                    {!ditolak && soDpBaruDihapus(so) && so.dpDihapus.keCustomer && so.dpDihapus.alasan && <div data-sos-dp-dihapus className="bg-red-50 border border-red-200 rounded-xl p-3 mb-3 text-sm text-red-800"><b>DP sebelumnya belum kami terima:</b> {so.dpDihapus.alasan}<div className="mt-1">Silakan transfer / kirim bukti lagi.</div></div>}
                                     {ditolak && <div data-sos-ditolak className="bg-red-50 border border-red-200 rounded-xl p-3 mb-3 text-sm text-red-800"><b>Bukti sebelumnya belum bisa kami terima:</b> {ditolak.alasan || '-'}<div className="mt-1">Silakan kirim ulang bukti transfer.</div></div>}
                                     <div className="text-sm font-bold text-blue-900">Langkah Anda sekarang:</div>
                                     {tagihKirim
@@ -11786,6 +11878,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const [catatDp, setCatatDp] = useState(false); // form "Catat DP diterima" (tanpa upload customer)
             const [ubahSebutan, setUbahSebutan] = useState(null); // { id, teks }: ubah sebutan pembayaran (DP 1 / Pelunasan)
             const [hapusBayarId, setHapusBayarId] = useState(null); // konfirmasi hapus pembayaran (Super Admin)
+            const [alasanHapusBayar, setAlasanHapusBayar] = useState('');
+            const [hapusKeCustomer, setHapusKeCustomer] = useState(true);
             const [cabutTanya, setCabutTanya] = useState(false);
             // Tampilan detail baru: tab di semua layar (Pesanan · Bayar · Kirim · Link · Riwayat), menu ⋯ bar bawah, ⋯ per pembayaran, isi pesan WA dilipat
             const [tabSo, setTabSo] = useState('pesanan');
@@ -11919,7 +12013,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     const sizes = ikutSetel
                         ? ukuranSetel.map(z => ({ id: `${z.id || z.size}-${x.id}`, size: z.size, qty: z.qty * soPerSetel(x) }))
                         : safeArray(x.sizes).filter(z => String(z.size || '').trim() && soBulat(z.qty) > 0).map(z => ({ id: z.id, size: String(z.size).trim(), qty: soBulat(z.qty) }));
-                    return { id: x.id, jenis: String(x.jenis || '').trim(), perSetel: soPerSetel(x), harga: soBulat(x.harga), sizes, ...(perUkuran && x.ukuranSendiri ? { ukuranSendiri: true } : {}) };
+                    return { id: x.id, jenis: String(x.jenis || '').trim(), perSetel: soPerSetel(x), harga: soBulat(x.harga), sizes, ...(perUkuran && x.ukuranSendiri ? { ukuranSendiri: true } : {}), ...soAmbilDesain(x) };
                 });
                 if (perUkuran) {
                     const jumlah = soQtyUkuran(ukuranSetel);
@@ -11935,6 +12029,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 items: safeArray(f.items).map(it => it.tipe === 'paket' ? soRapikanPaket(it) : {
                     id: it.id, tipe: 'satuan', jenis: String(it.jenis || '').trim(),
                     sizes: safeArray(it.sizes).filter(z => soBulat(z.qty) > 0).map(z => ({ id: z.id, size: String(z.size || '').trim() || 'All size', qty: soBulat(z.qty), harga: soBulat(z.harga) })),
+                    ...soAmbilDesain(it),
                 }),
                 dpMode: f.dpMode || '', dpPersen: f.dpMode === 'persen' ? soAngka(f.dpPersen) : 0, dpNominal: f.dpMode === 'nominal' ? soBulat(f.dpNominal) : 0,
                 dpTahap: f.dpMode === 'bertahap' ? safeArray(f.dpTahap).map((t, i) => {
@@ -12314,6 +12409,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                                                     Ukuran {qUk} dari {target} pcs{qUk > 0 && target > 0 && qUk !== target ? ' — belum sama dengan jumlah × isi' : qUk === 0 ? ' (ukuran boleh diisi menyusul)' : ' ✓'}
                                                                     {perUkuran && <button type="button" onClick={() => setIsi(idx, j, { ukuranSendiri: false })} className="ml-1.5 font-bold text-blue-700">ikuti ukuran {it.satuan || 'setel'}</button>}
                                                                 </p></>)}
+                                                                {!revisiAktif && <SoDesainBarang kunci={`${it.id}|${x.id}`} judul={[it.judul, x.jenis].filter(Boolean).join(' · ') || `Isi ${j + 1}`} desain1={x.desain1} desain2={x.desain2} showToast={showToast} onUbah={(f, ref) => setIsi(idx, j, { [f]: ref })} />}
                                                             </div>
                                                         );
                                                     })}
@@ -12340,6 +12436,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                                     <button type="button" onClick={() => { const h = window.prompt('Harga per pcs untuk SEMUA ukuran (angka saja):', ''); const n = soBulat(String(h || '').replace(/\D/g, '')); if (n > 0) setItem(idx, { sizes: safeArray(it.sizes).map(z => ({ ...z, harga: String(n) })) }); }} className="ml-1 font-bold text-blue-700">isi harga semua ukuran</button></span>
                                                 <span className="font-bold">{qty} pcs · <b data-so-item-total className="font-black">{formatRupiah(soTotalSatuan(dRapi.items[idx] || it))}</b></span>
                                             </div>
+                                            {!revisiAktif && <SoDesainBarang kunci={`${it.id}|`} judul={it.jenis || `Barang ${idx + 1}`} desain1={it.desain1} desain2={it.desain2} showToast={showToast} onUbah={(f, ref) => setItem(idx, { [f]: ref })} />}
                                         </div>
                                     );
                                 })}
@@ -12558,7 +12655,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     if (bukti && soKeputusanBukti(x, bukti.id)) return x;
                     const dpKeputusan = [...safeArray(x.dpKeputusan), kep];
                     const naik = x.status === 'tungguDp';
-                    return { ...x, dpKeputusan, dpDiterima: soTotalDpDiterima({ dpKeputusan }), clientId: x.clientId || klienId, status: naik ? 'siap' : x.status,
+                    return { ...x, dpKeputusan, dpDiterima: soTotalDpDiterima({ dpKeputusan }), clientId: x.clientId || klienId, status: naik ? 'siap' : x.status, dpDihapus: null,
                         ...(naik ? { siapAt: now } : {}),
                         riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: `${labelDp} diterima`, ket: `${formatRupiah(nominal)} · ${metode}${bukti ? ' · bukti customer' : ''}${perInv.length ? ` · ${perInv.map(x => x.invId).join(', ')}` : ''}${naik ? ' → Siap produksi' : ''}` },
                             ...(tanpaFotoAlasan ? [{ at: now, oleh: namaPengguna, aksi: `${labelDp} dicatat tanpa foto`, ket: tanpaFotoAlasan }] : [])], _syncUpdatedAt: now };
@@ -12602,11 +12699,25 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: 'Sebutan pembayaran diubah', ket: baru || '(otomatis)' }], _syncUpdatedAt: now }));
                 setUbahSebutan(null);
             };
+            // Gambar desain per barang langsung dari detail SO (juga setelah SO disetujui); tercatat di riwayat
+            const ubahDesainSO = (so, itemId, isiId, f, ref, namaBarang) => {
+                const now = new Date().toISOString();
+                const pasang = (x) => { const o = { ...x }; if (ref) o[f] = ref; else delete o[f]; return o; };
+                updateSalesOrders(prev => safeArray(prev).map(x => String(x.id) !== String(so.id) ? x : { ...x,
+                    items: safeArray(x.items).map(it => String(it.id) !== String(itemId) ? it : isiId ? { ...it, isi: safeArray(it.isi).map(y => y && String(y.id) === String(isiId) ? pasang(y) : y) } : pasang(it)),
+                    riwayat: [...safeArray(x.riwayat), { at: now, oleh: namaPengguna, aksi: ref ? 'Gambar desain diunggah' : 'Gambar desain dihapus', ket: `${namaBarang || '-'} · ${f === 'desain1' ? 'Depan' : 'Belakang'}` }], _syncUpdatedAt: now }));
+                showToast(ref ? 'Gambar desain disimpan. Otomatis ikut saat Input Order dari SO.' : 'Gambar desain dihapus.', 'success');
+            };
             const hapusBayar = (so, kepId) => {
                 if (!superAdmin) { showToast('Hanya Super Admin yang bisa menghapus pembayaran.', 'error'); return; }
-                const ok = soHapusBayar({ so, kepId, invoices, clients, setInvoices, setClients, updateSalesOrders, oleh: namaPengguna, showToast });
-                setHapusBayarId(null);
-                if (ok) showToast('Pembayaran dihapus (tagihan & Saldo DP ikut dikoreksi).', 'success');
+                const alasan = String(alasanHapusBayar || '').trim();
+                if (!alasan) { showToast('Tulis alasan menghapus pembayaran.', 'error'); return; }
+                const ok = soHapusBayar({ so, kepId, invoices, clients, setInvoices, setClients, updateSalesOrders, oleh: namaPengguna, showToast, alasan, keCustomer: hapusKeCustomer });
+                if (!ok) return;
+                setHapusBayarId(null); setAlasanHapusBayar('');
+                const sisa = soTotalDpDiterima(so) - soAngka((safeArray(so.dpKeputusan).find(k => String(k.id) === String(kepId)) || {}).nominal);
+                const tanpaDp = sisa <= 0 && !so.izinTanpaDp;
+                showToast(tanpaDp && so.status === 'siap' ? 'DP dihapus. Status SO kembali ⏳ Menunggu DP.' : tanpaDp && ['produksi', 'sebagian'].includes(so.status) ? 'DP dihapus. Produksi tetap jalan, SO ditandai ⚠️ DP belum masuk.' : 'Pembayaran dihapus (tagihan & Saldo DP ikut dikoreksi).', 'success');
             };
             // DP bertahap: tandai DP n sudah ditagih (link customer menampilkan tempat upload DP n)
             const tandaiDitagih = (so, tahap) => {
@@ -12780,6 +12891,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                                 <div key={x.id || j} className="bg-white border border-violet-100 rounded-lg px-2.5 py-2 text-[13px] text-gray-700">
                                                     <div className="flex items-start justify-between gap-2"><span className="min-w-0"><b>{j + 1}. {x.jenis}</b>{soPerSetel(x) > 1 ? ` (${soPerSetel(x)} per ${sat})` : ''}</span><span className="whitespace-nowrap text-gray-500">{soBulat(it.jumlahSetel) * soPerSetel(x)} pcs · {formatRupiah(x.harga)}/pcs</span></div>
                                                     <div className="text-xs text-gray-500 mt-0.5">{safeArray(x.sizes).map(z => `${z.size}:${z.qty}`).join(' · ') || <span className="text-amber-700">ukuran menyusul</span>}</div>
+                                                    <SoDesainBarang kunci={`${it.id}|${x.id}`} judul={`${detail.nomor} · ${it.judul || 'Paket'} · ${x.jenis}`} desain1={x.desain1} desain2={x.desain2} showToast={showToast}
+                                                        onUbah={st !== 'batal' && st !== 'selesai' ? (f, ref) => ubahDesainSO(detail, it.id, x.id, f, ref, `${it.judul || 'Paket'} · ${x.jenis}`) : null} />
                                                 </div>
                                             ))}
                                         </div>
@@ -12791,6 +12904,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                         {orderIni.map(b => barisOrder(b, false))}
                                         {chipUkuran(it.sizes, '')}
                                         {barisGrup}
+                                        <SoDesainBarang kunci={`${it.id}|`} judul={`${detail.nomor} · ${it.jenis}`} desain1={it.desain1} desain2={it.desain2} showToast={showToast}
+                                            onUbah={st !== 'batal' && st !== 'selesai' ? (f, ref) => ubahDesainSO(detail, it.id, '', f, ref, it.jenis) : null} />
                                     </div>
                                 );
                             })}
@@ -12862,7 +12977,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     const infoBayar = new Map(soDaftarBayar(detail).map(b => [String(b.id), b]));
                     const titik = (warna) => <span className={`absolute -left-[22px] top-3.5 w-3.5 h-3.5 rounded-full ring-4 ${warna}`} />;
                     const kepTeks = (k) => {
-                        if (k.status === 'dihapus') return <div data-so-keputusan="dihapus" className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-xl p-2 line-through decoration-gray-400">🗑 {formatRupiah(k.nominal)} · {fmtTglStruk(k.tanggal)} — dihapus oleh {k.dihapusOleh || '-'}{k.dihapusAt ? ` · ${jamTgl(k.dihapusAt)}` : ''}</div>;
+                        if (k.status === 'dihapus') return <div data-so-keputusan="dihapus" className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-xl p-2 line-through decoration-gray-400">🗑 {formatRupiah(k.nominal)} · {fmtTglStruk(k.tanggal)} — dihapus oleh {k.dihapusOleh || '-'}{k.dihapusAt ? ` · ${jamTgl(k.dihapusAt)}` : ''}{k.alasanHapus ? ` · alasan: ${k.alasanHapus}` : ''}</div>;
                         if (k.status !== 'diterima') return <div data-so-keputusan="ditolak" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl p-2">✖ Ditolak oleh {k.oleh || '-'} · {jamTgl(k.at)} — {k.alasan || '-'}</div>;
                         const b = infoBayar.get(String(k.id)) || { sebutan: 'DP', kw: '' };
                         const lagiUbah = ubahSebutan && String(ubahSebutan.id) === String(k.id);
@@ -12890,15 +13005,38 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                     {adaLain && !lagiUbah && <button type="button" data-so-bayar-lain onClick={() => setBayarLain(lainBuka ? null : k.id)} className="px-2.5 py-1 rounded-lg bg-white border border-gray-300 text-gray-700 text-xs font-bold">⋯ Lainnya</button>}
                                     <span className={`${lainBuka && !lagiUbah ? 'inline-flex' : 'hidden'} flex-wrap gap-1.5`}>
                                         {bolehCekDp && <button type="button" data-so-sebutan-ubah onClick={() => { setBayarLain(null); setUbahSebutan({ id: k.id, teks: String(k.sebutan || '') }); }} className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 text-xs">✏️ Ganti sebutan</button>}
-                                        {superAdmin && <button type="button" data-so-bayar-hapus onClick={() => { setBayarLain(null); setHapusBayarId(k.id); }} className="px-2.5 py-1 rounded-lg bg-white border border-red-300 text-red-700 text-xs">🗑 Hapus</button>}
+                                        {superAdmin && <button type="button" data-so-bayar-hapus onClick={() => { setBayarLain(null); setHapusBayarId(k.id); setAlasanHapusBayar(''); setHapusKeCustomer(true); }} className="px-2.5 py-1 rounded-lg bg-white border border-red-300 text-red-700 text-xs">🗑 Hapus</button>}
                                     </span>
                                 </div>
                                 {hapusBayarId && String(hapusBayarId) === String(k.id) && (
-                                    <div data-so-bayar-hapus-tanya className="mt-2 bg-red-50 border border-red-200 rounded-lg p-2 text-red-800 flex flex-wrap items-center gap-2">
-                                        <span>Hapus {b.sebutan} {formatRupiah(k.nominal)}? Tagihan invoice & Saldo DP ikut dikoreksi.</span>
-                                        <button type="button" data-so-bayar-hapus-ya onClick={() => hapusBayar(detail, k.id)} className="px-2.5 py-1 rounded-md bg-red-600 text-white text-xs font-bold">Ya, hapus</button>
-                                        <button type="button" onClick={() => setHapusBayarId(null)} className="px-2.5 py-1 rounded-md bg-white border text-xs">Tidak</button>
-                                    </div>
+                                    (() => {
+                                        // Akibat hapus: DP terakhir hilang → kembali Menunggu DP (belum ada order) / tanda ⚠️ DP belum masuk (order sudah dibuat)
+                                        const habis = soTotalDpDiterima(detail) - soAngka(k.nominal) <= 0 && !detail.izinTanpaDp;
+                                        const kembali = habis && st === 'siap';
+                                        const tandai = habis && ['produksi', 'sebagian'].includes(st);
+                                        return (
+                                            <div data-so-bayar-hapus-tanya data-so-hapus-akibat={kembali ? 'kembali' : tandai ? 'tandai' : 'biasa'} className="mt-2 bg-white border-2 border-red-300 rounded-2xl p-3 text-slate-800 shadow-lg">
+                                                <div className="text-base font-black text-red-700">🗑 Hapus {b.sebutan} {formatRupiah(k.nominal)}?</div>
+                                                <div className="text-sm text-slate-600 mt-0.5">Pakai ini bila uangnya <b>ternyata belum masuk</b> / salah konfirmasi.</div>
+                                                <div className="bg-red-50 rounded-xl px-3 py-2 mt-2 text-sm leading-relaxed">
+                                                    <div className="font-bold">Yang terjadi:</div>
+                                                    {kembali && <div>↩️ Status SO kembali <b>⏳ Menunggu DP</b></div>}
+                                                    {kembali && <div>📱 Link customer kembali menampilkan <b>tagihan DP & rekening</b> (customer bisa upload bukti lagi)</div>}
+                                                    {kembali && <div>🔒 SO <b>tidak bisa dipilih</b> di Input Order sampai DP diterima lagi</div>}
+                                                    {tandai && <div>🏭 Order produksi sudah dibuat → <b>produksi tetap jalan</b></div>}
+                                                    {tandai && <div>⚠️ SO diberi tanda <b>DP belum masuk</b> sampai DP dicatat lagi</div>}
+                                                    <div>💰 Tagihan invoice, Saldo DP klien & kas/bank dikoreksi otomatis</div>
+                                                </div>
+                                                <label className="block text-xs font-bold text-slate-700 mt-2">Alasan <span className="text-red-600">* wajib</span></label>
+                                                <input data-so-bayar-hapus-alasan className="w-full p-2 border border-slate-300 rounded-lg text-sm mt-1" value={alasanHapusBayar} onChange={e => setAlasanHapusBayar(e.target.value)} placeholder="mis. DP belum masuk rekening (salah konfirmasi)" />
+                                                {kembali && <label className="flex items-start gap-2 text-xs text-slate-700 mt-2"><input type="checkbox" data-so-bayar-hapus-customer className="mt-0.5" checked={hapusKeCustomer} onChange={e => setHapusKeCustomer(e.target.checked)} /> Tampilkan alasan ke customer di link (“DP sebelumnya belum kami terima: …”)</label>}
+                                                <div className="flex gap-2 mt-3">
+                                                    <button type="button" data-so-bayar-hapus-ya onClick={() => hapusBayar(detail, k.id)} className="flex-1 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-black">{kembali ? 'Ya, hapus & kembalikan ke Menunggu DP' : 'Ya, hapus'}</button>
+                                                    <button type="button" onClick={() => setHapusBayarId(null)} className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-sm font-bold">Tidak</button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })()
                                 )}
                             </div>
                         );
@@ -13195,6 +13333,13 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 </div>
                             )}
                             {st === 'batal' && <div className="bg-red-50 border border-red-200 rounded-2xl p-3 text-sm text-red-800">Dibatalkan oleh {detail.batalOleh || '-'}{detail.batalAt ? ` · ${fmtTglStruk(detail.batalAt)}` : ''} — {detail.batalAlasan || '-'}</div>}
+                            {(soDpBaruDihapus(detail) || soDpBelumMasuk(detail)) && (
+                                <div data-so-dp-dihapus={soDpBaruDihapus(detail) ? 'kembali' : 'belum-masuk'} className={`rounded-2xl p-3 text-sm border-2 ${soDpBaruDihapus(detail) ? 'bg-orange-50 border-orange-300 text-orange-900' : 'bg-red-50 border-red-300 text-red-900'}`}>
+                                    <b className="text-[15px]">{soDpBaruDihapus(detail) ? `↩️ DP ${formatRupiah(detail.dpDihapus.nominal)} dihapus — status kembali ⏳ Menunggu DP` : `⚠️ DP belum masuk — DP ${formatRupiah(detail.dpDihapus.nominal)} dihapus`}</b>
+                                    <div>Oleh {detail.dpDihapus.oleh || '-'}{detail.dpDihapus.at ? ` · ${jamTgl(detail.dpDihapus.at)}` : ''}{detail.dpDihapus.alasan ? <> · Alasan: <i>{detail.dpDihapus.alasan}</i></> : null}</div>
+                                    <div className="text-xs mt-0.5 opacity-90">{soDpBaruDihapus(detail) ? 'Link customer sudah kembali menampilkan tagihan DP. Bila DP sudah benar-benar masuk, catat lagi di tab 💰 Bayar.' : 'Order produksi sudah dibuat, produksi tetap jalan. Tagih DP ke customer, lalu catat di tab 💰 Bayar — tanda ini hilang otomatis.'}</div>
+                                </div>
+                            )}
                             <div data-so-tabs className="sticky top-0 z-10 flex gap-1 bg-slate-200 rounded-2xl p-1">
                                 {daftarTab.map(([k, ik, lb, lbHp]) => {
                                     const nBadge = k === 'bayar' ? (buktiTunggu.length || jmlBayar) : 0;
@@ -13287,6 +13432,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                         {/* Status + tahap */}
                         <div className="flex md:block items-center gap-2 mt-1 md:mt-0 min-w-0">
                             <SoStatusBadge status={inf.st} />
+                            {soDpBelumMasuk(so) && <span data-so-tanda-dp-belum className="inline-block md:ml-1 rounded-full px-2 py-0.5 text-[11px] font-extrabold bg-red-100 text-red-700 whitespace-nowrap">⚠️ DP belum masuk</span>}
                             <SoTitikTahap tahap={tahap} className="md:flex md:mt-1.5" />
                         </div>
                         {/* HP: tombol tindakan / panah */}
@@ -13413,12 +13559,15 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const soTerpilih = dariSO ? soAktif.find(x => String(x.id) === String(dariSO.soId)) : null;
             const barangTerpilih = soTerpilih ? soBarangProduksi(soTerpilih).find(b => b.kunci === dariSO.kunci) : null;
             const superAdminIni = isSuperAdmin(authUser);
+            const desainDariSO = (v) => typeof v === 'string' && v.startsWith(`${IMG_REF_PREFIX}ds:`);
             const isiDariSO = (so, b) => {
                 const sisa = soSisaOrderBarang(so, b, allOrders);
                 if (sisa.lengkap) { showToast(`${b.label.replace(/^\S+\s/, '')} sudah lengkap diorder. Ada tambahan pesanan? Buat 📝 Revisi SO dulu.`, 'error'); return; }
                 setDariSO({ soId: so.id, kunci: b.kunci });
                 setSumber('so');
-                setNewOrder(prev => ({ ...prev, client: so.instansi || so.pemesan || '', type: b.jenis, deadline: so.deadline || prev.deadline, marketing: so.marketing || '', notes: prev.notes || (b.judulPaket ? `Isi paket ${b.judulPaket}` : '') }));
+                // Gambar desain dari SO ikut otomatis (penanda yang sama, tidak diunggah ulang); gambar dari SO lain diganti / dikosongkan
+                setNewOrder(prev => ({ ...prev, client: so.instansi || so.pemesan || '', type: b.jenis, deadline: so.deadline || prev.deadline, marketing: so.marketing || '', notes: prev.notes || (b.judulPaket ? `Isi paket ${b.judulPaket}` : ''),
+                    designImage1: b.desain1 || (desainDariSO(prev.designImage1) ? '' : prev.designImage1), designImage2: b.desain2 || (desainDariSO(prev.designImage2) ? '' : prev.designImage2) }));
                 // Sudah sebagian diorder → hanya ukuran yang tersisa
                 const isi = sisa.orders.length ? sisa.sisaSizes : b.sizes;
                 setSizeInputs(isi.length ? isi.map((z, k) => ({ id: Date.now() + k, label: z.size, qty: String(z.qty) })) : [{ id: 1, label: 'S', qty: '' }]);
@@ -13579,7 +13728,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                     <label className="block text-sm font-medium text-gray-700 mb-1">Sales Order (DP sudah diterima)</label>
                                     <select data-io-pilih-so className="w-full p-2 border border-gray-300 rounded-lg bg-white" value={pilihSoId} onChange={e => { setPilihSoId(e.target.value); setDariSO(null); }}>
                                         <option value="">— Pilih Sales Order —</option>
-                                        {soSiap.map(so => <option key={so.id} value={so.id}>{so.nomor} · {so.instansi || so.pemesan}{so.izinTanpaDp ? ' · tanpa DP (izin)' : ''}</option>)}
+                                        {soSiap.map(so => <option key={so.id} value={so.id}>{so.nomor} · {so.instansi || so.pemesan}{so.izinTanpaDp ? ' · tanpa DP (izin)' : ''}{soDpBelumMasuk(so) ? ' · ⚠️ DP belum masuk' : ''}</option>)}
                                     </select>
                                     {soSiap.length === 0 && <p className="text-xs text-gray-500 mt-1">Belum ada SO yang siap produksi.</p>}
                                     {soTerkunci.length > 0 && <p data-io-so-kunci className="text-[11px] text-gray-500 mt-1">🔒 Belum bisa dipilih (belum disetujui / DP belum diterima): {soTerkunci.map(x => x.nomor).join(', ')}</p>}
@@ -13671,6 +13820,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
 
                             <HargaProduksiEditor order={newOrder} setOrder={setNewOrder} templates={templates} setTemplates={setTemplates} showToast={showToast} />
 
+                            {(desainDariSO(newOrder.designImage1) || desainDariSO(newOrder.designImage2)) && <p data-io-desain-dari-so className="-mb-2 text-xs font-bold text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">📄 Gambar desain terisi otomatis dari Sales Order — bisa diganti / dihapus.</p>}
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <KotakGambarDesain sisi="depan" label="Gambar Desain Depan (Opsional)" src={newOrder.designImage1} labelUnggah="Unggah Desain 1" onUpload={(e) => handleImageUpload(e, 'designImage1')} onHapus={() => setNewOrder(prev => ({ ...prev, designImage1: '' }))} onLihat={() => bukaDesainOrder({ ...newOrder, id: '' }, newOrder.designImage1)} />
                                 <KotakGambarDesain sisi="belakang" label="Gambar Desain Belakang (Opsional)" src={newOrder.designImage2} labelUnggah="Unggah Desain 2" onUpload={(e) => handleImageUpload(e, 'designImage2')} onHapus={() => setNewOrder(prev => ({ ...prev, designImage2: '' }))} onLihat={() => bukaDesainOrder({ ...newOrder, id: '' }, newOrder.designImage2)} />
@@ -46227,6 +46377,8 @@ ${getRekapShareLink(rekap)}
                 { id: 'so-link', t: 'Bagaimana mengirim link SO ke customer?', k: 'link customer kirim wa whatsapp bagikan share upload bukti', m: ['sales_order'], j: 'Link berisi rincian pesanan, rekening, dan tombol upload bukti transfer.', l: ['SO harus sudah **disetujui**.', 'Di detail SO, bagian **🔗 Link customer** (tab 🔗 Link di HP/iPad) → **Buat link customer** (atau tombol di kotak 👉 Langkah berikutnya).', 'Tekan **💬 Kirim via WhatsApp** (atau Salin).', 'Link bisa **🔄 Ganti** (link lama mati) atau **⛔ Cabut**.'], terkait: ['so-cek-dp'] },
                 { id: 'so-cek-dp', t: 'Customer sudah upload bukti transfer, bagaimana mengeceknya?', k: 'cek bukti dp transfer terima tolak upload customer verifikasi', m: ['sales_order'], j: 'Bukti tampil di detail SO (akun dengan akses **🧾 Cek bukti DP**: bawaan Kasir & Super Admin).', l: ['Buka SO yang ada tanda **🧾 Bukti DP dicek** (juga di ⚡ Perlu tindakan).', 'Ketuk foto untuk memperbesar, cocokkan dengan rekening.', 'Isi **Nominal diterima**, tanggal, masuk ke (Kas Tunai / Bank BCA) → **✅ DP diterima**.', 'Bila salah → **✖ Tolak** dengan alasan (customer melihatnya & bisa upload ulang).'], tip: 'DP pertama yang diterima membuat status SO **Siap produksi**.' },
                 { id: 'so-catat-bayar', t: 'Customer bayar tunai / kirim bukti lewat WA, bagaimana mencatatnya?', k: 'catat pembayaran dp tunai cash wa manual bayar langsung toko', m: ['sales_order'], j: 'Catat langsung di detail SO tanpa menunggu upload customer.', l: ['Buka detail SO → bagian **💰 Pembayaran** (tab 💰 Bayar).', 'Tekan **＋ Catat DP diterima** (sebelum produksi) atau **＋ Catat pembayaran**.', 'Isi nominal, tanggal, masuk ke, **📷 foto bukti (wajib, maks. 3)** → **✅ DP diterima**.'], tip: 'Nominal otomatis terisi tagihan yang sedang berjalan. Di bawah tiap pembayaran tertulis "👤 Dicatat oleh …".', terkait: ['so-sebutan', 'inv-bayar-so', 'bayar-foto'] },
+                { id: 'so-hapus-dp', t: 'DP terlanjur dikonfirmasi tapi ternyata belum masuk, bagaimana?', k: 'hapus dp salah konfirmasi belum masuk batal dp kembali menunggu dp', m: ['sales_order'], j: 'Super Admin menghapus DP itu; alur SO otomatis kembali.', l: ['Buka detail SO → tab **💰 Bayar** → pada DP itu tekan **⋯ Lainnya → 🗑 Hapus**.', 'Tulis **alasan** (wajib). Centang bila alasan boleh dilihat customer di link.', 'Tekan **Ya, hapus**. Bila belum ada order produksi: status kembali **⏳ Menunggu DP**, link customer kembali menagih DP, SO terkunci di Input Order.', 'Bila order produksi sudah dibuat: produksi tetap jalan, SO diberi tanda **⚠️ DP belum masuk** sampai DP dicatat lagi.'], tip: 'Saldo DP klien & tagihan ikut dikoreksi otomatis. Semua tercatat di 🕘 Riwayat.', terkait: ['so-catat-bayar'] },
+                { id: 'so-desain', t: 'Bagaimana menyimpan gambar desain di Sales Order?', k: 'gambar desain so foto desain depan belakang otomatis input order', m: ['sales_order', 'input_order'], j: 'Gambar desain disimpan per barang di SO, lalu ikut otomatis saat Input Order dari SO.', l: ['Saat membuat / mengubah SO: di tiap barang ada kotak **🎨 Gambar desain** (Depan & Belakang).', 'Setelah SO disetujui: buka detail SO → tab **📋 Pesanan** → unggah di kotak 🎨 tiap barang.', 'Di **Input Order → 📄 Dari Sales Order**, pilih barangnya → gambar desain langsung terisi (bisa diganti).'], tip: 'Paket: gambar diisi per isi paket (mis. Kemeja & Celana). Gambar disimpan terpisah sehingga aplikasi tetap ringan.' },
                 { id: 'bayar-foto', t: 'Kenapa pembayaran wajib ada foto?', k: 'foto bukti wajib bayar tunai transfer tanpa foto dicatat oleh siapa input', m: ['sales_order', 'invoice'], j: 'Setiap pembayaran (SO maupun Invoice), tunai atau transfer, wajib ada **foto bukti** (maks. 3).', l: ['Tunai: foto uang / nota serah terima. Transfer: foto bukti transfer.', 'Hanya **Super Admin** yang boleh simpan tanpa foto, dengan **alasan** (tercatat di riwayat).', 'Di bawah pembayaran tertulis **👤 Dicatat oleh** akun + tanggal & jam.', 'Pembayaran lama tanpa foto: tekan **+ Tambah foto**.'], tip: 'Kwitansi tidak berubah.' },
                 { id: 'so-bertahap', t: 'Bagaimana DP bertahap (DP 1, DP 2)?', k: 'dp bertahap termin dp2 dp 2 tagih cicil', m: ['sales_order'], j: 'Pilih **🪜 Bertahap** di form SO.', l: ['Atur DP 1 (sebelum produksi), DP 2 dst. (sebelum kirim atau tanggal tertentu), persen atau nominal.', 'Di detail SO kartu **🪜 DP bertahap** menampilkan status tiap tahap.', 'Tekan **📲 Tagih DP n lewat WA** saat waktunya; link customer otomatis menampilkan DP itu.'], tip: 'Barang dengan DP "sebelum kirim" yang belum lunas ditahan di Pengiriman (Super Admin bisa mengizinkan dengan alasan).' },
                 { id: 'so-perlu', t: 'Apa arti "⚡ Perlu tindakan" di daftar SO?', k: 'perlu tindakan kolom tindakan periksa langkah berikutnya kelompok', m: ['sales_order'], j: 'Daftar SO dibagi: **⚡ Perlu tindakan** (menunggu Anda), **🏭 Sedang berjalan**, dan yang sudah selesai.', l: ['Kolom **Tindakan** memberi tahu langkah berikutnya (mis. Periksa, Cek bukti, Kirim, Tagih).', 'Garis warna di kiri = status; titik-titik = tahap SO.', 'Deadline merah = ≤ 3 hari, oranye = ≤ 7 hari.'], buka: 'sales_order', tunjuk: [N('sales_order', ['[data-so-kelompok="perlu"]', '[data-so-ringkas-perlu]'], '⚡ Perlu tindakan', 'SO yang menunggu Anda ada di sini.')] },

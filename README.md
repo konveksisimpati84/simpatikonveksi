@@ -1078,8 +1078,23 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Panduan: tur Produksi + langkah Ringkasan, Kartu/Daftar, Saring per tahap; tanya-jawab baru `prod-tampilan`, `kar-nonaktif`.
 - Uji baru (gagal di v2026.12.16-2): `uji-produksi-tampilan.cjs` (35 cek, komputer + HP), `uji-karyawan-nonaktif.cjs` (16 cek). Penanda baru: `data-prod-ringkas*`, `data-prod-tampilan*`, `data-prod-tahap*`, `data-prod-warna*`, `data-prod-kartu`, `data-prod-baris`, `data-prod-baris-hp`, `data-prod-pill`, `data-prod-langkah*`, `data-prod-karyawan`, `data-prod-konfirmasi-*`, `data-prod-batal-tugas*`, `data-absen-nonaktif`, `data-lk-nonaktif`, `data-dana-nonaktif`, `data-kar-status*`.
 
+## Hapus DP kembali ke Menunggu DP & gambar desain di Sales Order (v2026.12.16-5)
+
+- **Hapus DP yang ternyata belum masuk** (Super Admin, detail SO → 💰 Bayar → ⋯ Lainnya → 🗑 Hapus): popup menjelaskan akibatnya, **alasan wajib**, centang "tampilkan alasan ke customer".
+  - SO belum punya order produksi (status Siap produksi) dan DP diterima jadi 0 → status **kembali ⏳ Menunggu DP** (`siapAt` dikosongkan), riwayat "Status kembali ke Menunggu DP". Kotak oranye di detail SO (siapa, kapan, alasan). SO terkunci lagi di Input Order. Link customer kembali menagih DP + rekening (customer bisa upload bukti lagi) + "DP sebelumnya belum kami terima: <alasan>" bila dicentang.
+  - SO sudah punya order produksi (Produksi / Sebagian) → **produksi tetap jalan** (pilihan A pemilik), SO diberi tanda **⚠️ DP belum masuk** (kotak merah di detail, label di daftar SO, tombol ⚠️ Tagih DP di ⚡ Perlu tindakan, keterangan di pilihan SO Input Order).
+  - Tanda / kotak hilang otomatis begitu ada DP diterima lagi. Tidak berlaku bila SO "Izinkan produksi tanpa DP". Saldo DP klien, tagihan invoice & kas/bank tetap dikoreksi seperti sebelumnya. Bukti customer yang sudah diputus tidak muncul lagi sebagai "perlu dicek".
+  - Data: `so.dpDihapus = { at, oleh, nominal, alasan, keCustomer, kembali }`, `dpKeputusan[].alasanHapus`. Link customer hanya menerima alasan bila `keCustomer`.
+- **Gambar desain per barang di Sales Order** (Depan / Belakang; paket per isi): di form SO (bagian Barang) dan di detail SO tab 📋 Pesanan (juga setelah SO disetujui; SO dibatalkan / selesai hanya lihat). Riwayat "Gambar desain diunggah / dihapus".
+  - **Input Order → Dari Sales Order**: gambar barang terisi otomatis + keterangan "📄 Gambar desain terisi otomatis dari Sales Order" (bisa diganti/dihapus). Tombol ＋ Buat order di detail SO ikut sama.
+  - Penyimpanan: gambar dikecilkan seperti desain order (lebar maks. 500 px, JPEG) lalu langsung diunggah ke baris gambar sendiri `img:ds:<hash>`; SO hanya menyimpan penandanya (`items[].desain1/2`, `items[].isi[].desain1/2`), order dari SO memakai penanda yang sama (tidak diunggah ulang). Data SO tetap ringan; link customer tidak menampilkan gambar. Revisi SO mempertahankan gambar terbaru.
+- Tidak ada SQL baru. Biaya Supabase tetap (gambar hanya diunduh saat ditampilkan & disimpan di perangkat).
+- Panduan: tanya-jawab baru `so-hapus-dp`, `so-desain`.
+- Uji baru (gagal di v2026.12.16-4): `uji-so-hapus-dp-kembali.cjs` (18 cek), `uji-so-desain.cjs` (13 cek). Penanda baru: `data-so-hapus-akibat`, `data-so-bayar-hapus-alasan`, `data-so-bayar-hapus-customer`, `data-so-dp-dihapus`, `data-so-tanda-dp-belum`, `data-sos-dp-dihapus`, `data-so-desain*`, `data-io-desain-dari-so`.
+
 ## Changelog Versi Terbaru
 
+- ✅ Hapus DP yang belum masuk → SO kembali ⏳ Menunggu DP (alasan wajib; bila sudah ada order: tanda ⚠️ DP belum masuk), gambar desain per barang di SO otomatis ikut Input Order (v2026.12.16-5)
 - ✅ Proses Produksi tampilan baru (ringkasan, ▦ Kartu / ☰ Daftar, saring per tahap, langkah tahap), popup Tugaskan karyawan + ↩ Batalkan 5 detik, karyawan nonaktif disembunyikan dari menu harian (v2026.12.16-4)
 - ✅ Detail SO di komputer pakai tab seperti iPad; bukti transfer menunggu → tab Bayar terbuka lebih dulu (v2026.12.16-2)
 - ✅ Revisi SO + order tambahan, detail SO ringkas di komputer, foto bukti bayar wajib + "Dicatat oleh", HPP tersimpan otomatis, popup Ambil/Setor berisi jumlah (v2026.12.16-1)
