@@ -2,7 +2,11 @@
 // popup konfirmasi pilih karyawan yang lebih jelas, dan karyawan Nonaktif disembunyikan dari menu harian.
 // Bagian baru ditempel ke layar aplikasi asli (data contoh). Kode aplikasi tidak diubah.
 const buka = require('./app.cjs'); const path = require('path'); const fs = require('fs');
-const { DATA } = require('./audit-produksi.cjs');
+const { DATA: DATA_ASLI } = require('./audit-produksi.cjs');
+// Gambar desain contoh (kaos sederhana, SVG) — 4 order punya desain, 1 belum
+const kaos = (warna, teks) => 'data:image/svg+xml;base64,' + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><rect width="400" height="300" fill="#f1f5f9"/><path d="M140 40 L110 55 L60 95 L85 135 L115 118 L115 270 L285 270 L285 118 L315 135 L340 95 L290 55 L260 40 Q200 80 140 40 Z" fill="${warna}" stroke="#0f172a33" stroke-width="3"/><text x="200" y="185" font-family="Arial" font-weight="900" font-size="30" fill="#fff" text-anchor="middle">${teks}</text></svg>`).toString('base64');
+const DATA = JSON.parse(JSON.stringify(DATA_ASLI));
+[['#1d4ed8', 'SMA'], ['#dc2626', 'SMP'], ['#0f766e', 'PT'], ['#f59e0b', 'TK']].forEach(([w, t], i) => { DATA.orders[i].designImage1 = kaos(w, t); });
 const OUT = process.argv[2] || path.join(__dirname, 'hasil', 'preview-produksi-baru'); fs.mkdirSync(OUT, { recursive: true });
 const now = new Date();
 const TAHAP = [['cutting', 'Cutting', '✂️'], ['sablon', 'Sablon', '🎨'], ['jahit', 'Jahit', '🧵'], ['finishing', 'Finishing', '🧺']];
@@ -16,7 +20,7 @@ const info = DATA.orders.map(o => {
     const st = pr.status === 'Selesai' ? 'selesai' : pr.status === 'Proses' ? 'proses' : 'belum'; return { k, l, ik, st, persen: st === 'selesai' ? 100 : Math.min(100, Math.round(setor / o.total * 100)), setor, karyawan: (pr.employees || []).map(nama) }; });
   const aktif = tahap.find(t => t.st === 'proses') || null; const selesai = tahap.filter(t => t.st === 'selesai').length;
   const sisa = hari(o.deadline); const warna = sisa < 0 ? '#ef4444' : sisa <= 7 ? '#f97316' : aktif ? '#eab308' : '#3b82f6';
-  return { o, tahap, aktif, selesai, sisa, warna, total: Math.round(tahap.reduce((a, t) => a + t.persen, 0) / tahap.length) };
+  return { o, img: o.designImage1 || null, tahap, aktif, selesai, sisa, warna, total: Math.round(tahap.reduce((a, t) => a + t.persen, 0) / tahap.length) };
 });
 const S = { kartu: 'background:#fff;border:1px solid #e2e8f0;border-radius:18px;box-shadow:0 1px 3px #0f172a12', chip: 'display:inline-flex;align-items:center;gap:4px;border-radius:999px;font-weight:800;white-space:nowrap' };
 const T = 'outline:2.5px dashed #3b82f6;outline-offset:3px;';
@@ -29,6 +33,7 @@ const orang = (x) => x.aktif && x.aktif.karyawan.length ? `👥 ${x.aktif.karyaw
 
 const kartu = (x) => `<div style="${S.kartu};overflow:hidden;display:flex;flex-direction:column">
   <div style="height:6px;background:${x.warna}"></div>
+  ${x.img ? `<div style="position:relative;height:120px;background:#f1f5f9"><img src="${x.img}" style="width:100%;height:100%;object-fit:cover"><span style="position:absolute;right:8px;bottom:8px;background:#0f172acc;color:#fff;font-size:11px;font-weight:800;padding:3px 8px;border-radius:8px">🔍 Perbesar</span></div>` : `<div style="height:120px;background:#f8fafc;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:12.5px;font-weight:700;border-bottom:1px dashed #e2e8f0">👕 Belum ada gambar desain</div>`}
   <div style="padding:14px 16px;display:flex;flex-direction:column;gap:9px;flex:1">
     <div style="display:flex;justify-content:space-between;align-items:center"><span style="font:800 12px monospace;color:#64748b">${x.o.id}</span><span style="${S.chip};background:#eef2ff;color:#4338ca;padding:3px 10px;font-size:12px">${statusTeks(x)}</span></div>
     <div><div style="font-size:17px;font-weight:900;color:#0f172a;line-height:1.2">${x.o.client}</div><div style="font-size:13px;color:#475569;margin-top:2px">👕 ${x.o.type} · <b>${x.o.total} pcs</b></div></div>
@@ -40,14 +45,16 @@ const kartu = (x) => `<div style="${S.kartu};overflow:hidden;display:flex;flex-d
   </div></div>`;
 const baris = (x, hp) => hp ? `<div style="${S.kartu};display:flex;overflow:hidden">
   <div style="width:5px;background:${x.warna};flex:none"></div>
+  <div style="padding:10px 0 10px 10px;display:flex;align-items:center">${x.img ? `<img src="${x.img}" style="width:54px;height:54px;border-radius:12px;object-fit:cover;flex:none;border:1px solid #e2e8f0">` : `<div style="width:54px;height:54px;border-radius:12px;background:#f1f5f9;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;color:#cbd5e1">👕</div>`}</div>
   <div style="flex:1;min-width:0;padding:10px 12px;display:flex;flex-direction:column;gap:6px">
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><b style="font-size:15px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.o.client}</b><span style="font-size:12px;font-weight:800;color:${x.sisa <= 7 ? '#c2410c' : '#475569'};white-space:nowrap">⏰ ${x.sisa} hr</span></div>
     <div style="font-size:12px;color:#64748b">${x.o.id.slice(-4)} · ${x.o.type} · ${x.o.total} pcs</div>
     <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;font-weight:800;color:#1d4ed8;white-space:nowrap">${statusTeks(x)}</span><div style="flex:1">${bar(x.total, '#2563eb', 6)}</div><b style="font-size:12px">${x.total}%</b></div>
   </div>
   <div style="display:flex;align-items:center;padding-right:10px;color:#2563eb;font-size:22px;font-weight:900">›</div></div>`
-  : `<div style="display:grid;grid-template-columns:6px 1.7fr 1.6fr 1fr 1.1fr 1.2fr 150px;align-items:center;gap:14px;padding:12px 14px 12px 0;border-bottom:1px solid #f1f5f9;background:#fff">
+  : `<div style="display:grid;grid-template-columns:6px 60px 1.6fr 1.6fr 1fr 1.1fr 1.2fr 120px;align-items:center;gap:14px;padding:12px 14px 12px 0;border-bottom:1px solid #f1f5f9;background:#fff">
   <div style="align-self:stretch;background:${x.warna};border-radius:0 4px 4px 0"></div>
+  ${x.img ? `<img src="${x.img}" style="width:60px;height:60px;border-radius:12px;object-fit:cover;flex:none;border:1px solid #e2e8f0">` : `<div style="width:60px;height:60px;border-radius:12px;background:#f1f5f9;flex:none;display:flex;align-items:center;justify-content:center;font-size:22px;color:#cbd5e1">👕</div>`}
   <div style="min-width:0"><div style="font-weight:900;color:#0f172a;font-size:15px">${x.o.client}</div><div style="font-size:12px;color:#64748b"><span style="font-family:monospace;font-weight:700">${x.o.id}</span> · ${x.o.type} · ${x.o.total} pcs</div></div>
   <div style="display:flex;flex-wrap:wrap;gap:4px">${x.tahap.map(t => pillTahap(t, true)).join('')}</div>
   <div><div style="font-size:12px;font-weight:800;margin-bottom:4px">${x.total}%</div>${bar(x.total, '#2563eb', 6)}</div>
@@ -71,7 +78,7 @@ const isiDaftar = (mode, hp) => {
   const urut = [...info].sort((a, b) => a.sisa - b.sisa);
   if (mode === 'kartu') return `<div style="display:grid;grid-template-columns:repeat(${hp ? 1 : 3},minmax(0,1fr));gap:14px">${urut.map(kartu).join('')}</div>`;
   if (hp) return `<div style="display:flex;flex-direction:column;gap:8px">${urut.map(x => baris(x, true)).join('')}</div>`;
-  return `<div style="${S.kartu};overflow:hidden"><div style="display:grid;grid-template-columns:6px 1.7fr 1.6fr 1fr 1.1fr 1.2fr 150px;gap:14px;padding:10px 14px 10px 0;background:#f8fafc;font-size:11px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.04em"><span></span><span>Order</span><span>Tahap</span><span>Progres</span><span>Deadline</span><span>Karyawan</span><span></span></div>${urut.map(x => baris(x, false)).join('')}</div>`;
+  return `<div style="${S.kartu};overflow:hidden"><div style="display:grid;grid-template-columns:6px 60px 1.6fr 1.6fr 1fr 1.1fr 1.2fr 120px;gap:14px;padding:10px 14px 10px 0;background:#f8fafc;font-size:11px;font-weight:800;color:#64748b;text-transform:uppercase;letter-spacing:.04em"><span></span><span>Desain</span><span>Order</span><span>Tahap</span><span>Progres</span><span>Deadline</span><span>Karyawan</span><span></span></div>${urut.map(x => baris(x, false)).join('')}</div>`;
 };
 const LABEL = (t) => `<div data-pv style="position:fixed;top:8px;right:12px;z-index:9999;background:#1d4ed8;color:#fff;font:800 13px sans-serif;padding:6px 12px;border-radius:10px;box-shadow:0 2px 8px #0003">${t}</div>`;
 const keMenu = (p, l) => p.evaluate(l => { const b = [...document.querySelectorAll('aside button, nav button, button')].find(e => e.innerText.trim().startsWith(l) && e.offsetParent); if (b) b.click(); return !!b; }, l);
