@@ -1555,6 +1555,40 @@
             }
             return totals;
         };
+        // Ringkasan tampilan Proses Produksi per order (dihitung dari data yang sudah ada, tanpa data baru):
+        // status tiap tahap (selesai / proses / belum), persen setor, tahap posisi sekarang, karyawan di tahap itu.
+        const IKON_TAHAP = { cutting: '✂️', sablon: '🎨', bordir: '🪡', jahit: '🧵', kancing: '🔘', finishing: '🧺' };
+        const ringkasProduksi = (order) => {
+            const jumlahUkuran = Object.values(order?.sizes || {}).reduce((a, n) => a + (parseInt(n) || 0), 0);
+            const total = jumlahUkuran || parseInt(order?.total) || 0;
+            const jumlahkan = (obj) => Object.values(obj || {}).reduce((a, n) => a + (parseInt(n) || 0), 0);
+            const tahap = getActiveProductionStages(order).map(st => {
+                const pr = order?.progress?.[st.id] || {};
+                const setor = jumlahkan(hitungTotalTahapPerUkuran(pr, 'completed'));
+                const ambil = jumlahkan(hitungTotalTahapPerUkuran(pr, 'taken'));
+                const karyawan = (Array.isArray(pr.employees) ? pr.employees : []).map(String);
+                const keadaan = pr.status === 'Selesai' ? 'selesai' : (pr.status === 'Proses' || setor > 0 || ambil > 0 || karyawan.length > 0) ? 'proses' : 'belum';
+                const persen = keadaan === 'selesai' ? 100 : total > 0 ? Math.min(100, Math.round(setor / total * 100)) : 0;
+                return { id: st.id, label: st.label, ikon: IKON_TAHAP[st.id] || '•', st: keadaan, persen, karyawan };
+            });
+            let iAktif = -1;
+            for (let i = tahap.length - 1; i >= 0; i--) { if (tahap[i].st === 'proses') { iAktif = i; break; } }
+            const selesai = tahap.filter(t => t.st === 'selesai').length;
+            if (iAktif < 0 && selesai > 0 && selesai < tahap.length) {
+                // Tahap sebelumnya selesai, tahap berikutnya belum disentuh → order menunggu di tahap berikutnya
+                let iSelesai = -1; tahap.forEach((t, i) => { if (t.st === 'selesai') iSelesai = i; });
+                iAktif = tahap.findIndex((t, i) => i > iSelesai && t.st !== 'selesai');
+                if (iAktif < 0) iAktif = tahap.findIndex(t => t.st !== 'selesai');
+            }
+            const aktif = iAktif >= 0 ? tahap[iAktif] : null;
+            const jenis = order?.status === 'Terkirim' ? 'terkirim'
+                : (tahap.length > 0 && selesai === tahap.length) || order?.status === 'Siap Kirim' ? 'siap'
+                : aktif ? 'proses' : 'antrean';
+            const persen = tahap.length ? Math.round(tahap.reduce((a, t) => a + t.persen, 0) / tahap.length) : 0;
+            const statusTeks = jenis === 'terkirim' ? '🚚 Terkirim' : jenis === 'siap' ? '✅ Siap Kirim' : jenis === 'antrean' ? '⏳ Antrean' : `${aktif.ikon} ${aktif.label}`;
+            const posisiTeks = jenis === 'proses' ? `Tahap ${iAktif + 1} dari ${tahap.length}` : jenis === 'antrean' ? `Belum mulai · ${tahap.length} tahap` : 'Semua tahap selesai';
+            return { tahap, aktif: jenis === 'proses' ? aktif : null, iAktif, selesai, jenis, persen, statusTeks, posisiTeks };
+        };
         // Tahap asal barang untuk tahap ini: tahap aktif sebelumnya yang sudah berjalan (tahap yang belum disentuh dilewati).
         // null = tahap pertama (batasnya jumlah order); '' = tidak ada tahap asal yang berjalan
         const tahapSumberAmbil = (order, stageId) => {
@@ -2656,7 +2690,7 @@
         // ===== Marketing resmi (Data Master → 📣 Marketing) =====
         // Daftar marketing = Data Karyawan divisi / jenis gaji Marketing. Kolom Marketing di form dipilih dari daftar ini.
         const isKaryawanMarketing = (e) => !!e && (getEmployeeDivisions(e).includes('Marketing') || getEmployeeSalaryTypes(e).includes('Marketing'));
-        const karyawanAktif = (e) => !!e && e.status !== 'Nonaktif' && e.isActive !== false;
+        const karyawanAktif = (e) => !!e && String(e.status || '').trim().toLowerCase() !== 'nonaktif' && e.isActive !== false;
         const marketingResmi = (employees, semua = false) => safeArray(employees).filter(isVisibleRecord).filter(e => e && String(e.name || '').trim() && isKaryawanMarketing(e) && (semua || karyawanAktif(e)));
         const namaKaryawanSemua = (e) => [e && e.name, ...safeArray(e && e.namaLain)].map(n => String(n || '').trim()).filter(Boolean);
         // Bentuk baku nama orang untuk deteksi mirip: gelar & sapaan dibuang ("Rina Lestari, S.Pd" = "Bu Rina Lestari")
@@ -9245,11 +9279,15 @@ ${totalHtml}
             const safeEmployees = (employees || []).filter(isVisibleRecord);
             const deletedEmployees = (employees || []).filter(emp => emp && emp.isDeleted);
             const allDivisions = [...new Set(safeEmployees.flatMap(emp => getEmployeeDivisions(emp)).filter(Boolean))].sort();
-            const filteredEmployees = safeEmployees.filter(emp =>
-                (divisionFilter === 'Semua' || getEmployeeDivisions(emp).some(d => d === divisionFilter)) &&
-                matchesSearch([emp.name, ...getEmployeeDivisions(emp), emp.phone, emp.status], searchTerm)
-            );
-            const { page: empPage, setPage: setEmpPage, totalPages: empTotalPages, paged: pagedEmployees, total: empTotal } = usePagination(filteredEmployees, 15);
+            // Saringan status: Aktif (bawaan) / Nonaktif / Semua
+            const [statusFilterKar, setStatusFilterKar] = useState('aktif');
+            const cocokCariDivisi = (emp) => (divisionFilter === 'Semua' || getEmployeeDivisions(emp).some(d => d === divisionFilter)) &&
+                matchesSearch([emp.name, ...getEmployeeDivisions(emp), emp.phone, emp.status], searchTerm);
+            const cocokStatusKar = (emp, f) => f === 'semua' || (f === 'aktif' ? karyawanAktif(emp) : !karyawanAktif(emp));
+            const filteredEmployees = safeEmployees.filter(emp => cocokStatusKar(emp, statusFilterKar) && cocokCariDivisi(emp));
+            const jumlahStatusKar = { aktif: safeEmployees.filter(karyawanAktif).length, nonaktif: safeEmployees.filter(e => !karyawanAktif(e)).length, semua: safeEmployees.length };
+            const nonaktifCocokCari = statusFilterKar === 'aktif' && searchTerm ? safeEmployees.filter(e => !karyawanAktif(e) && cocokCariDivisi(e)).length : 0;
+            const { page: empPage, setPage: setEmpPage, totalPages: empTotalPages, paged: pagedEmployees, total: empTotal } = usePagination(filteredEmployees, 15, statusFilterKar);
             const activeCashAdvanceEmp = cashAdvanceEmp ? safeEmployees.find(emp => String(emp.id) === String(cashAdvanceEmp.id)) || cashAdvanceEmp : null;
             // Dari Dana Operasional → "Lihat ›" pada kasbon karyawan: buka daftar kasbon karyawan penerimanya
             useEffect(() => {
@@ -9797,6 +9835,12 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     {allDivisions.map(div => <option key={div} value={div}>{div}</option>)}
                                 </select>
                             </div>
+                        </div>
+                        <div data-kar-status-filter="1" className="flex flex-wrap items-center gap-2 -mt-1 mb-3">
+                            {[['aktif', '🟢 Aktif'], ['nonaktif', '⚪ Nonaktif'], ['semua', 'Semua']].map(([k, l]) => (
+                                <button key={k} type="button" data-kar-status={k} aria-pressed={statusFilterKar === k} onClick={() => setStatusFilterKar(k)} className={`px-3.5 py-1.5 rounded-full text-[13px] font-bold border ${statusFilterKar === k ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}>{l} <span className="opacity-70">{jumlahStatusKar[k]}</span></button>
+                            ))}
+                            {nonaktifCocokCari > 0 && <button type="button" onClick={() => setStatusFilterKar('semua')} className="text-xs text-blue-700 font-bold hover:underline">{nonaktifCocokCari} karyawan nonaktif juga cocok — tampilkan</button>}
                         </div>
                         <div className="divide-y divide-gray-100">
                             <div className="hidden sm:grid grid-cols-12 gap-2 px-4 py-2 bg-gray-50 text-xs font-bold text-gray-500 uppercase tracking-wide">
@@ -14162,6 +14206,14 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
             const [searchTerm, setSearchTerm] = useState('');
             const [pendingWorkConfirm, setPendingWorkConfirm] = useState(null);
             const [pendingEmployeeConfirm, setPendingEmployeeConfirm] = useState(null);
+            // Sesudah menugaskan karyawan: 5 detik untuk "↩ Batalkan" bila salah pilih
+            const [batalTugas, setBatalTugas] = useState(null);
+            useEffect(() => {
+                if (!batalTugas) return undefined;
+                if (batalTugas.sisa <= 0) { setBatalTugas(null); return undefined; }
+                const t = setTimeout(() => setBatalTugas(prev => prev && prev.kunci === batalTugas.kunci ? { ...prev, sisa: prev.sisa - 1 } : prev), 1000);
+                return () => clearTimeout(t);
+            }, [batalTugas]);
             const [activeProductionTab, setActiveProductionTab] = useState('proses');
             const safeOrders = useMemo(() => (orders || []).filter(isVisibleOrder), [orders]);
             const visibleEmployees = (employees || []).filter(isVisibleRecord);
@@ -14186,9 +14238,46 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
             const [prioritasClearConfirm, setPrioritasClearConfirm] = useState(false);
             const prioritasCount = useMemo(() => safeOrders.filter(o => !o?.isArchived && prodPins.pinSet.has(String(o.id))).length, [safeOrders, prodPins.pinSet]);
             // Diurutkan hanya saat data/pencarian/filter/urutan/prioritas berubah (bukan di setiap tampilan ulang)
-            const displayProductionOrders = useMemo(() => pinFirst(sortOrderList((colorFilter ? filteredProductionOrders.filter(o => getOrderColorKey(o) === colorFilter) : filteredProductionOrders)
-                .filter(o => !prioritasOnly || prodPins.pinSet.has(String(o.id))), prodSort), prodPins.pinSet), [filteredProductionOrders, colorFilter, prioritasOnly, prodSort, prodPins.pinSet, toLocalDateStr()]);
-            const { page: prodPage, setPage: setProdPage, totalPages: prodTotalPages, paged: pagedProductionOrders, total: prodTotal } = usePagination(displayProductionOrders, 24, `${searchTerm}|${colorFilter}|${prodSort}|${prioritasOnly}`);
+            // Tampilan daftar: Kartu (seperti sebelumnya) atau Daftar ke bawah — diingat per perangkat
+            const PROD_TAMPILAN_KEY = 'simpati_prod_tampilan';
+            const [prodTampilan, setProdTampilan] = useState(() => { try { return localStorage.getItem(PROD_TAMPILAN_KEY) === 'daftar' ? 'daftar' : 'kartu'; } catch (e) { return 'kartu'; } });
+            React.useEffect(() => { try { localStorage.setItem(PROD_TAMPILAN_KEY, prodTampilan); } catch (e) {} }, [prodTampilan]);
+            const [filterTahap, setFilterTahap] = useState(null); // null = semua · id tahap · 'antrean' · 'selesai'
+            const [warnaBuka, setWarnaBuka] = useState(false);
+            // Ringkasan per order dihitung sekali saat data order berubah (bukan di setiap tampilan ulang)
+            const ringkasPerOrder = useMemo(() => { const m = new Map(); safeOrders.forEach(o => { if (!o?.isArchived) m.set(String(o.id), ringkasProduksi(o)); }); return m; }, [safeOrders]);
+            const ringkasDari = (o) => ringkasPerOrder.get(String(o.id)) || ringkasProduksi(o);
+            const cocokFilterTahap = (o, f) => {
+                if (!f) return true;
+                const r = ringkasDari(o);
+                if (f === 'antrean') return r.jenis === 'antrean';
+                if (f === 'selesai') return r.jenis === 'siap' || r.jenis === 'terkirim';
+                return r.jenis === 'proses' && r.aktif && r.aktif.id === f;
+            };
+            const baseProductionOrders = useMemo(() => (colorFilter ? filteredProductionOrders.filter(o => getOrderColorKey(o) === colorFilter) : filteredProductionOrders)
+                .filter(o => !prioritasOnly || prodPins.pinSet.has(String(o.id))), [filteredProductionOrders, colorFilter, prioritasOnly, prodPins.pinSet, toLocalDateStr()]);
+            const displayProductionOrders = useMemo(() => pinFirst(sortOrderList(baseProductionOrders.filter(o => cocokFilterTahap(o, filterTahap)), prodSort), prodPins.pinSet), [baseProductionOrders, filterTahap, ringkasPerOrder, prodSort, prodPins.pinSet]);
+            // Angka ringkasan atas (semua order aktif) & jumlah per tahap (mengikuti pencarian/filter)
+            const ringkasAngka = useMemo(() => {
+                const n = { sedang: 0, dekat: 0, telat: 0, antrean: 0 };
+                safeOrders.forEach(o => {
+                    const r = !o?.isArchived && ringkasPerOrder.get(String(o.id));
+                    if (!r) return;
+                    if (r.jenis === 'proses') n.sedang += 1;
+                    if (r.jenis === 'antrean') n.antrean += 1;
+                    if (r.jenis === 'proses' || r.jenis === 'antrean') {
+                        const d = sisaHariKe(o.deadline);
+                        if (d < 0) n.telat += 1; else if (d <= 7) n.dekat += 1;
+                    }
+                });
+                return n;
+            }, [ringkasPerOrder, safeOrders, toLocalDateStr()]);
+            const jumlahPerTahap = useMemo(() => {
+                const n = { semua: baseProductionOrders.length, antrean: 0, selesai: 0 };
+                baseProductionOrders.forEach(o => { const r = ringkasDari(o); if (r.jenis === 'antrean') n.antrean += 1; else if (r.jenis === 'siap' || r.jenis === 'terkirim') n.selesai += 1; else if (r.aktif) n[r.aktif.id] = (n[r.aktif.id] || 0) + 1; });
+                return n;
+            }, [baseProductionOrders, ringkasPerOrder]);
+            const { page: prodPage, setPage: setProdPage, totalPages: prodTotalPages, paged: pagedProductionOrders, total: prodTotal } = usePagination(displayProductionOrders, 24, `${searchTerm}|${colorFilter}|${prodSort}|${prioritasOnly}|${filterTahap}`);
 
             const isKaryawanMode = authUser?.role === 'Karyawan';
             const myEmpData = isKaryawanMode ? visibleEmployees.find(e => (
@@ -14285,6 +14374,28 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                     return o;
                 }));
                 const empName = visibleEmployees.find(emp => String(emp.id) === String(empId))?.name || empId;
+            };
+
+            // Kembalikan seperti sebelum ditugaskan (tanpa jejak "dilepas"), selama belum ada catatan Ambil/Setor
+            const batalkanTugas = () => {
+                const u = batalTugas;
+                if (!u) return;
+                setBatalTugas(null);
+                const punyaCatatan = (stageData) => (stageData?.workLogs || []).some(l => !l.isDeleted && String(l.empId) === String(u.empId) && (l.checkBefore || l.checkAfter || (parseInt(l.qty) || 0) > 0));
+                const adaCatatan = punyaCatatan(safeOrders.find(o => String(o.id) === String(u.orderId))?.progress?.[u.stageId]);
+                if (adaCatatan) { showToast(`${u.empName} sudah punya catatan Ambil/Setor, tidak dibatalkan. Lepas lewat kotak namanya bila perlu.`, 'error'); return; }
+                setOrders(prevOrders => prevOrders.map(o => {
+                    if (String(o.id) !== String(u.orderId)) return o;
+                    const stageData = o.progress?.[u.stageId];
+                    if (!stageData || punyaCatatan(stageData)) return o;
+                    const employeeLinks = { ...(stageData.employeeLinks || {}) };
+                    const removedEmployees = { ...(stageData.removedEmployees || {}) };
+                    if (u.linkSebelum) employeeLinks[String(u.empId)] = u.linkSebelum; else delete employeeLinks[String(u.empId)];
+                    if (u.lepasSebelum) removedEmployees[String(u.empId)] = u.lepasSebelum; else delete removedEmployees[String(u.empId)];
+                    const workLogs = (stageData.workLogs || []).map(l => (!l.isDeleted && String(l.empId) === String(u.empId)) ? { ...l, isDeleted: true, deletedAt: new Date().toISOString(), _syncUpdatedAt: new Date().toISOString() } : l);
+                    return recalculateOrderStatuses({ ...o, progress: { ...o.progress, [u.stageId]: { ...stageData, employees: (stageData.employees || []).filter(id => String(id) !== String(u.empId)), employeeLinks, removedEmployees, workLogs } } });
+                }));
+                showToast(`Dibatalkan: ${u.empName} tidak jadi ditugaskan ke ${u.stageName}.`, 'success');
             };
 
             const handleAddLog = (orderId, stageId, empId, size) => {
@@ -14584,43 +14695,57 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                             </div>
                         </div>
                         
-                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                            <div className="col-span-1 space-y-4">
-                                <Card className="bg-blue-50 border-blue-100">
-                                    <h3 className="font-semibold text-blue-800 mb-2 border-b border-blue-200 pb-2">Info Order</h3>
-                                    <p className="text-sm"><b>Klien:</b> {order.client}</p>
-                                    <p className="text-sm"><b>Barang:</b> {order.type} ({order.total} pcs)</p>
-                                    <p className="text-sm text-red-600"><b>Deadline:</b> {order.deadline}</p>
+                        {(() => {
+                            const r = ringkasProduksi(order);
+                            const d = sisaHariKe(order.deadline);
+                            const img = order.designImage1 || order.designImage2 || null;
+                            const ukuran = sortSizeKeys(Object.keys(order.sizes || {})).filter(sz => (parseInt(order.sizes[sz]) || 0) > 0).map(sz => `${sz} ${order.sizes[sz]}`).join(' · ');
+                            const bolehPilih = (id) => myActiveStages.some(st => st.id === id);
+                            return (
+                                <div data-prod-langkah="1" className="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 sm:p-5">
+                                    <div className="flex justify-between items-start gap-3">
+                                        <div className="flex gap-3 min-w-0">
+                                            {img && <button type="button" data-desain-buka={order.id} onClick={() => bukaDesainOrder(order, img)} title="Ketuk untuk memperbesar desain" className="w-16 h-16 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-zoom-in"><StoredImg src={img} className="w-full h-full object-cover" alt="Desain Order" /></button>}
+                                            <div className="min-w-0">
+                                                <div className="font-mono font-extrabold text-xs text-slate-500">{order.id}</div>
+                                                <div className="text-xl font-black text-slate-900 leading-tight">{order.client}</div>
+                                                <div className="text-[13px] text-slate-600 mt-0.5">👕 {order.type} · <b>{order.total} pcs</b>{ukuran ? <span className="text-slate-500"> · ukuran {ukuran}</span> : null}</div>
+                                            </div>
+                                        </div>
+                                        <span data-prod-deadline className={`inline-flex items-center gap-1 rounded-full font-extrabold whitespace-nowrap px-3 py-1 text-xs sm:text-[13px] shrink-0 ${isNaN(d) ? 'bg-slate-100 text-slate-600' : d < 0 ? 'bg-red-100 text-red-700' : d <= 7 ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-700'}`}>⏰ {isNaN(d) ? 'Tanpa deadline' : d < 0 ? `Lewat ${Math.abs(d)} hari` : d === 0 ? 'Hari ini' : `${d} hari lagi`}</span>
+                                    </div>
                                     {order.notes && (
-                                        <div className="text-xs bg-white p-2 rounded mt-2 border border-blue-100 italic">
+                                        <div className="text-xs bg-slate-50 p-2 rounded-lg mt-3 border border-slate-100 text-slate-700">
                                             {order.notes.split('\n').map(l => l.trim()).filter(Boolean).map((line, i) => (
                                                 <div key={i}>- {line.replace(/^[-•]\s*/,'')}</div>
                                             ))}
                                         </div>
                                     )}
-                                    <div className="mt-4 space-y-2">
-                                        {isKaryawanMode && myActiveStages.length <= 1 ? (
-                                            <div className="bg-blue-600 text-white px-4 py-3 rounded-lg text-sm font-bold shadow-inner">
-                                                Tugas Anda: {activeStageInfo?.label || myStageData?.label || 'Divisi Tidak Ditemukan'}
-                                            </div>
-                                        ) : isKaryawanMode ? (
-                                            myActiveStages.map(s => (
-                                                <button key={s.id} onClick={() => setActiveStage(s.id)} className={`w-full text-left px-4 py-2 rounded text-sm font-medium ${effectiveActiveStage === s.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-white hover:bg-gray-100 border border-gray-200'}`}>
-                                                    Tugas Anda: {s.label} <span className="float-right text-xs mt-0.5"><Badge status={order.progress?.[s.id]?.status || 'Belum'} /></span>
-                                                </button>
-                                            ))
-                                        ) : (
-                                            activeStages.map(s => (
-                                                <button key={s.id} onClick={() => setActiveStage(s.id)} className={`w-full text-left px-4 py-2 rounded text-sm font-medium ${activeStage === s.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-white hover:bg-gray-100 border border-gray-200'}`}>
-                                                    {s.label} <span className="float-right text-xs mt-0.5"><Badge status={order.progress?.[s.id]?.status || 'Belum'} /></span>
-                                                </button>
-                                            ))
-                                        )}
+                                    {isKaryawanMode && <div className="mt-3 inline-block bg-blue-600 text-white px-3 py-1.5 rounded-lg text-sm font-bold">Tugas Anda: {activeStageInfo?.label || myStageData?.label || 'Divisi Tidak Ditemukan'}</div>}
+                                    <div className="flex items-start mt-4 overflow-x-auto pb-1">
+                                        {r.tahap.map((t, i) => {
+                                            const pilih = effectiveActiveStage === t.id;
+                                            const bisa = bolehPilih(t.id);
+                                            const warna = t.st === 'selesai' ? 'bg-green-600 border-green-600 text-white' : t.st === 'proses' ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-400';
+                                            return (
+                                                <React.Fragment key={t.id}>
+                                                    {i > 0 && <div className={`flex-1 min-w-[16px] h-[3px] mt-[17px] mx-1 rounded ${t.st === 'belum' ? 'bg-slate-200' : 'bg-green-500'}`}></div>}
+                                                    <button type="button" data-prod-langkah-tahap={t.id} aria-pressed={pilih} disabled={!bisa} onClick={() => setActiveStage(t.id)} className={`flex flex-col items-center gap-1 min-w-[76px] px-1 py-1 rounded-xl ${pilih ? 'bg-blue-50 ring-2 ring-blue-400' : bisa ? 'hover:bg-slate-50' : 'opacity-60 cursor-not-allowed'}`}>
+                                                        <span className={`w-9 h-9 rounded-full border-[3px] flex items-center justify-center font-black ${warna}`}>{t.st === 'selesai' ? '✓' : i + 1}</span>
+                                                        <span className={`text-[12.5px] font-extrabold whitespace-nowrap ${t.st === 'belum' ? 'text-slate-400' : 'text-slate-900'}`}>{t.ikon} {t.label}</span>
+                                                        <span className="text-[11px] text-slate-500 whitespace-nowrap">{t.st === 'selesai' ? 'selesai' : t.st === 'proses' ? `${t.persen}% disetor` : 'belum'}</span>
+                                                    </button>
+                                                </React.Fragment>
+                                            );
+                                        })}
                                     </div>
-                                </Card>
-                            </div>
-                            
-                            <div className="col-span-1 lg:col-span-2">
+                                    {!isKaryawanMode && <p className="text-[11px] text-slate-400 mt-1">Ketuk tahap untuk mencatat pekerjaannya.</p>}
+                                </div>
+                            );
+                        })()}
+
+                        <div className="grid grid-cols-1 gap-6">
+                            <div className="col-span-1">
                                 <Card>
                                     <h3 className="text-xl font-bold border-b pb-2 mb-4">Proses {activeStageInfo?.label || effectiveActiveStage}</h3>
                                     <div className="space-y-4">
@@ -14630,28 +14755,36 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                                         </div>
                                         
                                         {!isKaryawanMode && (
-                                            <div>
-                                                <label className="block text-sm font-medium mb-2">Pilih Karyawan Aktif</label>
-                                                <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                                                    {stageEmployees.map(emp => (
-                                                        <label key={emp.id} className="flex items-center space-x-2 text-sm border p-2 rounded cursor-pointer hover:bg-gray-50">
-                                                            <input type="checkbox" checked={(currentStageData.employees || []).some(id => String(id) === String(emp.id))} onChange={(e) => {
-                                                                const checked = e.target.checked;
-                                                                setPendingEmployeeConfirm({
-                                                                    orderId: order.id,
-                                                                    client: order.client,
-                                                                    type: order.type,
-                                                                    stageId: effectiveActiveStage,
-                                                                    stageName: activeStageInfo?.label || effectiveActiveStage,
-                                                                    empId: emp.id,
-                                                                    empName: emp.name,
-                                                                    isChecked: checked,
-                                                                    actionAt: new Date().toISOString()
-                                                                });
-                                                            }} />
-                                                            <span>{emp.name}</span>
-                                                        </label>
-                                                    ))}
+                                            <div data-prod-pilih-karyawan="1">
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">👥 Karyawan yang mengerjakan {stageUntukOrder(stages.find(s => s.id === effectiveActiveStage), order)?.label || effectiveActiveStage}</label>
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                                                    {stageEmployees.map(emp => {
+                                                        const on = (currentStageData.employees || []).some(id => String(id) === String(emp.id));
+                                                        return (
+                                                            <label key={emp.id} data-prod-karyawan={emp.id} className={`flex items-center gap-2.5 px-3 py-2.5 rounded-2xl border-2 cursor-pointer select-none transition-colors ${on ? 'border-blue-600 bg-blue-50' : 'border-slate-200 bg-white hover:border-blue-300'}`}>
+                                                                <input type="checkbox" className="sr-only" checked={on} onChange={(e) => {
+                                                                    const checked = e.target.checked;
+                                                                    setPendingEmployeeConfirm({
+                                                                        orderId: order.id,
+                                                                        client: order.client,
+                                                                        type: order.type,
+                                                                        total: order.total,
+                                                                        stageId: effectiveActiveStage,
+                                                                        stageName: activeStageInfo?.label || effectiveActiveStage,
+                                                                        empId: emp.id,
+                                                                        empName: emp.name,
+                                                                        isChecked: checked,
+                                                                        actionAt: new Date().toISOString()
+                                                                    });
+                                                                }} />
+                                                                <span className={`w-10 h-10 rounded-full flex items-center justify-center font-black shrink-0 ${on ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'}`}>{String(emp.name || '?').trim().charAt(0).toUpperCase()}</span>
+                                                                <span className="flex-1 min-w-0">
+                                                                    <span className="block font-black text-[14.5px] text-slate-900 truncate">{emp.name}</span>
+                                                                    <span className={`block text-[11.5px] font-bold ${on ? 'text-blue-700' : 'text-slate-400'}`}>{on ? '✓ Ditugaskan · ketuk untuk melepas' : 'Ketuk untuk menugaskan'}</span>
+                                                                </span>
+                                                            </label>
+                                                        );
+                                                    })}
                                                     {stageEmployees.length === 0 && <span className="text-xs text-red-500 col-span-full">Tidak ada karyawan di divisi ini. Tambahkan di menu Data Master → Karyawan.</span>}
                                                 </div>
                                             </div>
@@ -14829,45 +14962,58 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                                 </Card>
                             </div>
                         </div>
-                        {pendingEmployeeConfirm && (
-                            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[120] p-4">
-                                <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden">
-                                    <div className={`${pendingEmployeeConfirm.isChecked ? 'bg-blue-600' : 'bg-red-600'} text-white px-5 py-4`}>
-                                        <h3 className="text-lg font-black">{pendingEmployeeConfirm.isChecked ? 'Konfirmasi Pilih Karyawan' : 'Konfirmasi Lepas Karyawan'}</h3>
-                                        <p className="text-xs text-white/85 mt-1">{pendingEmployeeConfirm.isChecked ? 'Karyawan ini akan ditambahkan ke tahap produksi.' : 'Karyawan ini akan dilepas dari tahap produksi aktif.'}</p>
-                                    </div>
-                                    <div className="p-5 space-y-3 text-sm">
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                                                <span className="block text-xs text-gray-500 font-bold">Order</span>
-                                                <span className="font-black text-gray-900">{pendingEmployeeConfirm.orderId}</span>
-                                            </div>
-                                            <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                                                <span className="block text-xs text-gray-500 font-bold">Tahap</span>
-                                                <span className="font-black text-gray-900">{pendingEmployeeConfirm.stageName}</span>
-                                            </div>
+                        {pendingEmployeeConfirm && (() => {
+                            const pc = pendingEmployeeConfirm;
+                            const tugas = pc.isChecked;
+                            const emp = visibleEmployees.find(e => String(e.id) === String(pc.empId)) || {};
+                            const namaDepan = String(pc.empName || '').replace(/\s*\(.*\)\s*$/, '').trim().split(/\s+/)[0] || pc.empName;
+                            const pin = String(emp.fingerPin || '').trim();
+                            const stInfo = productionStageOptions.find(st => st.id === pc.stageId);
+                            const ordNow = safeOrders.find(o => String(o.id) === String(pc.orderId));
+                            const rekan = ((ordNow?.progress?.[pc.stageId]?.employees) || []).filter(id => String(id) !== String(pc.empId)).map(id => visibleEmployees.find(e => String(e.id) === String(id))?.name).filter(Boolean);
+                            // Karyawan ini juga sedang di order/tahap lain yang belum selesai → ingatkan (mungkin salah pilih nama)
+                            const diTempatLain = tugas ? safeOrders.filter(o => !o.isArchived && o.status !== 'Terkirim').flatMap(o => getActiveProductionStageIds(o)
+                                .filter(sid => !(String(o.id) === String(pc.orderId) && sid === pc.stageId))
+                                .filter(sid => { const pr = o.progress?.[sid]; return pr && pr.status !== 'Selesai' && (pr.employees || []).some(id => String(id) === String(pc.empId)); })
+                                .map(sid => `${o.id} (${labelTahap(sid, o)})`)) : [];
+                            return (
+                                <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[120] p-4" data-prod-konfirmasi-karyawan={tugas ? 'tugas' : 'lepas'}>
+                                    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden max-h-[92vh] overflow-y-auto">
+                                        <div className="px-5 pt-5 pb-3 text-center">
+                                            <div className={`text-[13px] font-extrabold tracking-wide ${tugas ? 'text-blue-600' : 'text-red-600'}`}>{tugas ? 'TUGASKAN KARYAWAN?' : 'LEPAS KARYAWAN?'}</div>
+                                            <div className={`w-[72px] h-[72px] mx-auto mt-3 mb-2 rounded-full text-white text-3xl font-black flex items-center justify-center ${tugas ? 'bg-blue-600' : 'bg-red-600'}`}>{String(pc.empName || '?').trim().charAt(0).toUpperCase()}</div>
+                                            <div data-prod-konfirmasi-nama className="text-2xl font-black text-slate-900 leading-tight">{pc.empName}</div>
+                                            <div className="text-[13px] text-slate-500">Divisi {getEmployeeDivisions(emp).join(', ')}{pin ? ` · PIN ${pin}` : ''}</div>
                                         </div>
-                                        <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                                            <span className="block text-xs text-gray-500 font-bold">Karyawan</span>
-                                            <span className="font-black text-gray-900">{pendingEmployeeConfirm.empName}</span>
+                                        <div className="mx-5 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm leading-relaxed text-slate-800">
+                                            <div>➡️ Tahap <b>{IKON_TAHAP[pc.stageId] || ''} {stInfo ? labelTahap(pc.stageId, ordNow) : pc.stageName}</b></div>
+                                            <div>📦 <b>{pc.orderId}</b> · {pc.client}</div>
+                                            <div>👕 {pc.type}{pc.total ? ` · ${pc.total} pcs` : ''}</div>
+                                            <div className="text-slate-500 text-[12.5px] mt-1">{tugas ? 'Sudah mengerjakan tahap ini' : 'Tetap di tahap ini'}: {rekan.length ? rekan.join(', ') : '-'}</div>
+                                            <div className="text-slate-500 text-[12.5px]">🕒 {formatWorkDate(pc.actionAt, 'medium')}</div>
                                         </div>
-                                        <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
-                                            <span className="block text-xs text-gray-500 font-bold">Klien / Barang</span>
-                                            <span className="font-black text-gray-900">{pendingEmployeeConfirm.client} - {pendingEmployeeConfirm.type}</span>
+                                        {tugas && diTempatLain.length > 0 && (
+                                            <div data-prod-konfirmasi-peringatan className="mx-5 mt-2.5 px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl text-[12.5px] text-amber-900">⚠️ {namaDepan} juga sedang di <b>{diTempatLain.slice(0, 3).join(', ')}</b>{diTempatLain.length > 3 ? ` dan ${diTempatLain.length - 3} lainnya` : ''}. Pastikan namanya benar.</div>
+                                        )}
+                                        {!tugas && <div className="mx-5 mt-2.5 px-3 py-2 bg-red-50 border border-red-100 rounded-xl text-[12.5px] text-red-800">Catatan Ambil/Setor yang belum direkap untuk karyawan ini di tahap ini ikut terhapus.</div>}
+                                        <div className="flex gap-2.5 px-5 pt-4 pb-5">
+                                            <button onClick={() => setPendingEmployeeConfirm(null)} className="flex-1 px-4 py-3 rounded-xl border border-slate-300 font-extrabold text-slate-600 bg-white hover:bg-slate-100">Batal</button>
+                                            <button data-prod-konfirmasi-ya onClick={() => {
+                                                const ordSebelum = safeOrders.find(o => String(o.id) === String(pc.orderId));
+                                                const prSebelum = ordSebelum?.progress?.[pc.stageId] || {};
+                                                handleToggleEmployee(pc.orderId, pc.stageId, pc.empId, pc.isChecked, pc.actionAt);
+                                                setPendingEmployeeConfirm(null);
+                                                if (tugas) setBatalTugas({ orderId: pc.orderId, stageId: pc.stageId, empId: pc.empId, empName: pc.empName, stageName: stInfo ? labelTahap(pc.stageId, ordSebelum) : pc.stageName, linkSebelum: (prSebelum.employeeLinks || {})[String(pc.empId)] ?? null, lepasSebelum: (prSebelum.removedEmployees || {})[String(pc.empId)] ?? null, sisa: 5, kunci: Date.now() });
+                                            }} className={`flex-[2] px-4 py-3 rounded-xl text-white font-black ${tugas ? 'bg-blue-600 hover:bg-blue-700' : 'bg-red-600 hover:bg-red-700'}`}>{tugas ? `✅ Ya, tugaskan ${namaDepan}` : `Ya, lepas ${namaDepan}`}</button>
                                         </div>
-                                        <div className={`${pendingEmployeeConfirm.isChecked ? 'bg-blue-50 border-blue-100' : 'bg-red-50 border-red-100'} border rounded-lg p-3`}>
-                                            <span className={`block text-xs font-bold ${pendingEmployeeConfirm.isChecked ? 'text-blue-700' : 'text-red-700'}`}>Tanggal Aksi</span>
-                                            <span className={`font-black ${pendingEmployeeConfirm.isChecked ? 'text-blue-900' : 'text-red-900'}`}>{formatWorkDate(pendingEmployeeConfirm.actionAt, 'medium')}</span>
-                                        </div>
-                                    </div>
-                                    <div className="flex justify-end gap-2 px-5 py-4 bg-gray-50 border-t border-gray-200">
-                                        <button onClick={() => setPendingEmployeeConfirm(null)} className="px-4 py-2 rounded-lg border border-gray-300 font-bold text-gray-600 bg-white hover:bg-gray-100">Batal</button>
-                                        <button onClick={() => {
-                                            handleToggleEmployee(pendingEmployeeConfirm.orderId, pendingEmployeeConfirm.stageId, pendingEmployeeConfirm.empId, pendingEmployeeConfirm.isChecked, pendingEmployeeConfirm.actionAt);
-                                            setPendingEmployeeConfirm(null);
-                                        }} className={`px-4 py-2 rounded-lg text-white font-black ${pendingEmployeeConfirm.isChecked ? 'bg-blue-600 hover:bg-blue-700' : 'bg-red-600 hover:bg-red-700'}`}>{pendingEmployeeConfirm.isChecked ? 'Ya, Pilih' : 'Ya, Lepas'}</button>
                                     </div>
                                 </div>
+                            );
+                        })()}
+                        {batalTugas && (
+                            <div data-prod-batal-tugas="1" className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-[110] bg-slate-900 text-white rounded-xl shadow-2xl px-4 py-3 flex items-center gap-3 text-sm max-w-[94vw]">
+                                <span className="min-w-0">✅ <b>{batalTugas.empName}</b> ditugaskan ke {batalTugas.stageName}</span>
+                                <button type="button" data-prod-batal-tugas-tombol onClick={batalkanTugas} className="shrink-0 px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-300 text-slate-900 font-black whitespace-nowrap">↩ Batalkan ({batalTugas.sisa})</button>
                             </div>
                         )}
                         {pendingWorkConfirm && (
@@ -14961,28 +15107,92 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                 );
             }
 
+            // ===== Bagian tampilan daftar (Kartu & Daftar ke bawah) =====
+            const WARNA_GARIS = { terkirim: 'bg-purple-500', siap: 'bg-green-500', terlambat: 'bg-red-500', mendekati: 'bg-orange-500', sedang: 'bg-yellow-400', normal: 'bg-blue-500' };
+            const WARNA_FILTER = [{ k: 'terkirim', c: 'bg-purple-500', l: 'Terkirim' }, { k: 'siap', c: 'bg-green-500', l: 'Siap Kirim' }, { k: 'terlambat', c: 'bg-red-500', l: 'Lewat Deadline' }, { k: 'mendekati', c: 'bg-orange-400', l: 'Mendekati Deadline (≤7 hari)' }, { k: 'sedang', c: 'bg-yellow-400', l: 'Sedang Proses' }, { k: 'normal', c: 'bg-blue-500', l: 'Normal' }];
+            const BLN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+            const tglPendek = (tgl) => { const m = String(tgl || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${parseInt(m[3])} ${BLN_PENDEK[parseInt(m[2]) - 1] || ''}` : ''; };
+            const namaKaryawan = (id) => (visibleEmployees.find(e => String(e.id) === String(id)) || {}).name || '';
+            const selesaiOrder = (r) => r.jenis === 'siap' || r.jenis === 'terkirim';
+            const chipDeadline = (order, r) => {
+                const d = sisaHariKe(order.deadline);
+                const teks = isNaN(d) ? 'Tanpa deadline' : d < 0 ? `Lewat ${Math.abs(d)} hari` : d === 0 ? 'Hari ini' : `${d} hari lagi`;
+                const warna = selesaiOrder(r) || isNaN(d) ? 'bg-slate-100 text-slate-600' : d < 0 ? 'bg-red-100 text-red-700' : d <= 7 ? 'bg-orange-100 text-orange-700' : 'bg-slate-100 text-slate-700';
+                return <span data-prod-deadline className={`inline-flex items-center gap-1 rounded-full font-extrabold whitespace-nowrap px-2.5 py-0.5 text-xs ${warna}`}>⏰ {teks}{tglPendek(order.deadline) ? ` · ${tglPendek(order.deadline)}` : ''}</span>;
+            };
+            const pillTahap = (t) => (
+                <span key={t.id} data-prod-pill={t.st} className={`inline-flex items-center gap-1 rounded-full font-extrabold whitespace-nowrap border px-2 py-0.5 text-[11px] ${t.st === 'selesai' ? 'bg-green-100 text-green-700 border-green-200' : t.st === 'proses' ? 'bg-blue-100 text-blue-700 border-blue-300' : 'bg-slate-50 text-slate-400 border-slate-200'}`}>
+                    {t.st === 'selesai' ? '✓' : t.st === 'proses' ? '●' : '○'} {t.label}{t.st === 'proses' ? ` ${t.persen}%` : ''}
+                </span>
+            );
+            const barProgres = (persen, r, tinggi = 'h-2') => (
+                <div className={`${tinggi} bg-slate-200 rounded-full overflow-hidden`}><div className={`h-full rounded-full ${selesaiOrder(r) ? 'bg-green-500' : 'bg-blue-600'}`} style={{ width: `${Math.max(0, Math.min(100, persen))}%` }}></div></div>
+            );
+            const orangTahap = (r) => {
+                const nama = r.aktif ? r.aktif.karyawan.map(namaKaryawan).filter(Boolean) : [];
+                return nama.length ? <span data-prod-orang>👥 {nama.join(', ')}</span> : <span data-prod-orang className="text-slate-400">👥 {r.jenis === 'proses' ? 'Belum ada karyawan' : '-'}</span>;
+            };
+            // Total ambil melebihi batas (mis. dua orang ambil bersamaan dari HP berbeda)
+            const lebihAmbil = (order) => getActiveProductionStageIds(order).flatMap(stageId => {
+                const taken = getStageSizeTotals(order.progress?.[stageId], 'taken');
+                return Object.keys(order.sizes || {}).filter(size => (taken[size] || 0) > getMaxAllowed(order, stageId, size)).map(size => `${labelTahap(stageId, order)} ${size}`);
+            });
+            const peringatanLebih = (order, kecil) => { const over = lebihAmbil(order); return over.length > 0 ? <div className={`font-bold text-white bg-red-600 rounded px-2 py-1 ${kecil ? 'text-[10px] mt-1' : 'text-[11px]'}`} title="Jumlah ambil melebihi jumlah yang tersedia. Biasanya karena dua orang mengambil bersamaan dari perangkat berbeda.">⚠ Lebih ambil: {over.join(', ')}</div> : null; };
+            const labelUpdate = isKaryawanMode ? 'Mulai Kerjakan / Setor' : 'Update Pengerjaan';
+            const tombolPrioritas = (order, kecil) => {
+                if (isKaryawanMode) return null;
+                const pin = prodPins.pinSet.has(String(order.id));
+                return pin
+                    ? <button type="button" data-prod-prio-off={order.id} onClick={(e) => { e.stopPropagation(); prodPins.toggle(order.id); }} title="Lepas prioritas" className={`shrink-0 rounded-xl border border-amber-300 bg-amber-50 text-amber-600 hover:bg-amber-100 font-black ${kecil ? 'px-2 py-1.5 text-sm' : 'px-3 py-2 text-base'}`}>★</button>
+                    : <button type="button" data-prod-prio-on={order.id} onClick={(e) => { e.stopPropagation(); prodPins.toggle(order.id); }} title="Jadikan prioritas produksi (tampil paling atas)" className={`shrink-0 rounded-xl border border-slate-200 bg-white text-slate-400 hover:text-amber-600 hover:border-amber-300 font-black ${kecil ? 'px-2 py-1.5 text-sm' : 'px-3 py-2 text-base'}`}>☆</button>;
+            };
+            const gambarKecil = (order, ukuran) => {
+                const img = order.designImage1 || order.designImage2 || null;
+                return img
+                    ? <button type="button" data-desain-buka={order.id} onClick={(e) => { e.stopPropagation(); bukaDesainOrder(order, img); }} title="Ketuk untuk memperbesar desain" className={`${ukuran} shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-zoom-in`}><StoredImg src={img} className="w-full h-full object-cover" alt="Desain Order" /></button>
+                    : <div data-prod-tanpa-gambar className={`${ukuran} shrink-0 rounded-xl bg-slate-100 flex items-center justify-center text-xl text-slate-300`} title="Belum ada gambar desain">👕</div>;
+            };
+            const KOLOM_DAFTAR = { gridTemplateColumns: '6px 56px minmax(0,1.6fr) minmax(0,1.6fr) minmax(0,0.9fr) minmax(0,1.1fr) minmax(0,1.1fr) auto' };
+            const chipTahap = [
+                { k: null, l: 'Semua', n: jumlahPerTahap.semua },
+                ...productionStageOptions.filter(st => ['cutting', 'sablon', 'jahit', 'finishing'].includes(st.id) || jumlahPerTahap[st.id] > 0 || filterTahap === st.id).map(st => ({ k: st.id, l: `${IKON_TAHAP[st.id] || ''} ${st.label}`, n: jumlahPerTahap[st.id] || 0 })),
+                { k: 'antrean', l: '⏳ Antrean', n: jumlahPerTahap.antrean },
+                ...(jumlahPerTahap.selesai > 0 || filterTahap === 'selesai' ? [{ k: 'selesai', l: '✅ Siap / Terkirim', n: jumlahPerTahap.selesai }] : []),
+            ];
+            const warnaAktif = WARNA_FILTER.find(w => w.k === colorFilter);
+
             return (
-                <div className="space-y-6">
+                <div className="space-y-5">
                     <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                         <div>
-                            <h2 className="text-2xl font-bold text-gray-800">Pantau Alur Produksi</h2>
-                            <p className="text-gray-500 text-sm mt-1">Lacak dan catat progress masing-masing divisi.</p>
+                            <h2 className="text-2xl font-bold text-gray-800">🏭 Proses Produksi</h2>
+                            <p className="text-gray-500 text-sm mt-1">Pantau tiap order: tahap, progres, deadline, dan siapa yang mengerjakan.</p>
                         </div>
                     </div>
                     {tabBarProduksi}
-                    <Card>
-                        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-                            <div className="flex-1 min-w-0" data-panduan="prod-cari"><SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari ID order, klien, barang, status, deadline..." /></div>
-                            <label className="block sm:w-52 shrink-0">
-                                <span className="block text-xs font-bold text-gray-500 mb-1">Urutkan</span>
-                                <select data-prod-sort="1" value={prodSort} onChange={e => setProdSort(e.target.value)} className={`w-full border rounded-lg px-3 py-2.5 text-sm ${prodSort !== 'terbaru' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-gray-300 bg-white text-gray-700'}`}>
-                                    <option value="terbaru">Input terbaru</option>
-                                    <option value="terlama">Input terlama</option>
-                                    <option value="deadline">Deadline terdekat</option>
-                                </select>
-                            </label>
+                    <div data-prod-ringkas="1" className="flex gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-4 sm:overflow-visible sm:pb-0">
+                        {[['sedang', '🏭', 'Sedang dikerjakan', 'bg-blue-100'], ['dekat', '⏰', 'Deadline ≤ 7 hari', 'bg-orange-100'], ['telat', '🔴', 'Terlambat', 'bg-red-100'], ['antrean', '⏳', 'Antrean', 'bg-slate-100']].map(([k, ik, l, bg]) => (
+                            <div key={k} data-prod-ringkas-item={k} className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-2xl shadow-sm px-3.5 py-2.5 shrink-0">
+                                <span className={`w-9 h-9 rounded-xl ${bg} flex items-center justify-center text-lg shrink-0`}>{ik}</span>
+                                <div className="min-w-0"><div className="text-xl font-black leading-none text-gray-900">{ringkasAngka[k]}</div><div className="text-[11.5px] text-slate-500 whitespace-nowrap mt-1">{l}</div></div>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+                        <div className="flex-1 min-w-0" data-panduan="prod-cari"><SearchField value={searchTerm} onChange={setSearchTerm} placeholder="Cari ID order, klien, barang, status, deadline..." /></div>
+                        <div className="flex gap-2 items-center">
+                            <select data-prod-sort="1" value={prodSort} onChange={e => setProdSort(e.target.value)} title="Urutkan" className={`flex-1 sm:w-48 border rounded-lg px-3 py-2.5 text-sm ${prodSort !== 'terbaru' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-gray-300 bg-white text-gray-700'}`}>
+                                <option value="terbaru">↕ Input terbaru</option>
+                                <option value="terlama">↕ Input terlama</option>
+                                <option value="deadline">↕ Deadline terdekat</option>
+                            </select>
+                            <div data-prod-tampilan-pilih="1" className="flex bg-slate-200 rounded-xl p-1 gap-1 shrink-0">
+                                {[['kartu', '▦ Kartu'], ['daftar', '☰ Daftar']].map(([k, l]) => (
+                                    <button key={k} type="button" data-prod-tampilan={k} aria-pressed={prodTampilan === k} onClick={() => setProdTampilan(k)} className={`px-3 py-1.5 rounded-lg text-[13px] font-extrabold whitespace-nowrap ${prodTampilan === k ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>{l}</button>
+                                ))}
+                            </div>
                         </div>
-                    </Card>
+                    </div>
                     {isKaryawanMode && myEmployeeProblem && (
                         <Card className="border-red-200 bg-red-50">
                             <div className="flex items-start gap-3 text-red-800">
@@ -14994,16 +15204,25 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                             </div>
                         </Card>
                     )}
-
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-[11px] text-gray-500 shadow-sm">
-                        <span className="font-bold text-gray-600 mr-1">Filter Warna:</span>
-                        {[{k:'terkirim',c:'bg-purple-500',l:'Terkirim'},{k:'siap',c:'bg-green-500',l:'Siap Kirim'},{k:'terlambat',c:'bg-red-500',l:'Lewat Deadline'},{k:'mendekati',c:'bg-orange-400',l:'Mendekati Deadline (≤7 hari)'},{k:'sedang',c:'bg-yellow-400',l:'Sedang Proses'},{k:'normal',c:'bg-blue-500',l:'Normal'}].map(({k,c,l}) => (
-                            <button key={k} onClick={() => setColorFilter(prev => prev === k ? null : k)} className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border transition-all cursor-pointer ${colorFilter===k?'bg-gray-100 border-gray-400 font-bold text-gray-800':'border-transparent hover:bg-gray-100'}`}>
-                                <span className={`inline-block w-2.5 h-3.5 rounded-sm ${c} flex-shrink-0`}></span>{l}
-                            </button>
+                    <div data-prod-tahap-filter="1" className="flex gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+                        {chipTahap.map(c => (
+                            <button key={c.k || 'semua'} type="button" data-prod-tahap={c.k || 'semua'} aria-pressed={filterTahap === c.k} onClick={() => setFilterTahap(c.k)} className={`inline-flex items-center gap-1 rounded-full font-bold whitespace-nowrap border px-3 py-1.5 text-[12.5px] shrink-0 ${filterTahap === c.k ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}>{c.l} <span className="opacity-70">{c.n}</span></button>
                         ))}
-                        {colorFilter && <button onClick={() => setColorFilter(null)} className="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-bold">✕ Semua</button>}
+                        <button type="button" data-prod-warna-buka="1" aria-expanded={warnaBuka} onClick={() => setWarnaBuka(v => !v)} className={`inline-flex items-center gap-1.5 rounded-full font-bold whitespace-nowrap border px-3 py-1.5 text-[12.5px] shrink-0 ${colorFilter ? 'bg-blue-50 text-blue-800 border-blue-400' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}>
+                            {warnaAktif ? <span className={`inline-block w-2.5 h-3.5 rounded-sm ${warnaAktif.c}`}></span> : '🎨'} {warnaAktif ? warnaAktif.l : 'Warna'} {warnaBuka ? '▴' : '▾'}
+                        </button>
                     </div>
+                    {warnaBuka && (
+                        <div data-prod-warna="1" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-[11px] text-gray-500 shadow-sm">
+                            <span className="font-bold text-gray-600 mr-1">Filter Warna:</span>
+                            {WARNA_FILTER.map(({ k, c, l }) => (
+                                <button key={k} type="button" onClick={() => setColorFilter(prev => prev === k ? null : k)} className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full border transition-all cursor-pointer ${colorFilter === k ? 'bg-gray-100 border-gray-400 font-bold text-gray-800' : 'border-transparent hover:bg-gray-100'}`}>
+                                    <span className={`inline-block w-2.5 h-3.5 rounded-sm ${c} flex-shrink-0`}></span>{l}
+                                </button>
+                            ))}
+                            {colorFilter && <button type="button" onClick={() => setColorFilter(null)} className="ml-1 text-[11px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-bold">✕ Semua</button>}
+                        </div>
+                    )}
                     {(prioritasCount > 0 || prioritasOnly) && (
                         <div data-prod-prio-banner="1" className="flex flex-wrap items-center gap-2 px-4 py-2.5 rounded-xl border border-amber-200 bg-amber-50">
                             <span className="text-sm font-bold text-amber-800">📌 {prioritasCount} order prioritas produksi{isKaryawanMode ? ' — kerjakan lebih dulu' : ''}</span>
@@ -15027,108 +15246,122 @@ td.c,th.c{text-align:center;width:30px}.kotak{display:inline-block;width:14px;he
                             </div>
                         </div>
                     )}
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {pagedProductionOrders.map(order => {
-                            const diffDays = sisaHariKe(order.deadline);
-                            
-                            let cardColor = "bg-white border-gray-200";
-                            let indicatorColor = "bg-blue-500 group-hover:bg-blue-600";
-                            let textColor = "text-gray-800";
-                            
-                            if (order.status === 'Terkirim') {
-                                cardColor = "bg-purple-50 border-purple-300 shadow-purple-100";
-                                indicatorColor = "bg-purple-500";
-                                textColor = "text-purple-900";
-                            } else if (order.status === 'Siap Kirim') {
-                                cardColor = "bg-green-50 border-green-300 shadow-green-100";
-                                indicatorColor = "bg-green-500";
-                                textColor = "text-green-900";
-                            } else if (diffDays < 0) {
-                                cardColor = "bg-red-50 border-red-200";
-                                indicatorColor = "bg-red-500 group-hover:bg-red-600";
-                                textColor = "text-red-900";
-                            } else if (diffDays <= 7) {
-                                cardColor = "bg-orange-50 border-orange-200";
-                                indicatorColor = "bg-orange-500 group-hover:bg-orange-600";
-                                textColor = "text-orange-900";
-                            } else if (diffDays <= 14) {
-                                cardColor = "bg-yellow-50 border-yellow-200";
-                                indicatorColor = "bg-yellow-500 group-hover:bg-yellow-600";
-                                textColor = "text-yellow-900";
-                            }
-
-                            const mainImage = order.designImage1 || order.designImage2 || null;
-
-                            return (
-                                <Card key={order.id} className={`hover:shadow-lg transition-shadow relative overflow-hidden group border ${cardColor} flex flex-col h-full !p-0 ${prodPins.pinSet.has(String(order.id)) ? 'ring-2 ring-amber-400' : ''}`}>
-                                    <div className={`absolute top-0 left-0 w-1.5 h-full transition-colors ${indicatorColor} z-10`}></div>
-                                    {prodPins.pinSet.has(String(order.id)) ? (
-                                        <div data-prod-prio={order.id} className="absolute top-1.5 right-2 z-20 inline-flex items-center gap-1 text-[11px] font-black bg-amber-100 text-amber-800 border border-amber-300 rounded-full pl-2 pr-1 py-0.5 shadow-sm">
-                                            📌 Prioritas
-                                            {!isKaryawanMode && <button type="button" data-prod-prio-off={order.id} onClick={() => prodPins.toggle(order.id)} title="Lepas prioritas" className="w-4 h-4 inline-flex items-center justify-center rounded-full hover:bg-amber-200">✕</button>}
-                                        </div>
-                                    ) : !isKaryawanMode && (
-                                        <button type="button" data-prod-prio-on={order.id} onClick={() => prodPins.toggle(order.id)} title="Jadikan prioritas produksi (tampil paling atas)" className="absolute top-1.5 right-2 z-20 text-[11px] font-bold bg-white/90 text-gray-500 border border-dashed border-gray-300 rounded-full px-2 py-0.5 hover:text-amber-700 hover:border-amber-400">☆ Prioritaskan</button>
-                                    )}
-                                    
-                                    {mainImage ? (
-                                        <button type="button" data-desain-buka={order.id} onClick={() => bukaDesainOrder(order, mainImage)} title="Ketuk untuk memperbesar desain" className="block w-full h-32 bg-gray-100 border-b border-gray-200 relative overflow-hidden cursor-zoom-in">
-                                            <StoredImg src={mainImage} className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity" alt="Desain Order" />
-                                            <div className="absolute bottom-2 right-2 flex gap-1">
-                                                {order.designImage2 && order.designImage1 && <span className="bg-black/50 text-white text-[10px] px-2 py-0.5 rounded font-bold">+1 Gambar</span>}
-                                                <span className="bg-black/50 text-white text-[10px] px-2 py-0.5 rounded font-bold">🔍 Perbesar</span>
+                    {prodTampilan === 'kartu' ? (
+                        <div data-prod-wadah="kartu" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {pagedProductionOrders.map(order => {
+                                const r = ringkasDari(order);
+                                const pin = prodPins.pinSet.has(String(order.id));
+                                const mainImage = order.designImage1 || order.designImage2 || null;
+                                return (
+                                    <div key={order.id} data-prod-kartu={order.id} className={`bg-white border rounded-2xl shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col relative ${pin ? 'border-amber-400 ring-2 ring-amber-300' : 'border-slate-200'}`}>
+                                        <div className={`h-1.5 shrink-0 ${WARNA_GARIS[getOrderColorKey(order)] || 'bg-blue-500'}`}></div>
+                                        {pin && <div data-prod-prio={order.id} className="absolute top-3 left-2 z-20 inline-flex items-center gap-1 text-[11px] font-black bg-amber-100 text-amber-800 border border-amber-300 rounded-full px-2 py-0.5 shadow-sm">📌 Prioritas</div>}
+                                        {mainImage ? (
+                                            <button type="button" data-desain-buka={order.id} onClick={() => bukaDesainOrder(order, mainImage)} title="Ketuk untuk memperbesar desain" className="block w-full h-32 bg-slate-100 relative overflow-hidden cursor-zoom-in shrink-0">
+                                                <StoredImg src={mainImage} className="w-full h-full object-cover" alt="Desain Order" />
+                                                <div className="absolute bottom-2 right-2 flex gap-1">
+                                                    {order.designImage2 && order.designImage1 && <span className="bg-slate-900/75 text-white text-[10px] px-2 py-0.5 rounded-lg font-bold">+1 Gambar</span>}
+                                                    <span className="bg-slate-900/75 text-white text-[10px] px-2 py-0.5 rounded-lg font-bold">🔍 Perbesar</span>
+                                                </div>
+                                            </button>
+                                        ) : (
+                                            <div data-prod-tanpa-gambar className="h-32 shrink-0 bg-slate-50 border-b border-dashed border-slate-200 flex items-center justify-center text-slate-400 text-[12.5px] font-bold">👕 Belum ada gambar desain</div>
+                                        )}
+                                        <div className="p-4 flex-1 flex flex-col gap-2.5">
+                                            <div className="flex justify-between items-center gap-2">
+                                                <span className="font-mono font-extrabold text-xs text-slate-500 truncate">{order.id}</span>
+                                                <span data-prod-status className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-extrabold whitespace-nowrap ${selesaiOrder(r) ? 'bg-green-50 text-green-700' : r.jenis === 'antrean' ? 'bg-slate-100 text-slate-600' : 'bg-indigo-50 text-indigo-700'}`}>{r.statusTeks}</span>
                                             </div>
-                                        </button>
-                                    ) : (
-                                        <div className="w-full h-8 bg-gray-50 border-b border-gray-100"></div> 
-                                    )}
-
-                                    <div className="p-5 flex-1 flex flex-col">
-                                        <div className="flex justify-between items-start gap-2 mb-2 pl-1">
-                                            <h3 className={`font-black text-lg whitespace-nowrap ${textColor}`}>{order.id}</h3>
-                                            <Badge status={order.status} />
-                                        </div>
-                                        {(() => {
-                                            // Total ambil melebihi batas (mis. dua orang ambil bersamaan dari HP berbeda)
-                                            const over = getActiveProductionStageIds(order).flatMap(stageId => {
-                                                const taken = getStageSizeTotals(order.progress?.[stageId], 'taken');
-                                                return Object.keys(order.sizes || {}).filter(size => (taken[size] || 0) > getMaxAllowed(order, stageId, size))
-                                                    .map(size => `${labelTahap(stageId, order)} ${size}`);
-                                            });
-                                            return over.length > 0 ? (
-                                                <div className="mb-2 ml-1 text-[11px] font-bold text-white bg-red-600 rounded px-2 py-1" title="Jumlah ambil melebihi jumlah yang tersedia. Biasanya karena dua orang mengambil bersamaan dari perangkat berbeda.">⚠ Lebih ambil: {over.join(', ')}</div>
-                                            ) : null;
-                                        })()}
-                                        <div className="pl-1 space-y-1 mb-4 flex-1">
-                                            <p className="text-sm font-bold text-gray-800">{order.client}</p>
-                                            <p className="text-xs text-gray-600">{order.type} - {order.total} pcs</p>
-                                            <p className={`text-xs font-bold mt-1.5 ${diffDays < 0 ? 'text-red-600' : diffDays <= 7 ? 'text-orange-600' : diffDays <= 14 ? 'text-green-700' : 'text-gray-500'}`}>
-                                                DL: {order.deadline} ({diffDays > 0 ? `${diffDays} hari lagi` : diffDays === 0 ? 'Hari ini' : `Lewat ${Math.abs(diffDays)} hari`})
-                                            </p>
+                                            {peringatanLebih(order)}
+                                            <div>
+                                                <div className="text-[17px] font-black text-slate-900 leading-tight">{order.client}</div>
+                                                <div className="text-[13px] text-slate-600 mt-0.5">👕 {order.type} · <b>{order.total} pcs</b></div>
+                                            </div>
+                                            <div>{chipDeadline(order, r)}</div>
+                                            <div className="flex flex-wrap gap-1">{r.tahap.map(pillTahap)}</div>
+                                            <div>
+                                                <div className="flex justify-between text-[11.5px] text-slate-500 mb-1"><span>{r.posisiTeks}</span><b className="text-slate-900">{r.persen}%</b></div>
+                                                {barProgres(r.persen, r)}
+                                            </div>
+                                            <div className="text-[12.5px] text-slate-700">{orangTahap(r)}</div>
                                             {order.notes && (
-                                                <div className="mt-3 p-2 bg-white/60 rounded border border-black/5 text-[11px] text-gray-700 leading-tight">
+                                                <div className="p-2 bg-slate-50 rounded-lg border border-slate-100 text-[11px] text-gray-700 leading-tight">
                                                     <span className="font-bold text-gray-800 block mb-0.5">Catatan:</span>
                                                     <div className="line-clamp-3">
                                                         {order.notes.split('\n').map(l => l.trim()).filter(Boolean).map((line, i) => (
-                                                            <div key={i}>- {line.replace(/^[-•]\s*/,'')}</div>
+                                                            <div key={i}>- {line.replace(/^[-•]\s*/, '')}</div>
                                                         ))}
                                                     </div>
                                                 </div>
                                             )}
-                                        </div>
-                                        <div className="flex gap-2 mt-auto z-10">
-                                            <button data-panduan="prod-update" onClick={() => setSelectedOrder(order.id)} className="flex-1 bg-white hover:bg-blue-600 hover:text-white text-blue-700 py-2.5 rounded-lg font-bold text-sm transition-all border border-blue-200 shadow-sm">
-                                                {authUser?.role === 'Karyawan' ? 'Mulai Kerjakan / Setor' : 'Update Pengerjaan'}
-                                            </button>
+                                            <div className="flex gap-2 mt-auto pt-1">
+                                                <button data-panduan="prod-update" onClick={() => setSelectedOrder(order.id)} className="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-xl font-extrabold text-sm shadow-sm transition-colors">✏️ {labelUpdate}</button>
+                                                {tombolPrioritas(order)}
+                                            </div>
                                         </div>
                                     </div>
-                                </Card>
-                            );
-                        })}
-                        {displayProductionOrders.length === 0 && (
-                            <div className="col-span-full p-8 text-center text-gray-500 bg-white rounded-xl shadow-sm border border-gray-100">{prioritasOnly ? 'Tidak ada order prioritas yang cocok dengan pencarian/filter.' : searchTerm ? 'Tidak ada order yang cocok dengan pencarian.' : 'Tidak ada order yang sedang diproses.'}</div>
-                        )}
-                    </div>
+                                );
+                            })}
+                            {displayProductionOrders.length === 0 && (
+                                <div className="col-span-full p-8 text-center text-gray-500 bg-white rounded-xl shadow-sm border border-gray-100">{prioritasOnly ? 'Tidak ada order prioritas yang cocok dengan pencarian/filter.' : searchTerm ? 'Tidak ada order yang cocok dengan pencarian.' : filterTahap ? 'Tidak ada order di tahap ini.' : 'Tidak ada order yang sedang diproses.'}</div>
+                            )}
+                        </div>
+                    ) : (
+                        <div data-prod-wadah="daftar" className="flex flex-col gap-2 lg:gap-0 lg:bg-white lg:border lg:border-slate-200 lg:rounded-2xl lg:shadow-sm lg:overflow-hidden">
+                            <div className="hidden lg:grid gap-3.5 py-2.5 pr-3.5 bg-slate-50 text-[11px] font-extrabold text-slate-500 uppercase tracking-wide" style={KOLOM_DAFTAR}>
+                                <span></span><span>Desain</span><span>Order</span><span>Tahap</span><span>Progres</span><span>Deadline</span><span>Karyawan</span><span></span>
+                            </div>
+                            {pagedProductionOrders.map(order => {
+                                const r = ringkasDari(order);
+                                const pin = prodPins.pinSet.has(String(order.id));
+                                const garis = WARNA_GARIS[getOrderColorKey(order)] || 'bg-blue-500';
+                                const d = sisaHariKe(order.deadline);
+                                const noPendek = String(order.id).replace(/^ORD-\d{4}-/, '');
+                                return (
+                                    <React.Fragment key={order.id}>
+                                        <div data-prod-baris={order.id} className={`hidden lg:grid items-center gap-3.5 py-3 pr-3.5 border-b border-slate-100 ${pin ? 'bg-amber-50/60' : 'hover:bg-slate-50'}`} style={KOLOM_DAFTAR}>
+                                            <div className={`self-stretch rounded-r ${garis}`}></div>
+                                            {gambarKecil(order, 'w-14 h-14')}
+                                            <div className="min-w-0">
+                                                <div className="font-black text-slate-900 text-[15px] truncate">{pin && <span data-prod-prio={order.id} title="Prioritas">📌 </span>}{order.client}</div>
+                                                <div className="text-xs text-slate-500 truncate"><span className="font-mono font-bold">{order.id}</span> · {order.type} · {order.total} pcs</div>
+                                                {peringatanLebih(order, true)}
+                                            </div>
+                                            <div className="flex flex-wrap gap-1">{r.tahap.map(pillTahap)}</div>
+                                            <div><div className="text-xs font-extrabold mb-1 text-slate-900">{r.persen}%</div>{barProgres(r.persen, r, 'h-1.5')}</div>
+                                            <div>{chipDeadline(order, r)}</div>
+                                            <div className="text-xs text-slate-700 min-w-0 break-words">{orangTahap(r)}</div>
+                                            <div className="flex items-center gap-1.5 justify-end">
+                                                {tombolPrioritas(order, true)}
+                                                <button data-panduan="prod-update" onClick={() => setSelectedOrder(order.id)} title={labelUpdate} className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-[13px] whitespace-nowrap">✏️ {isKaryawanMode ? 'Kerjakan' : 'Update'}</button>
+                                            </div>
+                                        </div>
+                                        <div data-prod-baris-hp={order.id} role="button" tabIndex={0} onClick={() => setSelectedOrder(order.id)} onKeyDown={(e) => { if (e.key === 'Enter') setSelectedOrder(order.id); }} className={`lg:hidden flex border rounded-2xl shadow-sm overflow-hidden cursor-pointer ${pin ? 'bg-amber-50 border-amber-300' : 'bg-white border-slate-200 active:bg-slate-50'}`}>
+                                            <div className={`w-1.5 shrink-0 ${garis}`}></div>
+                                            <div className="pl-2.5 py-2.5 flex items-center">{gambarKecil(order, 'w-14 h-14')}</div>
+                                            <div className="flex-1 min-w-0 px-3 py-2.5 flex flex-col gap-1">
+                                                <div className="flex justify-between gap-2 items-baseline">
+                                                    <b className="text-[15px] text-slate-900 truncate">{pin ? '📌 ' : ''}{order.client}</b>
+                                                    <span className={`text-xs font-extrabold whitespace-nowrap ${selesaiOrder(r) || isNaN(d) ? 'text-slate-500' : d < 0 ? 'text-red-600' : d <= 7 ? 'text-orange-700' : 'text-slate-600'}`}>⏰ {isNaN(d) ? '-' : d < 0 ? `Lewat ${Math.abs(d)} hr` : d === 0 ? 'Hari ini' : `${d} hr`}</span>
+                                                </div>
+                                                <div className="text-xs text-slate-500 truncate">{noPendek} · {order.type} · {order.total} pcs</div>
+                                                <div className="flex items-center gap-2">
+                                                    <span className={`text-xs font-extrabold whitespace-nowrap ${selesaiOrder(r) ? 'text-green-700' : r.jenis === 'antrean' ? 'text-slate-500' : 'text-blue-700'}`}>{r.statusTeks}</span>
+                                                    <div className="flex-1">{barProgres(r.persen, r, 'h-1.5')}</div>
+                                                    <b className="text-xs text-slate-900">{r.persen}%</b>
+                                                </div>
+                                                {peringatanLebih(order, true)}
+                                            </div>
+                                            <button type="button" data-panduan="prod-update" aria-label={labelUpdate} onClick={(e) => { e.stopPropagation(); setSelectedOrder(order.id); }} className="flex items-center pr-3 pl-1 text-blue-600 text-2xl font-black">›</button>
+                                        </div>
+                                    </React.Fragment>
+                                );
+                            })}
+                            {displayProductionOrders.length === 0 && (
+                                <div className="p-8 text-center text-gray-500 bg-white rounded-xl shadow-sm border border-gray-100 lg:border-0 lg:shadow-none">{prioritasOnly ? 'Tidak ada order prioritas yang cocok dengan pencarian/filter.' : searchTerm ? 'Tidak ada order yang cocok dengan pencarian.' : filterTahap ? 'Tidak ada order di tahap ini.' : 'Tidak ada order yang sedang diproses.'}</div>
+                            )}
+                        </div>
+                    )}
                     <Paginator page={prodPage} setPage={setProdPage} totalPages={prodTotalPages} total={prodTotal} pageSize={24} label="order" />
                 </div>
             );
@@ -18696,7 +18929,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const empDihapusDana = (employees || []).filter(e => e && e.isDeleted && !safeEmployees.some(x => String(x.id) === String(e.id))).filter(e => { const s = getDanaSaldoKaryawan(e.id, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi); return s.saldo > 0 || s.hutang > 0 || s.defisit > 0; });
             const selectedEmp = safeEmployees.find(e => String(e.id) === selectedEmpId) || empDihapusDana.find(e => String(e.id) === selectedEmpId);
             const safeDana = safeArray(danaOperasional).filter(isVisibleRecord);
-            const filteredEmps = safeEmployees.filter(e => e.name.toLowerCase().includes(empSearch.toLowerCase()));
+            // Karyawan Nonaktif disembunyikan, kecuali masih memegang dana / ada kekurangan (agar tetap bisa ditarik / dinolkan)
+            const [tampilNonaktifDana, setTampilNonaktifDana] = useState(false);
+            const danaMasihAdaUrusan = (emp) => { const st = getDanaSaldoKaryawan(emp.id, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi); return st.saldo > 0 || st.hutang > 0 || st.defisit > 0; };
+            const tampilDiDana = (emp) => tampilNonaktifDana || karyawanAktif(emp) || String(emp.id) === selectedEmpId || danaMasihAdaUrusan(emp);
+            const jumlahNonaktifDana = safeEmployees.filter(e => !karyawanAktif(e)).length;
+            const labelNonaktifDana = (emp, terpilih) => karyawanAktif(emp) ? null : <span data-dana-label-nonaktif className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${terpilih ? 'bg-white/20 text-white' : 'bg-gray-200 text-gray-600'}`}>nonaktif</span>;
+            const filteredEmps = safeEmployees.filter(e => tampilDiDana(e) && e.name.toLowerCase().includes(empSearch.toLowerCase()));
             const handleEmpSelect = (empId) => { setSelectedEmpId(String(empId)); setEmpDropdownOpen(false); setEmpSearch(''); setEmpFocusedIdx(-1); };
             const handleEmpClear = (ev) => { ev.stopPropagation(); setSelectedEmpId(''); setEmpSearch(''); setEmpFocusedIdx(-1); };
             const handleEmpKeydown = (ev) => {
@@ -19032,6 +19271,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 return (
                                     <span key={emp.id} className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-semibold">
                                         {emp.name}
+                                        {labelNonaktifDana(emp)}
                                         {s.defisit > 0 && <span className="text-[10px] font-bold text-blue-600 bg-blue-200 px-1.5 py-0.5 rounded-full">Dana Sendiri</span>}
                                         {s.saldo > 0 && <span className="text-[10px] font-bold text-green-700 bg-green-200 px-1.5 py-0.5 rounded-full">{formatRupiah(s.saldo)}</span>}
                                         {bolehKelola && <button type="button" onClick={() => handleToggleAktif(emp.id)} className="w-4 h-4 rounded-full bg-blue-200 hover:bg-red-200 text-blue-700 hover:text-red-700 flex items-center justify-center font-black text-[10px] transition-colors ml-0.5">×</button>}
@@ -19039,7 +19279,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 );
                             })}
                             {(() => {
-                                const unregistered = safeEmployees.filter(emp => !isAktifDana(emp.id, danaOperasional));
+                                const unregistered = safeEmployees.filter(emp => !isAktifDana(emp.id, danaOperasional) && (tampilNonaktifDana || karyawanAktif(emp)));
                                 if (unregistered.length === 0 || !bolehKelola) return null;
                                 return (
                                     <select className="text-sm font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-3 py-1 cursor-pointer hover:bg-blue-100 transition-colors appearance-none" value="" onChange={e => { if (e.target.value) handleToggleAktif(e.target.value); }}>
@@ -19062,6 +19302,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         <div className="flex items-center gap-2 mb-3">
                             <div className="w-1 h-4 rounded-full bg-indigo-500"></div>
                             <span className="text-xs font-black text-gray-500 tracking-widest uppercase">Pilih Karyawan</span>
+                            {jumlahNonaktifDana > 0 && <button type="button" data-dana-nonaktif="1" aria-pressed={tampilNonaktifDana} onClick={() => setTampilNonaktifDana(v => !v)} title="Karyawan Nonaktif disembunyikan. Yang masih memegang dana / ada kekurangan tetap tampil." className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border border-dashed ${tampilNonaktifDana ? 'bg-gray-800 text-white border-gray-800' : 'text-gray-600 border-gray-400 hover:bg-gray-50'}`}>{tampilNonaktifDana ? '🙈 Sembunyikan nonaktif' : `👁 Tampilkan nonaktif (${jumlahNonaktifDana})`}</button>}
                             <span className="ml-auto"><TombolExcel menu="Dana Operasional" warna="0F766E" namaFile="DanaOperasional" labelFilter={selectedEmp ? `Pemegang: ${selectedEmp.name || '-'}` : 'Semua pemegang dana'} labelSemua="Semua pemegang dana" dataFilter={selectedEmp ? [selectedEmp] : xlPemegangDana} dataSemua={xlPemegangDana} sheets={sheetsDana} templates={null} oleh={namaPencatat} showToast={showToast} /></span>
                         </div>
                         {safeEmployees.length === 0 && <p className="text-sm text-gray-400 italic">Belum ada data karyawan. Tambahkan di menu Data Master → Karyawan.</p>}
@@ -19070,10 +19311,12 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 const s = getDanaSaldoKaryawan(emp.id, danaOperasional, purchaseNotes, expenses, rekapKinerja, bagiHasilPromosi);
                                 const isSelected = selectedEmpId === String(emp.id);
                                 if (s.totalIn === 0 && s.totalTalangan === 0 && s.defisit === 0 && !isAktifDana(emp.id, danaOperasional) && !isSelected) return null;
+                                if (!tampilDiDana(emp) && !isAktifDana(emp.id, danaOperasional)) return null;
                                 return (
                                     <button key={emp.id} onClick={() => setSelectedEmpId(isSelected ? '' : String(emp.id))}
                                         className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-semibold transition-all ${isSelected ? 'bg-indigo-600 border-indigo-600 text-white shadow-md' : s.defisit > 0 ? 'bg-blue-50 border-blue-200 text-gray-700 hover:border-blue-400' : 'bg-white border-gray-200 text-gray-700 hover:border-indigo-300 hover:bg-indigo-50'}`}>
                                         <span>{emp.name}</span>
+                                        {labelNonaktifDana(emp, isSelected)}
                                         {s.defisit > 0 && <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-700'}`}>Dana Sendiri {formatRupiah(s.defisit)}</span>}
                                         {s.saldo > 0 && s.defisit <= 0 && <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-green-100 text-green-700'}`}>{formatRupiah(s.saldo)}</span>}
                                         {s.hutang > 0 && s.defisit <= 0 && <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-red-100 text-red-600'}`}>Hutang {formatRupiah(s.hutang)}</span>}
@@ -30689,11 +30932,16 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 return () => clearTimeout(t);
             }, [searchInput]);
 
+            // Karyawan Nonaktif disembunyikan dari Input Kinerja, kecuali masih ada gaji belum direkap / kasbon / ditandai pin
+            const [tampilNonaktifLK, setTampilNonaktifLK] = useState(false);
+            const nonaktifMasihAdaUrusan = (emp) => empIdsWithPendingSalary.has(String(emp.id)) || (safeNumber(getEmployeeCashAdvanceSummary(emp).remaining) > 0) || pinnedEmpIds.has(emp.id);
+            const jumlahNonaktifLK = React.useMemo(() => visibleEmployees.filter(emp => !karyawanAktif(emp) && (canViewSens || !isSensitiveEmp(emp))).length, [visibleEmployees, canViewSens]);
             const filteredReportEmployees = React.useMemo(() => visibleEmployees.filter(emp => {
                 if (!canViewSens && isSensitiveEmp(emp)) return false;
+                if (!tampilNonaktifLK && !karyawanAktif(emp) && !nonaktifMasihAdaUrusan(emp)) return false;
                 if (showOnlyReady && !empIdsWithPendingSalary.has(String(emp.id))) return false;
                 return matchesSearch([emp.name, ...getEmployeeDivisions(emp), emp.phone, emp.status], searchTerm);
-            }), [visibleEmployees, canViewSens, showOnlyReady, empIdsWithPendingSalary, searchTerm]);
+            }), [visibleEmployees, canViewSens, showOnlyReady, empIdsWithPendingSalary, searchTerm, tampilNonaktifLK, pinnedEmpIds]);
             const sortedReportEmployees = React.useMemo(() => [...filteredReportEmployees].sort((a, b) => {
                 const aPinned = pinnedEmpIds.has(a.id) ? 0 : 1;
                 const bPinned = pinnedEmpIds.has(b.id) ? 0 : 1;
@@ -32539,6 +32787,11 @@ ${getRekapShareLink(rekap)}
                                     {empIdsWithPendingSalary.size}
                                 </span>
                             </button>
+                            {jumlahNonaktifLK > 0 && (
+                                <button type="button" data-lk-nonaktif="1" aria-pressed={tampilNonaktifLK} onClick={() => setTampilNonaktifLK(v => !v)} title="Karyawan Nonaktif disembunyikan. Yang masih punya gaji belum direkap atau kasbon tetap tampil dengan label nonaktif." className={`flex-shrink-0 px-3 py-2.5 rounded-xl font-bold text-xs border border-dashed ${tampilNonaktifLK ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-600 border-gray-400 hover:bg-gray-50'}`}>
+                                    {tampilNonaktifLK ? '🙈 Sembunyikan nonaktif' : `👁 Tampilkan nonaktif (${jumlahNonaktifLK})`}
+                                </button>
+                            )}
                         </div>
                     </Card>
                     {activeReportTab === 'input' ? (
@@ -32643,7 +32896,7 @@ ${getRekapShareLink(rekap)}
                                     <div key={emp.id} className={`flex items-center gap-3 px-4 py-3 border-b border-gray-100 last:border-b-0 transition-colors border-l-4 ${isPinned ? 'bg-orange-100/60 border-l-orange-400 hover:bg-orange-100/80' : hasUnsettled ? 'bg-yellow-50/70 border-l-yellow-400 hover:bg-yellow-100/60' : 'bg-green-50/50 border-l-green-300 hover:bg-green-50/80'}`}>
                                         <input type="checkbox" checked={isPinned} onChange={() => setPinnedEmpIds(prev => { const n = new Set(prev); n.has(emp.id) ? n.delete(emp.id) : n.add(emp.id); return n; })} className="w-4 h-4 cursor-pointer accent-amber-500 flex-shrink-0" title="Sematkan" />
                                         <div className="flex-1 min-w-0">
-                                            <div className="font-bold text-gray-900 text-sm truncate">{emp.name}</div>
+                                            <div className="font-bold text-gray-900 text-sm truncate">{emp.name}{!karyawanAktif(emp) && <span data-lk-label-nonaktif className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-200 text-gray-600 align-middle">nonaktif</span>}</div>
                                             <div className="text-xs text-gray-500">{getEmployeeDivisions(emp).join(', ')}</div>
                                             {cardBagiHasil > 0 && <div data-bh-bulan-ini-info className="text-[11px] text-amber-700">Bagi hasil {formatBulanPendek(lkMonthStr, true)}: <b>{formatRupiah(cardBagiHasil)}</b></div>}
                                             {empPending.koreksiRows.length > 0 && <div data-koreksi-kartu className="text-[11px] font-semibold text-violet-700">Koreksi komisi:{empPending.koreksiTambah > 0 ? <span className="text-green-700"> +{formatRupiah(empPending.koreksiTambah)}</span> : null}{empPending.koreksiPotong > 0 ? <span className="text-rose-700"> −{formatRupiah(empPending.koreksiPotong)}</span> : null}</div>}
@@ -45916,8 +46169,11 @@ ${getRekapShareLink(rekap)}
                 { id: 'produksi', ikon: '🏭', judul: 'Input Order & Proses Produksi', menuTawar: ['input_order', 'produksi'], langkah: [
                     { menu: 'input_order', sel: '[data-io-sumber]', judul: '📄 Dari SO atau ✍️ Langsung', isi: 'Pilih **Dari Sales Order** (data terisi otomatis) atau **Langsung**. Order langsung dari akun selain Super Admin menunggu **approval** dulu sebelum masuk produksi.' },
                     { menu: 'input_order', sel: '[data-io-pilih-so]', klik: '[data-io-sumber-btn="so"]', judul: '📋 Pilih SO', isi: 'Hanya SO yang sudah disetujui dan **DP diterima** (atau diizinkan tanpa DP) yang bisa dipilih. Nomor order mengikuti SO: ORD-…-A, -B.' },
+                    { menu: 'produksi', sel: '[data-prod-ringkas]', judul: '📊 Ringkasan produksi', isi: 'Jumlah order yang **sedang dikerjakan**, **deadline ≤ 7 hari**, **terlambat**, dan yang masih **antre**.' },
                     { menu: 'produksi', sel: '[data-panduan="prod-cari"]', judul: '🔎 Cari order', isi: 'Ketik ID order, klien, barang, atau status.' },
-                    { menu: 'produksi', sel: '[data-panduan="prod-update"]', judul: karyawan ? '✅ Mulai Kerjakan / Setor' : '✅ Update Pengerjaan', isi: 'Tekan, lalu isi **jumlah per ukuran** yang sudah dikerjakan. Progres order langsung bertambah.' },
+                    { menu: 'produksi', sel: '[data-prod-tampilan-pilih]', judul: '▦ Kartu / ☰ Daftar', isi: 'Pilih tampilan **kartu bergambar** atau **daftar ke bawah**. Pilihan diingat di perangkat ini.' },
+                    { menu: 'produksi', sel: '[data-prod-tahap-filter]', judul: '✂️ Saring per tahap', isi: 'Ketuk **Cutting / Sablon / Jahit / Finishing / Antrean** untuk melihat order di tahap itu saja. Warna deadline ada di **🎨 Warna**.' },
+                    { menu: 'produksi', sel: '[data-panduan="prod-update"]', judul: karyawan ? '✅ Mulai Kerjakan / Setor' : '✅ Update Pengerjaan', isi: karyawan ? 'Tekan, lalu isi **jumlah per ukuran** yang sudah dikerjakan. Progres order langsung bertambah.' : 'Tekan untuk membuka order. Ketuk **tahap** di atas, ketuk **nama karyawan** (muncul konfirmasi; salah pilih bisa **↩ Batalkan** 5 detik), lalu isi **jumlah per ukuran**.' },
                     { menu: 'produksi', sel: '[data-prod-tab-difin]', judul: '🧺 Di Finishing', isi: 'Barang yang sudah setor jahit & sedang di finishing, lengkap/belum lengkapnya, cetak daftar kerja & kirim WA.' },
                 ] },
                 { id: 'kirim', ikon: '🚚', judul: 'Pengiriman per setel', baru: true, menuTawar: 'pengiriman', langkah: [
@@ -45988,7 +46244,9 @@ ${getRekapShareLink(rekap)}
                 { id: 'io-so-kunci', t: 'Kenapa SO tidak bisa dipilih di Input Order (🔒)?', k: 'so tidak bisa dipilih kunci gembok input order', m: ['input_order'], j: 'Yang bisa dipilih hanya SO **Siap produksi / Produksi / Sebagian dikirim**.', l: ['SO belum disetujui → ajukan approval dulu.', 'DP belum diterima → cek bukti / catat DP, atau Super Admin **Izinkan produksi tanpa DP**.'] },
                 { id: 'io-langsung', t: 'Bisakah membuat order tanpa SO?', k: 'order langsung tanpa so manual approval', m: ['input_order'], j: 'Bisa: Input Order → **✍️ Langsung**.', l: ['Order dari akun selain Super Admin berstatus **menunggu approval**.', 'Sebelum disetujui order belum masuk Monitor Antrean, Proses Produksi, Pengiriman, dan **SPK belum bisa dicetak**.', 'Super Admin menyetujui di **Dashboard** (panel ⏳ menunggu approval).'] },
                 { id: 'hpp-draf', t: 'Hitungan HPP hilang kalau pindah menu?', k: 'hpp kalkulator hitungan hilang pindah menu simpan otomatis draf mulai baru', m: ['hpp_kalkulator'], j: 'Tidak. Hitungan HPP yang sedang dikerjakan **tersimpan otomatis di perangkat ini**.', l: ['Saat kembali ke Kalkulator HPP muncul **♻️ Hitungan terakhir dipulihkan**.', 'Tekan **↺ Mulai baru** untuk mengosongkan.', 'Tersimpan per akun, di HP/komputer yang sama (tidak pindah ke perangkat lain).'] },
-                { id: 'prod-update', t: 'Bagaimana mencatat hasil pengerjaan produksi?', k: 'update pengerjaan setor catat kerja produksi jumlah ukuran progres', m: ['produksi'], j: 'Catat per order, per tahap, per ukuran.', l: ['Buka **Proses Produksi** (karyawan: **Pekerjaan Saya**).', 'Cari order → tekan **Update Pengerjaan** (karyawan: **Mulai Kerjakan / Setor**).', 'Isi jumlah per ukuran yang sudah dikerjakan → simpan.'], buka: 'produksi', tunjuk: [N('produksi', '[data-panduan="prod-cari"]', '🔎 Cari order', 'Ketik ID order atau klien.'), N('produksi', '[data-panduan="prod-update"]', '✅ Update Pengerjaan', 'Tekan lalu isi jumlah per ukuran.')] },
+                { id: 'prod-update', t: 'Bagaimana mencatat hasil pengerjaan produksi?', k: 'update pengerjaan setor catat kerja produksi jumlah ukuran progres', m: ['produksi'], j: 'Catat per order, per tahap, per ukuran.', l: ['Buka **Proses Produksi** (karyawan: **Pekerjaan Saya**).', 'Cari order → tekan **Update Pengerjaan** (karyawan: **Mulai Kerjakan / Setor**).', 'Ketuk tahap di bagian atas, ketuk nama karyawan → periksa popup **Tugaskan karyawan?** → **Ya** (salah pilih? tekan **↩ Batalkan** dalam 5 detik).', 'Isi jumlah per ukuran yang sudah dikerjakan → simpan.'], buka: 'produksi', tunjuk: [N('produksi', '[data-panduan="prod-cari"]', '🔎 Cari order', 'Ketik ID order atau klien.'), N('produksi', '[data-panduan="prod-update"]', '✅ Update Pengerjaan', 'Tekan lalu isi jumlah per ukuran.')] },
+                { id: 'prod-tampilan', t: 'Bagaimana mengganti tampilan Proses Produksi jadi daftar ke bawah?', k: 'tampilan kartu daftar list ke bawah proses produksi ringkas gambar desain tahap filter', m: ['produksi'], j: 'Tekan **☰ Daftar** di sebelah kolom cari (kembali: **▦ Kartu**).', l: ['Pilihan diingat di perangkat ini.', 'Chip **Cutting / Sablon / Jahit / Finishing / Antrean** menyaring order per tahap.', 'Ketuk gambar kecil untuk memperbesar desain.'], buka: 'produksi', tunjuk: [N('produksi', '[data-prod-tampilan-pilih]', '▦ Kartu / ☰ Daftar', 'Pilih tampilan yang paling nyaman.')] },
+                { id: 'kar-nonaktif', t: 'Kenapa karyawan nonaktif tidak muncul di absensi / kinerja?', k: 'karyawan nonaktif keluar hilang tidak muncul absensi finger kinerja dana operasional tampilkan', m: ['data_master', 'absensi_finger', 'laporan', 'dana_operasional'], j: 'Karyawan berstatus **Nonaktif** disembunyikan dari menu harian agar daftar rapi.', l: ['Yang masih punya **absen**, **kasbon**, atau **gaji belum direkap** tetap tampil dengan label **nonaktif**.', 'Tekan **👁 Tampilkan nonaktif** untuk melihat semuanya.', 'Di **Data Karyawan** pakai chip **⚪ Nonaktif** / **Semua**. Riwayat lama tidak berubah.'] },
                 { id: 'prod-finishing', t: 'Bagaimana melihat barang yang sedang di finishing?', k: 'finishing di finishing lengkap belum lengkap daftar kerja', m: ['produksi'], j: 'Proses Produksi → tab **🧺 Di Finishing**.', l: ['Tampil order & ukuran yang sudah setor jahit, dengan tanda lengkap / belum lengkap.', 'Centang + target tanggal, lalu **cetak Daftar Kerja Finishing** atau kirim WA.'], buka: 'produksi', tunjuk: [N('produksi', '[data-prod-tab-difin]', '🧺 Di Finishing', 'Tab ini berisi barang di finishing.')] },
                 { id: 'antrean', t: 'Bagaimana menampilkan antrean produksi di TV?', k: 'antrean tv layar monitor urutan deadline', m: ['antrean'], j: 'Menu **Monitor Antrean** menampilkan order urut deadline.', l: ['Buka **Monitor Antrean**.', 'Tekan **Mode Layar TV** untuk tampilan penuh di TV.'], buka: 'antrean' },
                 // Pengiriman
@@ -50782,6 +51040,17 @@ ${getRekapShareLink(rekap)}
             const visibleEmployees = safeArray(employees).filter(isVisibleRecord);
             const pinMap = {};
             visibleEmployees.forEach(emp => { if (emp.fingerPin) pinMap[String(emp.fingerPin).trim()] = emp.name; });
+            // Karyawan Nonaktif disembunyikan dari menu harian; yang masih punya data absen tetap tampil (diberi label "nonaktif")
+            const [tampilNonaktif, setTampilNonaktif] = useState(false);
+            const pinNonaktif = new Set(visibleEmployees.filter(e => e.fingerPin && !karyawanAktif(e)).map(e => String(e.fingerPin).trim()));
+            const pinPunyaDataAbsen = React.useMemo(() => {
+                const set = new Set();
+                safeArray(absensiRawLogs).forEach(l => { if (l && !l.isDeleted && l.pin != null) set.add(String(l.pin).trim()); });
+                safeArray(absensiEdits).forEach(e => { if (e && !e.isDeleted && e.editKey) { const m = String(e.editKey).match(/^\d{4}-\d{2}-\d{2}_(.+)$/); if (m) set.add(m[1].trim()); } });
+                return set;
+            }, [absensiRawLogs, absensiEdits]);
+            const tampilkanPin = (pin) => tampilNonaktif || !pinNonaktif.has(String(pin).trim()) || pinPunyaDataAbsen.has(String(pin).trim());
+            const labelNonaktif = (pin) => pinNonaktif.has(String(pin).trim()) ? <span data-absen-label-nonaktif className="ml-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-200 text-gray-600 align-middle">nonaktif</span> : null;
 
             // Refresh data dari Supabase (sumber tampilan utama, bekerja dari device manapun)
             const fetchLogs = async (paksa = false) => {
@@ -51054,8 +51323,8 @@ ${getRekapShareLink(rekap)}
                     rows.push({ pin, nama, tanggal: date, ...metrics, scanCount: entries.length, override, note: override?.note || '', hasCustomShift: !!shiftConfig, shiftLabel });
                 });
 
-                // Tampilkan SEMUA karyawan ber-PIN, termasuk yang belum absen sama sekali
-                visibleEmployees.filter(e => e.fingerPin).forEach(emp => {
+                // Tampilkan SEMUA karyawan aktif ber-PIN, termasuk yang belum absen sama sekali (nonaktif hanya bila diminta)
+                visibleEmployees.filter(e => e.fingerPin && (tampilNonaktif || karyawanAktif(e))).forEach(emp => {
                     const pin = String(emp.fingerPin).trim();
                     if (!groups[pin]) {
                         const override = getEditOverride(pin, date);
@@ -51076,7 +51345,7 @@ ${getRekapShareLink(rekap)}
                 return rows.filter(r => !filterEmp || r.nama.toLowerCase().includes(filterEmp.toLowerCase()) || r.pin.includes(filterEmp));
             };
 
-            const dailyRows = React.useMemo(() => buildDailySummary(rawLogs, selectedDate), [rawLogs, selectedDate, absensiEdits, employees, filterEmp, templates]);
+            const dailyRows = React.useMemo(() => buildDailySummary(rawLogs, selectedDate), [rawLogs, selectedDate, absensiEdits, employees, filterEmp, templates, tampilNonaktif]);
 
             const printSertifikatAbsensi = (emp, bulan, tmpl) => {
                 const safe = (v) => String(v ?? '-').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -51224,7 +51493,7 @@ ${getRekapShareLink(rekap)}
 
             const rekapRows = React.useMemo(() => buildRekap(), [monthLogs, rekapMonth, rekapMinggu, absensiEdits, employees, filterEmp, templates]);
 
-            const empsFP = visibleEmployees.filter(e => e.fingerPin);
+            const empsFP = visibleEmployees.filter(e => e.fingerPin && tampilkanPin(e.fingerPin));
             const rekapEmpPin = rekapEmp || (empsFP[0] ? String(empsFP[0].fingerPin).trim() : '');
             const rekapEmpObj = empsFP.find(e => String(e.fingerPin).trim() === rekapEmpPin) || null;
 
@@ -51339,7 +51608,7 @@ ${getRekapShareLink(rekap)}
                 }
                 const emp = empsFP.find(e => String(e.fingerPin).trim() === cekPin);
                 return { mode: 'per', data: emp ? buildCekScanEmp(emp, cekMonth, logsByKey) : null };
-            }, [canCekScan, activeTab, cekMode, cekMonth, cekPin, monthLogs, absensiEdits, employees, templates]);
+            }, [canCekScan, activeTab, cekMode, cekMonth, cekPin, monthLogs, absensiEdits, employees, templates, tampilNonaktif]);
 
             const openEdit = (row) => {
                 setEditForm({ pin: row.pin, tanggal: row.tanggal, nama: row.nama, jamMasuk: row.jamMasuk || '', jamPulang: row.jamPulang || '', jamLemburMasuk: row.jamLemburMasuk || '', jamLemburPulang: row.jamLemburPulang || '', note: row.note || '' });
@@ -51443,7 +51712,7 @@ ${getRekapShareLink(rekap)}
                     )}
 
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                        <Card className="border-l-4 border-l-blue-500"><h3 className="text-sm font-bold text-gray-500">Hadir Hari Ini</h3><p className="text-2xl font-black text-blue-700 mt-2">{dailyRows.filter(r => r.jamMasuk).length}</p><p className="text-xs text-gray-400 mt-1">dari {dailyRows.length} data</p></Card>
+                        <Card className="border-l-4 border-l-blue-500"><h3 className="text-sm font-bold text-gray-500">Hadir Hari Ini</h3><p className="text-2xl font-black text-blue-700 mt-2">{dailyRows.filter(r => r.jamMasuk).length}</p><p className="text-xs text-gray-400 mt-1">dari {dailyRows.length} data{!tampilNonaktif && pinNonaktif.size > 0 ? ' karyawan aktif' : ''}</p></Card>
                         <Card className="border-l-4 border-l-red-500"><h3 className="text-sm font-bold text-gray-500">Terlambat</h3><p className="text-2xl font-black text-red-700 mt-2">{dailyRows.filter(r => r.status === 'Terlambat').length}</p><p className="text-xs text-gray-400 mt-1">karyawan</p></Card>
                         <Card className="border-l-4 border-l-orange-500"><h3 className="text-sm font-bold text-gray-500">Lembur</h3><p className="text-2xl font-black text-orange-700 mt-2">{dailyRows.filter(r => r.lemburMenit > 0).length}</p><p className="text-xs text-gray-400 mt-1">karyawan lembur</p></Card>
                     </div>
@@ -51456,6 +51725,7 @@ ${getRekapShareLink(rekap)}
                             {canCekScan && <button onClick={() => setActiveTab('cek_scan')} className={`px-3 py-1.5 rounded text-sm font-semibold ${activeTab === 'cek_scan' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>🔒 Cek Scan Asli</button>}
                             <button onClick={() => setActiveTab('shift_config')} className={`px-3 py-1.5 rounded text-sm font-semibold ${activeTab === 'shift_config' ? 'bg-purple-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>Konfigurasi Shift</button>
                             <button onClick={() => setActiveTab('shift_assign')} className={`px-3 py-1.5 rounded text-sm font-semibold ${activeTab === 'shift_assign' ? 'bg-purple-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>Penugasan Shift</button>
+                            {pinNonaktif.size > 0 && <button type="button" data-absen-nonaktif="1" aria-pressed={tampilNonaktif} onClick={() => setTampilNonaktif(v => !v)} title="Karyawan berstatus Nonaktif di Data Karyawan disembunyikan dari menu ini. Yang masih punya data absen tetap tampil dengan label nonaktif." className={`ml-auto px-3 py-1.5 rounded-lg text-xs font-bold border border-dashed ${tampilNonaktif ? 'bg-gray-800 text-white border-gray-800' : 'text-gray-600 border-gray-400 hover:bg-gray-50'}`}>{tampilNonaktif ? '🙈 Sembunyikan nonaktif' : `👁 Tampilkan nonaktif (${pinNonaktif.size})`}</button>}
                         </div>
 
                         {activeTab === 'log' && (
@@ -51489,7 +51759,7 @@ ${getRekapShareLink(rekap)}
                                                 <div key={`k-${row.pin}-${row.tanggal}`} className="border border-gray-200 rounded-xl p-3 space-y-2" style={isLate ? { borderLeft: '3px solid #EF4444' } : hasLembur ? { borderLeft: '3px solid #F97316' } : undefined}>
                                                     <div className="flex items-start justify-between gap-2">
                                                         <div className="min-w-0">
-                                                            <div className="font-semibold text-gray-800 text-sm leading-tight">{row.nama}{row.hasCustomShift && <span className="ml-1 text-[10px] text-purple-500 font-bold" title="Shift khusus">⚙</span>}{row.override && <span className="ml-1 text-[10px] text-blue-500 font-bold">[edit]</span>}{row.note && <span className="ml-1 text-[11px]" title={row.note}>📝</span>}</div>
+                                                            <div className="font-semibold text-gray-800 text-sm leading-tight">{row.nama}{labelNonaktif(row.pin)}{row.hasCustomShift && <span className="ml-1 text-[10px] text-purple-500 font-bold" title="Shift khusus">⚙</span>}{row.override && <span className="ml-1 text-[10px] text-blue-500 font-bold">[edit]</span>}{row.note && <span className="ml-1 text-[11px]" title={row.note}>📝</span>}</div>
                                                             <div className="text-[10px] text-gray-400 font-mono">PIN: {row.pin}</div>
                                                             {canCekScan && row.override?.editedByName && <div className="text-[10px] font-bold text-orange-800 bg-orange-100 rounded px-1.5 py-0.5 mt-0.5 inline-block">✏ diedit oleh {row.override.editedByName} · {fmtWaktuEdit(row.override.editedAt)}</div>}
                                                         </div>
@@ -51545,7 +51815,7 @@ ${getRekapShareLink(rekap)}
                                                 return (
                                                 <tr key={`${row.pin}-${row.tanggal}`} className={`border-t ${idx % 2 === 0 ? '' : 'bg-gray-50'}`} style={rowStyle}>
                                                     <td className="py-2 px-3">
-                                                        <div className="font-semibold text-gray-800 text-sm leading-tight">{row.nama}{hasLembur && <span className="ml-1 text-[10px] opacity-40">🌙</span>}{row.hasCustomShift && <span className="ml-1 text-[10px] text-purple-500 font-bold" title="Shift khusus">⚙</span>}{row.override && <span className="ml-1 text-[10px] text-blue-500 font-bold">[edit]</span>}{row.note && <span className="ml-1 text-[11px]" title={row.note}>📝</span>}</div>
+                                                        <div className="font-semibold text-gray-800 text-sm leading-tight">{row.nama}{labelNonaktif(row.pin)}{hasLembur && <span className="ml-1 text-[10px] opacity-40">🌙</span>}{row.hasCustomShift && <span className="ml-1 text-[10px] text-purple-500 font-bold" title="Shift khusus">⚙</span>}{row.override && <span className="ml-1 text-[10px] text-blue-500 font-bold">[edit]</span>}{row.note && <span className="ml-1 text-[11px]" title={row.note}>📝</span>}</div>
                                                         {canCekScan && row.override?.editedByName && <div className="text-[10px] font-bold text-orange-800 bg-orange-100 rounded px-1.5 py-0.5 mt-0.5 inline-block whitespace-nowrap">✏ diedit oleh {row.override.editedByName} · {fmtWaktuEdit(row.override.editedAt)}</div>}
                                                         <div className="text-[10px] text-gray-400 font-mono mt-0.5">PIN: {row.pin}</div>
                                                     </td>
@@ -52048,7 +52318,7 @@ ${getRekapShareLink(rekap)}
                                             <div className="min-w-0">
                                                 <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wide mb-1">Karyawan</label>
                                                 <select value={cekPin} onChange={e => setCekPinSel(e.target.value)} className="w-full p-2 border rounded-lg text-sm bg-white">
-                                                    {empsFP.map(e => <option key={e.fingerPin} value={String(e.fingerPin).trim()}>{e.name} (PIN {e.fingerPin})</option>)}
+                                                    {empsFP.map(e => <option key={e.fingerPin} value={String(e.fingerPin).trim()}>{e.name} (PIN {e.fingerPin}){pinNonaktif.has(String(e.fingerPin).trim()) ? ' · nonaktif' : ''}</option>)}
                                                 </select>
                                             </div>
                                         )}
@@ -52150,7 +52420,7 @@ ${getRekapShareLink(rekap)}
                                                     {data.rows.map(r => (
                                                         <tr key={r.pin} className={`border-b ${r.diedit >= 3 ? 'bg-red-50' : ''}`}>
                                                             <td className="py-2 px-1.5">
-                                                                <button onClick={() => { setCekPinSel(r.pin); setCekMode('per'); }} className="font-bold text-left text-gray-900 hover:underline">{r.emp.name}</button>
+                                                                <button onClick={() => { setCekPinSel(r.pin); setCekMode('per'); }} className="font-bold text-left text-gray-900 hover:underline">{r.emp.name}</button>{labelNonaktif(r.pin)}
                                                                 <div className="text-[10.5px] text-gray-500">{r.lastEdit ? `terakhir: ${r.lastEdit.byName} · ${fmtWaktuEdit(r.lastEdit.createdAt)}` : r.diedit > 0 ? 'diedit (sebelum riwayat aktif)' : 'tidak ada edit'}</div>
                                                             </td>
                                                             <td className="py-2 px-1.5 text-right tabular-nums">{r.hadir}</td>
@@ -52450,7 +52720,7 @@ ${getRekapShareLink(rekap)}
                                             return (
                                                 <div key={pin} className="border rounded-lg p-3 flex items-center justify-between flex-wrap gap-3 bg-white">
                                                     <div>
-                                                        <div className="font-semibold text-sm text-gray-800">{emp.name}</div>
+                                                        <div className="font-semibold text-sm text-gray-800">{emp.name}{labelNonaktif(pin)}</div>
                                                         <div className="text-xs text-gray-500">PIN: {pin}</div>
                                                     </div>
                                                     <div className="flex items-center gap-2 flex-wrap">
