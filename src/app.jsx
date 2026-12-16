@@ -963,14 +963,32 @@
         };
         const FotoBayarInput = ({ foto = [], setFoto, superAdmin = false, tanpa = false, setTanpa, alasan = '', setAlasan, showToast = null, kecil = false }) => {
             const [proses, setProses] = useState(false);
+            // Peringatan foto dobel: { [sidik]: info } — dihitung sekali saat foto dipasang
+            const [dobel, setDobel] = useState({});
             const list = safeArray(foto).filter(Boolean);
             const tambah = async (file) => {
                 if (!file) return;
                 setProses(true);
-                try { const d = await kompresFotoBukti(file); if (d) setFoto([...list, d].slice(0, FOTO_BAYAR_MAKS)); }
+                try {
+                    const d = await kompresFotoBukti(file);
+                    if (d) {
+                        const sidik = sidikFotoBayar(d);
+                        const samaDiForm = list.some(f => sidikFotoBayar(f) === sidik);
+                        const info = samaDiForm ? { diForm: true } : cariFotoBayarDobel(d);
+                        if (info) setDobel(v => ({ ...v, [sidik]: info }));
+                        setFoto([...list, d].slice(0, FOTO_BAYAR_MAKS));
+                    }
+                }
                 catch (e) { if (showToast) showToast('Foto tidak bisa dibaca. Coba foto lain.', 'error'); }
                 finally { setProses(false); }
             };
+            const sidikList = list.map(sidikFotoBayar);
+            const peringatan = sidikList.map((sd, i) => {
+                const info = sd && dobel[sd];
+                if (!info) return null;
+                if (info.diForm) return sidikList.indexOf(sd) < i ? { i, teks: `Foto ke-${i + 1} sama persis dengan foto ke-${sidikList.indexOf(sd) + 1}.` } : null;
+                return sidikList.indexOf(sd) === i ? { i, teks: teksFotoDobel(info) } : null;
+            }).filter(Boolean);
             return (
                 <div data-foto-bayar className={kecil ? 'mt-2' : 'mt-3'}>
                     <div className="text-xs font-bold text-gray-600 mb-1">📷 Foto bukti bayar <span className="text-red-600">*</span> <span className="font-normal text-gray-500">wajib, tunai atau transfer · maks. {FOTO_BAYAR_MAKS} foto</span></div>
@@ -982,12 +1000,20 @@
                             </div>
                         ))}
                         {list.length < FOTO_BAYAR_MAKS && !(tanpa && !list.length) && (
-                            <label data-foto-bayar-tambah className="inline-flex items-center gap-1.5 h-16 px-3 rounded-lg border-2 border-dashed border-blue-300 bg-white text-blue-700 text-xs font-bold cursor-pointer hover:bg-blue-50">
-                                {proses ? 'Memproses…' : list.length ? '＋ foto' : '📷 Ambil / pilih foto'}
+                            <label data-foto-bayar-tambah data-zona-gambar="bukti-bayar" className="inline-flex items-center gap-2 min-h-[4rem] px-3 py-1.5 rounded-lg border-2 border-dashed border-blue-300 bg-white text-blue-700 text-xs font-bold cursor-pointer hover:bg-blue-50">
+                                <span className="text-left">
+                                    <span className="block">{proses ? 'Memproses…' : list.length ? '＋ foto' : '📷 Ambil / pilih foto'}</span>
+                                    {!proses && <PetunjukZonaGambar kecil />}
+                                    <span className="zona-tanda-aktif">● Ctrl+V masuk ke sini</span>
+                                </span>
+                                {!proses && <TombolTempelGambar kecil />}
                                 <input data-foto-bayar-file type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; tambah(f); }} />
                             </label>
                         )}
                     </div>
+                    {peringatan.map(w => (
+                        <div key={w.i} data-foto-bayar-dobel={w.i} className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">⚠️ <b>Foto dobel.</b> {w.teks} <span className="text-amber-700">(Tetap bisa disimpan.)</span></div>
+                    ))}
                     {superAdmin && !list.length && (
                         <div className="mt-2">
                             <label className="inline-flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer"><input type="checkbox" data-foto-bayar-tanpa checked={!!tanpa} onChange={e => setTanpa(e.target.checked)} /> Simpan tanpa foto <span className="text-gray-500">(khusus Super Admin)</span></label>
@@ -1005,7 +1031,10 @@
             const tambah = async (file) => {
                 if (!file || !onTambahFoto) return;
                 setProses(true);
-                try { const d = await kompresFotoBukti(file); if (d) await onTambahFoto(d); } catch (e) { /* pesan dari onTambahFoto */ } finally { setProses(false); }
+                try {
+                    const d = await kompresFotoBukti(file);
+                    if (d) { const info = cariFotoBayarDobel(d); await onTambahFoto(d); if (info) pesanZonaGambar('⚠️ ' + teksFotoDobel(info), 'error'); }
+                } catch (e) { /* pesan dari onTambahFoto */ } finally { setProses(false); }
             };
             return (
                 <div data-bayar-dicatat className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-600">
@@ -1017,7 +1046,7 @@
                     ))}
                     {tampilFoto && !list.length && (tanpaFotoAlasan
                         ? <span data-bayar-tanpa-foto className="text-amber-800">📷 Tanpa foto — {tanpaFotoAlasan}</span>
-                        : <span data-bayar-belum-foto className="text-gray-500">📷 Belum ada foto{onTambahFoto && <> · <label className="text-blue-700 font-bold cursor-pointer underline">{proses ? 'Mengunggah…' : '+ Tambah foto'}<input data-bayar-tambah-foto type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; tambah(f); }} /></label></>}</span>)}
+                        : <span data-bayar-belum-foto className="text-gray-500">📷 Belum ada foto{onTambahFoto && <> · <label data-zona-gambar="bukti-bayar-lama" className="text-blue-700 font-bold cursor-pointer underline">{proses ? 'Mengunggah…' : '+ Tambah foto'}<input data-bayar-tambah-foto type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; tambah(f); }} /></label></>}</span>)}
                 </div>
             );
         };
@@ -1177,12 +1206,164 @@
             const tutup = React.useCallback(() => setData(null), []);
             return data && safeArray(data.gambar).length ? <PenampilGambar key={data._t} data={data} onClose={tutup} /> : null;
         };
+        // ===== Tempel (Ctrl+V) & seret gambar ke kotak gambar — untuk komputer / laptop =====
+        // Kotak gambar diberi atribut data-zona-gambar. Gambar yang diseret / ditempel dimasukkan ke <input type="file"> di dalam
+        // kotak itu, lalu diproses oleh fungsi yang sama dengan "pilih file" (pengecilan & unggah tidak berubah).
+        // Input kamera langsung (capture, mis. konfirmasi driver SIJEK) tidak pernah menerima tempel / seret.
+        // Satu set pendengar untuk seluruh aplikasi; tidak ada pekerjaan apa pun selama tidak ada seret / tempel.
+        const ZONA_GAMBAR = '[data-zona-gambar]';
+        let zonaGambarAktif = null;
+        let zonaGambarSeret = null;
+        let zonaSeretTimer = null;
+        const zonaInputGambar = (z) => z ? z.querySelector('input[type="file"]:not([capture]):not([disabled])') : null;
+        const zonaTerlihat = (z) => !!(z && z.isConnected && z.getClientRects().length && zonaInputGambar(z));
+        const pesanZonaGambar = (teks, jenis = 'info') => {
+            try {
+                const lama = document.getElementById('zona-gambar-pesan'); if (lama) lama.remove();
+                const el = document.createElement('div');
+                el.id = 'zona-gambar-pesan'; el.setAttribute('data-zona-pesan', jenis); el.textContent = teks;
+                el.style.cssText = `position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483000;max-width:92vw;padding:10px 16px;border-radius:12px;font:600 13px/1.4 system-ui,sans-serif;color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.25);background:${jenis === 'error' ? '#dc2626' : '#1e293b'}`;
+                document.body.appendChild(el);
+                setTimeout(() => { try { el.remove(); } catch (e) {} }, 3500);
+            } catch (e) { /* abaikan */ }
+        };
+        const cocokAcceptGambar = (file, accept) => {
+            const tipe = String(file && file.type || '').toLowerCase();
+            const daftar = String(accept || 'image/*').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+            return daftar.some(a => a.endsWith('/*') ? tipe.startsWith(a.slice(0, -1)) : a.startsWith('.') ? String(file.name || '').toLowerCase().endsWith(a) : tipe === a);
+        };
+        // Masukkan berkas ke input di dalam kotak → memicu onChange yang sama dengan memilih file
+        const isiZonaGambar = (zona, files) => {
+            const inp = zonaInputGambar(zona);
+            if (!inp) { pesanZonaGambar('Kotak ini sudah penuh / tidak bisa menerima gambar.', 'error'); return false; }
+            let list = Array.from(files || []).filter(f => cocokAcceptGambar(f, inp.getAttribute('accept')));
+            if (!list.length) { pesanZonaGambar('Yang ditempel / diseret bukan gambar.', 'error'); return false; }
+            if (!inp.multiple) list = list.slice(0, 1);
+            try {
+                const dt = new DataTransfer();
+                list.forEach(f => dt.items.add(f));
+                inp.files = dt.files;
+                inp.dispatchEvent(new Event('change', { bubbles: true }));
+                return true;
+            } catch (e) { pesanZonaGambar('Browser ini belum mendukung tempel gambar. Pakai tombol pilih file.', 'error'); return false; }
+        };
+        const aturZonaAktif = (z) => {
+            if (zonaGambarAktif === z) return;
+            if (zonaGambarAktif) zonaGambarAktif.classList.remove('zona-aktif');
+            zonaGambarAktif = z || null;
+            if (z) z.classList.add('zona-aktif');
+        };
+        const aturZonaSeret = (z) => {
+            if (zonaGambarSeret === z) return;
+            if (zonaGambarSeret) zonaGambarSeret.classList.remove('zona-seret');
+            zonaGambarSeret = z || null;
+            if (z) z.classList.add('zona-seret');
+        };
+        // Tujuan Ctrl+V: kotak yang terakhir diklik / disentuh mouse; bila belum ada & hanya 1 kotak terlihat → kotak itu.
+        // Bila ada pop-up (lapisan tetap di atas halaman) yang berisi kotak gambar, hanya kotak di pop-up itu yang dipakai.
+        const pilihZonaTempel = () => {
+            let semua = Array.from(document.querySelectorAll(ZONA_GAMBAR)).filter(zonaTerlihat);
+            const diPopup = semua.filter(z => z.closest('.fixed'));
+            if (diPopup.length) semua = diPopup;
+            if (zonaGambarAktif && semua.includes(zonaGambarAktif)) return { zona: zonaGambarAktif, jumlah: semua.length };
+            return { zona: semua.length === 1 ? semua[0] : null, jumlah: semua.length };
+        };
+        const adaBerkasDiseret = (e) => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+        const zonaDari = (t) => { const z = t && t.closest ? t.closest(ZONA_GAMBAR) : null; return z && zonaInputGambar(z) ? z : null; };
+        if (typeof document !== 'undefined' && !window.__zonaGambarSiap) {
+            window.__zonaGambarSiap = true;
+            document.addEventListener('pointerdown', (e) => { const z = e.target && e.target.closest ? e.target.closest(ZONA_GAMBAR) : null; if (z) aturZonaAktif(z); }, true);
+            document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'mouse') return; const z = e.target && e.target.closest ? e.target.closest(ZONA_GAMBAR) : null; if (z) aturZonaAktif(z); }, true);
+            document.addEventListener('paste', (e) => {
+                const files = Array.from((e.clipboardData && e.clipboardData.files) || []).filter(f => /^image\//.test(f.type || ''));
+                if (!files.length) return; // tempel teks biasa tidak diganggu
+                const { zona, jumlah } = pilihZonaTempel();
+                if (!jumlah) return;
+                e.preventDefault();
+                if (!zona) { pesanZonaGambar('Ada beberapa kotak gambar. Klik dulu kotak yang dituju, lalu tekan Ctrl+V lagi.'); return; }
+                if (isiZonaGambar(zona, files)) pesanZonaGambar('📋 Gambar ditempel');
+            });
+            // Berkas yang dilepas di luar kotak gambar tidak membuka berkas itu di tab (aplikasi tidak tertutup)
+            document.addEventListener('dragover', (e) => {
+                if (!adaBerkasDiseret(e)) return;
+                e.preventDefault();
+                const z = zonaDari(e.target);
+                e.dataTransfer.dropEffect = z ? 'copy' : 'none';
+                aturZonaSeret(z);
+                clearTimeout(zonaSeretTimer);
+                zonaSeretTimer = setTimeout(() => aturZonaSeret(null), 250);
+            });
+            document.addEventListener('drop', (e) => {
+                if (!adaBerkasDiseret(e)) return;
+                e.preventDefault();
+                clearTimeout(zonaSeretTimer); aturZonaSeret(null);
+                const z = zonaDari(e.target);
+                if (z) { aturZonaAktif(z); isiZonaGambar(z, e.dataTransfer.files); }
+            });
+        }
+        // Tombol "📋 Tempel" (untuk yang tidak terbiasa Ctrl+V). Browser bisa meminta izin sekali.
+        const tempelDariClipboard = async (e) => {
+            e.preventDefault(); e.stopPropagation();
+            const zona = e.currentTarget.closest(ZONA_GAMBAR);
+            if (!zona) return;
+            aturZonaAktif(zona);
+            if (!navigator.clipboard || !navigator.clipboard.read) { pesanZonaGambar('Tekan Ctrl+V untuk menempel gambar di kotak ini.'); return; }
+            try {
+                const items = await navigator.clipboard.read();
+                for (const it of items) {
+                    const tipe = (it.types || []).find(t => /^image\//.test(t));
+                    if (!tipe) continue;
+                    const blob = await it.getType(tipe);
+                    const file = new File([blob], `tempel-${Date.now()}.${tipe.split('/')[1] || 'png'}`, { type: tipe });
+                    if (isiZonaGambar(zona, [file])) pesanZonaGambar('📋 Gambar ditempel');
+                    return;
+                }
+                pesanZonaGambar('Belum ada gambar yang disalin. Ambil screenshot dulu (Win+Shift+S), lalu klik Tempel.');
+            } catch (err) { pesanZonaGambar('Izin clipboard ditolak. Tekan Ctrl+V saja di kotak ini.'); }
+        };
+        const TombolTempelGambar = ({ kecil = false }) => (
+            <button type="button" data-tempel-gambar onClick={tempelDariClipboard} className={`zona-hint relative z-10 inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-white text-slate-700 font-bold ${kecil ? 'px-2 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'}`} title="Tempel screenshot dari clipboard (Ctrl+V)">📋 Tempel</button>
+        );
+        const PetunjukZonaGambar = ({ kecil = false }) => (
+            <span className={`zona-hint block text-slate-500 ${kecil ? 'text-[10px]' : 'text-[11px]'}`}>atau <b>seret</b> gambar ke sini · <b>Ctrl+V</b> tempel screenshot</span>
+        );
+
+        // ===== Peringatan foto bukti bayar dobel =====
+        // Foto yang sama persis (sidik yang sama) yang sudah dipakai di pembayaran SO / invoice lain → peringatan (tetap boleh disimpan).
+        // Hanya dicek saat foto dipasang; sidik diambil dari nama penanda gambar (img:bb:…:<sidik>), tanpa mengunduh gambar apa pun.
+        const fotoBayarSumber = { ambil: () => ({ so: [], inv: [] }) };
+        const sidikFotoBayar = (v) => {
+            if (isInlineImage(v)) return hashImageString(v);
+            if (isImgRef(v) && v.startsWith(IMG_REF_PREFIX + 'bb:')) return v.slice(v.lastIndexOf(':') + 1);
+            return '';
+        };
+        const tglFotoDobel = (v) => { const d = v ? new Date(String(v).length <= 10 ? `${v}T00:00:00` : v) : null; return d && !isNaN(d) ? d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'; };
+        const cariFotoBayarDobel = (dataFoto) => {
+            const sidik = sidikFotoBayar(dataFoto);
+            if (!sidik) return null;
+            const { so, inv } = fotoBayarSumber.ambil() || {};
+            for (const s of safeArray(so)) {
+                for (const k of safeArray(s && s.dpKeputusan)) {
+                    if (!k || k.status === 'dihapus' || k.status === 'ditolak') continue;
+                    if (safeArray(k.foto).some(f => sidikFotoBayar(f) === sidik)) return { tempat: s.nomor || s.id || 'SO', tanggal: k.tanggal || k.at, nominal: parseFloat(k.nominal) || 0 };
+                }
+            }
+            for (const i of safeArray(inv)) {
+                for (const p of safeArray(i && i.payments)) {
+                    if (!p) continue;
+                    if ([p.proofImage, ...safeArray(p.buktiLain)].some(f => f && sidikFotoBayar(f) === sidik)) return { tempat: i.id || 'invoice', tanggal: p.date || p.at, nominal: parseFloat(p.amount) || 0 };
+                }
+            }
+            return null;
+        };
+        const teksFotoDobel = (d) => `Foto ini sudah pernah dipakai untuk pembayaran ${d.tempat} (${tglFotoDobel(d.tanggal)}, ${formatRupiah(d.nominal)}). Pastikan ini bukti yang baru.`;
+
         // Kotak gambar desain di Input Order & Edit Order: ketuk gambar = perbesar; Ganti & Hapus punya tombol sendiri
-        const KotakGambarDesain = ({ label, src, labelUnggah, onUpload, onHapus, onLihat, kecil = false, sisi = '' }) => (
+        const KotakGambarDesain =({ label, src, labelUnggah, onUpload, onHapus, onLihat, kecil = false, sisi = '' }) => (
             <div data-gambar-kotak={sisi}>
                 <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
                 {src ? (
-                    <div className="border border-gray-200 p-2 rounded-lg text-center bg-white">
+                    <div data-zona-gambar="desain" className="border border-gray-200 p-2 rounded-lg text-center bg-white">
                         <button type="button" data-gambar-perbesar onClick={onLihat} title="Ketuk untuk memperbesar" className="relative inline-block max-w-full cursor-zoom-in align-top">
                             <StoredImg src={src} alt={label} className={`${kecil ? 'max-h-24' : 'max-h-32'} max-w-full rounded object-contain mx-auto`} placeholderClassName="w-24 h-24 rounded" />
                             <span className="absolute right-1 bottom-1 bg-slate-900/75 text-white text-[10px] font-bold rounded-full px-2 py-0.5">🔍 Perbesar</span>
@@ -1196,12 +1377,15 @@
                         </div>
                     </div>
                 ) : (
-                    <div className="border border-dashed border-gray-300 p-2 rounded-lg text-center relative hover:bg-gray-50 transition-colors">
+                    <div data-zona-gambar="desain" className="border border-dashed border-gray-300 p-2 rounded-lg text-center relative hover:bg-gray-50 transition-colors">
                         <div className={kecil ? 'py-2' : 'py-4'}>
                             <IconImage className="mx-auto text-gray-400 mb-1" />
                             <span className={`${kecil ? 'text-xs' : 'text-sm'} text-blue-600 font-medium`}>{labelUnggah}</span>
+                            <PetunjukZonaGambar kecil={kecil} />
                         </div>
                         <input type="file" accept="image/*" data-gambar-unggah onChange={onUpload} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" title="Klik untuk unggah gambar" />
+                        <div className="zona-hint relative z-10 pb-1"><TombolTempelGambar kecil={kecil} /></div>
+                        <span className="zona-tanda-aktif">● Ctrl+V masuk ke sini</span>
                     </div>
                 )}
             </div>
@@ -10159,7 +10343,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                     <div className="flex flex-col sm:flex-row items-start gap-4">
                                         <div className="shrink-0 flex gap-3">
                                             {/* Foto Profil */}
-                                            <div className="flex flex-col items-center">
+                                            <div data-zona-gambar="foto-profil" className="flex flex-col items-center">
                                                 <div className="w-20 h-24 border-2 border-dashed border-gray-200 rounded-xl overflow-hidden bg-gray-50 flex items-center justify-center cursor-pointer hover:border-indigo-300 transition-colors" onClick={() => document.getElementById('foto-profil-karyawan').click()}>
                                                     {profileEmp.biodata?.foto
                                                         ? <img src={profileEmp.biodata.foto} className="w-full h-full object-cover" alt="Foto Profil" />
@@ -10171,7 +10355,7 @@ ul.data-list li::before{content:"•";color:#4F46E5;font-weight:900;flex-shrink:
                                                 {profileEmp.biodata?.foto && <button type="button" onClick={() => setProfileEmp(prev => ({...prev, biodata: {...(prev.biodata||{}), foto: ''}}))} className="text-[9px] text-red-500 hover:text-red-700">Hapus</button>}
                                             </div>
                                             {/* Foto KTP */}
-                                            <div className="flex flex-col items-center">
+                                            <div data-zona-gambar="foto-ktp" className="flex flex-col items-center">
                                                 <div className="w-32 h-24 border-2 border-dashed border-gray-200 rounded-xl overflow-hidden bg-gray-50 flex items-center justify-center cursor-pointer hover:border-indigo-300 transition-colors" onClick={() => document.getElementById('foto-ktp-karyawan').click()}>
                                                     {profileEmp.biodata?.fotoKtp
                                                         ? <img src={profileEmp.biodata.fotoKtp} className="w-full h-full object-cover" alt="Foto KTP" />
@@ -11661,7 +11845,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                         </div>
                     )}
                     {fotos.length < SO_BUKTI_MAKS_FOTO && (
-                        <label data-sos-pilih-foto className={`mt-2 flex items-center justify-center gap-2 rounded-2xl font-extrabold cursor-pointer ${fotos.length ? 'border-2 border-dashed border-blue-300 text-blue-700 bg-white py-3 text-sm' : 'bg-blue-600 text-white py-4 text-base shadow-lg shadow-blue-600/30'}`}>
+                        <label data-sos-pilih-foto data-zona-gambar="bukti-customer" className={`mt-2 flex items-center justify-center gap-2 rounded-2xl font-extrabold cursor-pointer ${fotos.length ? 'border-2 border-dashed border-blue-300 text-blue-700 bg-white py-3 text-sm' : 'bg-blue-600 text-white py-4 text-base shadow-lg shadow-blue-600/30'}`}>
                             {proses === 'foto' ? 'Menyiapkan foto…' : fotos.length ? `＋ Tambah foto (${fotos.length}/${SO_BUKTI_MAKS_FOTO})` : '📷 Foto / Upload Bukti Transfer'}
                             <input type="file" accept="image/*" multiple className="hidden" disabled={sibuk} onChange={pilihFoto} data-sos-input-foto />
                         </label>
@@ -17778,7 +17962,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 <div className="bg-white border-t" style={{ borderColor: `${st.bar}22` }}>
                                     <div className="px-5 py-4 space-y-3">
                                         {/* Foto nota vendor (1 per nota) */}
-                                        <div data-nota-foto className="flex items-center gap-2.5 flex-wrap">
+                                        <div data-nota-foto data-zona-gambar="nota-vendor" className="flex items-center gap-2.5 flex-wrap">
                                             {note.fotoNota ? (<>
                                                 <button type="button" data-nota-foto-lihat onClick={() => lihatFotoNota(note, 'nota')} title="Lihat foto nota (bisa diperbesar)" className="w-12 h-12 rounded-lg overflow-hidden border border-teal-200 bg-slate-50 shrink-0"><StoredImg src={note.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
                                                 <div className="text-xs min-w-0">
@@ -17810,7 +17994,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                                     <button type="button" data-nota-bukti-lihat={p.id} onClick={() => lihatFotoNota(note, 'pay:' + p.id)} title="Lihat bukti transfer (bisa diperbesar)" className="w-8 h-8 rounded-md overflow-hidden border border-blue-200 bg-white shrink-0"><StoredImg src={p.proofImage} alt="bukti" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
                                                                     <button type="button" data-nota-bukti-hapus={p.id} onClick={() => { if (window.confirm('Hapus foto bukti transfer pembayaran ini?')) simpanBuktiBayar(note.id, p.id, ''); }} title="Hapus bukti" className="w-6 h-6 rounded-full text-red-600 hover:bg-red-50 font-black">✕</button>
                                                                 </>) : (
-                                                                    <label data-nota-bukti-tambah={p.id} title="Lampirkan foto bukti transfer pembayaran ini" className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 Bukti<input type="file" accept="image/*" className="hidden"  onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFotoNota(f, 'pay:' + p.id, d => simpanBuktiBayar(note.id, p.id, d)); }} /></label>
+                                                                    <label data-nota-bukti-tambah={p.id} data-zona-gambar="bukti-bahan" title="Lampirkan foto bukti transfer pembayaran ini" className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 Bukti<input type="file" accept="image/*" className="hidden"  onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFotoNota(f, 'pay:' + p.id, d => simpanBuktiBayar(note.id, p.id, d)); }} /></label>
                                                                 )}
                                                             </span>
                                                         )}
@@ -17906,7 +18090,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <span className="text-xs font-bold text-blue-800">📎 Bukti transfer terlampir</span>
                                                         <button type="button" data-qp-bukti-hapus onClick={() => setQuickPayForm(f => ({ ...f, proofImage: '' }))} className="text-xs font-bold text-red-600">Hapus</button>
                                                     </>) : (
-                                                        <label data-qp-bukti-tambah className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-blue-300 bg-white text-blue-700 text-xs font-bold cursor-pointer">📎 Foto bukti transfer <span className="font-normal text-gray-500">(opsional)</span><input type="file" accept="image/*" className="hidden" data-qp-bukti-input onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFotoNota(f, 'qp:' + note.id, d => setQuickPayForm(q => ({ ...q, proofImage: d })), ''); }} /></label>
+                                                        <label data-qp-bukti-tambah data-zona-gambar="bukti-bahan" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-blue-300 bg-white text-blue-700 text-xs font-bold cursor-pointer">📎 Foto bukti transfer <span className="font-normal text-gray-500">(opsional)</span><input type="file" accept="image/*" className="hidden" data-qp-bukti-input onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFotoNota(f, 'qp:' + note.id, d => setQuickPayForm(q => ({ ...q, proofImage: d })), ''); }} /></label>
                                                     )}
                                                     {fotoSibuk === 'qp:' + note.id && <span className="text-xs text-gray-500">Memproses foto…</span>}
                                                 </div>
@@ -19383,16 +19567,17 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         <div>
                                             <label className="block text-xs font-bold text-gray-500 mb-1.5">{form.type === 'talangan' ? 'Foto nota' : (form.dari === 'tunai' ? 'Bukti serah terima' : 'Bukti transfer')} <span className="font-semibold text-gray-400">(opsional)</span></label>
                                             {form.bukti ? (
-                                                <div data-dana-bukti-terpasang className="flex items-center gap-3 border border-gray-200 rounded-xl p-2">
+                                                <div data-dana-bukti-terpasang data-zona-gambar="bukti-dana" className="flex items-center gap-3 border border-gray-200 rounded-xl p-2">
                                                     <button type="button" onClick={() => bukaPenampilGambar({ gambar: [{ label: 'Bukti', src: form.bukti }], awal: 0, judul: 'Bukti' })} className="shrink-0" title="Ketuk untuk memperbesar"><StoredImg src={form.bukti} alt="bukti" className="w-14 h-14 object-cover rounded-lg border" placeholderClassName="w-14 h-14 rounded-lg" /></button>
                                                     <div className="flex-1 min-w-0 text-xs text-gray-500">Foto terpasang · ketuk untuk lihat besar</div>
                                                     <label className="shrink-0 px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-bold cursor-pointer">Ganti<input type="file" accept="image/*" className="hidden" onChange={pilihBukti} /></label>
                                                     <button type="button" data-dana-bukti-hapus onClick={() => setForm(f => ({ ...f, bukti: '' }))} className="shrink-0 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold">Hapus</button>
                                                 </div>
                                             ) : (
-                                                <label className={`block border-2 border-dashed border-blue-300 bg-blue-50 rounded-xl p-3 text-center text-blue-700 text-sm font-bold ${prosesBukti ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>
+                                                <label data-zona-gambar="bukti-dana" className={`block border-2 border-dashed border-blue-300 bg-blue-50 rounded-xl p-3 text-center text-blue-700 text-sm font-bold ${prosesBukti ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>
                                                     {prosesBukti ? 'Memproses foto…' : '📷 Ambil foto / pilih dari galeri'}
                                                     <span className="block text-[11px] font-semibold text-slate-500">Foto diperkecil otomatis</span>
+                                                    {!prosesBukti && <PetunjukZonaGambar kecil />}
                                                     <input type="file" accept="image/*" data-dana-bukti-input className="hidden" onChange={pilihBukti} disabled={prosesBukti} />
                                                 </label>
                                             )}
@@ -20492,7 +20677,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const kunci = `item:${it.id}`;
                 const pasang = (f) => pilihFoto(f, kunci, d => setForm(v => ({ ...v, items: v.items.map(x => String(x.id) === String(it.id) ? { ...x, fotoNota: d } : x) })), '');
                 return (
-                    <span className="inline-flex items-center gap-2 text-xs" data-biaya-item-nota={idx} data-tempat={tempat}>
+                    <span className="inline-flex items-center gap-2 text-xs" data-biaya-item-nota={idx} data-tempat={tempat} data-zona-gambar="nota-item">
                         {it.fotoNota ? (<>
                             <button type="button" onClick={() => bukaPenampilGambar({ gambar: [{ label: `Nota · ${it.desc || 'item ' + (idx + 1)}`, src: it.fotoNota }], awal: 0, judul: 'Foto nota item' })} className="w-9 h-9 rounded-md overflow-hidden border border-teal-200 bg-slate-50 shrink-0" title="Lihat nota item" data-biaya-item-nota-lihat={idx}><StoredImg src={it.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
                             <span className="font-bold text-teal-700">✓ nota</span>
@@ -20674,7 +20859,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                 </div>
 
                                 {/* Foto nota / struk (opsional) */}
-                                <div data-biaya-form-foto className="flex items-center gap-2.5 flex-wrap">
+                                <div data-biaya-form-foto data-zona-gambar="nota-biaya" className="flex items-center gap-2.5 flex-wrap">
                                     {form.fotoNota ? (<>
                                         <button type="button" data-biaya-form-foto-lihat onClick={() => bukaPenampilGambar({ gambar: [{ label: 'Foto nota / struk', src: form.fotoNota }], awal: 0, judul: 'Foto nota / struk' })} title="Lihat foto (bisa diperbesar)" className="w-12 h-12 rounded-lg overflow-hidden border border-teal-200 bg-slate-50 shrink-0"><StoredImg src={form.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
                                         <div className="text-xs min-w-0">
@@ -20838,7 +21023,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         <span className="font-bold text-gray-600">Bukti bayar terlampir</span>
                                                         <button type="button" data-biaya-form-bukti-hapus onClick={() => setForm(v => ({ ...v, payBukti: '' }))} className="text-red-600 font-bold">Hapus</button>
                                                     </>) : (
-                                                        <label data-biaya-form-bukti-tambah className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 Foto bukti bayar <span className="font-normal text-blue-500">(opsional)</span><input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'formbukti', d => setForm(v => ({ ...v, payBukti: d })), ''); }} /></label>
+                                                        <label data-biaya-form-bukti-tambah data-zona-gambar="bukti-biaya" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 Foto bukti bayar <span className="font-normal text-blue-500">(opsional)</span><input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'formbukti', d => setForm(v => ({ ...v, payBukti: d })), ''); }} /></label>
                                                     )}
                                                     {fotoSibuk === 'formbukti' && <span className="text-gray-500">Memproses foto…</span>}
                                                 </div>
@@ -21180,7 +21365,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                     <div><div className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Catatan</div><div className="text-gray-800 break-words">{item.note || '-'}</div></div>
                                 </div>
                                 {(
-                                    <div data-biaya-foto className="flex items-center gap-2.5 flex-wrap">
+                                    <div data-biaya-foto data-zona-gambar="nota-biaya" className="flex items-center gap-2.5 flex-wrap">
                                         {item.fotoNota ? (<>
                                             <button type="button" data-biaya-foto-lihat onClick={() => lihatFotoBiaya(item, 'nota')} title="Lihat foto nota (bisa diperbesar)" className="w-14 h-14 rounded-lg overflow-hidden border border-teal-200 bg-slate-50 shrink-0"><StoredImg src={item.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button>
                                             <div className="text-xs min-w-0">
@@ -21207,7 +21392,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                     <td className="p-2 text-center whitespace-nowrap">{tampilQty(it.qty)} {it.unit}</td>
                                                     <td className="p-2 text-right whitespace-nowrap tabular-nums">{formatRupiah(safeMoney(it.price))}</td>
                                                     <td className="p-2 text-right font-bold whitespace-nowrap tabular-nums">{formatRupiah(Math.round(safeMoney(it.qty) * safeMoney(it.price)))}</td>
-                                                    <td className="p-1.5 text-center whitespace-nowrap" data-biaya-detail-nota={idx}>{it.id == null || !hasItemsAsli(item) ? <span className="text-gray-300">–</span> : it.fotoNota ? (
+                                                    <td className="p-1.5 text-center whitespace-nowrap" data-biaya-detail-nota={idx} data-zona-gambar="nota-item">{it.id == null || !hasItemsAsli(item) ? <span className="text-gray-300">–</span> : it.fotoNota ? (
                                                         <span className="inline-flex items-center gap-1"><button type="button" onClick={() => lihatFotoBiaya(item, 'item:' + it.id)} className="w-8 h-8 rounded-md overflow-hidden border border-teal-200 bg-white" title="Lihat nota item" data-biaya-detail-nota-lihat={idx}><StoredImg src={it.fotoNota} alt="nota" className="w-full h-full object-cover" placeholderClassName="w-full h-full" /></button><button type="button" onClick={() => { if (window.confirm('Hapus foto nota item ini?')) simpanFotoItemBiaya(item.id, it.id, ''); }} className="w-5 h-5 rounded-full text-red-600 hover:bg-red-50 font-black" title="Hapus" data-biaya-detail-nota-hapus={idx}>✕</button></span>
                                                     ) : (
                                                         <label className="inline-flex items-center px-1.5 py-1 rounded-md border border-dashed border-teal-300 bg-teal-50 text-teal-800 font-bold cursor-pointer" title="Foto nota item ini" data-biaya-detail-nota-tambah={idx}>📷<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'item:' + it.id, d => simpanFotoItemBiaya(item.id, it.id, d)); }} /></label>
@@ -21251,7 +21436,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                                     </span>
                                                                 ))}
                                                                 {pay.id != null && fotoBuktiBayar(pay).length < BUKTI_BAYAR_MAKS && (
-                                                                    <label data-biaya-bukti-tambah={pay.id} title="Lampirkan foto bukti pembayaran ini" className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 {fotoBuktiBayar(pay).length ? '+' : 'Bukti'}<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'pay:' + pay.id, d => tambahBuktiBiaya(item.id, pay.id, d)); }} /></label>
+                                                                    <label data-biaya-bukti-tambah={pay.id} data-zona-gambar="bukti-biaya" title="Lampirkan foto bukti pembayaran ini" className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-dashed border-blue-300 bg-white text-blue-700 font-bold cursor-pointer">📎 {fotoBuktiBayar(pay).length ? '+' : 'Bukti'}<input type="file" accept="image/*" className="hidden" onChange={e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pilihFoto(f, 'pay:' + pay.id, d => tambahBuktiBiaya(item.id, pay.id, d)); }} /></label>
                                                                 )}
                                                                 {<button type="button" onClick={() => deletePayment(item.id, pay.id)} className="text-red-500 hover:text-red-700 font-bold shrink-0 px-1" title="Hapus pembayaran">✕</button>}
                                                             </span>
@@ -21271,7 +21456,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                         {renderDibayarDari(nilaiDibayarDari(pf, 'bca'), safeMoney(pf.amount), v => setPf(terapkanDibayarDari(v, pf.method, 'Tunai')), 'w-full p-2 border border-blue-200 rounded-lg text-sm bg-white', 'data-biaya-bayar-dari', !!item.terkunci)}
                                                     </div>
                                                     <input className="col-span-2 p-2 border border-blue-200 rounded-lg text-sm bg-white" placeholder="Keterangan (opsional)" value={pf.note} onChange={e => setPf({ note: e.target.value })} />
-                                                    <div data-biaya-bayar-bukti className="col-span-2 flex items-center gap-2 text-xs">
+                                                    <div data-biaya-bayar-bukti data-zona-gambar="bukti-biaya" className="col-span-2 flex items-center gap-2 text-xs">
                                                         {fotoBuktiBayar(pf).map((src, k) => (
                                                             <span key={k} className="inline-flex items-center gap-0.5">
                                                                 <img src={src} alt="bukti" className="w-10 h-10 rounded-md object-cover border border-blue-200" />
@@ -37064,9 +37249,10 @@ ${getRekapShareLink(rekap)}
                             <h3 className="font-bold border-b pb-2 mb-4">Kop Surat</h3>
                             <div className="mb-4">
                                 <label className="block text-sm mb-1">Logo</label>
-                                <div className="flex items-center gap-4">
+                                <div data-zona-gambar="logo-kop" className="flex items-center gap-4">
                                     {localTemplates.companyLogo ? <img src={localTemplates.companyLogo} className="h-16" onLoad={e => setLogoNaturalHeight(e.currentTarget.naturalHeight || 0)} /> : <div className="w-16 h-16 border border-dashed flex items-center justify-center text-xs text-gray-400">No Logo</div>}
                                     <input type="file" accept="image/*" onChange={handleLogoUpload} className="text-sm border p-1 rounded" />
+                                    <span className="zona-hint text-xs text-gray-500">atau seret / Ctrl+V di sini</span>
                                     {localTemplates.companyLogo && <button type="button" onClick={() => setLocalTemplates(prev => ({ ...prev, companyLogo: '' }))} className="text-red-500 border p-1 text-sm rounded">Hapus</button>}
                                 </div>
                                 {localTemplates.companyLogo && logoNaturalHeight > 0 && logoNaturalHeight < 200 && (
@@ -37134,12 +37320,13 @@ ${getRekapShareLink(rekap)}
                         <Card>
                             <h3 className="font-bold border-b pb-2 mb-4">Tanda Tangan / Stempel</h3>
                             <p className="text-xs text-gray-500 mb-3">Gambar ini akan muncul di area TTD &quot;Hormat Kami&quot; pada cetak Invoice dan Bukti Transaksi. Gunakan PNG transparan untuk hasil terbaik.</p>
-                            <div className="flex items-center gap-4">
+                            <div data-zona-gambar="ttd" className="flex items-center gap-4">
                                 {localTemplates.signatureImage
                                     ? <img src={localTemplates.signatureImage} style={{height: `${Math.round(80 * (localTemplates.signatureSize || 100) / 100)}px`, maxWidth: '160px', objectFit: 'contain'}} className="border rounded p-1 bg-gray-50" alt="TTD" />
                                     : <div className="w-32 h-20 border border-dashed flex items-center justify-center text-xs text-gray-400 rounded">Belum ada</div>}
                                 <div className="space-y-2">
                                     <input type="file" accept="image/*" onChange={handleTtdUpload} className="text-sm border p-1 rounded" />
+                                    <span className="zona-hint block text-xs text-gray-500">atau seret / Ctrl+V di sini</span>
                                     {localTemplates.signatureImage && <button type="button" onClick={() => setLocalTemplates(prev => ({ ...prev, signatureImage: '' }))} className="block text-red-500 border p-1 text-sm rounded">Hapus Gambar</button>}
                                 </div>
                             </div>
@@ -46379,6 +46566,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'so-catat-bayar', t: 'Customer bayar tunai / kirim bukti lewat WA, bagaimana mencatatnya?', k: 'catat pembayaran dp tunai cash wa manual bayar langsung toko', m: ['sales_order'], j: 'Catat langsung di detail SO tanpa menunggu upload customer.', l: ['Buka detail SO → bagian **💰 Pembayaran** (tab 💰 Bayar).', 'Tekan **＋ Catat DP diterima** (sebelum produksi) atau **＋ Catat pembayaran**.', 'Isi nominal, tanggal, masuk ke, **📷 foto bukti (wajib, maks. 3)** → **✅ DP diterima**.'], tip: 'Nominal otomatis terisi tagihan yang sedang berjalan. Di bawah tiap pembayaran tertulis "👤 Dicatat oleh …".', terkait: ['so-sebutan', 'inv-bayar-so', 'bayar-foto'] },
                 { id: 'so-hapus-dp', t: 'DP terlanjur dikonfirmasi tapi ternyata belum masuk, bagaimana?', k: 'hapus dp salah konfirmasi belum masuk batal dp kembali menunggu dp', m: ['sales_order'], j: 'Super Admin menghapus DP itu; alur SO otomatis kembali.', l: ['Buka detail SO → tab **💰 Bayar** → pada DP itu tekan **⋯ Lainnya → 🗑 Hapus**.', 'Tulis **alasan** (wajib). Centang bila alasan boleh dilihat customer di link.', 'Tekan **Ya, hapus**. Bila belum ada order produksi: status kembali **⏳ Menunggu DP**, link customer kembali menagih DP, SO terkunci di Input Order.', 'Bila order produksi sudah dibuat: produksi tetap jalan, SO diberi tanda **⚠️ DP belum masuk** sampai DP dicatat lagi.'], tip: 'Saldo DP klien & tagihan ikut dikoreksi otomatis. Semua tercatat di 🕘 Riwayat.', terkait: ['so-catat-bayar'] },
                 { id: 'so-desain', t: 'Bagaimana menyimpan gambar desain di Sales Order?', k: 'gambar desain so foto desain depan belakang otomatis input order', m: ['sales_order', 'input_order'], j: 'Gambar desain disimpan per barang di SO, lalu ikut otomatis saat Input Order dari SO.', l: ['Saat membuat / mengubah SO: di tiap barang ada kotak **🎨 Gambar desain** (Depan & Belakang).', 'Setelah SO disetujui: buka detail SO → tab **📋 Pesanan** → unggah di kotak 🎨 tiap barang.', 'Di **Input Order → 📄 Dari Sales Order**, pilih barangnya → gambar desain langsung terisi (bisa diganti).'], tip: 'Paket: gambar diisi per isi paket (mis. Kemeja & Celana). Gambar disimpan terpisah sehingga aplikasi tetap ringan.' },
+                { id: 'tempel-gambar', t: 'Bisakah gambar ditempel (Ctrl+V) atau diseret ke kotak gambar?', k: 'tempel paste ctrl+v screenshot seret drag drop gambar foto bukti nota desain clipboard dobel', m: ['input_order', 'sales_order', 'invoice', 'pembelian_bahan', 'biaya'], j: 'Bisa, di komputer / laptop: semua kotak gambar bisa diklik, diseret gambar, atau ditempel screenshot (Ctrl+V).', l: ['Ambil screenshot (mis. **Win+Shift+S**), lalu arahkan mouse / klik kotak gambar yang dituju (kotak bergaris biru = **kotak aktif**), tekan **Ctrl+V**.', 'Atau seret file gambar dari folder / WhatsApp Web ke kotak → kotak menyala **"Lepaskan untuk memasang gambar"**.', 'Atau klik tombol **📋 Tempel** di dalam kotak (browser bisa minta izin sekali).', 'Foto bukti bayar yang **sama persis** dengan pembayaran lain → muncul **⚠️ Foto dobel** (tetap bisa disimpan; cek mutasi rekening).'], tip: 'Di HP tidak berubah: pilih dari galeri / kamera seperti biasa. Foto bukti antar driver (SIJEK) tetap wajib kamera langsung.' },
                 { id: 'bayar-foto', t: 'Kenapa pembayaran wajib ada foto?', k: 'foto bukti wajib bayar tunai transfer tanpa foto dicatat oleh siapa input', m: ['sales_order', 'invoice'], j: 'Setiap pembayaran (SO maupun Invoice), tunai atau transfer, wajib ada **foto bukti** (maks. 3).', l: ['Tunai: foto uang / nota serah terima. Transfer: foto bukti transfer.', 'Hanya **Super Admin** yang boleh simpan tanpa foto, dengan **alasan** (tercatat di riwayat).', 'Di bawah pembayaran tertulis **👤 Dicatat oleh** akun + tanggal & jam.', 'Pembayaran lama tanpa foto: tekan **+ Tambah foto**.'], tip: 'Kwitansi tidak berubah.' },
                 { id: 'so-bertahap', t: 'Bagaimana DP bertahap (DP 1, DP 2)?', k: 'dp bertahap termin dp2 dp 2 tagih cicil', m: ['sales_order'], j: 'Pilih **🪜 Bertahap** di form SO.', l: ['Atur DP 1 (sebelum produksi), DP 2 dst. (sebelum kirim atau tanggal tertentu), persen atau nominal.', 'Di detail SO kartu **🪜 DP bertahap** menampilkan status tiap tahap.', 'Tekan **📲 Tagih DP n lewat WA** saat waktunya; link customer otomatis menampilkan DP itu.'], tip: 'Barang dengan DP "sebelum kirim" yang belum lunas ditahan di Pengiriman (Super Admin bisa mengizinkan dengan alasan).' },
                 { id: 'so-perlu', t: 'Apa arti "⚡ Perlu tindakan" di daftar SO?', k: 'perlu tindakan kolom tindakan periksa langkah berikutnya kelompok', m: ['sales_order'], j: 'Daftar SO dibagi: **⚡ Perlu tindakan** (menunggu Anda), **🏭 Sedang berjalan**, dan yang sudah selesai.', l: ['Kolom **Tindakan** memberi tahu langkah berikutnya (mis. Periksa, Cek bukti, Kirim, Tagih).', 'Garis warna di kiri = status; titik-titik = tahap SO.', 'Deadline merah = ≤ 3 hari, oranye = ≤ 7 hari.'], buka: 'sales_order', tunjuk: [N('sales_order', ['[data-so-kelompok="perlu"]', '[data-so-ringkas-perlu]'], '⚡ Perlu tindakan', 'SO yang menunggu Anda ada di sini.')] },
@@ -46863,6 +47051,8 @@ ${getRekapShareLink(rekap)}
             const salesOrdersRef = useRef([]);
             salesOrdersRef.current = salesOrders;
             const ambilSalesOrders = React.useCallback(() => salesOrdersRef.current, []);
+            // Peringatan foto bukti bayar dobel membaca data SO & invoice terbaru (hanya saat foto dipasang)
+            fotoBayarSumber.ambil = () => ({ so: salesOrdersRef.current, inv: latestRecordsRef.current.invoices });
             // Tombol "Buat order" di Sales Order → buka Input Order dengan barang SO terisi
             const [inputOrderReq, setInputOrderReq] = useState(null);
             // Bukti DP dari link customer (data 'soBukti'): hanya dibaca di aplikasi; ditambah lewat fungsi so_kirim_bukti
@@ -53994,7 +54184,7 @@ ${getRekapShareLink(rekap)}
                             {/* PANEL DESAIN */}
                             {lmTab === 'design' && (<>
                                 <Section title="Logo">
-                                    <label className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors bg-white">
+                                    <label data-zona-gambar="logo-label" className="flex flex-col items-center justify-center w-full h-24 border-2 border-dashed border-gray-200 rounded-xl cursor-pointer hover:border-blue-400 hover:bg-blue-50 transition-colors bg-white">
                                         {design.logoUrl
                                             ? <img src={design.logoUrl} className="max-h-20 max-w-full object-contain p-2" alt="logo" />
                                             : <><Ic.Image /><p className="text-xs text-gray-400 mt-1">Klik upload logo PNG/JPG</p></>}

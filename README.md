@@ -1092,8 +1092,26 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Panduan: tanya-jawab baru `so-hapus-dp`, `so-desain`.
 - Uji baru (gagal di v2026.12.16-4): `uji-so-hapus-dp-kembali.cjs` (18 cek), `uji-so-desain.cjs` (13 cek). Penanda baru: `data-so-hapus-akibat`, `data-so-bayar-hapus-alasan`, `data-so-bayar-hapus-customer`, `data-so-dp-dihapus`, `data-so-tanda-dp-belum`, `data-sos-dp-dihapus`, `data-so-desain*`, `data-io-desain-dari-so`.
 
+
+## Tempel (Ctrl+V) & seret gambar + peringatan foto bukti dobel (v2026.12.16-6)
+
+- **Satu cara di semua kotak gambar (komputer / laptop)**: klik pilih file (seperti dulu), **seret & lepas** gambar ke kotak (kotak menyala "⬇️ Lepaskan untuk memasang gambar"), atau **Ctrl+V** tempel screenshot. Kotak besar juga punya tombol **📋 Tempel** (Clipboard API; browser bisa minta izin sekali) dan petunjuk "atau seret · Ctrl+V".
+  - Ctrl+V masuk ke **kotak aktif** = kotak yang terakhir disentuh mouse / diklik (garis biru, "● Ctrl+V masuk ke sini"). Bila belum ada kotak aktif dan hanya 1 kotak terlihat → kotak itu; bila beberapa → pesan "Klik dulu kotak yang dituju". Pop-up yang berisi kotak gambar didahulukan dari halaman di belakangnya.
+  - Tempel teks biasa tidak diganggu. Gambar yang dilepas di luar kotak diabaikan (dulu browser membuka file itu dan aplikasi tertutup).
+  - Kotak yang sudah berisi: tempel / seret = ganti gambar. Kotak foto bukti bayar (maks. 3): gambar ditambahkan.
+  - Tempat: desain Input Order / Edit Order / Sales Order, foto bukti bayar SO & Invoice (+ tambah foto pembayaran lama), link customer (bukti transfer), Pembelian Bahan (nota vendor, bukti transfer, bayar cepat), Biaya (nota umum, nota per item, bukti bayar), Dana Operasional (bukti), Data Karyawan (foto profil, KTP), Pengaturan (logo kop, TTD/stempel), Label Maker (logo).
+  - **Tetap wajib kamera langsung**: foto bukti antar driver SIJEK (`capture`) — tidak pernah menerima tempel / seret. Absen selfie (belum dibuat) nanti juga wajib kamera.
+  - HP / tablet sentuh: tidak berubah (petunjuk & tombol Tempel disembunyikan lewat CSS `hover: none` / `pointer: coarse`).
+  - Cara kerja: kotak diberi `data-zona-gambar`; gambar dimasukkan ke `<input type="file">` di dalam kotak lalu memicu `onChange` yang sama → pengecilan & unggah persis seperti pilih file. Satu set pendengar (`paste`, `dragover`, `drop`, `pointerdown/over`) untuk seluruh aplikasi; tidak ada kerja selama tidak menyeret / menempel.
+- **⚠️ Foto dobel** (foto bukti bayar SO "Catat pembayaran" & Invoice → Bayar): foto yang **sama persis** dengan foto pembayaran lain (SO `dpKeputusan[].foto` yang tidak dihapus/ditolak, atau `invoices[].payments[].proofImage/buktiLain`) → kotak kuning "Foto ini sudah pernah dipakai untuk pembayaran SO-… (tanggal, nominal). Pastikan ini bukti yang baru. (Tetap bisa disimpan.)". Foto yang sama 2x di satu form → "Foto ke-2 sama persis dengan foto ke-1". "+ Tambah foto" di pembayaran lama → pesan peringatan.
+  - Sidik foto diambil dari nama penanda gambar (`img:bb:…:<sidik>`), tidak mengunduh gambar apa pun; dicek hanya saat foto dipasang. "Sama persis" = file yang sama; foto ulang / screenshot ulang dari layar lain bisa tidak terdeteksi.
+- Tidak ada SQL / data baru. Biaya Supabase & kecepatan tetap (gambar dikecilkan sama seperti sebelumnya).
+- Panduan: tanya-jawab baru `tempel-gambar`.
+- Uji baru (gagal di v2026.12.16-5): `uji-tempel-seret-gambar.cjs` (19 cek, komputer + HP). Penanda baru: `data-zona-gambar`, `data-tempel-gambar`, `data-zona-pesan`, `data-foto-bayar-dobel`; kelas `zona-aktif`, `zona-seret`, `zona-hint`, `zona-tanda-aktif`.
+
 ## Changelog Versi Terbaru
 
+- ✅ Tempel screenshot (Ctrl+V) & seret gambar ke semua kotak gambar di komputer + ⚠️ peringatan foto bukti bayar dobel (v2026.12.16-6)
 - ✅ Hapus DP yang belum masuk → SO kembali ⏳ Menunggu DP (alasan wajib; bila sudah ada order: tanda ⚠️ DP belum masuk), gambar desain per barang di SO otomatis ikut Input Order (v2026.12.16-5)
 - ✅ Proses Produksi tampilan baru (ringkasan, ▦ Kartu / ☰ Daftar, saring per tahap, langkah tahap), popup Tugaskan karyawan + ↩ Batalkan 5 detik, karyawan nonaktif disembunyikan dari menu harian (v2026.12.16-4)
 - ✅ Detail SO di komputer pakai tab seperti iPad; bukti transfer menunggu → tab Bayar terbuka lebih dulu (v2026.12.16-2)

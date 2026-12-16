@@ -240,6 +240,21 @@
         }
         @keyframes geser-dorong { 50% { transform: translateX(4px); } }
         .geser-dorong { display: inline-block; animation: geser-dorong 1.6s ease-in-out infinite; }
+
+        /* Kotak gambar: seret & tempel (Ctrl+V). Petunjuk & tombol Tempel hanya tampil di komputer (mouse). */
+        [data-zona-gambar] { position: relative; }
+        .zona-tanda-aktif { display: none; }
+        @media (hover: hover) and (pointer: fine) {
+            [data-zona-gambar].zona-aktif { outline: 2px solid #3b82f6; outline-offset: 2px; }
+            [data-zona-gambar].zona-aktif .zona-tanda-aktif { display: block; font-size: 10px; font-weight: 800; color: #1d4ed8; margin-top: 2px; }
+        }
+        @media (hover: none), (pointer: coarse) { .zona-hint { display: none !important; } }
+        [data-zona-gambar].zona-seret { outline: 3px dashed #2563eb; outline-offset: 2px; }
+        [data-zona-gambar].zona-seret::after {
+            content: '⬇️ Lepaskan untuk memasang gambar'; position: absolute; inset: 0; z-index: 30; pointer-events: none;
+            display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px;
+            background: rgba(219, 234, 254, .94); color: #1d4ed8; font-weight: 800; font-size: 12px; border-radius: inherit;
+        }
     </style>
     <!-- Tailwind: CSS dibuat sekali saat build (scripts/build.cjs), bukan disusun di browser. Diletakkan di akhir <head> seperti dulu oleh Tailwind CDN agar urutan prioritas gaya sama. -->
     <style id="tailwind-css">/*__TAILWIND_CSS__*/</style>
