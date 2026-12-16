@@ -56,12 +56,12 @@ module.exports = async function buka(opts = {}) {
   if (!opts.panduan) await p.addInitScript(() => { try { localStorage.setItem('simpati_panduan_uji_mati', '1'); } catch (e) {} });
   if (!opts.tamu) await p.addInitScript((u) => { const s = JSON.stringify({ user: u || { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); }, opts.user || null);
   await p.goto('http://app.local/index.html' + (opts.hash || '')); await p.waitForTimeout(4500);
-  /* Detail SO di komputer: Pembayaran / Kirim / Link / Riwayat dilipat jadi baris ringkas.
-     Sebelum klik/isi elemen di dalamnya, buka barisnya dulu (seperti admin mengklik baris itu). */
+  /* Detail SO dibagi tab (Pesanan · Bayar · Kirim · Link · Riwayat) di semua layar.
+     Sebelum klik/isi elemen di tab lain, buka tabnya dulu (seperti admin menekan tab itu). */
   const bukaBarisSO = async (sel) => { if (typeof sel !== 'string') return; try { await p.evaluate((s) => {
       let e = null; try { e = document.querySelector(s); } catch (x) { return; }
-      const w = e && e.closest('[data-so-isi-kanan]'); if (!w || getComputedStyle(w).display !== 'none') return;
-      const r = document.querySelector(`[data-so-ringkas="${w.getAttribute('data-so-isi-kanan')}"]`); if (r && r.offsetParent) r.click(); }, sel); } catch (x) {} };
+      const w = e && e.closest('[data-so-bagian]'); if (!w || getComputedStyle(w).display !== 'none') return;
+      const t = document.querySelector(`[data-so-tab="${w.getAttribute('data-so-bagian')}"]`); if (t && t.offsetParent) t.click(); }, sel); await p.waitForTimeout(60); } catch (x) {} };
   for (const fn of ['click', 'fill', 'check', 'uncheck', 'setInputFiles', 'selectOption', 'type']) {
     const asli = p[fn].bind(p); p[fn] = async (sel, ...rest) => { await bukaBarisSO(sel); return asli(sel, ...rest); };
   }

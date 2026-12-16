@@ -11743,7 +11743,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const [ubahSebutan, setUbahSebutan] = useState(null); // { id, teks }: ubah sebutan pembayaran (DP 1 / Pelunasan)
             const [hapusBayarId, setHapusBayarId] = useState(null); // konfirmasi hapus pembayaran (Super Admin)
             const [cabutTanya, setCabutTanya] = useState(false);
-            // Tampilan detail baru: tab di HP/iPad (Pesanan · Bayar · Kirim · Link · Riwayat), menu ⋯ bar bawah, ⋯ per pembayaran, isi pesan WA dilipat
+            // Tampilan detail baru: tab di semua layar (Pesanan · Bayar · Kirim · Link · Riwayat), menu ⋯ bar bawah, ⋯ per pembayaran, isi pesan WA dilipat
             const [tabSo, setTabSo] = useState('pesanan');
             const [aksiLain, setAksiLain] = useState(false);
             const [bayarLain, setBayarLain] = useState(null);
@@ -11751,8 +11751,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const [itemTutup, setItemTutup] = useState({}); // form: barang yang diringkas jadi 1 baris
             const [revisiSo, setRevisiSo] = useState(false); // form dibuka sebagai 📝 Revisi SO (sesudah siap produksi)
             const [tolakRevisi, setTolakRevisi] = useState(null); // { id, alasan }: Super Admin menolak revisi
-            // Detail di komputer: kolom kanan jadi baris ringkas (klik untuk buka), rincian harga & data pemesan dilipat
-            const [bukaKanan, setBukaKanan] = useState({});
+            // Detail: rincian harga & data pemesan dilipat
             const [lihatHarga, setLihatHarga] = useState({});
             const [lihatData, setLihatData] = useState(false);
             const namaPengguna = authUser?.name || authUser?.username || '-';
@@ -11830,7 +11829,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 bukaUbah(so); setRevisiSo(true);
                 setItemTutup(Object.fromEntries(safeArray(so.items).map(it => [it.id, true])));
             };
-            const bukaDetail = (so) => { setDetailId(so.id); setMode('detail'); setCatatDp(false); setCabutTanya(false); setTabSo('pesanan'); setAksiLain(false); setBayarLain(null); setLihatPesanWa(false); setTolakRevisi(null); setBukaKanan({}); setLihatHarga({}); setLihatData(false); };
+            const bukaDetail = (so) => { setDetailId(so.id); setMode('detail'); setCatatDp(false); setCabutTanya(false); setTabSo(soBuktiMenunggu(so, soBukti).length ? 'bayar' : 'pesanan'); setAksiLain(false); setBayarLain(null); setLihatPesanWa(false); setTolakRevisi(null); setLihatHarga({}); setLihatData(false); };
             const kembali = () => { setMode(detailId && mode === 'form' && editId ? 'detail' : 'daftar'); setForm(null); setEditId(null); setRevisiSo(false); };
 
             const setF = (field, val) => setForm(prev => ({ ...prev, [field]: val }));
@@ -12593,7 +12592,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 const total = soTotal(detail);
                 const dp = soDpDiminta(detail, total);
                 const st = detail.status || 'draf';
-                // Tampilan baru detail SO: kartu atas (instansi, deadline, tahap, uang), langkah berikutnya, tab di HP/iPad, 2 kolom di komputer
+                // Tampilan baru detail SO: kartu atas (instansi, deadline, tahap, uang), langkah berikutnya, tab (komputer, iPad & HP sama)
                 const disetujui = SO_SUDAH_SETUJU.has(st);
                 const a = soAngkaTagih(detail, invoices);
                 const hariIniSo = toLocalDateStr();
@@ -12618,7 +12617,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 const kirimBelumTagih = kirimanSo.filter(sj => !recInvSo.some(i => String(i.sjId || '') === String(sj.id))).length;
                 const tahapTagih = soDpBertahap(detail) && ['siap', 'produksi', 'sebagian'].includes(st) ? soTahapPerluDitagih(detail, hariIniSo) : null;
                 const lihatTab = (t, sel) => {
-                    setTabSo(t); setBukaKanan(prev => ({ ...prev, [t]: true }));
+                    setTabSo(t);
                     setTimeout(() => { const el = document.querySelector(sel || `[data-so-bagian="${t}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
                 };
                 const pcsTotal = safeArray(detail.items).reduce((t, it) => t + (it.tipe === 'paket' ? (soPaketPerUkuran(it) ? soQtyUkuran(it.ukuranSetel) : soBulat(it.jumlahSetel)) : soQtyUkuran(it.sizes)), 0);
@@ -13035,27 +13034,8 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                     </Card>
                 );
 
-                const tampilTab = (t) => tabSo === t ? 'space-y-4' : 'hidden lg:block space-y-4';
-                // Komputer: tiap bagian kolom kanan jadi 1 baris ringkas; klik untuk buka / tutup (HP & iPad tetap pakai tab)
-                const kananBuka = (k) => bukaKanan[k] !== undefined ? !!bukaKanan[k] : (k === 'bayar' && (buktiTunggu.length > 0 || catatDp));
-                const riwayatAkhir = safeArray(detail.riwayat).slice(-3).reverse().map(r => r.aksi).filter(Boolean);
-                const ringkasKanan = {
-                    bayar: ['💰', 'Pembayaran', <>Dibayar <b className="text-emerald-700">{formatRupiah(a.dibayar)}</b>{a.sisa > 0 ? <> · sisa <b className="text-red-700">{formatRupiah(a.sisa)}</b></> : total > 0 ? ' · lunas' : ''}{buktiTunggu.length ? <> · <b className="text-amber-700">{buktiTunggu.length} bukti perlu dicek</b></> : null}</>, 'bg-emerald-50'],
-                    kirim: ['🚚', 'Kirim & tagih', !disetujui ? 'Terbuka setelah SO disetujui' : kirimanSo.length ? `${kirimanSo.length} kiriman · dikirim ${persenKirim}%${kirimBelumTagih ? ` · ${kirimBelumTagih} belum ditagih` : ''}${recInvSo.length ? ` · invoice ${soInvGrup(detail)}` : ''}` : 'Belum ada kiriman · invoice belum dibuat', 'bg-blue-50'],
-                    link: ['🔗', 'Link customer', st === 'batal' ? 'Tidak berlaku' : !disetujui ? '🔒 Terbuka setelah SO disetujui' : detail.shareToken ? '✓ Link aktif · kirim / salin lewat WA' : 'Belum dibuat — buat lalu kirim ke customer', 'bg-green-50'],
-                    riwayat: ['🕘', 'Riwayat', riwayatAkhir.join(' · ') || '-', 'bg-slate-100'],
-                };
-                const barisKanan = (k) => {
-                    const [ik, jd, isi, bg] = ringkasKanan[k]; const buka = kananBuka(k);
-                    return (
-                        <button type="button" data-so-ringkas={k} data-buka={buka ? '1' : '0'} onClick={() => setBukaKanan(prev => ({ ...prev, [k]: !buka }))} className="hidden lg:flex w-full items-center gap-3 text-left bg-white border border-gray-200 hover:border-blue-300 rounded-2xl px-4 py-3 shadow-sm">
-                            <span className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center text-xl ${bg}`}>{ik}</span>
-                            <span className="flex-1 min-w-0"><b className="text-[15px] text-gray-800">{jd}</b><span className="block text-xs text-gray-600 truncate">{isi}</span></span>
-                            <span className="shrink-0 text-lg text-gray-500">{buka ? '▾' : '▸'}</span>
-                        </button>
-                    );
-                };
-                const isiKanan = (k) => kananBuka(k) ? 'space-y-4' : 'space-y-4 lg:hidden';
+                // Komputer, iPad & HP sama: isi dibagi tab, hanya 1 bagian tampil
+                const tampilTab = (t) => tabSo === t ? 'space-y-4' : 'hidden';
                 const kosongTab = (teks) => <div className="lg:hidden text-sm text-gray-500 bg-white border-2 border-dashed border-gray-200 rounded-2xl px-4 py-6 text-center">{teks}</div>;
                 const daftarTab = [['pesanan', '📋', 'Pesanan', 'Pesanan'], ['bayar', '💰', 'Bayar', 'Bayar'], ['kirim', '🚚', 'Kirim & tagih', 'Kirim'], ['link', '🔗', 'Link', 'Link'], ['riwayat', '🕘', 'Riwayat', '']];
                 return (
@@ -13171,7 +13151,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                 </div>
                             )}
                             {st === 'batal' && <div className="bg-red-50 border border-red-200 rounded-2xl p-3 text-sm text-red-800">Dibatalkan oleh {detail.batalOleh || '-'}{detail.batalAt ? ` · ${fmtTglStruk(detail.batalAt)}` : ''} — {detail.batalAlasan || '-'}</div>}
-                            <div data-so-tabs className="lg:hidden sticky top-0 z-10 flex gap-1 bg-slate-200 rounded-2xl p-1">
+                            <div data-so-tabs className="sticky top-0 z-10 flex gap-1 bg-slate-200 rounded-2xl p-1">
                                 {daftarTab.map(([k, ik, lb, lbHp]) => {
                                     const nBadge = k === 'bayar' ? (buktiTunggu.length || jmlBayar) : 0;
                                     return (
@@ -13182,38 +13162,22 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                                     );
                                 })}
                             </div>
-                            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-4 items-start">
-                                <div className="space-y-4 min-w-0">
-                                    <div data-so-bagian="pesanan" className={tampilTab('pesanan')}>
-                                        {infoTanpaDp}{kartuBarang}{kartuData}
-                                    </div>
+                            <div className="min-w-0">
+                                <div data-so-bagian="pesanan" className={tampilTab('pesanan')}>
+                                    {infoTanpaDp}{kartuBarang}{kartuData}
                                 </div>
-                                <div className="space-y-4 min-w-0">
-                                    <div data-so-bagian="bayar" className={tampilTab('bayar')}>
-                                        {barisKanan('bayar')}
-                                        <div data-so-isi-kanan="bayar" className={isiKanan('bayar')}>
-                                            {kartuTahap}{kartuBayar}
-                                            {!kartuTahap && !kartuBayar && kosongTab(st === 'batal' ? 'SO dibatalkan.' : 'Pembayaran terbuka setelah SO disetujui Super Admin.')}
-                                        </div>
-                                    </div>
-                                    <div data-so-bagian="kirim" className={tampilTab('kirim')}>
-                                        {barisKanan('kirim')}
-                                        <div data-so-isi-kanan="kirim" className={isiKanan('kirim')}>
-                                            {kartuKirim || kosongTab(st === 'batal' ? 'SO dibatalkan.' : 'Pengiriman & tagihan muncul setelah SO disetujui Super Admin.')}
-                                        </div>
-                                    </div>
-                                    <div data-so-bagian="link" className={tampilTab('link')}>
-                                        {barisKanan('link')}
-                                        <div data-so-isi-kanan="link" className={isiKanan('link')}>
-                                            {kartuLink || kosongTab('SO dibatalkan: link customer tidak berlaku.')}
-                                        </div>
-                                    </div>
-                                    <div data-so-bagian="riwayat" className={tampilTab('riwayat')}>
-                                        {barisKanan('riwayat')}
-                                        <div data-so-isi-kanan="riwayat" className={isiKanan('riwayat')}>
-                                            {kartuRiwayat}
-                                        </div>
-                                    </div>
+                                <div data-so-bagian="bayar" className={tampilTab('bayar')}>
+                                    {kartuTahap}{kartuBayar}
+                                    {!kartuTahap && !kartuBayar && kosongTab(st === 'batal' ? 'SO dibatalkan.' : 'Pembayaran terbuka setelah SO disetujui Super Admin.')}
+                                </div>
+                                <div data-so-bagian="kirim" className={tampilTab('kirim')}>
+                                    {kartuKirim || kosongTab(st === 'batal' ? 'SO dibatalkan.' : 'Pengiriman & tagihan muncul setelah SO disetujui Super Admin.')}
+                                </div>
+                                <div data-so-bagian="link" className={tampilTab('link')}>
+                                    {kartuLink || kosongTab('SO dibatalkan: link customer tidak berlaku.')}
+                                </div>
+                                <div data-so-bagian="riwayat" className={tampilTab('riwayat')}>
+                                    {kartuRiwayat}
                                 </div>
                             </div>
                         </div>
@@ -45946,8 +45910,8 @@ ${getRekapShareLink(rekap)}
                     { menu: 'sales_order', sel: '[data-so-baru]', judul: '➕ Buat Sales Order', isi: 'Tekan saat customer memesan. Isi ① pemesan & deadline, ② barang (jumlah & harga per ukuran), ③ DP, cek ④ Periksa, lalu **💾 Draf** atau **📤 Simpan & ajukan**. Nomor SO dibuat otomatis.' },
                     { menu: 'sales_order', sel: ['[data-so-kelompok="perlu"]', '[data-so-ringkas-perlu]'], judul: '⚡ Perlu tindakan', isi: 'SO yang menunggu Anda (approval, cek bukti DP, kirim, tagih) selalu **paling atas**. Kolom **Tindakan** memberi tahu langkah berikutnya.' },
                     { menu: 'sales_order', sel: 'input[placeholder^="Cari nomor SO"]', judul: '🔎 Cari & saring', isi: 'Ketik nomor SO, pemesan, atau instansi. Di sebelahnya bisa **diurutkan** dan disaring per **marketing**.' },
-                    { menu: 'sales_order', sel: '[data-so-baris]', judul: '📋 Detail SO', isi: 'Ketuk satu baris untuk membuka detail. Kartu atas menunjukkan tahap & uang; kotak **👉 Langkah berikutnya** memberi 1 tombol yang perlu ditekan. Di HP/iPad isi dibagi tab **Pesanan · Bayar · Kirim · Link · Riwayat**.' },
-                    { menu: 'sales_order', sel: null, judul: '💰 Pembayaran dalam 1 daftar', isi: 'Di detail SO, bagian **💰 Pembayaran** (tab 💰 Bayar di HP/iPad): cek bukti dari customer, **＋ Catat pembayaran**, cetak **🖨 Kwitansi**. DP 1, DP 2 … sampai **Pelunasan** ada di satu daftar, sama dengan yang dilihat di Invoice & link customer.' },
+                    { menu: 'sales_order', sel: '[data-so-baris]', judul: '📋 Detail SO', isi: 'Ketuk satu baris untuk membuka detail. Kartu atas menunjukkan tahap & uang; kotak **👉 Langkah berikutnya** memberi 1 tombol yang perlu ditekan. Isi dibagi tab **Pesanan · Bayar · Kirim · Link · Riwayat** (komputer, iPad & HP sama).' },
+                    { menu: 'sales_order', sel: null, judul: '💰 Pembayaran dalam 1 daftar', isi: 'Di detail SO, bagian **💰 Pembayaran** (tab 💰 Bayar): cek bukti dari customer, **＋ Catat pembayaran**, cetak **🖨 Kwitansi**. DP 1, DP 2 … sampai **Pelunasan** ada di satu daftar, sama dengan yang dilihat di Invoice & link customer.' },
                 ] },
                 { id: 'produksi', ikon: '🏭', judul: 'Input Order & Proses Produksi', menuTawar: ['input_order', 'produksi'], langkah: [
                     { menu: 'input_order', sel: '[data-io-sumber]', judul: '📄 Dari SO atau ✍️ Langsung', isi: 'Pilih **Dari Sales Order** (data terisi otomatis) atau **Langsung**. Order langsung dari akun selain Super Admin menunggu **approval** dulu sebelum masuk produksi.' },
@@ -46006,7 +45970,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'so-batal', t: 'Bagaimana membatalkan SO?', k: 'batal batalkan hapus so cancel', m: ['sales_order'], j: 'SO **tidak dihapus**, hanya diberi status Dibatalkan.', l: ['Buka detail SO → tekan **✖ Batalkan**.', 'Tulis alasan → **Ya, batalkan**.'], tip: 'Nomor SO yang dibatalkan tidak dipakai lagi.' },
                 { id: 'so-link', t: 'Bagaimana mengirim link SO ke customer?', k: 'link customer kirim wa whatsapp bagikan share upload bukti', m: ['sales_order'], j: 'Link berisi rincian pesanan, rekening, dan tombol upload bukti transfer.', l: ['SO harus sudah **disetujui**.', 'Di detail SO, bagian **🔗 Link customer** (tab 🔗 Link di HP/iPad) → **Buat link customer** (atau tombol di kotak 👉 Langkah berikutnya).', 'Tekan **💬 Kirim via WhatsApp** (atau Salin).', 'Link bisa **🔄 Ganti** (link lama mati) atau **⛔ Cabut**.'], terkait: ['so-cek-dp'] },
                 { id: 'so-cek-dp', t: 'Customer sudah upload bukti transfer, bagaimana mengeceknya?', k: 'cek bukti dp transfer terima tolak upload customer verifikasi', m: ['sales_order'], j: 'Bukti tampil di detail SO (akun dengan akses **🧾 Cek bukti DP**: bawaan Kasir & Super Admin).', l: ['Buka SO yang ada tanda **🧾 Bukti DP dicek** (juga di ⚡ Perlu tindakan).', 'Ketuk foto untuk memperbesar, cocokkan dengan rekening.', 'Isi **Nominal diterima**, tanggal, masuk ke (Kas Tunai / Bank BCA) → **✅ DP diterima**.', 'Bila salah → **✖ Tolak** dengan alasan (customer melihatnya & bisa upload ulang).'], tip: 'DP pertama yang diterima membuat status SO **Siap produksi**.' },
-                { id: 'so-catat-bayar', t: 'Customer bayar tunai / kirim bukti lewat WA, bagaimana mencatatnya?', k: 'catat pembayaran dp tunai cash wa manual bayar langsung toko', m: ['sales_order'], j: 'Catat langsung di detail SO tanpa menunggu upload customer.', l: ['Buka detail SO → bagian **💰 Pembayaran** (tab 💰 Bayar di HP/iPad).', 'Tekan **＋ Catat DP diterima** (sebelum produksi) atau **＋ Catat pembayaran**.', 'Isi nominal, tanggal, masuk ke, **📷 foto bukti (wajib, maks. 3)** → **✅ DP diterima**.'], tip: 'Nominal otomatis terisi tagihan yang sedang berjalan. Di bawah tiap pembayaran tertulis "👤 Dicatat oleh …".', terkait: ['so-sebutan', 'inv-bayar-so', 'bayar-foto'] },
+                { id: 'so-catat-bayar', t: 'Customer bayar tunai / kirim bukti lewat WA, bagaimana mencatatnya?', k: 'catat pembayaran dp tunai cash wa manual bayar langsung toko', m: ['sales_order'], j: 'Catat langsung di detail SO tanpa menunggu upload customer.', l: ['Buka detail SO → bagian **💰 Pembayaran** (tab 💰 Bayar).', 'Tekan **＋ Catat DP diterima** (sebelum produksi) atau **＋ Catat pembayaran**.', 'Isi nominal, tanggal, masuk ke, **📷 foto bukti (wajib, maks. 3)** → **✅ DP diterima**.'], tip: 'Nominal otomatis terisi tagihan yang sedang berjalan. Di bawah tiap pembayaran tertulis "👤 Dicatat oleh …".', terkait: ['so-sebutan', 'inv-bayar-so', 'bayar-foto'] },
                 { id: 'bayar-foto', t: 'Kenapa pembayaran wajib ada foto?', k: 'foto bukti wajib bayar tunai transfer tanpa foto dicatat oleh siapa input', m: ['sales_order', 'invoice'], j: 'Setiap pembayaran (SO maupun Invoice), tunai atau transfer, wajib ada **foto bukti** (maks. 3).', l: ['Tunai: foto uang / nota serah terima. Transfer: foto bukti transfer.', 'Hanya **Super Admin** yang boleh simpan tanpa foto, dengan **alasan** (tercatat di riwayat).', 'Di bawah pembayaran tertulis **👤 Dicatat oleh** akun + tanggal & jam.', 'Pembayaran lama tanpa foto: tekan **+ Tambah foto**.'], tip: 'Kwitansi tidak berubah.' },
                 { id: 'so-bertahap', t: 'Bagaimana DP bertahap (DP 1, DP 2)?', k: 'dp bertahap termin dp2 dp 2 tagih cicil', m: ['sales_order'], j: 'Pilih **🪜 Bertahap** di form SO.', l: ['Atur DP 1 (sebelum produksi), DP 2 dst. (sebelum kirim atau tanggal tertentu), persen atau nominal.', 'Di detail SO kartu **🪜 DP bertahap** menampilkan status tiap tahap.', 'Tekan **📲 Tagih DP n lewat WA** saat waktunya; link customer otomatis menampilkan DP itu.'], tip: 'Barang dengan DP "sebelum kirim" yang belum lunas ditahan di Pengiriman (Super Admin bisa mengizinkan dengan alasan).' },
                 { id: 'so-perlu', t: 'Apa arti "⚡ Perlu tindakan" di daftar SO?', k: 'perlu tindakan kolom tindakan periksa langkah berikutnya kelompok', m: ['sales_order'], j: 'Daftar SO dibagi: **⚡ Perlu tindakan** (menunggu Anda), **🏭 Sedang berjalan**, dan yang sudah selesai.', l: ['Kolom **Tindakan** memberi tahu langkah berikutnya (mis. Periksa, Cek bukti, Kirim, Tagih).', 'Garis warna di kiri = status; titik-titik = tahap SO.', 'Deadline merah = ≤ 3 hari, oranye = ≤ 7 hari.'], buka: 'sales_order', tunjuk: [N('sales_order', ['[data-so-kelompok="perlu"]', '[data-so-ringkas-perlu]'], '⚡ Perlu tindakan', 'SO yang menunggu Anda ada di sini.')] },
@@ -46014,7 +45978,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'so-5angka', t: 'Apa arti 5 angka di "🚚 Kirim & tagih"?', k: '5 angka lima total pesanan sudah dikirim dibayar tagihan sekarang sisa', m: ['sales_order'], j: 'Di detail SO:', l: ['**Total pesanan** = nilai seluruh SO.', '**Sudah dikirim** = nilai barang yang sudah dikirim (= isi invoice).', '**Sudah dibayar** = semua pembayaran (DP s.d. pelunasan).', '**Tagihan sekarang** = sudah dikirim − sudah dibayar.', '**Sisa seluruh pesanan** = total pesanan − sudah dibayar.'], terkait: ['so-tagihan-kecil'] },
                 { id: 'so-tagihan-kecil', t: 'Kenapa tagihan sekarang lebih kecil dari total SO?', k: 'tagihan kecil beda total so invoice beda selisih kurang', m: ['sales_order', 'invoice'], j: 'Karyawan hanya menagih **barang yang sudah dikirim**.', l: ['Total SO = seluruh pesanan; tagihan hanya untuk kiriman yang sudah terjadi.', 'Tagihan sekarang = sudah dikirim − sudah dibayar.', 'Sisa barang ditagih saat dikirim. Di akhir, total SO = total invoice.'] },
                 { id: 'so-sebutan', t: 'Kenapa pembayaran tertulis DP 1, DP 2, Pelunasan? Bisa diganti?', k: 'sebutan dp 1 dp 2 pelunasan nama label ganti ubah kwitansi', m: ['sales_order'], j: 'Sebutan dibuat otomatis berurutan tanggal: DP 1, DP 2, …; pembayaran yang membuat total = total SO disebut **Pelunasan**.', l: ['Untuk mengganti: detail SO → pada pembayaran tekan **⋯ Lainnya** → **✏️ Ganti sebutan** → tulis → **Simpan**.', 'Kosongkan untuk kembali otomatis.'] },
-                { id: 'so-kwitansi', t: 'Bagaimana mencetak kwitansi pembayaran SO?', k: 'kwitansi cetak bukti bayar print kw', m: ['sales_order'], j: 'Setiap pembayaran punya kwitansi **KW-…-n**.', l: ['Detail SO → bagian **💰 Pembayaran** (tab 💰 Bayar di HP/iPad).', 'Tekan **🖨 Kwitansi** pada pembayaran itu.'], tip: 'Customer juga bisa mencetak kwitansinya dari link SO.' },
+                { id: 'so-kwitansi', t: 'Bagaimana mencetak kwitansi pembayaran SO?', k: 'kwitansi cetak bukti bayar print kw', m: ['sales_order'], j: 'Setiap pembayaran punya kwitansi **KW-…-n**.', l: ['Detail SO → bagian **💰 Pembayaran** (tab 💰 Bayar).', 'Tekan **🖨 Kwitansi** pada pembayaran itu.'], tip: 'Customer juga bisa mencetak kwitansinya dari link SO.' },
                 { id: 'so-hapus-bayar', t: 'Salah mencatat pembayaran SO, bagaimana menghapusnya?', k: 'hapus pembayaran salah catat batal bayar dp hapus', m: ['sales_order'], j: 'Hanya **Super Admin** yang bisa menghapus pembayaran, dan tidak di bulan yang sudah Tutup Buku.', l: ['Detail SO → pada pembayaran tekan **⋯ Lainnya** → **🗑 Hapus** → **Ya, hapus**.', 'Bagian di invoice & Saldo DP ikut dikoreksi; catatannya tetap terlihat (dicoret).'], tip: 'Bila uang mukanya sudah dipakai tagihan kiriman, hapus dulu tagihan kiriman terakhir di menu Invoice.' },
                 { id: 'so-cetak', t: 'Bagaimana mencetak SO untuk customer?', k: 'cetak so print konfirmasi pesanan pdf', m: ['sales_order'], j: 'Cetak SO = **konfirmasi pesanan, bukan tagihan**.', l: ['SO harus sudah disetujui (sebelumnya tombol terkunci 🔒).', 'Detail SO → **🖨 Cetak SO**.'] },
                 { id: 'so-tanpa-dp', t: 'Customer belum bayar DP tapi harus segera diproduksi?', k: 'tanpa dp produksi izin dulu belum bayar', m: ['sales_order'], j: 'Khusus **Super Admin**.', l: ['Detail SO → **🟢 Izinkan produksi tanpa DP**.', 'Tulis alasan → status jadi **Siap produksi** (dicatat di riwayat).'] },

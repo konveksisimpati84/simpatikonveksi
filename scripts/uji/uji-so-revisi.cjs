@@ -60,8 +60,8 @@ const qtyIO = (p) => p.$$eval('main input[type=number][placeholder="0"]', es => 
       cek('Klik → rincian harga tampil', await terlihat(p, '[data-so-grup-harga]'));
       cek('Data pemesan 1 baris (Lihat ▾), isinya dilipat', /Lihat/.test(await p.innerText('[data-so-data-lihat]')) && !(await terlihat(p, '[data-so-data-isi]')));
       cek('"Disetujui oleh…" pindah ke Riwayat', !!(await p.$('[data-so-bagian="riwayat"] [data-so-info="disetujui"]')) && !(await p.$('[data-so-bagian="pesanan"] [data-so-info="disetujui"]')));
-      cek('Kolom kanan: 4 baris ringkas (Pembayaran, Kirim & tagih, Link, Riwayat)', (await p.$$('[data-so-ringkas]')).length === 4 && !(await terlihat(p, '[data-so-cek-dp]')));
-      await p.screenshot({ path: `${OUT}/2-detail-ringkas-pc.jpg`, type: 'jpeg', quality: 84 });
+      cek('Komputer: tab seperti iPad (5 tab), hanya isi Pesanan yang tampil', await terlihat(p, '[data-so-tabs]') && (await p.$$('[data-so-tab]')).length === 5 && !(await p.$('[data-so-isi-kanan]')) && await terlihat(p, '[data-so-bagian="pesanan"]') && !(await terlihat(p, '[data-so-bagian="bayar"]')));
+      await p.screenshot({ path: `${OUT}/2-detail-tab-pc.jpg`, type: 'jpeg', quality: 84 });
       // Revisi: tombol tampil untuk SO produksi
       cek('Tombol 📝 Revisi SO tampil (SO sedang produksi), ✏️ Ubah tidak', !!(await p.$('[data-so-revisi]')) && !(await p.$('[data-so-ubah]')));
       await p.click('[data-so-revisi]'); await p.waitForTimeout(500);
@@ -138,8 +138,8 @@ const qtyIO = (p) => p.$$eval('main input[type=number][placeholder="0"]', es => 
       await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(e => /^Sales Order/.test(e.innerText.trim()) && e.offsetParent); if (b) b.click(); });
       await p.waitForTimeout(300); if (!(await p.$(`[data-so-baris="${NO}"]`))) { await p.click('[data-nav-menu-hp]').catch(() => {}); await p.waitForTimeout(300); await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(e => /^Sales Order/.test(e.innerText.trim()) && e.offsetParent); if (b) b.click(); }); }
       await p.waitForTimeout(600); await p.click('[data-so-filter="semua"]').catch(() => {}); await p.click(`[data-so-baris="${NO}"]`); await p.waitForTimeout(500);
-      const hpCek = [await terlihat(p, '[data-so-tabs]'), !(await terlihat(p, '[data-so-ringkas="bayar"]')), await terlihat(p, '[data-so-revisi]')];
-      cek('HP: tab tetap ada, baris ringkas komputer tidak tampil, tombol Revisi', hpCek.every(Boolean), JSON.stringify(hpCek));
+      const hpCek = [await terlihat(p, '[data-so-tabs]'), !(await p.$('[data-so-isi-kanan]')), await terlihat(p, '[data-so-revisi]')];
+      cek('HP: tab tetap ada, tombol Revisi', hpCek.every(Boolean), JSON.stringify(hpCek));
       await p.screenshot({ path: `${OUT}/6-hp-detail.jpg`, type: 'jpeg', quality: 84 });
       cek('HP: tidak melebar', await p.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth - m.clientWidth <= 2; }));
       cek('HP: tidak ada error', errs.length === 0, errs.join(' | ')); await b.close(); }
