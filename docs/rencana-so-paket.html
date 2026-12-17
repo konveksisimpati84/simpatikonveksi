@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Preview: Sales Order + Pesanan Paket (Setelan)</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
+<style>
+:root{--side:#111827;--blue:#2563eb;--blue50:#eff6ff;--line:#e5e7eb;--mut:#6b7280;--fg:#1f2937;--ok:#047857;--amb:#b45309;--teal:#0f766e;--vio:#6d28d9}
+*{box-sizing:border-box}
+body{margin:0;background:#e9edf3;color:var(--fg);font:14px/1.55 Inter,system-ui,sans-serif}
+.w{max-width:1180px;margin:0 auto;padding:22px 16px 60px}
+h1{font-size:24px;margin:0}
+.sub{color:var(--mut);font-size:13px;margin-top:2px}
+h2{font-size:18px;margin:34px 0 10px;padding-top:16px;border-top:2px solid #cbd5e1;display:flex;gap:10px;align-items:center}
+.no{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;font-size:13px;font-weight:900;flex:none}
+.note{font-size:12.5px;color:var(--mut);margin:6px 0 0}
+.sum{background:#0f172a;color:#e2e8f0;border-radius:16px;padding:16px 18px;margin-top:16px}
+.sum b{color:#fff}.sum ul{margin:6px 0 0;padding-left:20px}.sum li{margin:4px 0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:stretch}
+.st{flex:1 1 130px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-size:12.5px}
+.st b{display:block;font-size:13.5px}.st.new{border:2px solid var(--blue);background:var(--blue50)}
+.ar{align-self:center;font-weight:900;color:var(--blue);font-size:18px}
+.chip{display:inline-block;border-radius:999px;padding:1px 9px;font-size:11.5px;font-weight:700;white-space:nowrap}
+.c-g{background:#dcfce7;color:#166534}.c-a{background:#fef3c7;color:#92400e}.c-b{background:#dbeafe;color:#1e40af}.c-x{background:#f3f4f6;color:#374151}.c-v{background:#ede9fe;color:#5b21b6}.c-r{background:#fee2e2;color:#991b1b}
+.new-tag{display:inline-block;background:#2563eb;color:#fff;border-radius:6px;font-size:10.5px;font-weight:800;padding:1px 6px;margin-left:6px;vertical-align:2px}
+
+/* ===== bingkai aplikasi (meniru tampilan asli) ===== */
+.app{display:flex;border-radius:14px;overflow:hidden;border:1px solid #cbd5e1;background:#f3f4f6;box-shadow:0 6px 24px rgba(15,23,42,.12);margin-top:10px}
+.side{width:200px;background:var(--side);color:#cbd5e1;flex:none;padding-bottom:12px}
+.brand{padding:16px 12px 12px;border-bottom:1px solid #1f2937;text-align:center}
+.brand b{color:#ef4444;font-size:16px;letter-spacing:.04em;font-weight:900}
+.brand small{display:block;font-size:8.5px;letter-spacing:.14em;color:#9ca3af;margin-top:2px}
+.mi{margin:3px 8px;padding:8px 10px;border-radius:9px;font-size:12.5px;font-weight:500;display:flex;gap:8px;align-items:center}
+.mi.on{background:var(--blue);color:#fff}
+.mi.nw{outline:2px dashed #60a5fa;outline-offset:-2px;color:#fff}
+.main{flex:1;min-width:0}
+.top{background:#fff;border-bottom:1px solid var(--line);padding:12px 18px;display:flex;justify-content:space-between;align-items:center}
+.top b{font-size:15px}
+.top .r{display:flex;gap:10px;align-items:center;font-size:11px;color:var(--mut)}
+.av{width:28px;height:28px;border-radius:50%;background:#dbeafe;color:#1d4ed8;font-weight:800;display:flex;align-items:center;justify-content:center}
+.pg{padding:16px 18px 20px}
+.pg h3{font-size:19px;margin:0 0 12px}
+.panel{background:#fff;border-radius:12px;border:1px solid var(--line);padding:14px 16px;margin-bottom:12px}
+.lbl{font-size:12px;font-weight:600;color:#374151;margin-bottom:3px}
+.in{border:1px solid #d1d5db;border-radius:8px;padding:7px 10px;font-size:13px;background:#fff;min-height:34px}
+.in.ph{color:#9ca3af}.in.auto{background:#f0fdfa;border-color:#5eead4}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.f3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px 14px}
+.btn{display:inline-block;border-radius:8px;padding:6px 12px;font-size:12.5px;font-weight:700;border:1px solid var(--line);background:#fff;color:#374151}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.g{background:#059669;border-color:#059669;color:#fff}
+.btn.s{background:var(--blue50);border-color:#bfdbfe;color:#1d4ed8}
+.pk{border:2px solid #a78bfa;background:#faf5ff;border-radius:12px;padding:12px 14px;margin-top:10px}
+.pk-h{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.pk-h b{font-size:14px;color:#5b21b6}
+.isi{background:#fff;border:1px solid #ddd6fe;border-radius:10px;padding:10px 12px;margin-top:8px}
+.isi-h{display:flex;justify-content:space-between;font-size:13px;font-weight:700}
+.sz{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.sz div{width:52px;text-align:center;font-size:11px;font-weight:700;color:#374151}
+.sz div span{display:block;border:1px solid #d1d5db;border-radius:7px;padding:4px 0;margin-top:2px;font-size:13px;font-weight:600;background:#fff}
+.ok{color:var(--ok);font-weight:700}.warn{color:var(--amb);font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff}
+th,td{border-bottom:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+th{background:#f9fafb;font-size:10.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+td.n,th.n{text-align:right}
+.hl{background:#fffbeb}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tab{padding:7px 12px;font-size:12.5px;font-weight:600;color:var(--mut);border-bottom:2px solid transparent}
+.tab.on{color:var(--blue);border-color:var(--blue)}
+.radio{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.radio div{border:1px solid #d1d5db;border-radius:9px;padding:7px 12px;font-size:13px;font-weight:600;background:#fff}
+.radio div.on{border:2px solid var(--blue);background:var(--blue50);color:#1d4ed8}
+.ex{background:#f9fafb;border:1px dashed #cbd5e1;border-radius:10px;padding:10px 12px;font-size:12.5px;margin-top:10px}
+.ex .row{display:flex;gap:8px;align-items:center;margin:4px 0}
+.hp{width:300px;border-radius:30px;border:9px solid #111827;background:#f3f4f6;overflow:hidden;flex:none;box-shadow:0 6px 24px rgba(15,23,42,.18)}
+.hp .bar{background:#111827;color:#fff;padding:10px 12px;font-size:13px;font-weight:700;display:flex;justify-content:space-between}
+.hp .body{padding:10px}
+.q{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:10px}
+.q b.t{font-size:14px}
+.opt{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+.opt div{flex:1 1 220px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12.5px}
+.opt div.rec{border:2px solid #059669;background:#ecfdf5}
+.opt div.rec::before{content:"✅ Saran  ";font-weight:800;color:#047857}
+@media (max-width:760px){.side{display:none}.f3{grid-template-columns:1fr}.f2{grid-template-columns:1fr}}
+</style></head>
+<body><div class="w">
+
+<h1>Preview: Sales Order + Pesanan Paket <span style="color:#6b7280;font-weight:600">(dulu "Setelan")</span></h1>
+<div class="sub">13 Des 2026 · <b>Hanya gambaran — belum dikerjakan.</b> Semua nama klien / instansi / harga di bawah adalah contoh.</div>
+
+<div class="sum">
+<b>Jawaban singkat</b>
+<ul>
+<li><b>Apakah konsep sebelumnya ada?</b> Ada.
+  <ul>
+  <li>Konsep <b>Sales Order</b> tersimpan lengkap di <code>docs/rencana-sales-order</code>.</li>
+  <li>Konsep <b>Setelan</b> dulu dibuat di file <code>rencana-so-setelan.html</code>. File itu <b>hilang</b> karena tidak sempat naik ke GitHub dari akun lama. Halaman ini <b>menyusunnya ulang</b> dari catatan serah terima: dipesan 1, diproduksi jadi beberapa order, dikirim &amp; ditagih per setel.</li>
+  </ul></li>
+<li><b>Apakah tulisan "Setelan" bisa diubah, misalnya jadi "Paket"?</b> <b>Bisa, di 2 tempat:</b>
+  <ol>
+  <li><b>Sebutan umum</b> di Pengaturan, misalnya <i>Setelan / Paket / Set / tulis sendiri</i>. Semua tulisan di tombol, cetakan, Surat Jalan, dan Invoice ikut berubah.</li>
+  <li><b>Nama tiap pesanan</b> bebas, misalnya "Paket PDH Guru" atau "Paket Toga Wisuda".</li>
+  </ol></li>
+<li>Di halaman ini dipakai sebutan <b>"Paket"</b> sebagai contoh.</li>
+</ul>
+</div>
+
+<!-- ========== 1. ALUR ========== -->
+<h2><span class="no">1</span>Alurnya</h2>
+<div class="flow">
+  <div class="st new"><b>① Sales Order</b>Marketing mencatat pesanan:<br>1 baris <b>Paket PDH Guru</b> × 40 paket<br>isi: Kemeja + Celana</div>
+  <div class="ar">→</div>
+  <div class="st new"><b>② Otomatis jadi order</b>1 paket berisi 2 barang → <b>2 order produksi</b> (Kemeja 40 pcs, Celana 40 pcs). Keduanya bertanda 📦.</div>
+  <div class="ar">→</div>
+  <div class="st"><b>③ Produksi biasa</b>Cutting, Jahit, Finishing seperti sekarang. Tiap order tetap punya SPK, upah, dan progres sendiri.</div>
+  <div class="ar">→</div>
+  <div class="st new"><b>④ Kirim per paket</b>Siap kirim = jumlah yang <b>sudah lengkap</b> (Kemeja <i>dan</i> Celana ada).</div>
+  <div class="ar">→</div>
+  <div class="st new"><b>⑤ Tagih per paket</b>Invoice: "Paket PDH Guru 38 paket × harga paket". DP dari Sales Order dipotong otomatis.</div>
+</div>
+<p class="note">Kotak biru = bagian baru. Produksi (③) tidak berubah, jadi karyawan tidak perlu belajar cara baru.</p>
+
+<!-- ========== 2. SALES ORDER ========== -->
+<h2><span class="no">2</span>Menu baru "Sales Order": menambah pesanan paket</h2>
+<div class="app">
+  <div class="side">
+    <div class="brand"><b>SIMPATI KONVEKSI</b><small>SISTEM MANAJEMEN PRODUKSI</small></div>
+    <div style="height:8px"></div>
+    <div class="mi">▦ Dashboard</div>
+    <div class="mi on nw">🧾 Sales Order</div>
+    <div class="mi">⊕ Input Order</div>
+    <div class="mi">✂ Proses Produksi</div>
+    <div class="mi">🖥 Monitor Antrean</div>
+    <div class="mi">🛒 Pembelian Bahan</div>
+    <div class="mi">🚚 Pengiriman</div>
+    <div class="mi">📄 Invoice</div>
+  </div>
+  <div class="main">
+    <div class="top"><b>Sales Order</b><div class="r"><span>Admin</span><div class="av">A</div><span style="color:#059669;font-weight:700">✓ Tersimpan</span></div></div>
+    <div class="pg">
+      <h3>Sales Order Baru <span class="chip c-x" style="font-size:12px;vertical-align:3px">SO-2612-0001</span></h3>
+      <div class="panel">
+        <div class="f3">
+          <div><div class="lbl">Pemesan (yang ditagih)</div><div class="in">Koperasi Guru (contoh)</div></div>
+          <div><div class="lbl">Instansi / Sekolah</div><div class="in">SMA Negeri 3 (contoh)</div></div>
+          <div><div class="lbl">Marketing</div><div class="in">Rina (contoh)</div></div>
+          <div><div class="lbl">Tanggal</div><div class="in">13/12/2026</div></div>
+          <div><div class="lbl">Deadline</div><div class="in">20/01/2027</div></div>
+          <div><div class="lbl">DP</div><div class="in">Rp 3.000.000 <span class="chip c-g">masuk Saldo DP</span></div></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center"><b>Rincian Pesanan</b>
+          <div><span class="btn">＋ Barang satuan</span> <span class="btn s">📦 ＋ Paket</span><span class="new-tag">BARU</span></div></div>
+
+        <div class="pk">
+          <div class="pk-h">
+            <b>📦 Paket PDH Guru</b>
+            <div style="font-size:12.5px">Jumlah: <span class="in" style="display:inline-block;min-height:0;padding:3px 10px;font-weight:700">40</span> paket &nbsp; Harga per paket: <span class="in" style="display:inline-block;min-height:0;padding:3px 10px;font-weight:700">Rp 285.000</span></div>
+          </div>
+          <div class="note" style="margin-top:4px">Nama paket bebas diubah. Isi paket = barang yang diproduksi terpisah.</div>
+
+          <div class="isi">
+            <div class="isi-h"><span>① Kemeja PDH lengan panjang · <span class="chip c-x">1 per paket</span></span><span class="ok">40 pcs ✓</span></div>
+            <div class="sz"><div>S<span>6</span></div><div>M<span>12</span></div><div>L<span>14</span></div><div>XL<span>6</span></div><div>XXL<span>2</span></div></div>
+          </div>
+          <div class="isi">
+            <div class="isi-h"><span>② Celana Bahan · <span class="chip c-x">1 per paket</span></span><span class="ok">40 pcs ✓</span></div>
+            <div class="sz"><div>28<span>4</span></div><div>30<span>10</span></div><div>32<span>14</span></div><div>34<span>8</span></div><div>36<span>4</span></div></div>
+            <div class="note">Ukuran tiap isi boleh berbeda (kemeja S–XXL, celana 28–36). Totalnya harus sama dengan jumlah paket × isi per paket.</div>
+          </div>
+          <div style="margin-top:8px"><span class="btn">＋ Isi lain</span> &nbsp;<span style="font-size:12.5px">Total: <b>40 paket × Rp 285.000 = Rp 11.400.000</b></span></div>
+        </div>
+
+        <div style="margin-top:10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;font-size:13px">
+          <span>👕 Kaos Olahraga (barang satuan) · 120 pcs × Rp 65.000</span><b>Rp 7.800.000</b></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-size:14px">Total SO: <b>Rp 19.200.000</b> · DP Rp 3.000.000 · Sisa <b>Rp 16.200.000</b></div>
+        <div><span class="btn">Cetak / WA konfirmasi</span> <span class="btn p">Simpan Sales Order</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 3. JADI ORDER ========== -->
+<h2><span class="no">3</span>Sesudah disimpan: paket otomatis jadi beberapa order produksi</h2>
+<div class="app">
+  <div class="side">
+    <div class="brand"><b>SIMPATI KONVEKSI</b><small>SISTEM MANAJEMEN PRODUKSI</small></div><div style="height:8px"></div>
+    <div class="mi">🧾 Sales Order</div><div class="mi">⊕ Input Order</div><div class="mi on">✂ Proses Produksi</div><div class="mi">🖥 Monitor Antrean</div>
+  </div>
+  <div class="main">
+    <div class="top"><b>Proses Produksi</b><div class="r"><div class="av">A</div></div></div>
+    <div class="pg">
+      <div class="panel" style="padding:0;overflow:hidden">
+      <table>
+        <tr><th>Order</th><th>Instansi</th><th>Jenis</th><th class="n">Qty</th><th>Progres</th></tr>
+        <tr class="hl"><td><b>ORD-0412</b><br><span class="chip c-v">📦 Paket PDH Guru · isi 1/2</span></td><td>SMA Negeri 3</td><td>Kemeja PDH lengan panjang</td><td class="n">40</td><td>Jahit 32/40</td></tr>
+        <tr class="hl"><td><b>ORD-0413</b><br><span class="chip c-v">📦 Paket PDH Guru · isi 2/2</span></td><td>SMA Negeri 3</td><td>Celana Bahan</td><td class="n">40</td><td>Jahit 38/40</td></tr>
+        <tr><td><b>ORD-0414</b><br><span class="chip c-x">SO-2612-0001</span></td><td>SMA Negeri 3</td><td>Kaos Olahraga</td><td class="n">120</td><td>Cutting 120/120</td></tr>
+      </table></div>
+      <div class="note">Tanda 📦 muncul juga di Monitor Antrean, SPK, dan Tracking Instansi. Ketuk tanda itu untuk melihat isi paket lainnya beserta progresnya.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 4. PENGIRIMAN ========== -->
+<h2><span class="no">4</span>Pengiriman: dikirim per paket <span class="note" style="margin:0">(contoh beberapa hari kemudian)</span></h2>
+<div class="grid2">
+<div class="app" style="margin-top:0">
+  <div class="main">
+    <div class="top"><b>Pengiriman · Buat Surat Jalan</b><div class="r"><div class="av">A</div></div></div>
+    <div class="pg">
+      <div class="panel">
+        <b style="color:#5b21b6">📦 Paket PDH Guru</b> <span class="chip c-x">SO-2612-0001</span>
+        <table style="margin-top:8px">
+          <tr><th>Isi</th><th class="n">Selesai</th><th class="n">Sudah kirim</th></tr>
+          <tr><td>Kemeja PDH</td><td class="n">40</td><td class="n">0</td></tr>
+          <tr><td>Celana Bahan</td><td class="n warn">38</td><td class="n">0</td></tr>
+        </table>
+        <div style="margin-top:10px;font-size:13px">Siap kirim: <b class="ok">38 paket</b> <span class="note">(dibatasi celana, yang baru 38)</span></div>
+        <div style="margin-top:6px;font-size:13px">Kirim sekarang: <span class="in" style="display:inline-block;min-height:0;padding:3px 10px;font-weight:700">38</span> paket</div>
+        <div style="margin-top:6px;font-size:12px;color:#6b7280">Rincian ukuran per isi otomatis ikut di Surat Jalan. Ukuran yang kurang ditampilkan agar mudah dicek.</div>
+        <div style="margin-top:10px"><span class="btn p">Buat Surat Jalan</span> <span class="btn">Kirim satuan… <span class="chip c-a">Admin</span></span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="card" style="font-size:12.5px">
+  <b style="font-size:14px">Contoh Surat Jalan (cetak)</b>
+  <div style="border:1px solid #d1d5db;border-radius:8px;padding:12px;margin-top:8px;background:#fff">
+    <div style="display:flex;justify-content:space-between"><b>SURAT JALAN</b><span>SJ-2612-0031</span></div>
+    <div style="color:#6b7280">Kepada: SMA Negeri 3 (contoh)</div>
+    <table style="margin-top:8px">
+      <tr><th>Barang</th><th class="n">Jumlah</th></tr>
+      <tr><td><b>Paket PDH Guru</b><br><span style="color:#6b7280">isi: Kemeja PDH (S6 M12 L14 XL5 XXL1) + Celana Bahan (28·4 30·10 32·14 34·7 36·3)</span></td><td class="n"><b>38 paket</b></td></tr>
+    </table>
+    <div style="display:flex;justify-content:space-between;margin-top:22px;color:#374151"><span>Penerima,</span><span>Hormat Kami,</span></div>
+  </div>
+  <p class="note">Tulisan "paket" di cetakan ikut sebutan yang dipilih di Pengaturan.</p>
+</div>
+</div>
+
+<!-- ========== 5. INVOICE ========== -->
+<h2><span class="no">5</span>Invoice: ditagih per paket</h2>
+<div class="app">
+  <div class="main">
+    <div class="top"><b>Invoice · Siap Ditagih</b><div class="r"><div class="av">A</div></div></div>
+    <div class="pg">
+      <div class="tabs"><div class="tab">Daftar Invoice</div><div class="tab on">Siap Ditagih <span class="chip c-b">2</span></div></div>
+      <div class="panel" style="padding:0;overflow:hidden">
+      <table>
+        <tr><th>Surat Jalan</th><th>Barang</th><th class="n">Jumlah</th><th class="n">Harga</th><th class="n">Subtotal</th></tr>
+        <tr><td>SJ-2612-0031</td><td><b>📦 Paket PDH Guru</b><br><span style="color:#6b7280;font-size:11.5px">Kemeja PDH + Celana Bahan</span></td><td class="n">38 paket</td><td class="n">Rp 285.000</td><td class="n">Rp 10.830.000</td></tr>
+        <tr><td>SJ-2612-0030</td><td>Kaos Olahraga</td><td class="n">120 pcs</td><td class="n">Rp 65.000</td><td class="n">Rp 7.800.000</td></tr>
+        <tr><td colspan="4" class="n">Potong DP (SO-2612-0001)</td><td class="n">− Rp 3.000.000</td></tr>
+        <tr><td colspan="4" class="n"><b>Total tagihan</b></td><td class="n"><b>Rp 15.630.000</b></td></tr>
+      </table></div>
+      <div style="margin-top:10px"><span class="btn g">Buat Invoice</span> <span class="note">&nbsp;Klien hanya melihat harga per paket. Pembagian harga ke tiap isi hanya untuk laporan internal.</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ========== 6. PENGATURAN SEBUTAN ========== -->
+<h2><span class="no">6</span>Mengubah tulisan "Setelan" → "Paket" (Pengaturan)</h2>
+<div class="grid2">
+<div class="app" style="margin-top:0">
+  <div class="main">
+    <div class="top"><b>Pengaturan Cetak · Sales Order</b><div class="r"><div class="av">A</div></div></div>
+    <div class="pg">
+      <div class="panel">
+        <b>Sebutan untuk pesanan berisi beberapa barang</b><span class="new-tag">BARU</span>
+        <div class="radio"><div>Setelan</div><div class="on">● Paket</div><div>Set</div><div>Tulis sendiri: <span style="color:#9ca3af">______</span></div></div>
+        <div class="ex">
+          <b>Contoh tampilan dengan "Paket":</b>
+          <div class="row"><span class="btn s">📦 ＋ Paket</span> tombol di Sales Order</div>
+          <div class="row"><span class="chip c-v">📦 Paket PDH Guru · isi 1/2</span> tanda di order produksi</div>
+          <div class="row"><span>"Siap kirim: <b>38 paket</b>" · Surat Jalan &amp; Invoice "<b>38 paket</b>"</span></div>
+        </div>
+        <div style="margin-top:10px"><span class="btn p">Simpan</span> <span class="note">&nbsp;Hanya Admin. Pesanan lama ikut berubah tulisannya; datanya tidak diubah.</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
+  <div class="hp">
+    <div class="bar"><span>☰ Sales Order</span><span>A</span></div>
+    <div class="body">
+      <div style="background:#fff;border-radius:12px;border:1px solid var(--line);padding:10px">
+        <div style="display:flex;justify-content:space-between;font-size:12px"><b>SO-2612-0001</b><span class="chip c-b">Produksi</span></div>
+        <div style="font-size:13px;font-weight:700;margin-top:2px">SMA Negeri 3 (contoh)</div>
+        <div style="margin-top:8px;font-size:12px;border-top:1px solid var(--line);padding-top:6px">📦 <b>Paket PDH Guru</b> · 40 paket<br><span style="color:#6b7280">Kemeja 32/40 · Celana 38/40 · terkirim 0</span></div>
+        <div style="margin-top:6px;font-size:12px">👕 Kaos Olahraga · 120 pcs</div>
+        <div style="margin-top:8px;font-size:12px">Sisa tagihan <b>Rp 16.200.000</b></div>
+      </div>
+      <div class="note" style="text-align:center">Tampilan di HP Marketing</div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ========== 7. KEPUTUSAN ========== -->
+<h2><span class="no">7</span>Yang perlu Bapak/Ibu putuskan</h2>
+<div class="q"><b class="t">A. Sebutan yang dipakai</b>
+  <div class="opt"><div class="rec">"Paket". Cocok untuk setelan PDH, toga (baju + topi + selempang), dan seragam olahraga.</div><div>"Setelan" (seperti rencana awal)</div><div>Sebutan lain (tulis sendiri)</div></div></div>
+<div class="q"><b class="t">B. Jumlah tiap isi wajib sama?</b>
+  <div class="opt"><div class="rec">Wajib sesuai "isi per paket". Biasanya 1 kemeja + 1 celana, tapi boleh misalnya 1 jas + 2 celana. Ukuran boleh berbeda.</div><div>Bebas (jumlah tiap isi boleh tidak cocok)</div></div></div>
+<div class="q"><b class="t">C. Boleh kirim satuan (misalnya kemeja dulu, celana menyusul)?</b>
+  <div class="opt"><div class="rec">Boleh, <b>khusus Admin</b>, wajib alasan. Barang itu ditagih saat paketnya lengkap.</div><div>Tidak boleh, harus lengkap per paket</div><div>Boleh siapa saja</div></div></div>
+<div class="q"><b class="t">D. Harga</b>
+  <div class="opt"><div class="rec">Klien melihat <b>harga per paket</b>. Aplikasi membagi perkiraan ke tiap isi (sesuai harga Price List tiap barang), hanya untuk Laporan Per Order / laba.</div><div>Harga diisi per isi, lalu dijumlahkan jadi harga paket</div></div></div>
+<div class="q"><b class="t">E. Keputusan Sales Order yang dulu belum dijawab</b> <span class="note">(dari <code>rencana-sales-order</code>)</span>
+  <div class="opt"><div class="rec">Dikerjakan 3 tahap · Instansi jadi sub-tab sendiri · SO tidak wajib · Invoice per Surat Jalan atau gabung · Akses Admin/Marketing/Keuangan · Nomor SO-2612-0001</div><div>Ada yang ingin diubah (sebutkan)</div></div></div>
+
+<!-- ========== 8. DAMPAK ========== -->
+<h2><span class="no">8</span>Dampak &amp; cara mengerjakan</h2>
+<div class="grid2">
+  <div class="card"><b>Kecepatan &amp; biaya Supabase</b>
+    <ul style="margin:6px 0 0;padding-left:18px;font-size:13px">
+      <li>Data Sales Order kecil, dan hanya diunduh akun Admin / Marketing / Keuangan.</li>
+      <li>HP karyawan produksi <b>tidak</b> mengunduh data ini, jadi tidak lebih lemot.</li>
+      <li>Hitungan "siap kirim per paket" memakai data order yang sudah ada, tanpa unduhan tambahan.</li>
+    </ul></div>
+  <div class="card"><b>Tahapan (bila disetujui)</b>
+    <ul style="margin:6px 0 0;padding-left:18px;font-size:13px">
+      <li><b>Tahap 1:</b> Sales Order + DP + Instansi + <b>Paket</b> + sebutan di Pengaturan.</li>
+      <li><b>Tahap 2:</b> SO/Paket otomatis jadi order produksi, tanda 📦 di Produksi, Monitor, dan SPK.</li>
+      <li><b>Tahap 3:</b> Kirim per paket + Siap Ditagih → Invoice per paket.</li>
+      <li>Tiap tahap: uji otomatis, cek angka keuangan, zip deploy, lalu menunggu "aman, lanjut".</li>
+    </ul>
+    <div style="margin-top:6px;font-size:12.5px">Risiko: <span class="chip c-a">sedang</span>. Bagian ini menyentuh Pengiriman &amp; Invoice. Data lama tidak diubah.</div></div>
+  <div class="card"><b>Hubungan dengan versi Finishing 5 tahap (tersimpan)</b>
+    <p style="margin:6px 0 0;font-size:13px">Versi tersimpan v2026.12.12-1 punya fitur "📦 Packing bersama order lain". Di sana paket dibuat di papan Finishing, sesudah order ada. Bila nanti kembali ke versi itu, paket dari Sales Order <b>otomatis dipakai</b> sebagai paket packing, jadi tidak perlu dibuat dua kali.</p></div>
+</div>
+
+</div></body></html>

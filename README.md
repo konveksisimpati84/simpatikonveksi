@@ -153,9 +153,86 @@ grant execute on function public.share_invoice_marketing(text, text) to anon, au
 
 Hasil fungsi tetap disaring ulang oleh aplikasi dengan aturan yang sama seperti sebelumnya, jadi isi halaman share tidak berubah.
 
+### 5. Fungsi Upload Bukti DP dari Link Customer (Sales Order Tahap 3)
+
+Customer mengirim foto bukti transfer DP lewat link Sales Order (`#so=…`) **tanpa login**. Fungsi kecil di bawah ini hanya bisa
+**menambah bukti** untuk SO yang kode link-nya cocok dan sudah disetujui: "Disetujui · tunggu DP", siap/produksi (DP 2, DP 3, …),
+sebagian dikirim / selesai (bayar tagihan kiriman & pelunasan) (maks. 3 foto JPEG ± 300 KB, maks. 30 kiriman per SO). **Versi Paket 1: jalankan ulang sekali.** Data lain tidak bisa diubah lewat fungsi ini. Jalankan **sekali** di Supabase → **SQL Editor** → tempel semua teks di bawah →
+**Run**. Aman dijalankan ulang. Tidak perlu kunci rahasia apa pun. Sebelum fungsi ini dipasang, link customer tetap bisa dibuka
+(rincian pesanan, DP, rekening), tetapi tombol kirim bukti menampilkan "Upload bukti belum aktif — kirim lewat WhatsApp"; Kasir tetap
+bisa mencatat DP lewat **＋ Catat DP diterima** di detail SO.
+
+```sql
+-- Sales Order: customer mengirim bukti transfer DP lewat link (#so=…) tanpa login.
+-- Hanya menambah bukti untuk SO yang kode link-nya cocok & sudah disetujui: tunggu DP, siap/produksi (DP berikutnya),
+-- sebagian dikirim / selesai (pembayaran tagihan kiriman & pelunasan) (maks. 3 foto JPEG, maks. 30 kiriman per SO).
+-- Versi Paket 1 (1 SO = 1 invoice, v2026.12.15): jalankan ulang sekali.
+-- Foto disimpan di baris sendiri (img:sob:…), daftar bukti di baris 'soBukti'. Data lain tidak bisa diubah lewat fungsi ini.
+create or replace function public.so_kirim_bukti(token text, nominal numeric, catatan text, foto text[], kunci text default '')
+returns jsonb language plpgsql volatile security definer set search_path = public as $$
+declare
+  so jsonb; ada jsonb; so_id text; jml int; refs text[] := '{}'; f text; i int := 0; sekarang text; bid text;
+begin
+  if token is null or token !~ '^SOL-[0-9a-f]{20}$' then return jsonb_build_object('ok', false, 'alasan', 'link'); end if;
+  select e into so from app_data a
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
+    where a.id = 'salesOrders' and e ->> 'shareToken' = token and coalesce(e ->> 'isDeleted', 'false') <> 'true' limit 1;
+  if so is null then return jsonb_build_object('ok', false, 'alasan', 'link'); end if;
+  -- Menunggu DP, DP berikutnya selama produksi, atau pembayaran tagihan kiriman / pelunasan
+  if not (coalesce(so ->> 'status', '') in ('tungguDp', 'siap', 'produksi', 'sebagian', 'selesai')) then
+    return jsonb_build_object('ok', false, 'alasan', 'status');
+  end if;
+  if nominal is null or nominal <= 0 or nominal > 100000000000 then return jsonb_build_object('ok', false, 'alasan', 'nominal'); end if;
+  if foto is null or coalesce(array_length(foto, 1), 0) < 1 or array_length(foto, 1) > 3 then return jsonb_build_object('ok', false, 'alasan', 'foto'); end if;
+  foreach f in array foto loop
+    if f is null or left(f, 23) <> 'data:image/jpeg;base64,' or length(f) > 700000 then return jsonb_build_object('ok', false, 'alasan', 'foto'); end if;
+  end loop;
+  so_id := so ->> 'id';
+  insert into app_data (id, data) values ('soBukti', '[]'::jsonb) on conflict (id) do nothing;
+  perform 1 from app_data where id = 'soBukti' for update; -- kiriman bersamaan diproses satu per satu
+  -- Tombol kirim ditekan ulang (sinyal putus): kiriman yang sama tidak dicatat dua kali
+  if coalesce(kunci, '') <> '' then
+    select e into ada from app_data a
+      cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
+      where a.id = 'soBukti' and e ->> 'kunci' = kunci limit 1;
+    if ada is not null then return jsonb_build_object('ok', true, 'id', ada ->> 'id', 'at', ada ->> 'at'); end if;
+  end if;
+  select count(*) into jml from app_data a
+    cross join lateral jsonb_array_elements(case when jsonb_typeof(a.data) = 'array' then a.data else '[]'::jsonb end) e
+    where a.id = 'soBukti' and e ->> 'soId' = so_id;
+  if jml >= 30 then return jsonb_build_object('ok', false, 'alasan', 'batas'); end if;
+  sekarang := to_char(clock_timestamp() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+  bid := 'SOB-' || floor(extract(epoch from clock_timestamp()) * 1000)::bigint || '-' || substr(md5(random()::text), 1, 8);
+  foreach f in array foto loop
+    i := i + 1;
+    insert into app_data (id, data) values ('img:sob:' || bid || ':' || i, to_jsonb(f)) on conflict (id) do update set data = excluded.data;
+    refs := refs || ('img:sob:' || bid || ':' || i);
+  end loop;
+  update app_data set data = (case when jsonb_typeof(data) = 'array' then data else '[]'::jsonb end)
+    || jsonb_build_array(jsonb_build_object('id', bid, 'soId', so_id, 'nominal', round(nominal), 'catatan', left(coalesce(catatan, ''), 300),
+       'foto', to_jsonb(refs), 'kunci', left(coalesce(kunci, ''), 40), 'at', sekarang, '_syncUpdatedAt', sekarang))
+    where id = 'soBukti';
+  -- Catatan perubahan: aplikasi admin tahu ada bukti baru tanpa mengunduh ulang semua data
+  update app_data set data = (case when jsonb_typeof(data) = 'object' then data else '{}'::jsonb end) || jsonb_build_object('soBukti', sekarang)
+    where id = '_timestamps';
+  return jsonb_build_object('ok', true, 'id', bid, 'at', sekarang);
+end;
+$$;
+revoke all on function public.so_kirim_bukti(text, numeric, text, text[], text) from public;
+grant execute on function public.so_kirim_bukti(text, numeric, text, text[], text) to anon, authenticated;
+```
+
+> **Bila RLS dengan daftar id dipakai** (contoh di bagian 2): fungsi ini tetap bisa menulis (berjalan sebagai pemilik database), tetapi
+> agar link customer & aplikasi bisa **membaca**, tambahkan `'salesOrders'`, `'soBukti'` ke daftar id policy, dan izinkan baris foto
+> `id like 'img:%'` (foto nota, desain, dan bukti DP disimpan di baris `img:…`).
+
 ---
 
 ## Deploy ke Netlify
+
+### Zip deploy (dipakai pemilik)
+- Buat dengan `bash scripts/buat-zip-deploy.sh` → `simpati-deploy-<versi>.zip` berisi **13 file**: index.html, sw.js, _redirects, netlify.toml, manifest.webmanifest, favicon.ico, favicon-32.png, apple-touch-icon.png, icon-192/512.png, icon-maskable-192/512.png, kartu-wa.jpg.
+- Jangan kirim zip yang hanya berisi index.html + sw.js: Netlify Drop mengganti seluruh situs, jadi ikon, manifest, _redirects, netlify.toml & kartu-wa.jpg ikut hilang.
 
 ### Cara Termudah: Netlify Drop
 
@@ -216,6 +293,7 @@ Kelola akun lain di: **Master Akun**. Admin juga bisa mengunduh **Backup Data** 
 | Menu | Admin | Mandor | Kasir | Karyawan |
 |------|:-----:|:------:|:-----:|:--------:|
 | Dashboard | ✅ | ✅ | ✅ | ✅ |
+| Sales Order | ✅ | — | ✅ | Marketing** |
 | Input Order | ✅ | ✅ | ✅ | — |
 | Monitor Antrean | ✅ | ✅ | ✅ | ✅ |
 | Pembelian Bahan | ✅ | ✅ | ✅ | — |
@@ -230,6 +308,7 @@ Kelola akun lain di: **Master Akun**. Admin juga bisa mengunduh **Backup Data** 
 | Master Akun | ✅ | — | — | — |
 
 *Karyawan hanya melihat rekap gaji mereka sendiri
+**Akun Karyawan yang terhubung ke karyawan divisi Marketing (bisa diubah di Master Akun)
 
 ---
 
@@ -836,6 +915,21 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - **Menu Stock Barang disembunyikan** untuk semua akun termasuk Admin (`disabledMenuIds`); datanya tetap tersimpan. Untuk
   memunculkan lagi hapus `stock_barang` dari `disabledMenuIds`.
 
+## Biaya: cari berdasarkan nomor transaksi (EXP-...)
+
+- Kotak **Cari** di menu Biaya juga mencocokkan **nomor transaksi** (`item.id`, mis. `EXP-1765600000000-a1b2c3`), utuh maupun
+  sebagian (mis. ujungnya `a1b2c3`), huruf besar/kecil sama saja. Nomor ini yang tampil di detail transaksi & cetak Bukti Transaksi.
+- Pencarian tetap di perangkat (tanpa panggilan Supabase tambahan). Uji: `scripts/uji/uji-cari-biaya-exp.cjs`.
+
+## Dana Operasional: "🕐 Baru diinput" (khusus Super Admin)
+
+- Hanya akun Super Admin (`admin`, bertanda Protected di Master Akun) yang melihat tombol **🕐 Baru diinput ▾** dan tanda **🕐 Diinput dd/mm jj.mm**. Akun lain melihat tampilan seperti sebelumnya.
+- Tombol ada di **Riwayat Dana** (dana masuk) dan di baris saringan **Penggunaan Dana** (pengeluaran). Pilihannya: Semua / diinput hari ini / 7 hari terakhir / bulan ini, dengan jumlah transaksi. Bentuknya sama seperti "💳 Baru dibayar" di Pembelian Bahan.
+- Saat aktif, hanya transaksi yang **dicatat** pada rentang itu yang tampil, termasuk yang tanggal transaksinya lama, dan urutannya terbaru diinput di atas. Tombol ✕ mengembalikan semua.
+- Waktu input dibaca dari nomor transaksi (DO-, PAY-, BPAY-, KASBON-… berisi jam dibuat). Tidak ada kolom atau data baru di Supabase. Transaksi yang nomornya tidak berisi jam tidak diberi tanda.
+- Saldo, total, dan Excel tidak berubah (filter hanya mengatur tampilan).
+- Uji: `node scripts/uji/uji-dana-baru-diinput.cjs`.
+
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
@@ -848,8 +942,210 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Disimpan di `<meta name="app-versi">` dan tampil di bawah menu samping, menu ☰ HP, dan layar login.
 - Saat dibuka dari hosting, aplikasi mengecek bagian awal `index.html` di hosting tiap 30 menit & saat dibuka kembali; bila nomornya lebih baru muncul pita **"Versi baru tersedia"** + tombol **Muat ulang** (tidak muncul saat ada jendela/form terbuka).
 
+## Sales Order — Tahap 1 (buat, simpan, daftar, akses)
+
+- Menu **Sales Order** (`sales_order`) di atas Input Order. Data baru `salesOrders` di `app_data`, dimuat terpisah seperti Database Bahan: hanya diunduh bila versinya di `_timestamps` berubah; belum ada di cloud = tidak ada permintaan tambahan.
+- **Nomor** `SO-YYMM-NNNN` dari tanggal SO, urutan mulai 0001 tiap bulan. Nomor terbesar dihitung dari semua SO (termasuk yang dibatalkan/dihapus) dan nanti order langsung `ORD-YYMM-NNNN` (Tahap 4), jadi nomor tidak dipakai ulang. Sebelum simpan, SO terbaru dari perangkat lain dicek dulu (permintaan kecil) agar nomor tidak dobel.
+- **Form**: pemesan (yang ditagih, dari Data Master Klien; No. HP terisi otomatis), instansi, marketing, tanggal, deadline, No. HP, catatan.
+  - Barang satuan: jenis + jumlah & harga per ukuran. Saran harga dari **Price List customer** (invoice terakhir pemesan, `susunPriceList`) + tombol "pakai harga ini".
+  - Paket: judul bebas, jumlah, satuan (setel/paket/set/stel), isi satu per satu (jenis, isi per setel, harga per pcs, ukuran boleh menyusul). Harga per setel = jumlah harga isi, bisa diubah manual ("hitung ulang").
+  - DP diminta: kosong (sesuai customer) / 10 / 20 / 30% / persen lain / nominal.
+- **Daftar** dengan filter status (Aktif = selain Selesai & Dibatalkan) dan pencarian; **Detail** dengan rincian, total, DP, riwayat.
+- **Ubah** (status Draf / Menunggu / Perlu revisi / Disetujui·tunggu DP; setelah disetujui, perubahan harga/jumlah/DP mengembalikan status ke Menunggu approval). **Batalkan** wajib alasan, SO tidak dihapus.
+- Status disiapkan: Draf → Menunggu approval → Disetujui·tunggu DP → Bukti DP dicek → Siap produksi → Produksi → Sebagian dikirim → Selesai, plus Perlu revisi & Dibatalkan. Di Tahap 1 SO baru selalu **Draf**.
+- **Akses**: menu SO bawaan Admin, Kasir, dan akun Karyawan yang terhubung ke karyawan divisi Marketing (akun lama juga mendapatkannya sampai Admin mengatur centangnya; `soMenuDiatur`). Akses khusus **🧾 Cek bukti DP** (`cekBuktiDp`, dipakai Tahap 3) bawaan Kasir + Super Admin (akun `admin`), diatur Admin di Master Akun.
+- SO tidak masuk jurnal / laporan keuangan; order, invoice, dan data lama tidak berubah.
+- Uji: `node scripts/uji/uji-sales-order-tahap1.cjs` (33 cek; gagal di versi lama). Screenshot: `node scripts/uji/screenshot-so-tahap1.cjs`.
+
+## Sales Order — Tahap 2 (approval Super Admin + Cetak SO)
+
+- Tombol **📤 Ajukan approval** (SO Draf / Perlu revisi) → status **Menunggu approval** (dicatat siapa & jam).
+- **Super Admin** (akun `admin`) mendapat **angka** di menu Sales Order (sidebar & menu HP, titik di tombol ☰) dan **banner** di daftar SO.
+- Panel **Persetujuan Super Admin** di detail SO (`soCekApproval`): harga dibanding **Price List customer** (lebih murah = ⚠️ diskon %; isi paket dibanding harga terendah Price List; harga per setel diubah manual lebih murah juga ditandai), DP (kosong = ⚠️ "sesuai customer"), deadline (lewat / kurang dari 14 hari = ⚠️). Pilihan **✅ Setujui** (catatan opsional) atau **↩ Minta revisi** (alasan wajib → tampil untuk marketing).
+- **🖨 Cetak SO** terkunci 🔒 sampai disetujui. Cetakan (`htmlCetakSO`) bergaya invoice: cap "KONFIRMASI PESANAN · BUKAN TAGIHAN", barang satuan + paket (isi per setel, ukuran tiap isi), total, DP diminta & sisa, rekening dari Pengaturan Cetak, 2 tanda tangan (Pemesan + Hormat Kami, tanda tangan gambar bila diaktifkan).
+- SO yang sudah disetujui lalu diubah harga / jumlah / DP-nya kembali ke Menunggu approval (dicatat di riwayat); ubah catatan/deadline saja tetap disetujui.
+- Riwayat SO mencatat Dibuat, Diubah, Diajukan approval, Disetujui, Minta revisi, Dibatalkan (siapa & jam). Cetak tidak menyimpan apa pun (tanpa tambahan simpan ke cloud).
+- Uji: `node scripts/uji/uji-sales-order-tahap2.cjs` (39 cek; data simpanan satu akun dipakai akun berikutnya seperti dua perangkat). Screenshot: `node scripts/uji/screenshot-so-tahap2.cjs`.
+
+## Sales Order — Tahap 3 (link customer + upload bukti DP + Cek bukti DP)
+
+- Setelah SO disetujui Super Admin, detail SO punya kartu **🔗 Link customer**: **Buat link customer** (kode acak `SOL-…`), **Salin**, pesan WhatsApp siap kirim (nomor SO, total, DP diminta / "sesuai kesepakatan", link), **💬 Kirim via WhatsApp** langsung ke No. HP customer, **🔄 Ganti link** (link lama mati) dan **⛔ Cabut link**. Sebelum disetujui link terkunci 🔒; SO yang diubah lagi (kembali Menunggu approval) tampil "pesanan sedang diperbarui" di link tanpa tombol upload.
+- **Halaman link customer di HP** (`#so=<kode>`, `SoShareView`): dibuka tanpa memuat aplikasi utama dan hanya mengunduh **1 SO** (+ bukti DP SO itu, + nama usaha & rekening). Tampilan: 4 langkah (Pesanan → Bayar DP → Produksi → Dikirim), status, DP yang harus ditransfer, rekening Bank 1 / Bank 2 dari Pengaturan Cetak dengan tombol **Salin**, tombol besar **📷 Foto / Upload Bukti Transfer** (maks. 3 foto, dikecilkan di HP ± 300 KB), nominal yang ditransfer (wajib; terisi otomatis bila DP diminta), catatan opsional, dan teks "Pesanan mulai kami produksi setelah bukti DP kami cek". Sesudah kirim: "Terima kasih — sedang dicek"; ditolak: alasan tampil + upload ulang; diterima: "🎉 DP Rp … diterima" + tombol **🧾 Kwitansi DP**.
+- Bukti dikirim lewat fungsi Supabase **`so_kirim_bukti`** (teks SQL di Setup Supabase bagian 5, dipasang sekali). Bukti disimpan di data terpisah **`soBukti`** (hanya ditambah lewat fungsi itu, tidak pernah ditimpa aplikasi) dan fotonya di baris `img:sob:…` (diunduh hanya saat dilihat). Keputusan Kasir disimpan di SO (`dpKeputusan`), jadi kiriman customer tidak bisa hilang tertimpa perubahan SO.
+- **Cek bukti DP** (akses 🧾 Cek bukti DP: bawaan Kasir + Super Admin): angka di menu Sales Order + banner "… Sales Order punya bukti transfer DP yang perlu dicek"; status SO tampil **🧾 Bukti DP dicek**. Di detail SO: foto (ketuk untuk perbesar), nominal yang ditulis customer, isian **Nominal diterima / Tanggal / Masuk ke (Kas Tunai / Bank BCA)**, lalu **✅ DP diterima** atau **✖ Tolak** (alasan wajib, dilihat customer). Akun tanpa akses hanya melihat "Menunggu dicek Kasir".
+- **DP diterima** → masuk **Saldo DP** klien (Data Klien, No. Order = nomor SO; klien baru dibuat otomatis bila pemesan belum ada di Data Master Klien), **Kwitansi Saldo** langsung bisa dicetak dari SO, status SO → **Siap produksi**, riwayat dicatat. Pembukuan memakai Saldo DP yang sudah ada (Uang Muka Pelanggan), SO sendiri tetap tidak dijurnal.
+- **＋ Catat DP diterima** (tanpa upload customer): untuk DP tunai di toko atau bukti yang dikirim lewat WA.
+- Hemat: data `soBukti` hanya diunduh bila catatan perubahannya berubah; link customer memberi sinyal ringan ke aplikasi admin yang sedang terbuka (tanpa lewat database). Cetak Kwitansi Saldo di Data Klien tidak berubah (kodenya dipakai bersama: `htmlKwitansiSaldo`).
+- Uji: `node scripts/uji/uji-sales-order-tahap3.cjs` (53 cek; fungsi `so_kirim_bukti` diganti fungsi uji dengan aturan yang sama; gagal di versi lama). Screenshot: `node scripts/uji/screenshot-so-tahap3.cjs`.
+
+## Sales Order — Bagian C (rincian harga per ukuran, harga setelan per ukuran, cetak SO = invoice)
+
+- **Barang satuan**: harga dikelompokkan per ukuran (`kelompokHargaUkuran`), mis. "S·M·L 15 pcs × Rp 10.000 · XL 10 pcs × Rp 40.000", di Detail SO (baris "↳ Harga n"), link customer, dan Cetak SO.
+- **Setelan/paket**: customer & cetakan hanya melihat harga per setel ("30 setel × Rp …", isi tanpa harga). Admin tetap melihat harga isi di Detail SO.
+- **☑ Harga beda per ukuran** untuk setelan (`hargaPerUkuran`, `ukuranSetel`): jumlah setel per ukuran + harga per setel; ukuran isi otomatis mengikuti (× isi per setel) kecuali diubah sendiri. Diskon dicek per kelompok harga di panel approval.
+- **Cetak SO** memakai kerangka & CSS yang sama dengan Cetak Invoice (`cssCetakDokumen`, `htmlBarisCetakBarang`): kolom Jenis Produksi · Rincian Ukuran · Qty Total · Harga/Pcs · Subtotal, judul SALES ORDER + "Konfirmasi Pesanan · Bukan Tagihan", tanda tangan Pemesan.
+- **Cetak Invoice**: tidak lagi menampilkan harga rata-rata bila harga per ukuran berbeda (dikelompokkan seperti SO); paket tertulis "30 setel". Data invoice lama tidak berubah, hanya tampilan cetaknya.
+- Uji: `node scripts/uji/uji-sales-order-rincian-harga.cjs` (33 cek; gagal di versi lama).
+
+## Sales Order — Bagian D (DP bertahap)
+
+- Form SO: pilihan **🪜 Bertahap** (`dpMode: 'bertahap'`, `dpTahap`): DP 1, DP 2, ＋DP 3 (maks. 5), tiap tahap persen atau nominal. DP 1 ditagih sebelum produksi; DP 2 dst. sebelum kirim atau pada tanggal tertentu. Total tahap tidak boleh melebihi total SO.
+- Detail SO: kartu **🪜 DP bertahap** (status tiap tahap: lunas / ditagih / kurang / belum), tombol **📲 Tagih DP n lewat WA** & **Salin pesan** (dicatat "DP n ditagih"). Daftar SO: banner + filter "Waktunya tagih DP" untuk tahap bertanggal yang sudah jatuh tempo.
+- DP yang diterima mengisi tahap berurutan (catatan Saldo DP "DP n SO-…", riwayat "DP n diterima"). Kasir, Saldo DP, Kwitansi Saldo, dan jurnal tidak berubah.
+- Link customer: status tiap tahap, nominal tahap yang sedang ditagih, upload bukti untuk tahap itu.
+- **Fungsi SQL `so_kirim_bukti` diperbarui** (Setup Supabase bagian 5): upload bukti juga boleh untuk SO bertahap berstatus siap/produksi/sebagian; batas 20 kiriman. **Jalankan ulang sekali** di Supabase. Fungsi lama tetap jalan, tetapi upload DP 2 dari link customer ditolak (customer diminta kirim lewat WhatsApp).
+- Uji: `node scripts/uji/uji-sales-order-dp-bertahap.cjs` (38 cek).
+
+## Nama tidak dobel — Bagian A (Marketing, Pemesan, Instansi)
+
+- **Data Master → tab 📣 Marketing** (`MarketingPanel`, akses sama dengan tab Karyawan): daftar dari Data Karyawan divisi / jenis gaji Marketing (bukan data baru), jumlah order/invoice/SO, tanda Nonaktif. Kotak "nama marketing belum terdaftar" dari order (data utama), invoice, dan SO, dengan saran **mirip** (gelar & sapaan diabaikan, `mktKanon`).
+  - **Gabungkan** (popup konfirmasi): tulisan nama di order data utama, invoice yang **belum direkap komisi**, dan SO diganti ke nama resmi (`marketingLama` menyimpan tulisan lama); nama lama jadi "nama lain" karyawan (`namaLain`). Invoice yang komisinya sudah direkap tidak diubah. Order arsip tidak diubah (tidak dipindah kembali ke data utama). Bisa **dibatalkan** per nama lain.
+  - **＋ Tambah**: nama jadi karyawan divisi Marketing (komisi diatur di tab Karyawan). Gabungkan/Tambah hanya untuk akun dengan akses Edit Gaji Direksi & Marketing.
+- **Klien & Instansi**: filter **Semua | 🏫 Instansi | 👤 Pemesan**; label jenis tiap nama (ditebak dari data lama: hanya dipakai sebagai pemesan SO → Pemesan; klik label untuk mengoreksi, disimpan di `jenis`). Kotak **nama ganda** (ejaan baku sama atau No. HP sama): belum pernah dipakai → dihapus; hanya dipakai di order/SO → jadi "nama lain" (SO yang tersambung dipindah ke nama utama, tulisan lama tidak diubah); sudah ada invoice / Saldo DP / piutang → 🔒 terkunci. Tombol ⇄ tukar utama & "Bukan dobel" (`bukanGanda`).
+- Kolom **Marketing** di Sales Order, Input Order, Edit Order, dan Invoice dipilih dari daftar marketing aktif (`PilihMarketing`); nama lama yang belum terdaftar tetap tampil "· belum terdaftar".
+- Form SO: Pemesan & Instansi dicocokkan ke Data Master (termasuk nama lain); nama **MIRIP** (ejaan, sapaan, No. HP) diperingatkan dan SO tidak bisa disimpan sebelum dijawab "Pakai" / "Bukan, nama baru". Nama baru otomatis masuk Data Master (jenis Pemesan / Instansi).
+- Tidak ada data / permintaan cloud tambahan selain saat menyimpan perubahan.
+- Uji: `node scripts/uji/uji-nama-tidak-dobel.cjs` (37 cek; gagal di versi lama).
+
+## Sales Order — Bagian B / Tahap 4 (Input Order dari SO, order langsung + approval)
+
+- **Input Order**: pilihan **📄 Dari Sales Order** / **✍️ Langsung (tanpa SO)**. Dari SO: hanya SO **Siap produksi / Produksi / Sebagian dikirim** (DP diterima atau diizinkan tanpa DP); SO lain tampil 🔒. Barang satuan = 1 order, paket = 1 order per isi. Instansi, jenis, marketing, deadline, dan ukuran terisi otomatis (tanpa harga jual); tanda "⚠ Beda dari SO" bila diubah. Order menyimpan `soId`, `soNomor`, `soItemId`, `soIsiId`, `soBarang`, `paketJudul`. SO pertama kali dibuat order → status **Produksi** + riwayat "Order dibuat".
+- **Nomor**: dari SO `ORD-YYMM-NNNN-A`, `-B`, … (mengikuti nomor SO); langsung `ORD-YYMM-NNNN` dari urutan bulan yang sama dengan SO. Duplikat order juga memakai nomor baru. Nomor lama (ORD-415) tidak diubah. **Perbaikan**: urutan order (`orderInputSeq`) dan nomor berikutnya tidak lagi membaca "ORD-2612-…" sebagai 2612.
+- **Order langsung** (dan duplikat) dari akun selain Super Admin: `approval: 'menunggu'` → panel **⏳ menunggu approval** di Dashboard (Super Admin: ✅ Setujui / Tolak dengan alasan). Sebelum disetujui order tidak tampil di Monitor Antrean, Proses Produksi, Pembelian Bahan, Laporan Kinerja, Pengiriman, Tracking Instansi, dan **SPK tidak bisa dicetak**. Order dari Super Admin langsung disetujui. Order lama (tanpa `approval`) tidak terpengaruh.
+- **Detail SO**: kartu **🏭 Order produksi** (barang mana yang sudah/belum jadi order) + **＋ Buat order** (membuka Input Order terisi). **🟢 Izinkan produksi tanpa DP** khusus Super Admin, alasan wajib (`izinTanpaDp`, dicatat di riwayat) → status Siap produksi.
+- **Pengiriman**: order dari SO dengan DP bertahap "sebelum kirim" yang belum lunas → peringatan **"DP n belum masuk"** di jendela kirim dan kirim ditahan. Super Admin bisa mencentang **Izinkan kirim** + alasan wajib (tercatat di catatan surat jalan).
+- Uji: `node scripts/uji/uji-input-order-dari-so.cjs` (35 cek; gagal di versi lama).
+- Tahap 5 dikerjakan di **Paket 1** (di bawah).
+
+## Sales Order — Paket 1 (daftar SO, kirim per setel, 1 SO = 1 invoice berjalan, 1 daftar pembayaran)
+
+- **A. Daftar SO ke bawah**: 1 baris = 1 SO, kelompok ⚡ Perlu tindakan / 🏭 Sedang berjalan / selesai, garis warna status, 6 ruas tahap, sisa hari deadline (merah ≤ 3, oranye ≤ 7), ringkasan tipis, Urut + filter Marketing, 20 per halaman. Uji `uji-so-daftar.cjs`.
+- **B. Pengiriman per setel**: 1 surat jalan = 1 SO. Paket: pilih 1 isi → isi lain ikut; isi jumlah **setel per ukuran** → pcs tiap isi terisi otomatis (terkunci). Setel tidak lengkap: non-Admin tidak bisa; Admin wajib centang izin + alasan. Nomor **SJ-YYMM-NNNN-1, -2, …** (mengikuti SO), cetak SJ ada baris "Paket … n setel". Status SO otomatis Sebagian dikirim → Selesai; SO menyimpan `kirimRekap`. Batal kirim hanya kiriman terakhir, dan tidak bisa bila kiriman sudah ditagih. Uji `uji-kirim-per-setel.cjs`.
+- **C. 1 SO = 1 invoice berjalan**: menu Invoice → tab **📦 Siap Ditagih** (kiriman SO yang belum ditagih, harus berurutan). **🧾 Tagihkan** membuat catatan tagihan per kiriman `INV-YYMM-NNNN-K1`, `-K2`, … (harga dari SO, tanggal = tanggal SJ, uang muka SO di Saldo DP dipotong otomatis, komisi mengikuti marketing SO). **Pelanggan hanya melihat 1 nomor `INV-YYMM-NNNN`**: cetak invoice dari catatan mana pun = invoice gabungan per kiriman ("Kiriman ke-n · SJ · tanggal", subtotal per kiriman), barang belum dikirim abu-abu "belum ditagih", "diperbarui (tanggal)". Pendapatan, komisi, umur piutang & Tutup Buku tetap per kiriman (tanggal SJ) — laporan tidak berubah cara hitungnya. Hapus tagihan: hanya kiriman terakhir dan yang belum ada pembayaran. Invoice manual/lama & order tanpa SO tidak berubah.
+- **D. 1 daftar pembayaran** (milik SO, `dpKeputusan`): dicatat dari detail SO (**＋ Catat pembayaran**), dari Invoice (tombol Bayar pada tagihan SO), atau dari bukti customer — tidak dobel. Uang dibagi ke tagihan kiriman paling lama dulu; sisanya jadi **uang muka** di Saldo DP klien (`soId`) dan dipakai kiriman berikutnya. Sebutan otomatis **DP 1, DP 2, … / Pelunasan** (bisa diubah), nomor kwitansi **KW-YYMM-NNNN-n**. Hapus pembayaran hanya **Super Admin** dan tidak di bulan yang sudah Tutup Buku (bagian di invoice & Saldo DP ikut dikoreksi; tercatat "dihapus").
+- **E. Detail SO**: kartu **📦 Pengiriman & tagihan** dengan 5 angka (total pesanan, sudah dikirim, sudah dibayar, **tagihan sekarang = dikirim − dibayar**, sisa seluruh pesanan), daftar kiriman (Ditagih / Siap ditagih), tombol **🖨 Cetak invoice SO**. **Link customer**: 5 angka + daftar kiriman & pembayaran; bila ada tagihan kiriman, customer bisa upload bukti tagihan/pelunasan (perlu SQL `so_kirim_bukti` versi Paket 1 — Setup Supabase bagian 5, **jalankan ulang sekali**).
+- **Laporan Keuangan → Ringkasan**: kotak **📋 Pesanan berjalan (belum dikirim)** = nilai SO yang disetujui tetapi barangnya belum dikirim. Info saja, **bukan** pendapatan / laba.
+- Uji: `node scripts/uji/uji-so-invoice-bayar.cjs` (36 cek; gagal di versi sebelum Paket 1 C/D/E).
+
+## Paket 2 — Panduan (tur sorotan + 💬 Tanya)
+
+- Tombol **❓ Panduan** di atas (PC: di samping Refresh; HP: ikon ❓). Membuka **Pusat Panduan** dengan 2 tab: **💬 Tanya** dan **🧭 Tur**.
+- **Sambutan** saat pertama kali membuka aplikasi di perangkat itu (sekali per akun per perangkat): **Mulai tur →** / **Nanti saja**.
+- **Tur sorotan**: layar digelapkan, bagian yang dijelaskan disorot, kotak penjelasan dengan **Lanjut / ← Kembali / Lewati** (Esc = Lewati), langkah terakhir **Selesai ✓**. Tur pindah menu sendiri bila perlu. Tur yang ada: 🚀 Pengenalan (7), 📄 Sales Order (5), 🏭 Input Order & Produksi (5), 🚚 Pengiriman per setel (4, *ADA FITUR BARU*), 🧾 Invoice & pembayaran SO (5, *ADA FITUR BARU*), 📊 Laporan Keuangan (3), 💰 Dana Operasional (3).
+- Isi tur mengikuti **menu akun**: langkah untuk menu yang tidak dimiliki dilewati (mis. Karyawan hanya 3 langkah pengenalan dan "Pekerjaan Saya"). Bila bagian layar tidak ada (mis. belum ada data), langkah itu dilewati tanpa error.
+- **Tawaran tur** kecil saat pertama kali membuka menu yang punya tur (sekali per menu); bisa dimatikan dengan sakelar **💡 Tawarkan tur saat pertama buka menu**. Tab Tur menampilkan progres "x dari y selesai" dan tombol Mulai / Ulangi.
+- **💬 Tanya** (tanpa AI, tanpa internet tambahan): ± 65 tanya-jawab bawaan tentang alur aplikasi. Kotak cari (mis. "cara menagih kiriman"), pertanyaan untuk menu yang sedang dibuka tampil paling atas, peta **ALUR LENGKAP** (SO → Approval → DP → Input Order → Produksi → Kirim → Tagih → Lunas). Jawaban: langkah bernomor, 💡 tips, **▶ Tunjukkan caranya** (sorotan langsung di layar), **Buka menu …**, 👍/👎, pertanyaan terkait. Pertanyaan hanya untuk menu yang dimiliki akun.
+- Pertanyaan yang belum ada jawabannya: tombol **💬 Tanya Admin lewat WA** (teks pertanyaan sudah terisi) dan pertanyaannya dicatat di perangkat itu (Admin melihat daftarnya di tab Tanya).
+- **Tidak ada data ke Supabase**: status sambutan, tur selesai, sakelar, 👍/👎 dan pertanyaan belum terjawab disimpan di `localStorage` (`simpati_panduan_v1`, per akun), jadi **per perangkat**. Isi tur & tanya-jawab baru dibentuk saat Panduan dibuka.
+- Penanda untuk tur: atribut `data-panduan="…"`, `data-nav`, `data-nav-bawah`, `data-nav-menu-hp`, `data-inv-tab`. Bila tampilan menu diubah, periksa teks/penanda tur & tanya-jawab (fungsi `panduanDaftarTur` dan `panduanDaftarTanya` di `src/app.jsx`).
+- Uji: `node scripts/uji/uji-panduan.cjs` (44 cek, PC Admin + HP Karyawan; gagal di versi sebelum Paket 2). Uji lain otomatis mematikan sambutan/tawaran (`simpati_panduan_uji_mati`).
+
+## Sales Order — tampilan baru Detail SO & Input SO
+
+- **Detail SO**: kartu atas biru-ungu (instansi besar, pemesan · marketing, sisa hari deadline, 6 tahap Draf → Selesai, Total / Sudah dibayar / Sisa + garis kemajuan; di HP angka dipendekkan "Rp 1,6 jt").
+- Kotak **👉 Langkah berikutnya** dengan 1 tombol sesuai status: Ajukan approval · Perbaiki SO (revisi) · Periksa (Super Admin) · Buat / kirim link · Cek bukti transfer · Tagih DP n · Buat order produksi · Lihat kiriman belum ditagih · Catat pembayaran · Selesai & lunas.
+- **iPad & HP**: isi dibagi tab **📋 Pesanan · 💰 Bayar · 🚚 Kirim & tagih · 🔗 Link · 🕘 Riwayat** (angka di tab Bayar = bukti menunggu / jumlah pembayaran). **Komputer**: tanpa tab, 2 kolom (kiri Pesanan, kanan Bayar/Kirim/Link/Riwayat).
+- Pembayaran tampil sebagai **garis waktu**: tiap pembayaran (DP 1 … Pelunasan) dengan 🖨 Kwitansi dan **⋯ Lainnya** (Ganti sebutan, Hapus); bagian yang belum dibayar tampil putus-putus (DP / Pelunasan); **＋ Catat pembayaran** tombol besar.
+- Barang jadi kartu (kotak ukuran, baris Harga 1 / Harga 2, isi paket). Link customer ringkas: isi pesan WA dilipat (**▾ Lihat isi pesan WA**).
+- Tombol: komputer di atas (Cetak SO · Kirim WA · Ubah · Ajukan · Batalkan); iPad/HP di bar bawah (Cetak SO · WA · Ubah · **⋯** berisi Ajukan / Batalkan SO).
+- **Form Input SO**: penanda **① Pemesan ② Barang ③ DP ④ Periksa** (hijau bila lengkap, bisa diketuk), bagian bernomor, tombol deadline **+14 / +21 / +30 hari** + "N hari lagi", tabel ukuran (komputer/iPad: ukuran sebagai kolom; HP: 1 baris per ukuran), harga ukuran yang beda ditandai kuning, barang yang sudah lengkap otomatis diringkas 1 baris saat menambah barang (**✏️ buka**), DP tombol besar + garis DP vs sisa, daftar **Periksa sebelum simpan** (✓ / ⚠).
+- Bar bawah gelap: Total · DP + **💾 Draf** + **📤 Simpan & ajukan** (baru: simpan lalu langsung diajukan ke Super Admin; hanya untuk SO baru / Draf / Perlu revisi; riwayat mencatat "Dibuat/Diubah" lalu "Diajukan approval").
+- Data, perhitungan, hak akses, link customer & cetak tidak berubah. Tidak ada data/SQL baru (biaya Supabase tetap).
+- Uji: `node scripts/uji/uji-so-tampilan.cjs` (56 cek, komputer + iPad + HP). Penanda baru: `data-so-hero*`, `data-so-langkah`, `data-so-tab`, `data-so-bagian`, `data-so-aksi`, `data-so-barang`, `data-so-bayar-lain`, `data-so-bayar-nanti`, `data-so-lihat-pesan`, `data-so-langkah-form-item`, `data-so-periksa`, `data-so-deadline-cepat`, `data-so-item-ringkas`, `data-so-simpan-ajukan`.
+
+## Sales Order — Revisi SO, order tambahan, foto bayar wajib, HPP & popup produksi (v2026.12.16-1)
+
+- **Input Order → Dari SO**: barang yang sudah diorder lengkap terkunci (**🔒 Sudah lengkap**, tidak bisa dibuat ulang). Barang yang baru sebagian / ada tambahan revisi: tombol **＋ Order sisa/tambahan N pcs**, hanya ukuran yang tersisa yang terisi. Simpan ditolak bila jumlah melebihi sisa SO ("Melebihi sisa …").
+- **📝 Revisi SO** (detail SO, status Siap produksi / Produksi / Sebagian dikirim): tambah ukuran/jumlah/barang. Pcs yang sudah diorder terkunci (🔒 sudah diorder), yang belum diorder boleh dikurangi; harga lama terkunci. Admin → menunggu persetujuan Super Admin (panel Setujui / Tolak + alasan, tombol 📝 Periksa revisi di daftar). Super Admin → langsung berlaku. Tambahan masuk ke sisa tagihan; DP yang sudah dibayar tidak dihitung ulang (DP persen dibekukan jadi nominal). Riwayat "Revisi N disetujui", cetak SO "(Revisi N)", link customer ikut data baru. Data: `so.revisi[]`, `so.revisiKe`.
+- **Detail SO lebih ringkas**: status order per barang pindah ke kartu barang (＋ Order tambahan/sisa), Rincian harga dilipat, Data pemesan 1 baris (**Lihat ▾**), "Disetujui oleh" pindah ke Riwayat.
+- **Detail SO di komputer memakai tab seperti iPad (v2026.12.16-2)**: 📋 Pesanan · 💰 Bayar · 🚚 Kirim & tagih · 🔗 Link · 🕘 Riwayat, hanya 1 isi tampil selebar layar (baris dropdown kolom kanan dihapus). Ada bukti transfer menunggu → tab 💰 Bayar terbuka lebih dulu (komputer, iPad & HP).
+- **Kalkulator HPP**: hitungan yang sedang dikerjakan disimpan otomatis di perangkat (`localStorage.simpati_hpp_draf_<akun>`); saat kembali muncul **♻️ Hitungan terakhir dipulihkan** + **↺ Mulai baru**.
+- **Proses Produksi**: popup Ambil menampilkan Target / Sudah diambil / Sisa + siapa yang mengambil; popup Setor menampilkan Diambil / Sudah setor / Belum setor. Isian tidak diisi otomatis.
+- **Foto bukti pembayaran wajib** (SO "Catat pembayaran" dan semua Invoice → Bayar, tunai maupun transfer), maks. 3 foto. Hanya Super Admin boleh simpan tanpa foto dengan alasan (tercatat di riwayat). Di bawah pembayaran: **👤 Dicatat oleh <akun> · tanggal jam** + foto kecil. Pembayaran lama: "📷 Belum ada foto · + Tambah foto"; pencatat invoice lama yang tidak diketahui tampil "—". Kwitansi tidak berubah.
+  - Foto disimpan sebagai baris terpisah `app_data` id `img:bb:<so-/inv-…>:<n>:<hash>` (sama seperti foto driver), data SO/invoice hanya menyimpan referensi → data tetap ringan, egress tidak naik. Tidak ada SQL baru.
+- Uji baru (gagal di versi sebelumnya): `uji-so-revisi.cjs` (35 cek), `uji-bayar-foto-wajib.cjs` (21), `uji-hpp-draf.cjs` (7), `uji-produksi-popup-info.cjs` (7).
+
+## Proses Produksi tampilan baru, konfirmasi tugaskan karyawan & karyawan nonaktif (v2026.12.16-4)
+
+- **Daftar Proses Produksi**: 4 kotak ringkasan (🏭 Sedang dikerjakan · ⏰ Deadline ≤ 7 hari · 🔴 Terlambat · ⏳ Antrean), kolom Cari + Urutkan + pilihan **▦ Kartu / ☰ Daftar** (diingat per perangkat: `localStorage.simpati_prod_tampilan`), chip tahap **Semua · ✂️ Cutting · 🎨 Sablon · 🧵 Jahit · 🧺 Finishing · ⏳ Antrean** (+ Bordir / Pasang Kancing / ✅ Siap-Terkirim bila ada) dengan jumlah. Filter warna lama dilipat di tombol **🎨 Warna ▾**.
+  - **Kartu**: gambar desain di atas (🔍 Perbesar; tanpa gambar: "👕 Belum ada gambar desain"), ID + tahap sekarang, klien, barang · pcs, **⏰ N hari lagi · tgl**, tahap ✓ selesai / ● proses N% / ○ belum, progres "Tahap X dari Y" + %, 👥 karyawan di tahap aktif, tombol **✏️ Update Pengerjaan** + ☆ prioritas.
+  - **Daftar (komputer/iPad lebar)**: 1 baris per order: garis warna · gambar kecil · order · tahap · progres · deadline · karyawan · **✏️ Update**. **HP**: baris ringkas (gambar kecil, klien, ⏰ N hr, nomor pendek · barang · pcs, tahap aktif + bar + %, ›).
+  - Persen = rata-rata setoran tiap tahap (tahap selesai = 100%). Tahap dianggap berjalan bila sudah ada karyawan / ambil / setor. Dihitung dari data yang sudah ada (`ringkasProduksi`), sekali per perubahan data.
+- **Detail order**: kartu atas berisi klien, barang, ukuran, deadline + **langkah tahap 1–N** (✓ selesai / % disetor / belum) yang bisa diketuk untuk pindah tahap (kolom "Info Order" kiri dihapus; catatan pindah ke kartu atas). Pilih karyawan jadi kotak besar dengan inisial ("✓ Ditugaskan" / "Ketuk untuk menugaskan").
+- **Popup TUGASKAN KARYAWAN?**: inisial + nama besar, divisi · PIN, tahap, order · klien, barang · pcs, siapa yang sudah mengerjakan tahap ini, tanggal. Peringatan kuning bila karyawan itu juga sedang di order/tahap lain yang belum selesai ("Pastikan namanya benar"). Tombol **✅ Ya, tugaskan <nama>**. Sesudah Ya: **✅ <nama> ditugaskan ke <tahap> · ↩ Batalkan (5)** selama 5 detik — Batalkan mengembalikan seperti semula (tanpa catatan "dilepas"), ditolak bila sudah ada catatan Ambil/Setor. Popup **LEPAS KARYAWAN?** tetap merah.
+- **Karyawan Nonaktif disembunyikan dari menu harian**: Absensi Finger (Log Absensi, Rekap Bulanan pilih karyawan, Cek Scan Asli, Penugasan Shift; kotak "dari N data karyawan aktif"), Laporan Kinerja → Input Kinerja, Dana Operasional (+ Tambah Karyawan, pilihan karyawan). Pengaman: yang masih punya scan/edit absen, kasbon, gaji belum direkap, atau dana/kekurangan tetap tampil dengan label **nonaktif**. Tombol **👁 Tampilkan nonaktif (N)** di tiap menu. Data Karyawan: chip **🟢 Aktif** (bawaan) / **⚪ Nonaktif** / **Semua** + petunjuk bila hasil cari ada yang nonaktif. Riwayat & laporan lama tidak berubah. `karyawanAktif` kini tidak peka huruf besar/kecil.
+- Tidak ada data / SQL baru; biaya Supabase tetap. Tombol "↩ Batalkan" hanya menulis bila ditekan.
+- Panduan: tur Produksi + langkah Ringkasan, Kartu/Daftar, Saring per tahap; tanya-jawab baru `prod-tampilan`, `kar-nonaktif`.
+- Uji baru (gagal di v2026.12.16-2): `uji-produksi-tampilan.cjs` (35 cek, komputer + HP), `uji-karyawan-nonaktif.cjs` (16 cek). Penanda baru: `data-prod-ringkas*`, `data-prod-tampilan*`, `data-prod-tahap*`, `data-prod-warna*`, `data-prod-kartu`, `data-prod-baris`, `data-prod-baris-hp`, `data-prod-pill`, `data-prod-langkah*`, `data-prod-karyawan`, `data-prod-konfirmasi-*`, `data-prod-batal-tugas*`, `data-absen-nonaktif`, `data-lk-nonaktif`, `data-dana-nonaktif`, `data-kar-status*`.
+
+## Hapus DP kembali ke Menunggu DP & gambar desain di Sales Order (v2026.12.16-5)
+
+- **Hapus DP yang ternyata belum masuk** (Super Admin, detail SO → 💰 Bayar → ⋯ Lainnya → 🗑 Hapus): popup menjelaskan akibatnya, **alasan wajib**, centang "tampilkan alasan ke customer".
+  - SO belum punya order produksi (status Siap produksi) dan DP diterima jadi 0 → status **kembali ⏳ Menunggu DP** (`siapAt` dikosongkan), riwayat "Status kembali ke Menunggu DP". Kotak oranye di detail SO (siapa, kapan, alasan). SO terkunci lagi di Input Order. Link customer kembali menagih DP + rekening (customer bisa upload bukti lagi) + "DP sebelumnya belum kami terima: <alasan>" bila dicentang.
+  - SO sudah punya order produksi (Produksi / Sebagian) → **produksi tetap jalan** (pilihan A pemilik), SO diberi tanda **⚠️ DP belum masuk** (kotak merah di detail, label di daftar SO, tombol ⚠️ Tagih DP di ⚡ Perlu tindakan, keterangan di pilihan SO Input Order).
+  - Tanda / kotak hilang otomatis begitu ada DP diterima lagi. Tidak berlaku bila SO "Izinkan produksi tanpa DP". Saldo DP klien, tagihan invoice & kas/bank tetap dikoreksi seperti sebelumnya. Bukti customer yang sudah diputus tidak muncul lagi sebagai "perlu dicek".
+  - Data: `so.dpDihapus = { at, oleh, nominal, alasan, keCustomer, kembali }`, `dpKeputusan[].alasanHapus`. Link customer hanya menerima alasan bila `keCustomer`.
+- **Gambar desain per barang di Sales Order** (Depan / Belakang; paket per isi): di form SO (bagian Barang) dan di detail SO tab 📋 Pesanan (juga setelah SO disetujui; SO dibatalkan / selesai hanya lihat). Riwayat "Gambar desain diunggah / dihapus".
+  - **Input Order → Dari Sales Order**: gambar barang terisi otomatis + keterangan "📄 Gambar desain terisi otomatis dari Sales Order" (bisa diganti/dihapus). Tombol ＋ Buat order di detail SO ikut sama.
+  - Penyimpanan: gambar dikecilkan seperti desain order (lebar maks. 500 px, JPEG) lalu langsung diunggah ke baris gambar sendiri `img:ds:<hash>`; SO hanya menyimpan penandanya (`items[].desain1/2`, `items[].isi[].desain1/2`), order dari SO memakai penanda yang sama (tidak diunggah ulang). Data SO tetap ringan; link customer tidak menampilkan gambar. Revisi SO mempertahankan gambar terbaru.
+- Tidak ada SQL baru. Biaya Supabase tetap (gambar hanya diunduh saat ditampilkan & disimpan di perangkat).
+- Panduan: tanya-jawab baru `so-hapus-dp`, `so-desain`.
+- Uji baru (gagal di v2026.12.16-4): `uji-so-hapus-dp-kembali.cjs` (18 cek), `uji-so-desain.cjs` (13 cek). Penanda baru: `data-so-hapus-akibat`, `data-so-bayar-hapus-alasan`, `data-so-bayar-hapus-customer`, `data-so-dp-dihapus`, `data-so-tanda-dp-belum`, `data-sos-dp-dihapus`, `data-so-desain*`, `data-io-desain-dari-so`.
+
+
+## Tempel (Ctrl+V) & seret gambar + peringatan foto bukti dobel (v2026.12.16-6)
+
+- **Satu cara di semua kotak gambar (komputer / laptop)**: klik pilih file (seperti dulu), **seret & lepas** gambar ke kotak (kotak menyala "⬇️ Lepaskan untuk memasang gambar"), atau **Ctrl+V** tempel screenshot. Kotak besar juga punya tombol **📋 Tempel** (Clipboard API; browser bisa minta izin sekali) dan petunjuk "atau seret · Ctrl+V".
+  - Ctrl+V masuk ke **kotak aktif** = kotak yang terakhir disentuh mouse / diklik (garis biru, "● Ctrl+V masuk ke sini"). Bila belum ada kotak aktif dan hanya 1 kotak terlihat → kotak itu; bila beberapa → pesan "Klik dulu kotak yang dituju". Pop-up yang berisi kotak gambar didahulukan dari halaman di belakangnya.
+  - Tempel teks biasa tidak diganggu. Gambar yang dilepas di luar kotak diabaikan (dulu browser membuka file itu dan aplikasi tertutup).
+  - Kotak yang sudah berisi: tempel / seret = ganti gambar. Kotak foto bukti bayar (maks. 3): gambar ditambahkan.
+  - Tempat: desain Input Order / Edit Order / Sales Order, foto bukti bayar SO & Invoice (+ tambah foto pembayaran lama), link customer (bukti transfer), Pembelian Bahan (nota vendor, bukti transfer, bayar cepat), Biaya (nota umum, nota per item, bukti bayar), Dana Operasional (bukti), Data Karyawan (foto profil, KTP), Pengaturan (logo kop, TTD/stempel), Label Maker (logo).
+  - **Tetap wajib kamera langsung**: foto bukti antar driver SIJEK (`capture`) — tidak pernah menerima tempel / seret. Absen selfie (belum dibuat) nanti juga wajib kamera.
+  - HP / tablet sentuh: tidak berubah (petunjuk & tombol Tempel disembunyikan lewat CSS `hover: none` / `pointer: coarse`).
+  - Cara kerja: kotak diberi `data-zona-gambar`; gambar dimasukkan ke `<input type="file">` di dalam kotak lalu memicu `onChange` yang sama → pengecilan & unggah persis seperti pilih file. Satu set pendengar (`paste`, `dragover`, `drop`, `pointerdown/over`) untuk seluruh aplikasi; tidak ada kerja selama tidak menyeret / menempel.
+- **⚠️ Foto dobel** (foto bukti bayar SO "Catat pembayaran" & Invoice → Bayar): foto yang **sama persis** dengan foto pembayaran lain (SO `dpKeputusan[].foto` yang tidak dihapus/ditolak, atau `invoices[].payments[].proofImage/buktiLain`) → kotak kuning "Foto ini sudah pernah dipakai untuk pembayaran SO-… (tanggal, nominal). Pastikan ini bukti yang baru. (Tetap bisa disimpan.)". Foto yang sama 2x di satu form → "Foto ke-2 sama persis dengan foto ke-1". "+ Tambah foto" di pembayaran lama → pesan peringatan.
+  - Sidik foto diambil dari nama penanda gambar (`img:bb:…:<sidik>`), tidak mengunduh gambar apa pun; dicek hanya saat foto dipasang. "Sama persis" = file yang sama; foto ulang / screenshot ulang dari layar lain bisa tidak terdeteksi.
+- Tidak ada SQL / data baru. Biaya Supabase & kecepatan tetap (gambar dikecilkan sama seperti sebelumnya).
+- Panduan: tanya-jawab baru `tempel-gambar`.
+- Uji baru (gagal di v2026.12.16-5): `uji-tempel-seret-gambar.cjs` (19 cek, komputer + HP). Penanda baru: `data-zona-gambar`, `data-tempel-gambar`, `data-zona-pesan`, `data-foto-bayar-dobel`; kelas `zona-aktif`, `zona-seret`, `zona-hint`, `zona-tanda-aktif`.
+
+## Hapus SO permanen dengan cek tahapan tersambung (v2026.12.16-7)
+
+- **Khusus Super Admin**: detail SO → tombol **🗑** (komputer, ujung kanan baris tombol) / **⋯ → 🗑 Hapus permanen** (HP). Berlaku juga untuk SO yang sudah dibatalkan. Akun lain tidak melihat tombolnya.
+- Pop-up **"Hapus SO-… permanen?"** mengecek 6 tahapan, urut dari yang harus dihapus lebih dulu (`soSambunganHapus`):
+  1. 🚚 Pengiriman / Surat Jalan (kiriman aktif) → **Pengiriman →** (menu Pengiriman)
+  2. 💰 Pembayaran (DP / pelunasan diterima, Saldo DP klien dari SO, pembayaran invoice lain untuk SO ini) → **Tab Bayar →**
+  3. 🧾 Invoice untuk SO → **Invoice →**
+  4. 🏭 Order produksi dari SO → **Daftar Order →** (setoran karyawan yang upahnya belum direkap tetap dijaga aturan hapus order lama)
+  5. 📤 Bukti transfer dari customer yang menunggu dicek → **Tab Bayar →**
+  6. ✏️ Revisi menunggu persetujuan → **Tab Pesanan →**
+  - Merah = "❌ Masih tersambung (n)" + rinciannya; hijau = "✅ Bersih". Tombol **🔒 Hapus permanen** terkunci selama masih ada yang merah. Menu yang tidak boleh dibuka akun ini → pesan.
+  - **Tidak ada hapus berantai otomatis**: tiap tahapan dihapus / dibatalkan di tempatnya sendiri, supaya kas, stok, Saldo DP & gaji ikut terkoreksi lewat jalur yang sudah ada.
+- Semua bersih → isi **Alasan menghapus** (wajib) + **ketik nomor SO** (huruf besar/kecil sama) → **🗑 Ya, hapus permanen**. Sebelum menyimpan, sambungan dicek ulang dari data terbaru.
+- Yang terjadi: SO ditandai `isDeleted` (cara hapus yang sama dengan data lain → ikut tersinkron ke semua perangkat), `shareToken` dikosongkan (link customer: "tidak ditemukan"; SQL `so_kirim_bukti` juga menolak SO terhapus), `dihapusPermanen: {oleh, at, alasan, statusSebelum, total}` + riwayat "Dihapus permanen". Nomor SO tidak dipakai ulang.
+- **🗑 Catatan SO dihapus (n)** di bawah Daftar SO (Super Admin): nomor, klien, total, siapa, kapan, alasan.
+- Mengembalikan SO terhapus hanya dari Backup. Data lama: Saldo DP klien yang tidak terhubung ke SO lewat `dpId` tetap merah → hapus di Data Master Klien → Saldo DP.
+- Tidak ada SQL baru. Biaya Supabase & kecepatan tetap (cek dihitung hanya saat pop-up dibuka).
+- Panduan: tanya-jawab baru `so-hapus-permanen`.
+- Uji baru (gagal di v2026.12.16-5): `uji-so-hapus-permanen.cjs` (24 cek). Penanda baru: `data-so-hapus-permanen`, `data-so-modal-hapus`, `data-so-hapus-tahap`, `data-so-hapus-buka`, `data-so-hapus-bersih`, `data-so-hapus-alasan`, `data-so-hapus-ketik`, `data-so-hapus-ya`, `data-so-catatan-hapus(-buka)`, `data-so-terhapus(-alasan)`.
+
 ## Changelog Versi Terbaru
 
+- ✅ Hapus SO permanen (Super Admin): cek 6 tahapan tersambung + tombol Buka, alasan + ketik nomor SO, Catatan SO dihapus (v2026.12.16-7)
+- ✅ Tempel screenshot (Ctrl+V) & seret gambar ke semua kotak gambar di komputer + ⚠️ peringatan foto bukti bayar dobel (v2026.12.16-6)
+- ✅ Hapus DP yang belum masuk → SO kembali ⏳ Menunggu DP (alasan wajib; bila sudah ada order: tanda ⚠️ DP belum masuk), gambar desain per barang di SO otomatis ikut Input Order (v2026.12.16-5)
+- ✅ Proses Produksi tampilan baru (ringkasan, ▦ Kartu / ☰ Daftar, saring per tahap, langkah tahap), popup Tugaskan karyawan + ↩ Batalkan 5 detik, karyawan nonaktif disembunyikan dari menu harian (v2026.12.16-4)
+- ✅ Detail SO di komputer pakai tab seperti iPad; bukti transfer menunggu → tab Bayar terbuka lebih dulu (v2026.12.16-2)
+- ✅ Revisi SO + order tambahan, detail SO ringkas di komputer, foto bukti bayar wajib + "Dicatat oleh", HPP tersimpan otomatis, popup Ambil/Setor berisi jumlah (v2026.12.16-1)
+- ✅ Tampilan baru Detail SO & Input SO (v2026.12.15-12): kartu atas berwarna, 👉 Langkah berikutnya, tab di iPad/HP (2 kolom di komputer), pembayaran garis waktu, form 4 bagian + Periksa, tombol 📤 Simpan & ajukan
+- ✅ Paket 2 Panduan (v2026.12.15-11): tombol ❓ Panduan, sambutan pertama kali, 7 tur sorotan per menu (mengikuti hak akses), tawaran tur saat pertama buka menu, 💬 Tanya ± 65 tanya-jawab bawaan + cari + Tunjukkan caranya + Tanya Admin lewat WA; disimpan di perangkat (tanpa biaya Supabase)
+- ✅ Sales Order Paket 1 (v2026.12.15-10): daftar SO ke bawah, pengiriman per setel + SJ-YYMM-NNNN-n, 1 SO = 1 invoice berjalan (tab Siap Ditagih, cetak gabungan), 1 daftar pembayaran (DP n / Pelunasan, KW-…-n), detail SO & link customer 5 angka, kotak Pesanan berjalan; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`
+- ✅ Sales Order A–D (v2026.12.15-7): nama tidak dobel (tab 📣 Marketing, Klien & Instansi + nama ganda, marketing dipilih dari daftar, peringatan nama mirip), Input Order dari SO (ORD-YYMM-NNNN-A) + order langsung perlu approval Super Admin + izin produksi tanpa DP + peringatan DP sebelum kirim, rincian harga per ukuran & cetak SO = invoice, DP bertahap; perlu menjalankan ulang fungsi SQL `so_kirim_bukti`
+- ✅ Sales Order Tahap 3: link customer (buat/kirim WA/ganti/cabut), halaman HP dengan rekening + upload bukti DP, Cek bukti DP (terima → Saldo DP klien + Kwitansi Saldo + Siap produksi; tolak wajib alasan), Catat DP manual; perlu fungsi Supabase `so_kirim_bukti` (v2026.12.15-3)
+- ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)
+- ✅ Dana Operasional: tombol "🕐 Baru diinput" + tanda waktu input, khusus Super Admin (v2026.12.14-2)
+- ✅ Sales Order Tahap 2: Ajukan approval, angka notifikasi & panel persetujuan Super Admin (harga vs Price List, DP, deadline), Minta revisi, Cetak SO "Konfirmasi Pesanan · Bukan Tagihan" (v2026.12.15-2)
+- ✅ Sales Order Tahap 1: menu baru di atas Input Order — nomor SO-YYMM-NNNN, barang satuan + paket, saran harga Price List, DP, daftar/detail/ubah/batalkan, akses Master Akun (v2026.12.15-1)
 - ✅ Database Bahan: ✏ edit penulisan per bahan, 🏷 cetak stiker stok bahan 60×40 (logo + nama + subjudul), menu Stock Barang disembunyikan; cetak Daftar Kerja Finishing tanpa garis tanda tangan
 - ✅ Proses Produksi: tab 🧺 Di Finishing — order & ukuran yang sudah setor jahit, tanda lengkap/belum lengkap (masih di jahit), centang + target tanggal, cetak Daftar Kerja Finishing & kirim WA
 - ✅ Proses Produksi: Sablon & Bordir jadi 2 tahap, upah per titik (🎯 Rinci titik + tarif standar), Pasang Kancing disembunyikan dari order baru, nomor tahap tidak melompat (dasar v2026.12.10-3; versi terbaru tersimpan)

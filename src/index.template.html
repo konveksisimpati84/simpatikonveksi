@@ -64,7 +64,8 @@
                 ['#invoice-share=', 'invoices', 'invoiceShareToken', false],
                 ['#promosi-share=', 'bagiHasilPromosi', 'shareToken', false],
                 ['#investor-share=', 'investors', 'shareToken', false],
-                ['#marketing-share=', 'employees', 'marketingShareToken', false]
+                ['#marketing-share=', 'employees', 'marketingShareToken', false],
+                ['#so=', 'salesOrders', 'shareToken', false]
             ];
             for (var j = 0; j < jenis.length; j++) {
                 if (h.indexOf(jenis[j][0]) === 0) { id = h.slice(jenis[j][0].length); koleksi = jenis[j][1]; kol = jenis[j][2]; pakaiTpl = jenis[j][3]; break; }
@@ -239,6 +240,21 @@
         }
         @keyframes geser-dorong { 50% { transform: translateX(4px); } }
         .geser-dorong { display: inline-block; animation: geser-dorong 1.6s ease-in-out infinite; }
+
+        /* Kotak gambar: seret & tempel (Ctrl+V). Petunjuk & tombol Tempel hanya tampil di komputer (mouse). */
+        [data-zona-gambar] { position: relative; }
+        .zona-tanda-aktif { display: none; }
+        @media (hover: hover) and (pointer: fine) {
+            [data-zona-gambar].zona-aktif { outline: 2px solid #3b82f6; outline-offset: 2px; }
+            [data-zona-gambar].zona-aktif .zona-tanda-aktif { display: block; font-size: 10px; font-weight: 800; color: #1d4ed8; margin-top: 2px; }
+        }
+        @media (hover: none), (pointer: coarse) { .zona-hint { display: none !important; } }
+        [data-zona-gambar].zona-seret { outline: 3px dashed #2563eb; outline-offset: 2px; }
+        [data-zona-gambar].zona-seret::after {
+            content: '⬇️ Lepaskan untuk memasang gambar'; position: absolute; inset: 0; z-index: 30; pointer-events: none;
+            display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px;
+            background: rgba(219, 234, 254, .94); color: #1d4ed8; font-weight: 800; font-size: 12px; border-radius: inherit;
+        }
     </style>
     <!-- Tailwind: CSS dibuat sekali saat build (scripts/build.cjs), bukan disusun di browser. Diletakkan di akhir <head> seperti dulu oleh Tailwind CDN agar urutan prioritas gaya sama. -->
     <style id="tailwind-css">/*__TAILWIND_CSS__*/</style>
@@ -255,7 +271,7 @@
         try {
             // Tulisan saat memuat sesuai jenis link yang dibuka (aplikasi utama tetap "Memuat aplikasi...")
             var h = location.hash || '', el = document.getElementById('boot-teks'), t = '';
-            var daftar = [['#invoice-share=', 'Memuat tagihan invoice...'], ['#rekap-gaji=', 'Memuat slip gaji...'], ['#driver-rekap-gaji=', 'Memuat slip gaji...'], ['#driver-confirm=', 'Memuat order pengiriman...'], ['#dana=', 'Memuat bukti dana...'], ['#nota-vendor=', 'Memuat nota pembelian...'], ['#biaya=', 'Memuat bukti pembayaran...'], ['#promosi-share=', 'Memuat bagi hasil promosi...'], ['#investor-share=', 'Memuat laporan investasi...'], ['#marketing-share=', 'Memuat laporan marketing...'], ['#customer-tracking=', 'Memuat status pesanan...']];
+            var daftar = [['#invoice-share=', 'Memuat tagihan invoice...'], ['#rekap-gaji=', 'Memuat slip gaji...'], ['#driver-rekap-gaji=', 'Memuat slip gaji...'], ['#driver-confirm=', 'Memuat order pengiriman...'], ['#dana=', 'Memuat bukti dana...'], ['#nota-vendor=', 'Memuat nota pembelian...'], ['#biaya=', 'Memuat bukti pembayaran...'], ['#promosi-share=', 'Memuat bagi hasil promosi...'], ['#investor-share=', 'Memuat laporan investasi...'], ['#marketing-share=', 'Memuat laporan marketing...'], ['#customer-tracking=', 'Memuat status pesanan...'], ['#so=', 'Memuat pesanan...']];
             for (var i = 0; i < daftar.length; i++) if (h.indexOf(daftar[i][0]) === 0) { t = daftar[i][1]; break; }
             if (el && t) el.textContent = t;
         } catch (e) {}
