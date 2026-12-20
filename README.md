@@ -364,6 +364,23 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   di luar periode), vendor & tanggal terakhir; rincian: riwayat harga, perbandingan vendor (TERMURAH hanya bila benar-benar
   lebih murah), terendah/tertinggi/rata-rata. Filter cari/vendor (kategori di Biaya)/periode/status/urut; cetak A4
   **Ringkas** / **Lengkap** (maks. 6 riwayat per bahan) & **Salin WA** mengikuti filter. Ejaan nama = yang paling sering.
+- **📋 Rekap Vendor** (tab di Pembelian Bahan, `RekapVendorPanel` / `cariDobelNota` / `htmlRekapVendor` / `teksWaRekapVendor`,
+  v2026.12.20-1, cabang `claude/versi-14-2-berjalan` di atas v2026.12.14-2): rekap seluruh tagihan 1 vendor untuk dikirim ke
+  vendor. Pilih vendor (bawaan: sisa terbesar; nama beda huruf besar/spasi digabung) & nota yang direkap (**Belum lunas saja**
+  = bawaan, semua tanggal; atau **Semua nota** pada rentang tanggal). Kartu jumlah nota / total tagihan / sudah dibayar / sisa;
+  centang ☑ per nota (nota yang dikeluarkan hanya untuk tampilan ini, tidak disimpan). Rumus sama dengan daftar nota
+  (`noteTotal` / `notePaid` / `noteStatus`); nota lama "Dibayar Sebagian" tanpa rincian bayar ditandai "?" dan tidak masuk
+  Dibayar/Sisa. **Cek dobel otomatis** (tidak menghapus apa pun): *Pasti dobel* = nomor nota vendor sama; *Sangat mungkin* =
+  tanggal, isi & total sama; *Mungkin* = total sama, selisih ≤ 7 hari; *Pembayaran dobel?* = tanggal & jumlah bayar sama ≥ 2×
+  di 1 nota. Tombol **📄 Buka nota** (tab Nota Pembelian hanya nota itu + "↩ Kembali ke Rekap Vendor") & **✓ Bukan dobel**
+  (khusus role Admin; disimpan di nota `bukanDobel: ['n:<id nota>' | 'p:<tgl>|<jumlah>']`, ikut terbawa saat nota diedit).
+  Kirim: **🖨 Cetak / PDF** (A4: daftar nota, pembayaran yang sudah dikirim, sisa, tanda tangan tanpa garis), **💬 Kirim WA**
+  (ringkas, maks. 60 baris), **⬇ Excel** (Daftar nota + Pembayaran). Ada peringatan bila masih ada kemungkinan dobel saat
+  cetak/kirim. Tanpa data baru & tanpa biaya Supabase tambahan.
+- **No. Nota dari Vendor** (opsional, `noNotaVendor`, maks. 40 huruf) di form nota pembelian: tampil di kartu nota ("No. …"),
+  bisa dicari, ikut Excel (kolom No Nota Vendor). Saat **Simpan Nota**: peringatan bila nomor yang sama (huruf besar/kecil &
+  tanda baca diabaikan) sudah dipakai nota vendor itu, atau bila sudah ada nota vendor itu dengan tanggal & total sama — boleh
+  tetap disimpan. Saat edit, peringatan hanya muncul bila vendor/tanggal/total/nomor berubah.
 - **Riwayat isian Biaya** (`IsiRiwayat`, `cariMirip`): kolom **Uraian item** & **Penerima/Pembayar** menampilkan isian
   yang pernah dipakai (dari data biaya, per jenis Keluar/Masuk, tanpa selisih kas; beda huruf besar/spasi digabung, ejaan
   tersering; maks. 8, tersering di atas). Memilih item mengisi nama baku + satuan (bila masih "pcs"/kosong) + harga
@@ -865,6 +882,7 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Pembelian Bahan: tab 📋 Rekap Vendor (rekap seluruh tagihan 1 vendor + cek nota/pembayaran dobel, Cetak/PDF, WA, Excel) + kolom No. Nota dari Vendor dengan peringatan nota dobel saat simpan (v2026.12.20-1, cabang `claude/versi-14-2-berjalan` di atas v2026.12.14-2)
 - ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)
 - ✅ Dana Operasional: tombol "🕐 Baru diinput" + tanda waktu input, khusus Super Admin (v2026.12.14-2)
 - ✅ Database Bahan: ✏ edit penulisan per bahan, 🏷 cetak stiker stok bahan 60×40 (logo + nama + subjudul), menu Stock Barang disembunyikan; cetak Daftar Kerja Finishing tanpa garis tanda tangan

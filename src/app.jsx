@@ -13153,8 +13153,10 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 </div>
             );
         };
-        const PembelianBahanView = ({ orders, setOrders, showToast, templates, purchaseNotes, setPurchaseNotes, employees, danaOperasional, expenses, rekapKinerja = [], bagiHasilPromosi = [], masterBahan = [], setMasterBahan, stokBahan = [], setStokBahan, bukaNotaVendor = null, bukaNotaDana = null, namaPencetak = '' }) => {
+        const PembelianBahanView = ({ orders, setOrders, showToast, templates, purchaseNotes, setPurchaseNotes, employees, danaOperasional, expenses, rekapKinerja = [], bagiHasilPromosi = [], masterBahan = [], setMasterBahan, stokBahan = [], setStokBahan, bukaNotaVendor = null, bukaNotaDana = null, namaPencetak = '', isAdmin = false }) => {
             const [bahanTab, setBahanTab] = useState('nota');
+            // Tab "📋 Rekap Vendor": pilihan vendor & nota disimpan di sini agar tetap sama sesudah "Buka nota" lalu kembali
+            const [rekapPilih, setRekapPilih] = useState({ vendorKey: '', mode: 'belum', dari: '', sampai: '' });
             // Tab "Harga Bahan": harga per satuan dari item nota (nama baku dari "Samakan nama bahan", satuan dirapikan)
             const entriHargaBahan = React.useMemo(() => {
                 if (bahanTab !== 'harga') return [];
@@ -13305,6 +13307,20 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 setExpandedNotes(prev => ({ ...prev, [bukaNotaDana.id]: true }));
             }, [bukaNotaDana && bukaNotaDana.t]);
             const toggleNote = (id) => setExpandedNotes(p => ({ ...p, [id]: !p[id] }));
+            // Dari tab "📋 Rekap Vendor" → "📄 Buka nota": tampilkan hanya nota itu (1 atau 2 nota yang mungkin dobel), terbuka
+            const bukaNotaDariRekap = (ids) => {
+                const daftar = safeArray(ids).map(String);
+                if (!daftar.length) return;
+                setBahanTab('nota');
+                setFilterStatus('Semua');
+                setNoteSearch('');
+                setVendorSaring(null);
+                setNotaTahun('');
+                setNotaBulan('');
+                setBayarRentang('semua');
+                setNotaFokus({ id: daftar[0], ids: daftar, asal: 'rekap' });
+                setExpandedNotes(prev => { const nx = { ...prev }; daftar.forEach(id => { nx[id] = true; }); return nx; });
+            };
 
             const [selectionMode, setSelectionMode] = useState(false);
             const [checkedNoteIds, setCheckedNoteIds] = useState(new Set());
@@ -13314,7 +13330,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 
             const emptyItem = () => ({ id: genId('NI-'), name: '', code: '', qty: '', unit: 'Meter', price: '', discountRp: '', discountPct: '', orderId: '' });
             const emptyPayment = () => ({ id: genId('PAY-'), date: toLocalDateStr(), amount: '', method: 'Transfer', note: '', operasionalKaryawanId: '' });
-            const emptyNoteForm = { vendor: '', date: toLocalDateStr(), items: [emptyItem()], method: 'Transfer', note: '', payments: [], globalDiscountType: 'Rp', globalDiscountValue: '' };
+            const emptyNoteForm = { vendor: '', noNotaVendor: '', date: toLocalDateStr(), items: [emptyItem()], method: 'Transfer', note: '', payments: [], globalDiscountType: 'Rp', globalDiscountValue: '' };
             const [noteForm, setNoteForm] = useState(emptyNoteForm);
             const [editNoteId, setEditNoteId] = useState(null);
             const [noteFormOpen, setNoteFormOpen] = useState(false);
@@ -13452,6 +13468,23 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const fc = calcNoteForm(noteForm);
                 if (fc.validItems.length === 0) { showToast('Minimal satu item harus diisi.', 'error'); return; }
                 if (noteForm.globalDiscountType === '%' && safeMoney(noteForm.globalDiscountValue) > 100) { showToast('Diskon global nota maksimal 100%.', 'error'); return; }
+                const noNotaVendor = String(noteForm.noNotaVendor || '').trim().slice(0, 40);
+                // Cegah nota DOBEL: nomor nota vendor sama, atau vendor + tanggal + total sama (hanya peringatan, boleh tetap disimpan)
+                {
+                    const tglBaru = String(noteForm.date || toLocalDateStr()).slice(0, 10);
+                    const lamaN = editNoteId ? safeArray(purchaseNotes).find(n => n.id === editNoteId) : null;
+                    const berubah = !lamaN || vendorKunci(lamaN.vendor) !== vendorKunci(vendor) || String(lamaN.date || '').slice(0, 10) !== tglBaru
+                        || Math.round(noteTotal(lamaN)) !== Math.round(fc.total) || normNoNotaVendor(lamaN.noNotaVendor) !== normNoNotaVendor(noNotaVendor);
+                    if (berubah) {
+                        const kv = vendorKunci(vendor);
+                        const lain = safeArray(purchaseNotes).filter(n => isVisibleRecord(n) && n.id !== editNoteId && vendorKunci(n.vendor) === kv);
+                        const noK = normNoNotaVendor(noNotaVendor);
+                        const samaNo = noK ? lain.find(n => normNoNotaVendor(n.noNotaVendor) === noK) : null;
+                        const mirip = !samaNo && fc.total > 0 ? lain.find(n => String(n.date || '').slice(0, 10) === tglBaru && Math.round(noteTotal(n)) === Math.round(fc.total)) : null;
+                        if (samaNo && !window.confirm(`⚠ Nomor nota vendor "${noNotaVendor}" sudah dipakai di nota ${normalizeVendorName(samaNo.vendor)} tanggal ${fmtTglStruk(samaNo.date)} (${formatRupiah(noteTotal(samaNo))}).\n\nKemungkinan nota ini DOBEL. Tetap simpan?`)) return;
+                        if (mirip && !window.confirm(`⚠ Sudah ada nota ${normalizeVendorName(mirip.vendor)} tanggal ${fmtTglStruk(mirip.date)} dengan total yang sama (${formatRupiah(noteTotal(mirip))}).\n\nKemungkinan nota ini DOBEL. Tetap simpan?`)) return;
+                    }
+                }
                 // Tutup buku: nota / pembayaran di bulan yang sudah ditutup tidak boleh berubah
                 {
                     const lamaN = editNoteId ? safeArray(purchaseNotes).find(n => n.id === editNoteId) : null;
@@ -13470,6 +13503,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const note = {
                     id: editNoteId || genId('PN-'),
                     vendor,
+                    ...(noNotaVendor ? { noNotaVendor } : {}),
                     date: noteForm.date || toLocalDateStr(now),
                     method: noteForm.method || 'Transfer',
                     note: noteForm.note || '',
@@ -13510,6 +13544,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         ...note,
                         ...(lama.fotoNota ? { fotoNota: lama.fotoNota } : {}),
                         ...(lama.shareToken ? { shareToken: lama.shareToken } : {}),
+                        ...(safeArray(lama.bukanDobel).length ? { bukanDobel: lama.bukanDobel } : {}),
                         payments: note.payments.map(p => {
                             const lp = bayarLama.get(String(p.id));
                             if (!lp) return p;
@@ -13617,7 +13652,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const hutangLuarTotal = hutangLuarNotes.filter(n => !_legacySebagian(n)).reduce((s, n) => s + noteDebt(n), 0);
                 const setNotaPeriode = (tahun, bulan) => { setNotaTahun(tahun); setNotaBulan(bulan); };
                 const cocokFilterNota = (note) => {
-                    if (notaFokus && String(note.id) !== notaFokus.id) return false;
+                    if (notaFokus && !(notaFokus.ids ? notaFokus.ids.includes(String(note.id)) : String(note.id) === notaFokus.id)) return false;
                     if (vendorSaring && vendorKunci(note.vendor) !== vendorSaring.key) return false;
                     if (filterStatus !== 'Semua' && noteStatus(note) !== filterStatus) return false;
                     if (!noteSearch.trim()) return true;
@@ -13625,7 +13660,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                     const itemsText = safeArray(note.items).map(it => [it.name, it.code, it.color, it.orderId, it.instansi, (() => { const o = safeOrders.find(x => String(x.id) === String(it.orderId)); return o ? o.client + ' ' + o.type : ''; })()].join(' ')).join(' ');
                     // Cari juga tanggal bayar: 2026-11-19, 19/11/2026, 19/11
                     const paymentMethodsText = safeArray(note.payments).map(p => { const t = String((p && p.date) || '').slice(0, 10); const m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/); return [p.method || '', t, m ? `${m[3]}/${m[2]}/${m[1]} ${m[3]}/${m[2]}` : ''].join(' '); }).join(' ');
-                    return [note.vendor, note.date, note.note, note.method, noteStatus(note), itemsText, paymentMethodsText].join(' ').toLowerCase().includes(term);
+                    return [note.vendor, note.noNotaVendor, note.date, note.note, note.method, noteStatus(note), itemsText, paymentMethodsText].join(' ').toLowerCase().includes(term);
                 };
                 // "💳 Baru dibayar" aktif: patokan TANGGAL BAYAR, periode tanggal beli tidak dipakai (nota lama yang baru dibayar ikut tampil)
                 const bayarAktif = bayarRentang !== 'semua';
@@ -13638,9 +13673,9 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const xlItemRingkas = (n) => { const nm = [...new Set(safeArray(n.items).map(xlNamaBahan))]; return nm.length > 2 ? `${nm.slice(0, 2).join(', ')} +${nm.length - 2}` : nm.join(', '); };
                 const sheetsNota = [
                     { k: 'ringkas', label: 'Nota (ringkas)', ket: '1 baris per nota', buat: (rows) => ({ nama: 'Nota Bahan', judul: 'NOTA PEMBELIAN BAHAN', kolom: [
-                        { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Nota', w: 15 }, { h: 'Vendor', w: 20 }, { h: 'Bahan', w: 26 }, { h: 'Total', t: 'uang', w: 15, sum: true }, { h: 'Dibayar', t: 'uang', w: 15, sum: true },
+                        { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Nota', w: 15 }, { h: 'No Nota Vendor', w: 14 }, { h: 'Vendor', w: 20 }, { h: 'Bahan', w: 26 }, { h: 'Total', t: 'uang', w: 15, sum: true }, { h: 'Dibayar', t: 'uang', w: 15, sum: true },
                         { h: 'Sisa', t: 'uang', w: 14, sum: true }, { h: 'Status', w: 15 }, { h: 'Metode', w: 10 }, { h: 'Order', w: 20 }, { h: 'Sumber dana', w: 18 }, { h: 'Catatan', w: 22 }],
-                        baris: rows.map(n => [n.date, n.id, n.vendor || '', xlItemRingkas(n), noteTotal(n), notePaid(n), noteDebt(n), noteStatus(n), n.method || '', [...new Set(safeArray(n.items).map(it => String(it && it.orderId || '').trim()).filter(Boolean))].join(', '), [...new Set(xlBayarNota(n).map(xlSumberNota))].join(', '), n.note || '']) }) },
+                        baris: rows.map(n => [n.date, n.id, n.noNotaVendor || '', n.vendor || '', xlItemRingkas(n), noteTotal(n), notePaid(n), noteDebt(n), noteStatus(n), n.method || '', [...new Set(safeArray(n.items).map(it => String(it && it.orderId || '').trim()).filter(Boolean))].join(', '), [...new Set(xlBayarNota(n).map(xlSumberNota))].join(', '), n.note || '']) }) },
                     { k: 'item', label: 'Rincian bahan', ket: 'bahan, kode, warna, qty, harga, diskon, subtotal, untuk order', buat: (rows) => ({ nama: 'Nota Bahan - Rincian', judul: 'RINCIAN BAHAN PER NOTA', kolom: [
                         { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Nota', w: 15 }, { h: 'Vendor', w: 20 }, { h: 'Bahan', w: 22 }, { h: 'Kode', w: 10 }, { h: 'Warna', w: 11 }, { h: 'Qty', t: 'angka', w: 8, sum: true },
                         { h: 'Satuan', w: 8 }, { h: 'Harga', t: 'uang', w: 13 }, { h: 'Diskon', t: 'uang', w: 12, sum: true }, { h: 'Subtotal', t: 'uang', w: 15, sum: true }, { h: 'Untuk Order / Instansi', w: 24 }],
@@ -13783,6 +13818,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                         <div className="flex-1 min-w-0">
                                             <div className="flex items-center gap-2 flex-wrap">
                                                 <span className="font-black text-gray-900 text-sm leading-tight">{normalizeVendorName(note.vendor)}</span>
+                                                {note.noNotaVendor && <span data-nota-no-vendor className="text-[10px] font-bold text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded shrink-0">No. {note.noNotaVendor}</span>}
                                                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full tracking-wide shrink-0" style={{ background: st.bg, color: st.text }}>{st.label}</span>
                                                 <span className="text-[10px] font-medium text-gray-400 shrink-0">{note.method || 'Transfer'}</span>
                                                 <span className="text-[10px] text-gray-400 shrink-0">{note.date}</span>
@@ -13969,7 +14005,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                                 setEditNoteId(note.id);
                                                 const items = safeArray(note.items).length > 0 ? safeArray(note.items).map(it => ({ ...emptyItem(), ...it, discountRp: String(it.discountRp || ''), discountPct: String(it.discountPct || '') })) : [emptyItem()];
                                                 const payments = safeArray(normalizeNote(note).payments);
-                                                setNoteForm({ vendor: note.vendor, date: note.date, items, method: note.method || 'Transfer', note: note.note || '', payments, globalDiscountType: note.globalDiscountType || 'Rp', globalDiscountValue: String(note.globalDiscountValue || '') });
+                                                setNoteForm({ vendor: note.vendor, noNotaVendor: note.noNotaVendor || '', date: note.date, items, method: note.method || 'Transfer', note: note.note || '', payments, globalDiscountType: note.globalDiscountType || 'Rp', globalDiscountValue: String(note.globalDiscountValue || '') });
                                                 setOrderComboState({});
                 setInstansiComboState({});
                                                 setNoteFormOpen(true);
@@ -14104,11 +14140,15 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                                             <div className="w-1 h-4 rounded-full bg-blue-500"></div>
                                             <span className="text-xs font-black text-gray-500 tracking-widest uppercase">Info Nota</span>
                                         </div>
-                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
                                             <div>
                                                 <label className="block text-xs font-bold text-gray-500 mb-1.5">Vendor / Toko</label>
                                                 <input type="text" list="pn-vendor-list" className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-400 focus:border-blue-400 bg-gray-50" placeholder="Nama vendor/toko" value={noteForm.vendor} onChange={e => setNoteForm(f => ({ ...f, vendor: e.target.value }))} />
                                                 <datalist id="pn-vendor-list">{vendorSuggestions.map((v, i) => <option key={i} value={v} />)}</datalist>
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold text-gray-500 mb-1.5">No. Nota dari Vendor <span className="font-normal text-gray-400">(opsional)</span></label>
+                                                <input type="text" data-no-nota-vendor maxLength={40} className="w-full px-3 py-2.5 text-sm border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-400 focus:border-blue-400 bg-gray-50" placeholder="Nomor di nota/faktur vendor" value={noteForm.noNotaVendor || ''} onChange={e => setNoteForm(f => ({ ...f, noNotaVendor: e.target.value }))} />
                                             </div>
                                             <div>
                                                 <label className="block text-xs font-bold text-gray-500 mb-1.5">Tanggal Beli</label>
@@ -14410,8 +14450,13 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                             <div className="flex flex-col gap-2">
                                 {notaFokus && (
                                     <div data-nota-fokus className="flex flex-wrap items-center justify-between gap-2 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 text-sm text-blue-900">
-                                        <span>🧾 Menampilkan nota dari <b>Dana Operasional{notaFokus.empName ? ` — ${notaFokus.empName}` : ''}</b></span>
-                                        <button type="button" onClick={() => { setNotaFokus(null); setNotaTahun(tahunIniStr()); setNotaBulan(''); }} className="text-xs font-bold text-blue-700 bg-white border border-blue-200 rounded-lg px-2.5 py-1">✕ Tampilkan semua nota</button>
+                                        {notaFokus.asal === 'rekap'
+                                            ? <span>🧾 Menampilkan <b>{safeArray(notaFokus.ids).length} nota</b> dari <b>Rekap Vendor</b> — periksa, lalu hapus yang dobel bila perlu</span>
+                                            : <span>🧾 Menampilkan nota dari <b>Dana Operasional{notaFokus.empName ? ` — ${notaFokus.empName}` : ''}</b></span>}
+                                        <span className="flex flex-wrap gap-1.5">
+                                            {notaFokus.asal === 'rekap' && <button type="button" data-kembali-rekap onClick={() => { setNotaFokus(null); setNotaTahun(tahunIniStr()); setNotaBulan(''); setBahanTab('rekap'); }} className="text-xs font-bold text-white bg-teal-700 border border-teal-700 rounded-lg px-2.5 py-1">↩ Kembali ke Rekap Vendor</button>}
+                                            <button type="button" onClick={() => { setNotaFokus(null); setNotaTahun(tahunIniStr()); setNotaBulan(''); }} className="text-xs font-bold text-blue-700 bg-white border border-blue-200 rounded-lg px-2.5 py-1">✕ Tampilkan semua nota</button>
+                                        </span>
                                     </div>
                                 )}
                                 {vendorSaring && (
@@ -14602,9 +14647,12 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         <button type="button" data-tab-belanja onClick={() => setBahanTab('belanja')} className={`px-4 py-2 rounded-xl text-sm font-bold border ${bahanTab === 'belanja' ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>🛒 Daftar Belanja</button>
                         <button type="button" onClick={() => setBahanTab('database')} className={`px-4 py-2 rounded-xl text-sm font-bold border ${bahanTab === 'database' ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>📚 Database Bahan</button>
                         <button type="button" data-tab-harga-bahan onClick={() => setBahanTab('harga')} className={`px-4 py-2 rounded-xl text-sm font-bold border ${bahanTab === 'harga' ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>💲 Harga Bahan</button>
+                        <button type="button" data-tab-rekap-vendor onClick={() => setBahanTab('rekap')} className={`px-4 py-2 rounded-xl text-sm font-bold border ${bahanTab === 'rekap' ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}>📋 Rekap Vendor</button>
                     </div>
 
-                    {bahanTab === 'harga'
+                    {bahanTab === 'rekap'
+                        ? <RekapVendorPanel purchaseNotes={purchaseNotes} setPurchaseNotes={setPurchaseNotes} pilih={rekapPilih} setPilih={setRekapPilih} templates={templates} namaPencetak={namaPencetak} showToast={showToast} isAdmin={isAdmin} onBukaNota={bukaNotaDariRekap} />
+                        : bahanTab === 'harga'
                         ? <DaftarHargaPanel jenis="bahan" entri={entriHargaBahan} templates={templates} namaPencetak={namaPencetak} showToast={showToast} />
                         : bahanTab === 'database'
                         ? <DatabaseBahanPanel purchaseNotes={purchaseNotes} orders={orders} masterBahan={masterBahan} setMasterBahan={setMasterBahan} stokBahan={stokBahan} setStokBahan={setStokBahan} showToast={showToast} templates={templates} />
@@ -17592,6 +17640,315 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                         )}
                     </div>
                     <div className="text-xs text-gray-500 leading-relaxed">ℹ Total belanja = jumlah semua nota (setelah diskon); sisa hutang = yang belum dibayar, dihitung sama seperti di menu Pembelian Bahan. Berbeda dengan "Pembelian per Vendor" di Laporan Keuangan yang menghitung uang yang <b>sudah dibayar</b> pada periode terpilih. Nota yang dihapus tidak dihitung.</div>
+                </div>
+            );
+        };
+
+        // ===== Pembelian Bahan → tab "📋 Rekap Vendor" =====
+        // Rekap seluruh tagihan 1 vendor (nota, pembayaran, sisa) untuk dikirim ke vendor (Cetak/PDF, WA, Excel), dengan cek otomatis
+        // nota / pembayaran yang mungkin DOBEL. Hanya membaca nota (rumus sama dengan daftar nota: noteTotal / notePaid / noteStatus).
+        // Satu-satunya yang disimpan: tanda "Bukan dobel" di nota (kolom bukanDobel, khusus Admin) agar peringatan itu tidak muncul lagi.
+        const normNoNotaVendor = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const notaSebagianLama = (n) => !!n && !n.payments && n.paymentStatus === 'Dibayar Sebagian';
+        const tglRekapNota = (d) => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : '-'; };
+        const selisihHariNota = (a, b) => {
+            const x = Date.parse(`${String(a || '').slice(0, 10)}T00:00:00Z`), y = Date.parse(`${String(b || '').slice(0, 10)}T00:00:00Z`);
+            return isNaN(x) || isNaN(y) ? Infinity : Math.round(Math.abs(x - y) / 864e5);
+        };
+        // Isi nota (bahan, kode, warna, qty, satuan, subtotal) — untuk membedakan "isi sama persis" dari "hanya total sama"
+        const tandaBahanNota = (n) => safeArray(n && n.items).filter(it => it && normBahanText(it.name))
+            .map(it => [normBahanText(it.name).toLowerCase(), normBahanText(it.code).toLowerCase(), normBahanText(it.color).toLowerCase(), getMaterialQty(it), normBahanUnit(it.unit), Math.round(getMaterialLineTotal(it))].join('~'))
+            .sort().join('|');
+        const ringkasBahanNota = (n) => {
+            const it = safeArray(n && n.items).filter(x => x && normBahanText(x.name));
+            const teks = it.slice(0, 3).map(x => { const q = getMaterialQty(x); return q ? `${normBahanText(x.name)} ${String(q).replace('.', ',')} ${normBahanUnit(x.unit)}`.trim() : normBahanText(x.name); });
+            return teks.join(' + ') + (it.length > 3 ? ` +${it.length - 3} lainnya` : '') || '-';
+        };
+        const DOBEL_MAKS_HARI = 7;
+        const URUT_DOBEL = { pasti: 0, kuat: 1, bayar: 2, mungkin: 3 };
+        // pasti  : nomor nota vendor sama
+        // kuat   : tanggal, isi nota & total sama
+        // mungkin: total sama, tanggal berselisih ≤ 7 hari
+        // bayar  : di 1 nota ada pembayaran dengan tanggal & jumlah sama ≥ 2×
+        const cariDobelNota = (notes) => {
+            const hasil = [], sudah = new Set();
+            const ditandai = (n, k) => safeArray(n && n.bukanDobel).includes(k);
+            const pasang = (a, b, lvl) => {
+                const kunci = [String(a.id), String(b.id)].sort().join('§');
+                if (sudah.has(kunci)) return;
+                sudah.add(kunci);
+                if (ditandai(a, 'n:' + b.id) || ditandai(b, 'n:' + a.id)) return;
+                const [x, y] = String(a.date || '') <= String(b.date || '') ? [a, b] : [b, a];
+                hasil.push({ lvl, kunci, ids: [String(x.id), String(y.id)], notes: [x, y], hari: selisihHariNota(a.date, b.date) });
+            };
+            const kelompok = (kunciFn) => {
+                const m = new Map();
+                notes.forEach(n => { const k = kunciFn(n); if (!k) return; const arr = m.get(k); if (arr) arr.push(n); else m.set(k, [n]); });
+                return m;
+            };
+            kelompok(n => normNoNotaVendor(n.noNotaVendor)).forEach(arr => {
+                for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) pasang(arr[i], arr[j], 'pasti');
+            });
+            kelompok(n => { const t = Math.round(noteTotal(n)); return t > 0 ? String(t) : ''; }).forEach(arr => {
+                if (arr.length < 2) return;
+                const tanda = new Map(arr.map(n => [n, tandaBahanNota(n)]));
+                for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) {
+                    const a = arr[i], b = arr[j], h = selisihHariNota(a.date, b.date);
+                    if (h > DOBEL_MAKS_HARI) continue;
+                    pasang(a, b, h === 0 && tanda.get(a) === tanda.get(b) ? 'kuat' : 'mungkin');
+                }
+            });
+            notes.forEach(n => {
+                const hit = new Map();
+                safeArray(n.payments).forEach(p => {
+                    const amt = Math.round(parseFloat(p && p.amount) || 0);
+                    if (amt <= 0) return;
+                    const k = `${String(p.date || '').slice(0, 10)}|${amt}`;
+                    hit.set(k, (hit.get(k) || 0) + 1);
+                });
+                hit.forEach((kali, k) => {
+                    if (kali < 2 || ditandai(n, 'p:' + k)) return;
+                    const [tgl, amt] = k.split('|');
+                    hasil.push({ lvl: 'bayar', kunci: `${n.id}§p:${k}`, kunciBayar: 'p:' + k, ids: [String(n.id)], notes: [n], tgl, jumlah: Number(amt), kali });
+                });
+            });
+            return hasil.sort((a, b) => URUT_DOBEL[a.lvl] - URUT_DOBEL[b.lvl] || String(a.notes[0].date || '').localeCompare(String(b.notes[0].date || '')));
+        };
+        const barisRekapNota = (n) => {
+            const lama = notaSebagianLama(n), total = noteTotal(n), dibayar = lama ? null : notePaid(n);
+            return { n, id: String(n.id), total, dibayar, sisa: lama ? null : Math.max(0, total - dibayar), status: noteStatus(n), lama };
+        };
+        // Pembayaran yang sudah dikirim ke vendor. Nota lama "Lunas" tanpa rincian bayar: 1 baris sebesar total nota.
+        const bayarRekapNota = (rows) => rows.flatMap(r => {
+            const n = r.n;
+            if (!n.payments && n.paymentStatus === 'Lunas') return r.total > 0 ? [{ tgl: String(n.date || ''), jumlah: r.total, metode: '-', row: r, lama: true }] : [];
+            return safeArray(n.payments).filter(p => p && (parseFloat(p.amount) || 0) > 0)
+                .map(p => ({ tgl: String(p.date || n.date || ''), jumlah: parseFloat(p.amount) || 0, metode: p.method || '-', row: r }));
+        }).sort((a, b) => a.tgl.localeCompare(b.tgl));
+        const ringkasRekapNota = (rows) => ({
+            total: rows.reduce((s, r) => s + r.total, 0),
+            dibayar: rows.reduce((s, r) => s + (r.lama ? 0 : r.dibayar), 0),
+            sisa: rows.reduce((s, r) => s + (r.lama ? 0 : r.sisa), 0),
+            nBelum: rows.filter(r => r.status !== 'Lunas').length,
+            lama: rows.filter(r => r.lama),
+        });
+        const labelStatusRekap = (r) => r.lama ? 'Sebagian (lama)' : r.status === 'Lunas' ? 'Lunas' : r.status === 'Dibayar Sebagian' ? 'Sebagian' : 'Belum bayar';
+        const noVendorTeks = (n) => String((n && n.noNotaVendor) || '').trim();
+        const htmlRekapVendor = ({ vendor, rows, sum, periode, templates, oleh = '' }) => {
+            const e = escapeHtmlText;
+            const rp = (v) => formatRupiah(Math.round(v || 0));
+            const pays = bayarRekapNota(rows);
+            const nama = templates?.companyName || 'SIMPATI KONVEKSI';
+            const ttdImg = templates?.signatureImage && templates?.showSignatureOnPrint !== false ? `<img src="${e(templates.signatureImage)}" alt="ttd" style="max-height:52px;max-width:150px;object-fit:contain">` : '';
+            const adaNo = rows.some(r => noVendorTeks(r.n));
+            return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${e(namaFileCetak('Rekap Tagihan', vendor, periode))}</title><style>
+                @page{size:A4 portrait;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:11.5px;line-height:1.4;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+                .kop{display:flex;align-items:center;gap:12px;border-bottom:3px double #111;padding-bottom:8px}.kop img{max-height:50px;max-width:110px}
+                .kop .nm{font-size:17px;font-weight:800;letter-spacing:.03em}.kop .ss{font-size:10.5px;color:#555}.kop .jd{margin-left:auto;text-align:right}.kop .jd b{font-size:15px;letter-spacing:.04em}
+                .meta{display:flex;justify-content:space-between;gap:12px;margin:10px 0 4px;font-size:11.5px}.meta .v{font-size:14px;font-weight:800}
+                h3{font-size:11.5px;letter-spacing:.05em;margin:12px 0 4px}
+                table{width:100%;border-collapse:collapse;font-size:11px}thead{display:table-header-group}tr{page-break-inside:avoid}
+                th{text-align:left;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;color:#444;border-bottom:1.5px solid #111;padding:4px 5px;background:#f4f4f4}
+                td{padding:4px 5px;border-bottom:1px solid #e3e3e3;vertical-align:top;white-space:nowrap}td.w{white-space:normal}.r{text-align:right}
+                tr.tot td{font-weight:800;background:#f4f4f4;border-top:1.5px solid #111}
+                .sisa{display:flex;justify-content:space-between;align-items:center;border:2px solid #111;border-radius:6px;padding:8px 12px;margin-top:12px;page-break-inside:avoid}.sisa b{font-size:17px}
+                .ket{font-size:10.5px;color:#444;margin-top:8px}.ttd{display:flex;justify-content:space-between;margin-top:18px;page-break-inside:avoid}.ttd div{width:40%;text-align:center}.ttd .g{height:56px;display:flex;align-items:center;justify-content:center}
+                </style></head><body>
+                <div class="kop">${templates?.companyLogo ? `<img src="${e(templates.companyLogo)}" alt="logo">` : ''}<div><div class="nm">${e(nama)}</div>${templates?.companySubtitle ? `<div class="ss">${e(templates.companySubtitle)}</div>` : ''}${templates?.companyContact ? `<div class="ss">${e(templates.companyContact)}</div>` : ''}</div><div class="jd"><b>REKAP TAGIHAN</b><div class="ss">Pembelian Bahan</div></div></div>
+                <div class="meta"><div>Kepada Yth.<div class="v">${e(vendor)}</div></div><div style="text-align:right">Nota: <b>${e(periode)}</b><br>Dicetak: ${e(fmtTglStruk(toLocalDateStr()))}${oleh ? ` · oleh ${e(oleh)}` : ''}</div></div>
+                <h3>A. DAFTAR NOTA (${rows.length})</h3>
+                <table><thead><tr><th>No</th><th>Tanggal</th>${adaNo ? '<th>No. Nota</th>' : ''}<th>Bahan</th><th class="r">Total</th><th class="r">Dibayar</th><th class="r">Sisa</th></tr></thead><tbody>
+                ${rows.map((r, i) => `<tr><td>${i + 1}</td><td>${e(tglRekapNota(r.n.date))}</td>${adaNo ? `<td>${e(noVendorTeks(r.n) || '-')}</td>` : ''}<td class="w">${e(ringkasBahanNota(r.n))}</td><td class="r">${rp(r.total)}</td><td class="r">${r.lama ? '?' : r.dibayar > 0 ? rp(r.dibayar) : '-'}</td><td class="r"><b>${r.lama ? '?' : r.sisa >= 1 ? rp(r.sisa) : 'Lunas'}</b></td></tr>`).join('')}
+                <tr class="tot"><td colspan="${adaNo ? 4 : 3}">TOTAL</td><td class="r">${rp(sum.total)}</td><td class="r">${rp(sum.dibayar)}</td><td class="r">${rp(sum.sisa)}</td></tr></tbody></table>
+                <h3>B. PEMBAYARAN YANG SUDAH KAMI KIRIM (${pays.length})</h3>
+                <table><thead><tr><th>No</th><th>Tanggal bayar</th><th>Untuk nota</th><th>Metode</th><th class="r">Jumlah</th></tr></thead><tbody>
+                ${pays.length ? pays.map((p, i) => `<tr><td>${i + 1}</td><td>${e(tglRekapNota(p.tgl))}</td><td class="w">${e(`${tglRekapNota(p.row.n.date)}${noVendorTeks(p.row.n) ? ` · No. ${noVendorTeks(p.row.n)}` : ''}`)}</td><td>${e(p.lama ? 'Lunas (catatan lama)' : p.metode)}</td><td class="r">${rp(p.jumlah)}</td></tr>`).join('') : '<tr><td colspan="5" style="text-align:center;color:#666">Belum ada pembayaran.</td></tr>'}
+                <tr class="tot"><td colspan="4">TOTAL DIBAYAR</td><td class="r">${rp(sum.dibayar)}</td></tr></tbody></table>
+                <div class="sisa"><span>Total tagihan ${rp(sum.total)} − sudah dibayar ${rp(sum.dibayar)}</span><span>SISA TAGIHAN &nbsp;<b>${rp(sum.sisa)}</b></span></div>
+                ${sum.lama.length ? `<div class="ket">* ${sum.lama.length} nota lama tercatat "Dibayar Sebagian" tanpa rincian jumlah bayar (total ${rp(sum.lama.reduce((s, r) => s + r.total, 0))}); belum dihitung di Dibayar &amp; Sisa.</div>` : ''}
+                <div class="ket">Mohon dicocokkan dengan catatan Bapak/Ibu. Bila ada perbedaan (nota dobel, nota belum tercatat, atau pembayaran belum diterima), mohon kabari kami agar segera diperbaiki. Terima kasih.</div>
+                <div class="ttd"><div>Hormat kami,<br>${e(nama)}<div class="g">${ttdImg}</div><b>${e(oleh || 'Admin')}</b></div><div>Diperiksa oleh,<br>${e(vendor)}<div class="g"></div>(............................)</div></div>
+                <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
+        };
+        const teksWaRekapVendor = ({ vendor, rows, sum, periode, perusahaan }) => {
+            const rp = (v) => formatRupiah(Math.round(v || 0));
+            const MAKS = 60;
+            const baris = rows.slice(0, MAKS).map((r, i) => `${i + 1}. ${tglRekapNota(r.n.date)}${noVendorTeks(r.n) ? ` · No. ${noVendorTeks(r.n)}` : ''} · ${ringkasBahanNota(r.n)} · ${rp(r.total)} · ${r.lama ? 'sebagian (lama)' : r.sisa < 1 ? 'lunas' : r.dibayar > 0 ? `sisa ${rp(r.sisa)}` : 'belum bayar'}`);
+            if (rows.length > MAKS) baris.push(`… dan ${rows.length - MAKS} nota lain (lihat PDF)`);
+            return [`Yth. *${vendor}*,`, `Berikut rekap tagihan pembelian bahan *${perusahaan || 'Simpati Konveksi'}* (${periode}):`, '', ...baris, '',
+                `Total tagihan : ${rp(sum.total)}`, `Sudah dibayar : ${rp(sum.dibayar)}`, `*Sisa tagihan : ${rp(sum.sisa)}*`,
+                ...(sum.lama.length ? [`(${sum.lama.length} nota lama tanpa rincian bayar belum dihitung)`] : []), '',
+                'Rincian lengkap ada di PDF rekap. Mohon dicek, bila ada yang berbeda (dobel / belum tercatat) mohon dikabari. Terima kasih 🙏'].join('\n');
+        };
+        const LABEL_DOBEL = {
+            pasti: ['Pasti dobel', 'bg-red-100 text-red-800'], kuat: ['Sangat mungkin dobel', 'bg-red-100 text-red-800'],
+            bayar: ['Pembayaran dobel?', 'bg-orange-100 text-orange-800'], mungkin: ['Mungkin dobel', 'bg-amber-100 text-amber-800'],
+        };
+        const RekapVendorPanel = ({ purchaseNotes, setPurchaseNotes, pilih, setPilih, templates, namaPencetak = '', showToast, isAdmin = false, onBukaNota }) => {
+            const vendors = useMemo(() => buatRingkasanVendor(purchaseNotes).sort((a, b) => b.hutang - a.hutang || a.name.localeCompare(b.name)), [purchaseNotes]);
+            const v = vendors.find(x => x.key === pilih.vendorKey) || vendors[0] || null;
+            const mode = pilih.mode === 'rentang' ? 'rentang' : 'belum';
+            const hariIni = toLocalDateStr();
+            const dari = pilih.dari || `${hariIni.slice(0, 7)}-01`;
+            const sampai = pilih.sampai || hariIni;
+            const ubah = (patch) => setPilih(p => ({ ...p, ...patch }));
+            const urutTgl = (a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a._syncUpdatedAt || '').localeCompare(String(b._syncUpdatedAt || ''));
+            const semuaRows = useMemo(() => v ? [...v.notes].sort(urutTgl).map(barisRekapNota) : [], [v]);
+            const rows = useMemo(() => semuaRows.filter(r => mode === 'belum' ? r.status !== 'Lunas' : (String(r.n.date || '').slice(0, 10) >= dari && String(r.n.date || '').slice(0, 10) <= sampai)), [semuaRows, mode, dari, sampai]);
+            // Centang ☑ = ikut dikirim. Nota yang dikeluarkan hanya untuk tampilan ini (tidak disimpan)
+            const [keluar, setKeluar] = useState(() => new Set());
+            useEffect(() => { setKeluar(new Set()); }, [v && v.key, mode, dari, sampai]);
+            const dipakai = rows.filter(r => !keluar.has(r.id));
+            const sum = ringkasRekapNota(dipakai);
+            const nBayar = bayarRekapNota(dipakai).length;
+            const tampilIds = useMemo(() => new Set(rows.map(r => r.id)), [rows]);
+            const dobel = useMemo(() => v ? cariDobelNota(v.notes).filter(d => d.ids.some(id => tampilIds.has(id))) : [], [v, tampilIds]);
+            const idDobel = useMemo(() => new Set(dobel.flatMap(d => d.ids)), [dobel]);
+            const periode = mode === 'belum' ? 'nota belum lunas' : `${fmtTglStruk(dari)} – ${fmtTglStruk(sampai)}`;
+            const perusahaan = templates?.companyName || 'Simpati Konveksi';
+            const rp = (x) => formatRupiah(Math.round(x || 0));
+            const tandaiBukanDobel = (d) => {
+                if (!isAdmin) return;
+                const now = new Date().toISOString();
+                const tambah = (n, k) => ({ ...n, bukanDobel: [...new Set([...safeArray(n.bukanDobel), k])], _syncUpdatedAt: now });
+                if (d.lvl === 'bayar') setPurchaseNotes(prev => safeArray(prev).map(n => n && String(n.id) === d.ids[0] ? tambah(n, d.kunciBayar) : n), { segera: true });
+                else setPurchaseNotes(prev => safeArray(prev).map(n => !n ? n : String(n.id) === d.ids[0] ? tambah(n, 'n:' + d.ids[1]) : String(n.id) === d.ids[1] ? tambah(n, 'n:' + d.ids[0]) : n), { segera: true });
+                showToast('Ditandai "Bukan dobel". Peringatan ini tidak muncul lagi.', 'success');
+            };
+            const masihDobel = () => dobel.length === 0 || window.confirm(`Masih ada ${dobel.length} kemungkinan dobel yang belum diperiksa. Tetap lanjut?`);
+            const cetak = () => {
+                if (!dipakai.length) { showToast('Tidak ada nota untuk dicetak.', 'error'); return; }
+                if (!masihDobel()) return;
+                bukaJendelaCetak(htmlRekapVendor({ vendor: v.name, rows: dipakai, sum, periode, templates, oleh: namaPencetak }), showToast);
+            };
+            const pesanWa = v ? teksWaRekapVendor({ vendor: v.name, rows: dipakai, sum, periode, perusahaan }) : '';
+            const xlRows = (data) => safeArray(data);
+            const sheets = [
+                { k: 'nota', label: 'Daftar nota', ket: 'tanggal, no. nota vendor, bahan, total, dibayar, sisa', buat: (data) => ({ nama: 'Rekap Nota', judul: `REKAP TAGIHAN — ${v ? v.name : ''}`, kolom: [
+                    { h: 'Tanggal', t: 'tgl', w: 12 }, { h: 'No Nota Vendor', w: 15 }, { h: 'Bahan', w: 34, wrap: true }, { h: 'Total', t: 'uang', w: 15, sum: true }, { h: 'Dibayar', t: 'uang', w: 15, sum: true }, { h: 'Sisa', t: 'uang', w: 15, sum: true }, { h: 'Status', w: 15 }],
+                    baris: xlRows(data).map(r => [r.n.date, noVendorTeks(r.n), ringkasBahanNota(r.n), r.total, r.lama ? '' : r.dibayar, r.lama ? '' : r.sisa, labelStatusRekap(r)]) }) },
+                { k: 'bayar', label: 'Pembayaran', ket: 'tanggal bayar, untuk nota, metode, jumlah', buat: (data) => ({ nama: 'Pembayaran', judul: `PEMBAYARAN KE ${v ? v.name.toUpperCase() : ''}`, kolom: [
+                    { h: 'Tgl Bayar', t: 'tgl', w: 12 }, { h: 'Tgl Nota', t: 'tgl', w: 12 }, { h: 'No Nota Vendor', w: 15 }, { h: 'Metode', w: 16 }, { h: 'Jumlah', t: 'uang', w: 15, sum: true }],
+                    baris: bayarRekapNota(xlRows(data)).map(p => [p.tgl, p.row.n.date, noVendorTeks(p.row.n), p.lama ? 'Lunas (catatan lama)' : p.metode, p.jumlah]) }) },
+            ];
+            if (!vendors.length) return <div data-rekap-vendor className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-sm text-gray-500">Belum ada nota pembelian. Rekap vendor muncul otomatis dari nota di tab Nota Pembelian.</div>;
+            const kartu = (label, nilai, kls, sub, data) => (
+                <div className="bg-white border border-gray-200 rounded-xl p-3" {...(data ? { [data]: '' } : {})}><div className="text-[11px] font-bold text-gray-500">{label}</div><div className={`text-lg font-black tabular-nums ${kls}`}>{nilai}</div>{sub && <div className="text-[11px] text-gray-500">{sub}</div>}</div>
+            );
+            const pill = (r) => {
+                const t = labelStatusRekap(r);
+                const kls = r.lama ? 'bg-amber-100 text-amber-800' : r.status === 'Lunas' ? 'bg-green-100 text-green-800' : r.status === 'Dibayar Sebagian' ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800';
+                return <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 whitespace-nowrap ${kls}`}>{t}</span>;
+            };
+            const tagDobel = (id) => idDobel.has(id) ? <span data-tag-dobel className="ml-1.5 text-[10.5px] font-black rounded-md px-1.5 py-px bg-amber-100 text-amber-800 border border-amber-300 whitespace-nowrap">⚠ cek dobel</span> : null;
+            const toggle = (id) => setKeluar(prev => { const nx = new Set(prev); if (nx.has(id)) nx.delete(id); else nx.add(id); return nx; });
+            const ketDobel = (d) => {
+                const [a, b] = d.notes;
+                if (d.lvl === 'bayar') return `Pembayaran ${rp(d.jumlah)} tanggal ${tglRekapNota(d.tgl)} tercatat ${d.kali}× di nota ${tglRekapNota(a.date)} (${ringkasBahanNota(a)}) → sisa bisa terlihat lebih kecil dari seharusnya`;
+                const nota = (n) => `${tglRekapNota(n.date)}${noVendorTeks(n) ? ` · No. ${noVendorTeks(n)}` : ''} · ${ringkasBahanNota(n)}`;
+                const alasan = d.lvl === 'pasti' ? `Nomor nota vendor sama (${noVendorTeks(a)})` : d.lvl === 'kuat' ? `Tanggal, bahan & total sama (${rp(noteTotal(a))})` : `Total sama ${rp(noteTotal(a))}, selisih ${d.hari} hari${tandaBahanNota(a) === tandaBahanNota(b) ? ', bahan sama' : ', bahan berbeda'}`;
+                return <>{alasan}<br /><span className="text-gray-500">① {nota(a)}<br />② {nota(b)}</span></>;
+            };
+            return (
+                <div data-rekap-vendor className="space-y-3">
+                    <div className="bg-white border border-gray-200 rounded-2xl p-3 sm:p-4 flex flex-wrap gap-3 items-end">
+                        <label className="flex-1 min-w-[220px]"><span className="block text-[11px] font-bold text-gray-500 mb-1">Vendor</span>
+                            <select data-rekap-vendor-pilih value={v ? v.key : ''} onChange={e => ubah({ vendorKey: e.target.value })} className="w-full p-2 border border-gray-300 rounded-lg text-sm font-semibold bg-white">
+                                {vendors.map(x => <option key={x.key} value={x.key}>{x.name} · {x.hutang >= 1 ? `sisa ${rp(x.hutang)}` : 'lunas'}</option>)}
+                            </select>
+                        </label>
+                        <label className="min-w-[200px]"><span className="block text-[11px] font-bold text-gray-500 mb-1">Nota yang direkap</span>
+                            <select data-rekap-mode value={mode} onChange={e => ubah({ mode: e.target.value })} className="w-full p-2 border border-gray-300 rounded-lg text-sm font-semibold bg-white">
+                                <option value="belum">Belum lunas saja (semua tanggal)</option>
+                                <option value="rentang">Semua nota (lunas & belum) · pilih tanggal</option>
+                            </select>
+                        </label>
+                        {mode === 'rentang' && (
+                            <div className="flex items-end gap-2">
+                                <label><span className="block text-[11px] font-bold text-gray-500 mb-1">Dari</span><input type="date" data-rekap-dari value={dari} onChange={e => ubah({ dari: e.target.value })} className="p-2 border border-gray-300 rounded-lg text-sm" /></label>
+                                <label><span className="block text-[11px] font-bold text-gray-500 mb-1">Sampai</span><input type="date" data-rekap-sampai value={sampai} onChange={e => ubah({ sampai: e.target.value })} className="p-2 border border-gray-300 rounded-lg text-sm" /></label>
+                            </div>
+                        )}
+                        <div className="flex flex-wrap gap-2 w-full sm:w-auto sm:ml-auto">
+                            <button type="button" data-rekap-cetak onClick={cetak} className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-sm font-black text-white bg-[#1B4F72] hover:opacity-90 whitespace-nowrap">🖨 Cetak / PDF</button>
+                            <a data-rekap-wa href={`https://api.whatsapp.com/send?text=${encodeURIComponent(pesanWa)}`} target="_blank" rel="noopener noreferrer" onClick={e => { if (!dipakai.length) { e.preventDefault(); showToast('Tidak ada nota untuk dikirim.', 'error'); return; } if (!masihDobel()) e.preventDefault(); }} className="flex-1 sm:flex-none text-center px-3.5 py-2 rounded-xl text-sm font-black text-white bg-green-600 hover:bg-green-700 whitespace-nowrap">💬 Kirim WA</a>
+                            <TombolExcel menu="Rekap Vendor" warna="1B4F72" namaFile={`RekapTagihan ${v ? v.name : ''}`} labelFilter={`${v ? v.name : ''} · ${periode}`} labelSemua={`${v ? v.name : ''} · semua nota`} dataFilter={dipakai} dataSemua={semuaRows} sheets={sheets} templates={templates} oleh={namaPencetak} showToast={showToast} />
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        {kartu('Jumlah nota', `${dipakai.length} nota`, 'text-gray-900', keluar.size ? `${keluar.size} nota tidak ikut` : periode)}
+                        {kartu('Total tagihan', rp(sum.total), 'text-gray-900', null, 'data-rekap-total')}
+                        {kartu('Sudah dibayar', rp(sum.dibayar), 'text-emerald-700', `${nBayar} pembayaran`, 'data-rekap-dibayar')}
+                        {kartu('Sisa tagihan', rp(sum.sisa), sum.sisa >= 1 ? 'text-red-700' : 'text-gray-900', `${sum.nBelum} nota belum lunas`, 'data-rekap-sisa')}
+                    </div>
+                    {sum.lama.length > 0 && <div data-rekap-lama className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">⚠ {sum.lama.length} nota lama tercatat "Dibayar Sebagian" tanpa rincian jumlah bayar (total {rp(sum.lama.reduce((s, r) => s + r.total, 0))}) — belum dihitung di Sudah dibayar &amp; Sisa. Catat pembayarannya di tab Nota Pembelian agar rekap tepat.</div>}
+                    {dobel.length > 0 ? (
+                        <div data-rekap-dobel className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-3 sm:p-4">
+                            <div className="font-black text-amber-900">⚠️ Cek dulu sebelum dikirim: {dobel.length} kemungkinan dobel</div>
+                            <div className="text-xs text-amber-800 mt-0.5">Diperiksa otomatis. Tidak ada yang dihapus/diubah otomatis — buka notanya, lalu hapus yang dobel{isAdmin ? ' atau tandai "Bukan dobel"' : ' (tanda "Bukan dobel" hanya Admin)'}.</div>
+                            <div className="space-y-2 mt-2">
+                                {dobel.map(d => (
+                                    <div key={d.kunci} data-dobel={d.lvl} className="bg-white border border-amber-200 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2">
+                                        <span className={`self-start sm:self-center text-[11px] font-black rounded-md px-2 py-0.5 whitespace-nowrap ${LABEL_DOBEL[d.lvl][1]}`}>{LABEL_DOBEL[d.lvl][0]}</span>
+                                        <div className="flex-1 min-w-0 text-xs text-gray-700 leading-relaxed">{ketDobel(d)}</div>
+                                        <div className="flex gap-1.5 shrink-0">
+                                            <button type="button" data-dobel-buka onClick={() => onBukaNota && onBukaNota(d.ids)} className="text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1.5 whitespace-nowrap">📄 Buka nota</button>
+                                            {isAdmin && <button type="button" data-dobel-bukan onClick={() => tandaiBukanDobel(d)} className="text-xs font-bold text-gray-700 bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 whitespace-nowrap">✓ Bukan dobel</button>}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    ) : rows.length > 0 && <div data-rekap-aman className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">✓ Tidak ditemukan nota atau pembayaran yang dobel untuk vendor ini.</div>}
+                    <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+                        <div className="px-3 sm:px-4 py-2.5 border-b border-gray-100 flex flex-wrap justify-between gap-2"><b className="text-sm">Daftar nota · {v ? v.name : ''}</b><span className="text-xs text-gray-500">☑ = ikut dikirim ke vendor (hilangkan centang nota yang dobel)</span></div>
+                        {rows.length === 0 ? (
+                            <div className="text-sm text-gray-500 text-center py-8">{mode === 'belum' ? '✓ Semua nota vendor ini sudah lunas. Pilih "Semua nota" untuk merekap nota yang sudah lunas.' : 'Tidak ada nota pada tanggal ini.'}</div>
+                        ) : (<>
+                            <div className="hidden md:block overflow-x-auto">
+                                <table className="w-full text-sm">
+                                    <thead><tr className="text-left text-[11px] uppercase tracking-wide text-gray-500 bg-gray-50">
+                                        <th className="p-2.5 w-8">☑</th><th className="p-2.5">Tanggal</th><th className="p-2.5">No. Nota Vendor</th><th className="p-2.5">Bahan</th><th className="p-2.5 text-right">Total</th><th className="p-2.5 text-right">Dibayar</th><th className="p-2.5 text-right">Sisa</th><th className="p-2.5">Status</th>
+                                    </tr></thead>
+                                    <tbody>
+                                        {rows.map(r => { const ikut = !keluar.has(r.id); return (
+                                            <tr key={r.id} data-rekap-baris={r.id} className={`border-t border-gray-100 ${!ikut ? 'opacity-45' : idDobel.has(r.id) ? 'bg-amber-50' : ''}`}>
+                                                <td className="p-2.5"><input type="checkbox" data-rekap-centang={r.id} checked={ikut} onChange={() => toggle(r.id)} className="w-4 h-4" /></td>
+                                                <td className="p-2.5 whitespace-nowrap">{tglRekapNota(r.n.date)}</td>
+                                                <td className="p-2.5 whitespace-nowrap font-semibold">{noVendorTeks(r.n) || <span className="text-gray-300">–</span>}{tagDobel(r.id)}</td>
+                                                <td className="p-2.5 text-gray-600">{ringkasBahanNota(r.n)}</td>
+                                                <td className="p-2.5 text-right tabular-nums whitespace-nowrap">{rp(r.total)}</td>
+                                                <td className="p-2.5 text-right tabular-nums whitespace-nowrap text-emerald-700">{r.lama ? '?' : r.dibayar > 0 ? rp(r.dibayar) : '–'}</td>
+                                                <td className={`p-2.5 text-right tabular-nums whitespace-nowrap font-bold ${r.lama || r.sisa >= 1 ? 'text-red-700' : 'text-gray-400'}`}>{r.lama ? '?' : r.sisa >= 1 ? rp(r.sisa) : '–'}</td>
+                                                <td className="p-2.5">{pill(r)}</td>
+                                            </tr>
+                                        ); })}
+                                        <tr className="border-t-2 border-gray-200 bg-gray-50 font-black">
+                                            <td colSpan={4} className="p-2.5">TOTAL ({dipakai.length} nota)</td>
+                                            <td className="p-2.5 text-right tabular-nums whitespace-nowrap">{rp(sum.total)}</td>
+                                            <td className="p-2.5 text-right tabular-nums whitespace-nowrap text-emerald-700">{rp(sum.dibayar)}</td>
+                                            <td className="p-2.5 text-right tabular-nums whitespace-nowrap text-red-700">{rp(sum.sisa)}</td>
+                                            <td></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div className="md:hidden p-2 space-y-2">
+                                {rows.map(r => { const ikut = !keluar.has(r.id); return (
+                                    <label key={r.id} data-rekap-kartu={r.id} className={`block border rounded-xl px-3 py-2 ${!ikut ? 'opacity-45 border-gray-200' : idDobel.has(r.id) ? 'bg-amber-50 border-amber-300' : 'border-gray-200'}`}>
+                                        <div className="flex items-start justify-between gap-2">
+                                            <span className="flex items-center gap-2 min-w-0"><input type="checkbox" checked={ikut} onChange={() => toggle(r.id)} className="w-4 h-4 shrink-0" /><b className="text-sm">{tglRekapNota(r.n.date)}{noVendorTeks(r.n) ? ` · No. ${noVendorTeks(r.n)}` : ''}</b>{tagDobel(r.id)}</span>
+                                            {pill(r)}
+                                        </div>
+                                        <div className="text-xs text-gray-500 mt-0.5">{ringkasBahanNota(r.n)}</div>
+                                        <div className="flex justify-between text-xs mt-1"><span>Total <b className="tabular-nums">{rp(r.total)}</b></span><b className={`tabular-nums ${r.lama || r.sisa >= 1 ? 'text-red-700' : 'text-gray-400'}`}>{r.lama ? 'Sisa ?' : r.sisa >= 1 ? `Sisa ${rp(r.sisa)}` : 'Lunas'}</b></div>
+                                    </label>
+                                ); })}
+                                <div className="flex justify-between text-sm font-black px-1 pt-1"><span>TOTAL ({dipakai.length} nota)</span><span className="text-red-700 tabular-nums">Sisa {rp(sum.sisa)}</span></div>
+                            </div>
+                        </>)}
+                    </div>
+                    <div className="text-xs text-gray-500 leading-relaxed">ℹ Dihitung dari nota &amp; pembayaran yang sudah ada (rumus sama dengan daftar nota). Tidak menambah data baru &amp; tidak menambah biaya Supabase. Nota yang dihapus tidak ikut.</div>
                 </div>
             );
         };
@@ -46013,7 +46370,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('antrean', canOpen('antrean')) && <div hidden={!tabVisible('antrean')}><AntreanProduksiView orders={ordersTampil} isTVMode={isTVMode} setIsTVMode={setIsTVMode} /></div>}
                                 {tabMounted('dana_operasional', canOpen('dana_operasional')) && <div hidden={!tabVisible('dana_operasional')}><DanaOperasionalView posisiMulai={null} onLihatPemakaian={(jenis, id, emp) => { const J = DANA_PAKAI_JENIS[jenis]; if (!J || !canOpen(J.tab) || !emp) return; setDanaBukaReq({ jenis, id: String(id), empName: emp.name || '', t: Date.now() }); setDanaKembali({ empId: String(emp.id), empName: emp.name || '' }); setActiveTab(J.tab); }} bisaBukaMenu={(jenis) => !!DANA_PAKAI_JENIS[jenis] && canOpen(DANA_PAKAI_JENIS[jenis].tab)} pilihKaryawanReq={danaPilihReq} superAdmin={String(authUser?.username || '') === 'admin'} bolehKelola={hasDanaOpsKelola(myLoginAccount)} namaPencatat={authUser?.name || authUser?.username || ''} employees={employees} danaOperasional={danaOperasional} setDanaOperasional={updateDanaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} showToast={showToast} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('input_order', canOpen('input_order')) && <div hidden={!tabVisible('input_order')}><InputOrderView clients={clients} orders={ordersTampil} setOrders={updateOrders} setActiveTab={setActiveTab} showToast={showToast} purchaseNotes={purchaseNotes} masterBahan={masterBahan} stokBahan={stokBahan} templates={templates} setTemplates={updateTemplates} /></div>}
-                                {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} /></div>}
+                                {tabMounted('pembelian_bahan', canOpen('pembelian_bahan')) && <div hidden={!tabVisible('pembelian_bahan')}><PembelianBahanView namaPencetak={authUser?.name || authUser?.username || ''} orders={ordersTampil} setOrders={updateOrders} showToast={showToast} templates={templates} purchaseNotes={purchaseNotes} setPurchaseNotes={updatePurchaseNotes} employees={employees} danaOperasional={danaOperasional} expenses={expensesSamar} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} masterBahan={masterBahan} setMasterBahan={updateMasterBahan} stokBahan={stokBahan} setStokBahan={updateStokBahan} bukaNotaVendor={notaVendorReq} bukaNotaDana={danaBukaReq && danaBukaReq.jenis === 'nota' ? danaBukaReq : null} isAdmin={authUser?.role === 'Admin'} /></div>}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
