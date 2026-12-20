@@ -1,4 +1,5 @@
 // Preview (20 Des, revisi 2): KATALOG untuk customer (konsep 3D seperti video pemilik) dengan FOTO MODEL yang bisa di-zoom
+// (revisi 3: TANPA harga & rincian bahan — fokus desain, model & titik detail yang bisa di-zoom)
 // + tombol KONSULTASI ke MARKETING (foto & nama marketing → WhatsApp), tanpa Daftar Pesan; menu admin "🛍️ Katalog" untuk upload.
 // Aplikasi & kode TIDAK diubah:
 //  - halaman customer = aset-preview/katalog-contoh.html (data & gambar baju contoh, nanti diganti foto asli)
@@ -26,6 +27,10 @@ async function customer() {
   await p.screenshot({ path: OUT + '/2-customer-hp-zoom.png' });
   await p.evaluate(() => __katalog.tampil(1)); await tunggu(p, 1100);
   await p.screenshot({ path: OUT + '/2b-customer-hp-belakang.png' });
+  await p.evaluate(() => __katalog.tampil(0)); await tunggu(p, 900);
+  await p.screenshot({ path: OUT + '/2a-customer-hp-titik-detail.png' });
+  await geserKe(p, '.info', -80); await tunggu(p, 300);
+  await p.screenshot({ path: OUT + '/2c-customer-hp-info-desain.png' });
   await geserKe(p, '#rak', -120); await tunggu(p, 300);
   await p.screenshot({ path: OUT + '/3-customer-hp-rak.png' });
   await geserKe(p, '#tim', -130); await tunggu(p, 300);
@@ -46,9 +51,9 @@ async function customer() {
   p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + HAL); await tunggu(p, 1200);
   await p.screenshot({ path: OUT + '/4-customer-komputer.png' });
-  await geserKe(p, '#lihat', -110); await p.evaluate(() => __katalog.zoomKe(.5, .3, 2.6)); await tunggu(p, 900);
+  await geserKe(p, '#lihat', -110); await p.evaluate(() => __katalog.zoomTitik(0)); await tunggu(p, 900);
   await p.screenshot({ path: OUT + '/4b-customer-komputer-zoom.png' });
-  await p.evaluate(() => __katalog.zoomKe(.5, .5, 1)); await geserKe(p, '#rak', -200); await tunggu(p, 600);
+  await p.evaluate(() => __katalog.tampil(0)); await geserKe(p, '#rak', -200); await tunggu(p, 600);
   const k = await p.$('.kartu:nth-child(2)'); const r = await k.boundingBox();
   await p.mouse.move(r.x + r.width * 0.85, r.y + r.height * 0.2); await tunggu(p, 400);
   await p.screenshot({ path: OUT + '/4c-customer-komputer-rak-marketing.png', clip: { x: 0, y: 0, width: 1440, height: 900 } });
@@ -65,8 +70,9 @@ async function video() {
   for (const n of [3, 4]) { await p.evaluate((n) => __katalog.geser(n), n); await tunggu(p, 850); }
   await p.evaluate(() => document.querySelector('#lihat').scrollIntoView({ behavior: 'smooth', block: 'center' })); await tunggu(p, 1000);
   for (const t of [1, 0, 2]) { await p.evaluate((t) => __katalog.tampil(t), t); await tunggu(p, 1400); }
-  await p.evaluate(() => __katalog.zoomKe(.42, .5, 2.6)); await tunggu(p, 1200);
-  await p.evaluate(() => __katalog.tampil(3)); await tunggu(p, 1400);
+  await p.evaluate(() => __katalog.zoomTitik(2)); await tunggu(p, 1200);
+  await p.evaluate(() => __katalog.zoomTitik(0)); await tunggu(p, 1400);
+  await p.evaluate(() => __katalog.tampil(0)); await tunggu(p, 900);
   await p.evaluate(() => document.querySelector('#tim').scrollIntoView({ behavior: 'smooth', block: 'start' })); await tunggu(p, 1000);
   await p.evaluate(() => scrollBy(0, -110)); await tunggu(p, 900);
   await p.evaluate(() => __katalog.konsul(4)); await tunggu(p, 1200);
@@ -109,7 +115,7 @@ const ADMIN = (hp) => `<div style="font-family:Inter,sans-serif;color:#1f2937">
   <div style="${st.kartu};padding:6px 6px">
    ${PRODUK.map(([n, k, h, w, t, on, lab], i) => `<div style="display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:10px;${i === 3 ? 'background:#eff6ff;outline:1.5px solid #bfdbfe' : ''};${i ? 'border-top:1px solid #f1f5f9' : ''}">
      <span style="color:#cbd5e1;font-size:14px">⋮⋮</span>${ikon(w, t)}
-     <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:14px">${n} ${lab ? `<span style="background:${lab === 'Baru' ? '#dbeafe;color:#1d4ed8' : '#fee2e2;color:#b91c1c'};border-radius:99px;padding:1px 7px;font-size:10.5px;margin-left:4px">${lab}</span>` : ''}</div><div style="font-size:12px;color:#64748b">${k} · mulai ${h} · 3 foto</div></div>
+     <div style="flex:1;min-width:0"><div style="font-weight:800;font-size:14px">${n} ${lab ? `<span style="background:${lab === 'Baru' ? '#dbeafe;color:#1d4ed8' : '#fee2e2;color:#b91c1c'};border-radius:99px;padding:1px 7px;font-size:10.5px;margin-left:4px">${lab}</span>` : ''}</div><div style="font-size:12px;color:#64748b">${k} · 3 foto · ${3 + (i % 2)} titik detail</div></div>
      <div style="text-align:center;font-size:10.5px;color:#64748b;font-weight:700">${tog(on)}<div>${on ? 'Tampil' : 'Disembunyikan'}</div></div>
    </div>`).join('')}
    <div style="font-size:11.5px;color:#64748b;padding:8px 10px">⋮⋮ geser untuk mengatur urutan tampil di katalog</div>
@@ -122,14 +128,21 @@ const ADMIN = (hp) => `<div style="font-family:Inter,sans-serif;color:#1f2937">
    </div>
    <div style="${st.lbl};margin-top:12px">Foto model (otomatis 2 ukuran: kecil ± 100 KB untuk daftar · besar ± 300 KB hanya saat di-zoom)</div>
    <div style="display:flex;gap:8px">${slotFoto('Model depan', 1, '#2b2f36')}${slotFoto('Model belakang', 1, '#3a3f47')}${slotFoto('Detail / zoom', 1, '#454b55')}${slotFoto('＋ Foto lain', 0)}</div>
-   <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
-    <div><div style="${st.lbl}">Harga mulai (opsional)</div><div style="${st.inp}">Rp 135.000</div></div>
-    <div><div style="${st.lbl}">Minimal order</div><div style="${st.inp}">24 pcs</div></div>
-    <div><div style="${st.lbl}">Bahan</div><div style="${st.inp}">American Drill</div></div>
-    <div><div style="${st.lbl}">Lama pengerjaan</div><div style="${st.inp}">± 14–21 hari</div></div>
+   <div style="${st.lbl};margin-top:12px">Keterangan desain (singkat · tanpa harga)</div>
+   <div style="${st.inp};min-height:58px;line-height:1.45">Kemeja PDH lengan panjang dengan saku tutup di dada, epolet di bahu, dan tempat papan nama.</div>
+   <div style="${st.lbl};margin-top:12px">Titik detail · ketuk foto untuk menaruh titik, customer bisa zoom ke titik itu</div>
+   <div style="display:flex;gap:12px;align-items:flex-start">
+    <div style="position:relative;width:92px;height:150px;border-radius:12px;background:#e3e5e8;flex:none;overflow:hidden">
+     <div style="position:absolute;left:24px;top:10px;width:44px;height:44px;border-radius:50%;background:#3f4a5a"></div>
+     <div style="position:absolute;left:18px;top:46px;width:56px;height:62px;background:#2b2f36;border-radius:12px 12px 4px 4px"></div>
+     <div style="position:absolute;left:28px;top:106px;width:36px;height:40px;background:#2b2f36"></div>
+     ${[[33, 64], [42, 49], [60, 50], [60, 58]].map(([x, y], i) => `<span style="position:absolute;left:${x - 8}px;top:${y - 8}px;width:16px;height:16px;border-radius:50%;background:#fff;color:#0f172a;font-size:9.5px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.4)">${i + 1}</span>`).join('')}
+    </div>
+    <div style="flex:1;display:flex;flex-direction:column;gap:6px">
+     ${['Saku tutup dada', 'Kerah', 'Epolet bahu', 'Papan nama'].map((t, i) => `<div style="${st.inp};padding:6px 10px;display:flex;align-items:center;gap:8px"><b style="width:20px;height:20px;border-radius:50%;background:#0f172a;color:#fff;font-size:11px;display:inline-flex;align-items:center;justify-content:center">${i + 1}</b>${t}<span style="margin-left:auto;color:#94a3b8">✕</span></div>`).join('')}
+     <div style="font-size:12px;color:#2563eb;font-weight:800">＋ Tambah titik (ketuk di foto)</div>
+    </div>
    </div>
-   <div style="${st.lbl};margin-top:12px">Ukuran tersedia</div>
-   <div style="display:flex;gap:6px;flex-wrap:wrap">${['S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'].map((u, i) => `<span style="border-radius:8px;padding:4px 10px;font-size:12.5px;font-weight:800;${i < 6 ? 'background:#0f172a;color:#fff' : 'border:1px solid #d1d5db;color:#64748b'}">${u}</span>`).join('')}</div>
    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
     <div><div style="${st.lbl}">Warna panggung 3D</div><div style="${st.inp};display:flex;align-items:center;gap:8px"><i style="width:18px;height:18px;border-radius:5px;background:#e3e5e8;border:1px solid #cbd5e1"></i>Otomatis dari foto</div></div>
     <div><div style="${st.lbl}">Label</div><div style="${st.inp}">Baru ▾</div></div>

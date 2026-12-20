@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <!-- PREVIEW (20 Des 2026, revisi 2): halaman KATALOG untuk customer — konsep 3D dengan FOTO MODEL (orang memakai baju),
      bisa di-ZOOM, dan tombol KONSULTASI ke MARKETING (foto + nama marketing → WhatsApp marketing itu). Tanpa Daftar Pesan.
+     REVISI 3: TANPA harga & rincian bahan/ukuran (dijelaskan marketing saat konsultasi) — fokus DESAIN, MODEL & DETAIL
+     (titik detail di foto → ketuk untuk zoom ke bagian itu).
      Gambar model & marketing = ilustrasi contoh; di aplikasi nanti diganti FOTO ASLI yang diupload admin di menu Katalog.
      Tanpa pustaka tambahan (CSS 3D biasa) → ringan & cepat di HP.
      Coba link pribadi marketing: tambahkan #katalog=rina di akhir alamat. -->
@@ -77,6 +79,21 @@ h1 em,h2 em{font-style:normal;color:var(--merah)}
 .thumbs button.on{border-color:var(--navy)}
 .thumbs button svg{width:100%;height:100%}
 .thumbs button span{position:absolute;left:0;right:0;bottom:0;background:rgba(16,38,74,.82);color:#fff;font-size:9.5px;font-weight:800;padding:2px 0;text-align:center}
+.titikBox{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);aspect-ratio:200/404;pointer-events:none}
+.titik{position:absolute;width:21px;height:21px;margin:-10.5px 0 0 -10.5px;border-radius:50%;border:0;background:#fff;color:var(--navy);font-size:11px;font-weight:900;box-shadow:0 0 0 3px rgba(255,255,255,.4),0 3px 8px rgba(0,0,0,.25);pointer-events:auto;transition:opacity .3s}
+.titik:after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #fff;animation:denyut 1.8s ease-out infinite}
+@keyframes denyut{0%{transform:scale(.7);opacity:1}100%{transform:scale(1.5);opacity:0}}
+.lihat.zoom .titik{opacity:0;pointer-events:none}
+.kat{display:inline-block;background:#eef2ff;color:#3730a3;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;margin-bottom:8px}
+.desk{font-size:14px;color:#374151;line-height:1.5;margin:4px 0 12px}
+.dtl{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1.5px solid #e5e7eb;background:#fff;border-radius:14px;padding:9px 11px;margin-top:7px;font-weight:800;font-size:14px;color:#111827}
+.dtl i{font-style:normal;flex:none;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center}
+.dtl span{flex:1}.dtl small{color:#16a34a;font-weight:800;font-size:12px}
+.dtl.on{border-color:var(--navy);background:#f8fafc}
+.warna{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.warna button{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1.5px #d1d5db}
+.warna button.on{box-shadow:0 0 0 2.5px var(--navy)}
+.sub2{font-size:12px;font-weight:800;color:#6b7280;margin-top:14px;text-transform:uppercase;letter-spacing:.06em}
 .tabel{position:absolute;left:14px;bottom:52px;z-index:4;background:#fff;border-radius:14px;padding:8px 10px;font-size:11.5px;box-shadow:0 8px 20px rgba(0,0,0,.15);opacity:0;transform:translateY(16px);transition:all .5s;pointer-events:none}
 .tabel.on{opacity:1;transform:none}
 .tabel td,.tabel th{padding:2px 6px;text-align:center}.tabel th{color:#6b7280;font-size:10px}
@@ -156,28 +173,28 @@ footer{max-width:1180px;margin:20px auto 0;padding:24px 16px 60px;color:#6b7280;
 </section>
 
 <section>
- <div class="lbl mono">02 — Lihat lebih dekat · ketuk untuk zoom</div>
+ <div class="lbl mono">02 — Lihat detail desain · ketuk titik untuk zoom</div>
  <h2>Zoom & <em>Periksa</em>.</h2>
  <div class="detail">
   <div>
    <div class="lihat" id="lihat">
     <div class="geser" id="geser"><div class="flip" id="flip"><div class="muka depan" id="mukaDepan"></div><div class="muka belakang" id="mukaBelakang"></div></div></div>
     <div class="lup" id="lup">🔍 1×</div>
-    <table class="tabel" id="tabel"><tr><th></th><th>S</th><th>M</th><th>L</th><th>XL</th><th>XXL</th></tr><tr><th>Lebar</th><td>50</td><td>52</td><td>54</td><td>56</td><td>58</td></tr><tr><th>Panjang</th><td>70</td><td>72</td><td>74</td><td>76</td><td>78</td></tr></table>
+    <table class="tabel" id="tabel" style="display:none"><tr><th></th><th>S</th><th>M</th><th>L</th><th>XL</th><th>XXL</th></tr><tr><th>Lebar</th><td>50</td><td>52</td><td>54</td><td>56</td><td>58</td></tr><tr><th>Panjang</th><td>70</td><td>72</td><td>74</td><td>76</td><td>78</td></tr></table>
     <div class="petunjuk" id="petunjuk">👆 Ketuk 2× atau cubit untuk zoom</div>
    </div>
    <div class="thumbs" id="thumbs"></div>
   </div>
   <div class="info">
+   <span class="kat" id="dKat">-</span>
    <h3 id="dNama">-</h3>
-   <div class="harga">mulai <b id="dHarga">-</b> / pcs</div>
-   <div class="baris"><span>Bahan</span><b id="dBahan">-</b></div>
-   <div class="baris"><span>Ukuran</span><b>S – 3XL (bisa custom)</b></div>
-   <div class="baris"><span>Minimal order</span><b id="dMin">-</b></div>
-   <div class="baris"><span>Lama pengerjaan</span><b>± 14–21 hari</b></div>
-   <div class="baris"><span>Bisa custom</span><b>Logo bordir / sablon, warna, nama</b></div>
+   <p class="desk" id="dDesk">-</p>
+   <div class="sub2">Detail desain · ketuk untuk zoom</div>
+   <div id="dDetail"></div>
+   <div class="sub2">Warna lain</div>
+   <div class="warna" id="dWarna"></div>
    <button class="btn-wa lebar" id="tanyaDetail" type="button">💬 Konsultasi model ini dengan Marketing</button>
-   <div style="font-size:11.5px;color:#6b7280;text-align:center;margin-top:8px">Gratis konsultasi · harga final dari marketing sesuai jumlah & desain</div>
+   <div style="font-size:11.5px;color:#6b7280;text-align:center;margin-top:8px">Harga, bahan & ukuran dijelaskan langsung oleh marketing · gratis konsultasi</div>
   </div>
  </div>
 </section>
@@ -301,9 +318,9 @@ function model(it, sisi, n){
   s+=`<g transform="translate(43,86) scale(.57)">${baju(it,it.warna,sisi,true)}</g>`;
   s+= pendek ? `<circle cx="47" cy="201" r="6.5" fill="${kulit}"/><circle cx="153" cy="201" r="6.5" fill="${kulit}"/>` : `<circle cx="52" cy="183" r="6.5" fill="${kulit}"/><circle cx="148" cy="183" r="6.5" fill="${kulit}"/>`;
   if(w){ const hj=['#e9d5c4','#3f4a5a','#d8c3e0','#c9d8cf'][n%4];
-    s+=`<path d="M68,62 Q68,20 100,18 Q132,20 132,62 Q134,92 152,112 Q100,130 48,112 Q66,92 68,62Z" fill="${hj}"/>`;
+    s+=`<path d="M68,62 Q68,20 100,18 Q132,20 132,62 Q132,84 142,96 Q100,112 58,96 Q68,84 68,62Z" fill="${hj}"/>`;
     if(depan) s+=`<ellipse cx="100" cy="56" rx="18" ry="22" fill="${kulit}"/><path d="M82,50 Q100,30 118,50" fill="none" stroke="${mix(hj,-.12)}" stroke-width="5"/>`;
-    s+=`<path d="M78,110 Q100,120 122,110" fill="none" stroke="${mix(hj,-.15)}" stroke-width="2"/>`;
+    s+=`<path d="M74,98 Q100,108 126,98" fill="none" stroke="${mix(hj,-.15)}" stroke-width="2"/>`;
   } else {
     s+=`<ellipse cx="100" cy="50" rx="21" ry="25" fill="${kulit}"/>`;
     s+= depan ? `<path d="M79,46 Q78,22 100,21 Q123,22 121,46 Q116,34 100,33 Q86,34 79,46Z" fill="#1f1a17"/>` : `<path d="M79,50 Q77,22 100,21 Q123,22 121,50 Q118,68 100,70 Q82,68 79,50Z" fill="#1f1a17"/>`;
@@ -352,7 +369,7 @@ function atur(){
   });
   const it=katAktif.items[aktif];
   document.documentElement.style.setProperty('--tint',it.tint);
-  $('#namaAktif').textContent=it.nama; $('#subAktif').textContent=`${katAktif.nama} · mulai ${it.harga} / pcs`;
+  $('#namaAktif').textContent=it.nama; $('#subAktif').textContent=`${katAktif.nama} · ${detailDari(it).length} detail desain`;
   $('#noAktif').textContent=String(aktif+1).padStart(2,'0');
   $('#dots').querySelectorAll('i').forEach((d,i)=>d.classList.toggle('on',i===aktif));
   hias.forEach((s,i)=>{const [x,y]=posHias[i]; s.style.left=x+'%'; s.style.top=y+'%'; s.style.transform=`translate(${(aktif-2)*(i%2?-14:14)}px,${(aktif%2?1:-1)*(8+i*2)}px) rotate(${aktif*25+i*40}deg)`;});
@@ -365,20 +382,55 @@ stage.addEventListener('pointerup',e=>{ if(x0===null) return; const dx=e.clientX
 
 /* ================= Lihat dekat + ZOOM ================= */
 let itDetail=null, tampil=0, skala=1, px=0, py=0;
-const FOTO=['Depan','Belakang','Detail','Ukuran'];
+const FOTO=['Depan','Belakang','Detail'];
+/* Titik detail desain (di aplikasi: admin mengetuk foto untuk menaruh titik & menulis namanya) — koordinat di gambar model */
+const DETAIL={
+ jas:[['Logo kampus bordir',117,141],['Kerah lapel',87,112],['Kancing logam',100,161],['Saku bawah',82,177]],
+ pdh:[['Saku tutup dada',85,137],['Kerah',94,105],['Epolet bahu',123,104],['Papan nama',123,124]],
+ seragam:[['Kerah putih kontras',94,105],['List warna dada',129,136],['Saku dada',85,140],['Kancing',100,166]],
+ kaos:[['Sablon logo dada',100,138],['Kerah rib',100,103],['Lengan',143,129]],
+ polo:[['Kerah polo',106,105],['Kancing 3',100,121],['Logo bordir',117,128]],
+ jaket:[['Logo bordir',116,130],['Resleting depan',100,154],['Saku kangguru',100,175],['Manset rib',146,172]],
+ rompi:[['List warna',117,154],['Saku tempel',84,174],['Kancing depan',100,171]],
+};
+const DESK={
+ jas:'Jas almamater potongan rapi dengan kerah lapel, logo kampus bordir di dada, dan kancing logam.',
+ pdh:'Kemeja PDH lengan panjang dengan saku tutup di dada, epolet di bahu, dan tempat papan nama.',
+ seragam:'Seragam kerja dengan kerah putih kontras dan list warna di dada — tampil rapi & seragam.',
+ kaos:'Kaos tim dengan sablon logo di dada serta nama & nomor punggung di belakang.',
+ polo:'Polo shirt kerah rib dengan 3 kancing dan logo bordir di dada.',
+ jaket:'Jaket dengan resleting depan, saku kangguru, manset rib, dan logo bordir.',
+ rompi:'Rompi dengan list warna terang, saku tempel, dan kancing depan.',
+};
+const detailDari=(it)=>DETAIL[it.k]||[];
 function isiDetail(it){
   itDetail=it; const n=nomor(it);
   $('#mukaDepan').innerHTML=modelSvg(it,'depan',n); $('#mukaBelakang').innerHTML=modelSvg(it,'belakang',n);
-  $('#dNama').textContent=it.nama; $('#dHarga').textContent=it.harga; $('#dBahan').textContent=it.kat.bahan; $('#dMin').textContent=it.kat.min;
-  $('#thumbs').innerHTML=FOTO.map((f,i)=>`<button type="button" data-t="${i}" class="${i===tampil?'on':''}">${i===2?`<div style="width:100%;height:100%;border-radius:10px;background:repeating-linear-gradient(45deg,${it.warna} 0 3px,${mix(it.warna,-.2)} 3px 5px)"></div>`:i===3?`<div style="font-size:26px;line-height:76px">📏</div>`:modelSvg(it,i===1?'belakang':'depan',n)}<span>${f}</span></button>`).join('');
+  const dt=detailDari(it);
+  $('#dKat').textContent=it.kat.nama; $('#dNama').textContent=it.nama; $('#dDesk').textContent=DESK[it.k]||'';
+  $('#dDetail').innerHTML=dt.map((d,i)=>`<button type="button" class="dtl" data-d="${i}"><i>${i+1}</i><span>${d[0]}</span><small>🔍 zoom</small></button>`).join('');
+  $('#dWarna').innerHTML=it.kat.items.map((x,i)=>`<button type="button" title="${x.nama}" data-w="${i}" class="${x===it?'on':''}" style="background:${x.warna}"></button>`).join('');
+  $('#mukaDepan').insertAdjacentHTML('beforeend',`<div class="titikBox">${dt.map((d,i)=>`<button type="button" class="titik" data-d="${i}" style="left:${d[1]/2}%;top:${(d[2]-6)/4.04}%">${i+1}</button>`).join('')}</div>`);
+  $('#mukaDepan').querySelectorAll('.titik').forEach(b=>{b.addEventListener('pointerdown',e=>e.stopPropagation()); b.onclick=()=>zoomTitik(+b.dataset.d);});
+  $('#thumbs').innerHTML=FOTO.map((f,i)=>`<button type="button" data-t="${i}" class="${i===tampil?'on':''}">${i===2?`<div style="width:100%;height:100%;overflow:hidden;border-radius:10px"><div style="transform:scale(3.2);transform-origin:56% 33%;height:100%">${modelSvg(it,'depan',n)}</div></div>`:modelSvg(it,i===1?'belakang':'depan',n)}<span>${f}</span></button>`).join('');
   setTampil(tampil);
 }
 function setZoom(s,x,y){ skala=s; px=x||0; py=y||0; $('#geser').style.transform=`translate(${px}px,${py}px) scale(${skala})`; $('#lihat').classList.toggle('zoom',skala>1); $('#lup').textContent='🔍 '+(skala>1?skala.toFixed(1).replace('.0','')+'×':'1×'); $('#petunjuk').style.opacity=skala>1?0:1; }
 function setTampil(t){
   tampil=t; $('#thumbs').querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.t===t));
   $('#flip').style.transform=t===1?'rotateY(180deg)':'rotateY(0deg)'; $('#tabel').classList.toggle('on',t===3);
-  if(t===2){ zoomKe(.52,.33,2.8); } else setZoom(1);
+  if(t===2){ setZoom(1); setTimeout(()=>zoomTitik(0),30); } else setZoom(1);
 }
+function zoomTitik(i){
+  if(tampil===1){ setTampil(0); return setTimeout(()=>zoomTitik(i),650); }
+  const g=$('#geser'), lama=g.style.transform; g.style.transition='none'; g.style.transform='none';
+  const r=$('#lihat').getBoundingClientRect(), t=$('#mukaDepan').querySelectorAll('.titik')[i]; if(!t){ g.style.transform=lama; g.style.transition=''; return; }
+  const h=t.getBoundingClientRect(); g.style.transform=lama; g.offsetWidth; g.style.transition='';
+  document.querySelectorAll('.dtl').forEach(d=>d.classList.toggle('on',+d.dataset.d===i));
+  zoomKe((h.left+h.width/2-r.left)/r.width,(h.top+h.height/2-r.top)/r.height,2.8);
+}
+$('#dDetail').onclick=(e)=>{const b=e.target.closest('.dtl'); if(!b) return; zoomTitik(+b.dataset.d); if(innerWidth<900) $('#lihat').scrollIntoView({behavior:'smooth',block:'center'});};
+$('#dWarna').onclick=(e)=>{const b=e.target.closest('[data-w]'); if(b){ aktif=+b.dataset.w; atur(); }};
 function zoomKe(fx,fy,s){ const r=$('#lihat').getBoundingClientRect(); setZoom(s,(r.width/2-fx*r.width)*s,(r.height/2-fy*r.height)*s); }
 $('#thumbs').onclick=(e)=>{const b=e.target.closest('button'); if(b) setTampil(+b.dataset.t);};
 let ketuk=0, seret=null;
@@ -391,7 +443,7 @@ addEventListener('pointerup',()=>{ seret=null; $('#lihat').classList.remove('ser
 /* ================= Rak ================= */
 function isiRak(){
   $('#rakJudul').textContent=katAktif.nama+' ('+katAktif.items.length+')';
-  $('#rak').innerHTML=katAktif.items.map((it,i)=>`<div class="kartu" style="background:${it.tint}" data-i="${i}">${i===0?'<span class="badge">Terlaris</span>':''}<div class="kilau"></div><div class="lbl2">${it.kat.nama}</div><div class="nm">${it.nama}</div>${modelSvg(it,'depan',nomor(it))}<div class="bwh"><div class="hg">mulai<b>${it.harga}</b></div><button class="tanya" type="button">💬 Tanya</button></div></div>`).join('');
+  $('#rak').innerHTML=katAktif.items.map((it,i)=>`<div class="kartu" style="background:${it.tint}" data-i="${i}">${i===0?'<span class="badge">Terlaris</span>':''}<div class="kilau"></div><div class="lbl2">${it.kat.nama}</div><div class="nm">${it.nama}</div>${modelSvg(it,'depan',nomor(it))}<div class="bwh"><div class="hg">🔍 ${detailDari(it).length} detail</div><button class="tanya" type="button">💬 Tanya</button></div></div>`).join('');
   document.querySelectorAll('.kartu').forEach(k=>{
     k.addEventListener('pointermove',e=>{const r=k.getBoundingClientRect(), x=(e.clientX-r.left)/r.width, y=(e.clientY-r.top)/r.height;
       k.style.transform=`perspective(700px) rotateY(${(x-.5)*16}deg) rotateX(${(.5-y)*16}deg) translateY(-4px)`; k.style.setProperty('--gx',x*100+'%'); k.style.setProperty('--gy',y*100+'%'); k.style.boxShadow='0 18px 30px rgba(16,38,74,.18)';});
@@ -411,13 +463,13 @@ $('#tim').onclick=(e)=>{const b=e.target.closest('[data-m]'); if(b) kirim(MKT.fi
 let produkKonsul=null;
 function bukaKonsul(it){
   produkKonsul=it; $('#pesan').style.display='none';
-  $('#sheetProduk').innerHTML=it?`<div class="produkKecil">${modelSvg(it,'depan',nomor(it))}<div><b>${it.nama}</b><div style="font-size:12px;color:#6b7280">${it.kat.nama} · mulai ${it.harga}</div></div></div>`:'';
+  $('#sheetProduk').innerHTML=it?`<div class="produkKecil">${modelSvg(it,'depan',nomor(it))}<div><b>${it.nama}</b><div style="font-size:12px;color:#6b7280">${it.kat.nama}</div></div></div>`:'';
   $('#sheetMk').innerHTML=(mkTetap?[mkTetap]:MKT).map(m=>`<button type="button" class="pilihMk" data-m="${m.id}">${avatar(m)}<div class="t"><b>${m.nama}</b><small>${m.ahli} · balas ${m.jam}</small></div><span class="go">WhatsApp ›</span></button>`).join('');
   document.body.classList.add('buka');
 }
 $('#sheetMk').onclick=(e)=>{const b=e.target.closest('[data-m]'); if(b) kirim(MKT.find(m=>m.id===b.dataset.m), produkKonsul);};
 function kirim(m,it){
-  const t=`Halo Kak ${m.nama} 👋\nSaya lihat katalog Simpati Konveksi`+(it?` dan tertarik dengan *${it.nama}* (${it.kat.nama}).`:'.')+`\nBoleh konsultasi soal harga, bahan & waktu pengerjaannya?`;
+  const t=`Halo Kak ${m.nama} 👋\nSaya lihat katalog Simpati Konveksi`+(it?` dan tertarik dengan *${it.nama}* (${it.kat.nama}).`:'.')+`\nBoleh konsultasi untuk desain ini?`;
   if(!document.body.classList.contains('buka')) bukaKonsul(it);
   const p=$('#pesan'); p.textContent=`Membuka WhatsApp ${m.nama} dengan pesan:\n\n`+t; p.style.display='block';
 }
@@ -425,7 +477,7 @@ $('#btnKonsul').onclick=()=>bukaKonsul(null);
 $('#tanyaPanggung').onclick=()=>bukaKonsul(katAktif.items[aktif]);
 $('#tanyaDetail').onclick=()=>bukaKonsul(itDetail);
 $('#tutup').onclick=()=>document.body.classList.remove('buka');
-window.__katalog={geser:(n)=>{aktif=n; atur();}, kat:(id)=>chips.querySelector(`[data-k="${id}"]`).click(), tampil:setTampil, konsul:(i)=>bukaKonsul(i==null?null:katAktif.items[i]), kirim:(id)=>kirim(MKT.find(m=>m.id===id),produkKonsul), zoomKe};
+window.__katalog={geser:(n)=>{aktif=n; atur();}, kat:(id)=>chips.querySelector(`[data-k="${id}"]`).click(), tampil:setTampil, konsul:(i)=>bukaKonsul(i==null?null:katAktif.items[i]), kirim:(id)=>kirim(MKT.find(m=>m.id===id),produkKonsul), zoomKe, zoomTitik};
 bangun();
 addEventListener('resize',atur);
 </script>
