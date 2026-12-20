@@ -1,4 +1,5 @@
-// Preview (20 Des): KATALOG untuk customer (konsep 3D seperti video pemilik) + menu admin "🛍️ Katalog" untuk upload.
+// Preview (20 Des, revisi 2): KATALOG untuk customer (konsep 3D seperti video pemilik) dengan FOTO MODEL yang bisa di-zoom
+// + tombol KONSULTASI ke MARKETING (foto & nama marketing → WhatsApp), tanpa Daftar Pesan; menu admin "🛍️ Katalog" untuk upload.
 // Aplikasi & kode TIDAK diubah:
 //  - halaman customer = aset-preview/katalog-contoh.html (data & gambar baju contoh, nanti diganti foto asli)
 //  - menu admin ditempel ke layar aplikasi asli (index.html) dengan data contoh (garis biru putus-putus + label BARU)
@@ -21,27 +22,36 @@ async function customer() {
   await p.screenshot({ path: OUT + '/1-customer-hp.png' });
   await p.evaluate(() => __katalog.kat('pdh')); await tunggu(p, 900);
   await p.screenshot({ path: OUT + '/1b-customer-hp-pdh.png' });
-  await geserKe(p, '#putar', -150); await p.evaluate(() => __katalog.setLangkah(1)); await tunggu(p, 1100);
-  await p.screenshot({ path: OUT + '/2-customer-hp-detail-belakang.png' });
-  await p.evaluate(() => __katalog.setLangkah(3)); await tunggu(p, 1000);
-  await p.screenshot({ path: OUT + '/2b-customer-hp-detail-ukuran.png' });
+  await geserKe(p, '#lihat', -80); await p.evaluate(() => __katalog.tampil(2)); await tunggu(p, 900);
+  await p.screenshot({ path: OUT + '/2-customer-hp-zoom.png' });
+  await p.evaluate(() => __katalog.tampil(1)); await tunggu(p, 1100);
+  await p.screenshot({ path: OUT + '/2b-customer-hp-belakang.png' });
   await geserKe(p, '#rak', -120); await tunggu(p, 300);
-  await p.evaluate(() => { __katalog.tambah('pdh0'); }); await tunggu(p, 350);
-  await p.screenshot({ path: OUT + '/3-customer-hp-terbang.png' }); await tunggu(p, 700);
-  await p.evaluate(() => { __katalog.tambah('pdh2'); }); await tunggu(p, 900);
-  await p.click('#btnDaftar'); await tunggu(p, 600); await p.click('#kirimWa'); await tunggu(p, 300);
-  await p.evaluate(() => { const s = document.querySelector('#sheet'); s.scrollTop = 0; });
-  await p.screenshot({ path: OUT + '/3b-customer-hp-kirim-wa.png' });
+  await p.screenshot({ path: OUT + '/3-customer-hp-rak.png' });
+  await geserKe(p, '#tim', -130); await tunggu(p, 300);
+  await p.screenshot({ path: OUT + '/3b-customer-hp-tim-marketing.png' });
+  await p.evaluate(() => __katalog.konsul(2)); await tunggu(p, 600);
+  await p.evaluate(() => __katalog.kirim('rina')); await tunggu(p, 300);
+  await p.screenshot({ path: OUT + '/3c-customer-hp-pilih-marketing-wa.png' });
+  await p.close();
+  // HP lewat link pribadi marketing (#katalog=rina)
+  p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  p.on('pageerror', e => errs.push(e.message));
+  await p.goto('file://' + HAL + '#katalog=rina'); await tunggu(p, 1200);
+  await p.evaluate(() => __katalog.kat('kaos')); await tunggu(p, 900);
+  await p.screenshot({ path: OUT + '/3d-customer-hp-link-pribadi-rina.png' });
   await p.close();
   // Komputer
   p = await b.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 });
   p.on('pageerror', e => errs.push(e.message));
   await p.goto('file://' + HAL); await tunggu(p, 1200);
   await p.screenshot({ path: OUT + '/4-customer-komputer.png' });
-  await geserKe(p, '#rak', -200); await tunggu(p, 300);
+  await geserKe(p, '#lihat', -110); await p.evaluate(() => __katalog.zoomKe(.5, .3, 2.6)); await tunggu(p, 900);
+  await p.screenshot({ path: OUT + '/4b-customer-komputer-zoom.png' });
+  await p.evaluate(() => __katalog.zoomKe(.5, .5, 1)); await geserKe(p, '#rak', -200); await tunggu(p, 600);
   const k = await p.$('.kartu:nth-child(2)'); const r = await k.boundingBox();
   await p.mouse.move(r.x + r.width * 0.85, r.y + r.height * 0.2); await tunggu(p, 400);
-  await p.screenshot({ path: OUT + '/4b-customer-komputer-rak.png' });
+  await p.screenshot({ path: OUT + '/4c-customer-komputer-rak-marketing.png', clip: { x: 0, y: 0, width: 1440, height: 900 } });
   await p.close(); await b.close();
   return errs;
 }
@@ -53,14 +63,14 @@ async function video() {
   for (const n of [3, 4, 3, 2, 1, 0]) { await p.evaluate((n) => __katalog.geser(n), n); await tunggu(p, 850); }
   await p.evaluate(() => __katalog.kat('pdh')); await tunggu(p, 1100);
   for (const n of [3, 4]) { await p.evaluate((n) => __katalog.geser(n), n); await tunggu(p, 850); }
-  await p.evaluate(() => __katalog.kat('kaos')); await tunggu(p, 1200);
-  await p.evaluate(() => document.querySelector('#putar').scrollIntoView({ behavior: 'smooth', block: 'center' })); await tunggu(p, 900);
-  for (const l of [1, 2, 3, 0]) { await p.evaluate((l) => __katalog.setLangkah(l), l); await tunggu(p, 1300); }
-  await p.evaluate(() => document.querySelector('#rak').scrollIntoView({ behavior: 'smooth', block: 'start' })); await tunggu(p, 1000);
-  await p.evaluate(() => scrollBy(0, -110)); await tunggu(p, 300);
-  await p.evaluate(() => __katalog.tambah('kaos0')); await tunggu(p, 1100);
-  await p.evaluate(() => __katalog.tambah('kaos2')); await tunggu(p, 1100);
-  await p.click('#btnDaftar'); await tunggu(p, 900); await p.click('#kirimWa'); await tunggu(p, 2200);
+  await p.evaluate(() => document.querySelector('#lihat').scrollIntoView({ behavior: 'smooth', block: 'center' })); await tunggu(p, 1000);
+  for (const t of [1, 0, 2]) { await p.evaluate((t) => __katalog.tampil(t), t); await tunggu(p, 1400); }
+  await p.evaluate(() => __katalog.zoomKe(.42, .5, 2.6)); await tunggu(p, 1200);
+  await p.evaluate(() => __katalog.tampil(3)); await tunggu(p, 1400);
+  await p.evaluate(() => document.querySelector('#tim').scrollIntoView({ behavior: 'smooth', block: 'start' })); await tunggu(p, 1000);
+  await p.evaluate(() => scrollBy(0, -110)); await tunggu(p, 900);
+  await p.evaluate(() => __katalog.konsul(4)); await tunggu(p, 1200);
+  await p.evaluate(() => __katalog.kirim('rina')); await tunggu(p, 2600);
   await ctx.close(); await b.close();
   const webm = fs.readdirSync(dir).find(f => f.endsWith('.webm'));
   execSync(`ffmpeg -v error -y -i "${dir}/${webm}" -vf "fps=30,scale=780:-2" -c:v libx264 -pix_fmt yuv420p -movflags +faststart "${OUT}/katalog-3d.mp4"`);
@@ -90,6 +100,7 @@ const ADMIN = (hp) => `<div style="font-family:Inter,sans-serif;color:#1f2937">
    <span style="display:inline-block;background:#2563eb;color:#fff;border-radius:9px;padding:8px 14px;font-size:13px;font-weight:800">＋ Produk Baru</span>
   </div>
  </div>
+ ${tabAdmin('produk')}
  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
   ${[['Semua', 26, 1], ['Jas Almamater', 5], ['Kemeja PDH', 5], ['Seragam Kerja', 4], ['Kaos & Polo', 5], ['Jaket & Hoodie', 4], ['Rompi', 3]].map(([n, c, on]) => `<span style="border-radius:99px;padding:6px 12px;font-size:12.5px;font-weight:800;${on ? 'background:#0f172a;color:#fff' : 'background:#fff;border:1px solid #e5e7eb;color:#334155'}">${n} <span style="opacity:.55">${c}</span></span>`).join('')}
   <span style="border-radius:99px;padding:6px 12px;font-size:12.5px;font-weight:800;border:1.5px dashed #94a3b8;color:#475569">⚙ Atur kategori</span>
@@ -109,8 +120,8 @@ const ADMIN = (hp) => `<div style="font-family:Inter,sans-serif;color:#1f2937">
     <div><div style="${st.lbl}">Nama produk</div><div style="${st.inp}">PDH Hitam</div></div>
     <div><div style="${st.lbl}">Kategori</div><div style="${st.inp};display:flex;justify-content:space-between">Kemeja PDH <span style="color:#9ca3af">▾</span></div></div>
    </div>
-   <div style="${st.lbl};margin-top:12px">Foto (otomatis diperkecil ± 100 KB · latar polos/putih paling bagus)</div>
-   <div style="display:flex;gap:8px">${slotFoto('Depan', 1, '#2b2f36')}${slotFoto('Belakang', 1, '#3a3f47')}${slotFoto('Detail / bahan', 0)}</div>
+   <div style="${st.lbl};margin-top:12px">Foto model (otomatis 2 ukuran: kecil ± 100 KB untuk daftar · besar ± 300 KB hanya saat di-zoom)</div>
+   <div style="display:flex;gap:8px">${slotFoto('Model depan', 1, '#2b2f36')}${slotFoto('Model belakang', 1, '#3a3f47')}${slotFoto('Detail / zoom', 1, '#454b55')}${slotFoto('＋ Foto lain', 0)}</div>
    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
     <div><div style="${st.lbl}">Harga mulai (opsional)</div><div style="${st.inp}">Rp 135.000</div></div>
     <div><div style="${st.lbl}">Minimal order</div><div style="${st.inp}">24 pcs</div></div>
@@ -130,9 +141,25 @@ const ADMIN = (hp) => `<div style="font-family:Inter,sans-serif;color:#1f2937">
   </div>
  </div>
  <div style="margin-top:14px;${st.kartu};display:flex;${hp ? 'flex-direction:column' : 'align-items:center'};gap:12px;background:#f8fafc">
-  <div style="flex:1"><div style="font-weight:900;font-size:14px">⚙ Pengaturan katalog</div><div style="font-size:12.5px;color:#64748b">Nomor WA tujuan pesanan customer · judul & kalimat pembuka · tampilkan harga atau tidak</div></div>
-  <div style="${st.inp}">WA admin: 0812-0000-0000 (contoh)</div>
+  <div style="flex:1"><div style="font-weight:900;font-size:14px">⚙ Pengaturan katalog</div><div style="font-size:12.5px;color:#64748b">Judul & kalimat pembuka · tampilkan harga atau tidak · kalimat WA otomatis</div></div>
  </div>
+</div>`;
+
+const tabAdmin = (on) => `<div style="display:flex;gap:6px;border-bottom:2px solid #e5e7eb;margin-bottom:12px">${[['produk', '👕 Produk (26)'], ['tim', '🧑‍💼 Tim Marketing (4)']].map(([k, t]) => `<span style="padding:8px 14px;font-size:13.5px;font-weight:800;margin-bottom:-2px;${k === on ? 'border-bottom:3px solid #2563eb;color:#1d4ed8' : 'color:#64748b'}${k === 'tim' ? ';position:relative;outline:2px dashed #60a5fa;outline-offset:1px;border-radius:8px 8px 0 0' : ''}">${t}</span>`).join('')}</div>`;
+const MKTA = [['Rina', '#E31B23', 'Almamater & PDH kampus', '08.00–17.00', 1, 'rina'], ['Dimas', '#10264A', 'Seragam kantor & instansi', '08.00–17.00', 1, 'dimas'], ['Sari', '#0f766e', 'Kaos komunitas & event', '09.00–18.00', 1, 'sari'], ['Bayu', '#334155', 'Jaket, hoodie & rompi', '08.00–16.00', 1, 'bayu'], ['Andi', '#7c3aed', '-', '-', 0, 'andi']];
+const ADMIN_TIM = (hp) => `<div style="font-family:Inter,sans-serif;color:#1f2937">
+ <div style="font-size:${hp ? 22 : 26}px;font-weight:900">🛍️ Katalog Produk</div><div style="font-size:13px;color:#6b7280;margin-bottom:12px">Foto & info produk untuk customer. Customer membuka lewat link, tanpa login.</div>
+ ${tabAdmin('tim')}
+ <div style="${st.kartu};background:#eff6ff;border-color:#bfdbfe;font-size:12.5px;color:#1e3a8a;margin-bottom:12px">ℹ Nama diambil dari <b>Data Master › divisi Marketing</b>. Yang tampil ke customer <b>hanya</b> foto, nama, keahlian & jam balas — nomor WA dipakai untuk tombol chat. Gaji & data lain <b>tidak</b> ikut.</div>
+ <div style="${st.kartu};padding:6px;outline:2.5px dashed #3b82f6;outline-offset:3px">
+  ${MKTA.map(([n, w, ahli, jam, on, id], i) => `<div style="display:${hp ? 'grid' : 'flex'};${hp ? 'grid-template-columns:56px 1fr auto;gap:8px 10px' : 'gap:14px'};align-items:center;padding:10px;${i ? 'border-top:1px solid #f1f5f9' : ''}">
+    <div style="position:relative;width:54px;height:54px;border-radius:50%;background:${w};color:#fff;font-weight:900;font-size:22px;display:flex;align-items:center;justify-content:center">${n[0]}<span style="position:absolute;right:-4px;bottom:-2px;background:#fff;border:1px solid #d1d5db;border-radius:99px;font-size:11px;padding:1px 4px">📷</span></div>
+    <div style="flex:1;min-width:0"><div style="font-weight:900;font-size:15px">${n} <span style="font-size:11.5px;color:#64748b;font-weight:700">· Marketing</span></div><div style="font-size:12px;color:#64748b">${on ? `Keahlian: ${ahli} · balas ${jam}` : 'Ada di Data Master, belum diisi untuk katalog'}</div><div style="font-size:12px;color:#64748b">WA: ${on ? `0812-0000-000${i + 1} (contoh)` : '-'}</div></div>
+    <div style="text-align:center;font-size:10.5px;color:#64748b;font-weight:700">${tog(on)}<div>${on ? 'Tampil' : 'Tidak tampil'}</div></div>
+    ${on ? `<span style="${hp ? 'grid-column:1/-1;' : ''}display:inline-block;background:#fff;color:#374151;border:1px solid #d1d5db;border-radius:9px;padding:7px 11px;font-size:12.5px;font-weight:800;white-space:nowrap;text-align:center">🔗 Salin link pribadi <span style="color:#94a3b8;font-weight:600">#katalog=${id}</span></span>` : `<span style="${hp ? 'grid-column:1/-1;' : ''}font-size:12px;color:#94a3b8;white-space:nowrap">foto & WA belum diisi</span>`}
+  </div>`).join('')}
+ </div>
+ <div style="font-size:12.5px;color:#475569;margin-top:10px">🔗 <b>Link pribadi</b>: customer yang membuka link dari marketing itu langsung dilayani marketing tersebut (tidak memilih marketing lain).</div>
 </div>`;
 
 async function admin() {
@@ -157,6 +184,8 @@ async function admin() {
     await tunggu(p, 400);
     await p.screenshot({ path: OUT + (hp ? '/6-admin-hp.png' : '/5-admin-komputer.png'), fullPage: false });
     if (hp) { await p.evaluate(() => { const m = document.querySelector('main'); m.scrollTop = 620; scrollTo(0, 620); }); await tunggu(p, 300); await p.screenshot({ path: OUT + '/6b-admin-hp-edit.png' }); }
+    await p.evaluate(({ html, hp }) => { const main = document.querySelector('main'); main.innerHTML = `<div style="padding:${hp ? '14px 12px 90px' : '26px 30px'}">${html}</div>`; main.scrollTop = 0; scrollTo(0, 0); }, { html: ADMIN_TIM(hp), hp });
+    await tunggu(p, 300); await p.screenshot({ path: OUT + (hp ? '/6c-admin-hp-tim-marketing.png' : '/5b-admin-komputer-tim-marketing.png') });
     out.push(...errs); await b.close();
   }
   return out;
