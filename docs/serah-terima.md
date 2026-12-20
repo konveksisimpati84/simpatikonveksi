@@ -10,6 +10,17 @@ Bagian yang tidak bisa dipastikan diberi tanda **(belum pasti)**.
 
 ### Versi yang dipakai di Netlify
 
+- **20 Des 2026 — DUA JALUR KODE (penting):**
+  - Pemilik **sementara memakai v2026.12.14-2** (commit `07f3c23`) di Netlify; versi terbaru (Sales Order dst., cabang
+    kerja ini, v2026.12.16-7) **belum di-deploy**, masih diuji coba pemilik.
+  - Fitur tambahan untuk versi yang dipakai dikerjakan di cabang **`claude/versi-14-2-berjalan`** (dari `07f3c23`):
+    - **v2026.12.20-1**: Pembelian Bahan › tab **📋 Rekap Vendor** (rekap tagihan per vendor + cek nota/pembayaran dobel,
+      Cetak/PDF, WA, Excel) + kolom **No. Nota dari Vendor** dengan peringatan dobel saat simpan.
+      Uji `scripts/uji/uji-rekap-vendor.cjs` (38 cek). Preview `scripts/uji/preview-rekap-vendor.cjs`.
+  - **WAJIB sebelum versi terbaru di-deploy:** gabungkan semua commit cabang `claude/versi-14-2-berjalan` ke cabang
+    kerja ini (rencana: digabung tiap fitur selesai & disetujui pemilik), build ulang, jalankan semua uji.
+    Menu Pembelian Bahan hampir tidak berubah di cabang kerja → penggabungan diperkirakan mudah.
+  - Nomor versi kedua jalur bisa sama tanggalnya (mis. v2026.12.20-1 di kedua cabang) — cek nama cabang/commit.
 - **Dasar yang dipakai sekarang:** v2026.12.10-3 (commit `e7cf9d4`), ditambah perbaikan di bawah ini.
   Dasar ini dipakai mulai 12 Des 2026.
 - **Versi kode terakhir:** **v2026.12.12-6** (commit `498f449`).
