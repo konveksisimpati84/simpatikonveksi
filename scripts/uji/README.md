@@ -68,3 +68,4 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `app.cjs` menekan otomatis tab detail SO (Pesanan/Bayar/Kirim/Link/Riwayat) yang berisi elemen sebelum klik/isi di dalamnya.
 - `preview-so-tab-komputer.cjs`: preview detail SO di komputer memakai tab (A: seperti iPad, B: tab kolom kanan).
 - `preview-rekap-vendor.cjs` (20 Des): usulan tab 📋 Rekap Vendor di Pembelian Bahan — rekap seluruh tagihan 1 vendor + cek nota/pembayaran dobel, cetak/PDF & WA untuk vendor. Dibuat di atas v2026.12.14-2 (`UJI_APP=<index.html v2026.12.14-2>`). Belum dikerjakan, menunggu persetujuan.
+- `preview-umsa-branding.cjs` (20 Des): usulan aplikasi yang sama untuk usaha lain "UMSA Garment" (logo pemilik di `aset-preview/`, warna ungu & emas) — login, komputer, HP, ikon & kop cetak. Nama/logo/warna hanya ditempel di browser uji; kode aplikasi belum diubah, menunggu persetujuan.
