@@ -67,7 +67,7 @@ module.exports = async function buka(opts = {}) {
     return r.abort();
   });
   if (opts.init) await p.addInitScript(opts.init);
-  if (!opts.tamu) await p.addInitScript((u) => { const s = JSON.stringify({ user: u || { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); }, opts.user || null);
+  if (!opts.tamu) await p.addInitScript((u) => { const s = JSON.stringify({ user: u || { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); try { localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); } catch (e) { /* halaman galat browser (bingkai diblokir) tidak punya penyimpanan */ } }, opts.user || null);
   await p.goto('http://app.local' + (opts.path || '/index.html') + (opts.hash || '')); await p.waitForTimeout(opts.tunggu || 4500);
   return { b, p, errs, rek, storage };
 };

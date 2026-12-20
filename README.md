@@ -908,6 +908,12 @@ Aplikasi yang dipasang di layar utama ("Tambahkan ke Layar Utama") tidak punya t
   Bila iPad meminta ketukan ulang, muncul panel kecil "📤 Simpan / Bagikan".
 - Di **browser biasa** (komputer / HP yang tidak dipasang) semuanya tetap seperti sebelumnya. Tidak menambah biaya Supabase.
 - Uji: `scripts/uji/uji-tombol-kembali.cjs` (32 cek, meniru aplikasi terpasang iPad) · `UJI_TERPASANG=1 node scripts/uji/cek-dasar.cjs` (semua menu dalam mode terpasang).
+- **Perbaikan v2026.12.20-5 (lapisan putih kosong di iPad):** `netlify.toml` dulu mengirim `X-Frame-Options: DENY`, sehingga halaman aplikasi sendiri
+  dilarang tampil di lapisan (isi putih). Sekarang `X-Frame-Options: SAMEORIGIN` + `Content-Security-Policy: frame-ancestors 'self'`:
+  hanya aplikasi sendiri yang boleh menampilkan halamannya, website lain tetap diblokir. **`netlify.toml` wajib ikut diunggah** (sudah ada di zip 13 file).
+  Jaring pengaman: bila ±6 detik isi lapisan masih kosong, muncul panel **"Halaman belum tampil di sini"** dengan **↗ Buka langsung**
+  (halaman penuh + tombol "‹ Ke aplikasi") dan **Bagikan ke WA**; panel hilang sendiri bila halaman kemudian tampil.
+  Uji: `scripts/uji/uji-lapisan-netlify.cjs` (17 cek, memakai header dari `netlify.toml` asli).
 
 ## Kemampuan Karyawan (v2026.12.20-4)
 
@@ -938,6 +944,7 @@ Laporan Kinerja › tab **🧵 Kemampuan Karyawan** (tidak tampil untuk akun Kar
 
 ## Changelog Versi Terbaru
 
+- ✅ Perbaikan: "Lihat sebagai customer" & halaman link lain tidak lagi putih kosong di aplikasi terpasang iPad (netlify.toml SAMEORIGIN) + panel cadangan "↗ Buka langsung" (v2026.12.20-5)
 - ✅ Laporan Kinerja: tab 🧵 Kemampuan Karyawan — pcs per karyawan per jenis produk per hari/minggu/bulan, ≈ pcs/hari, ⭐ tercepat, rincian, atur jenis produk, Cetak/PDF (v2026.12.20-4)
 - ✅ Pembelian Bahan: tab 📋 Rekap Vendor (rekap seluruh tagihan 1 vendor + cek nota/pembayaran dobel, Cetak/PDF, WA, Excel) + kolom No. Nota dari Vendor dengan peringatan nota dobel saat simpan (v2026.12.20-1, cabang `claude/versi-14-2-berjalan` di atas v2026.12.14-2)
 - ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)

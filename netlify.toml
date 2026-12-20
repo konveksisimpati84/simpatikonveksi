@@ -16,7 +16,10 @@
 [[headers]]
   for = "/*"
   [headers.values]
-    X-Frame-Options = "DENY"
+    # Halaman aplikasi hanya boleh tampil di dalam aplikasi sendiri (lapisan "‹ Kembali ke aplikasi" di iPad/iPhone);
+    # website lain tetap tidak bisa menampilkannya (perlindungan clickjacking sama seperti DENY).
+    X-Frame-Options = "SAMEORIGIN"
+    Content-Security-Policy = "frame-ancestors 'self'"
     X-Content-Type-Options = "nosniff"
     X-XSS-Protection = "1; mode=block"
     Referrer-Policy = "strict-origin-when-cross-origin"

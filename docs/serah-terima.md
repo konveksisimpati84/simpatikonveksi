@@ -249,3 +249,10 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
 - Pemilik: "Sesuai saran, kerjakan dengan hati hati" → tab 🧵 Kemampuan Karyawan di Laporan Kinerja (lihat README).
 - Beda kecil dari preview: Rata-rata/hari = total ÷ hari pengerjaan (lebih tepat), Hadir hanya informasi dari Absensi Finger.
 - Uji `uji-kemampuan-karyawan.cjs` (32 cek; gagal di v2026.12.20-3). Gambar hasil: `preview-kemampuan-hasil.cjs`.
+
+### 20 Des 2026 — Perbaikan lapisan putih kosong di iPad (v2026.12.20-5, cabang `claude/versi-14-2-berjalan`)
+- Pemilik mengirim foto iPad: Katalog › Lihat sebagai customer hanya bar "‹ Kembali ke aplikasi", isinya putih.
+- Penyebab: `netlify.toml` `X-Frame-Options: DENY` memblokir halaman aplikasi sendiri di lapisan (iframe). Lolos uji karena alat uji belum meniru header Netlify (sekarang bisa: opsi `netlify` di `scripts/uji/app.cjs`).
+- Preview `preview-katalog-putih.cjs`; pemilik: "Sesuai saran, kerjakan dengan hati hati".
+- Dikerjakan: SAMEORIGIN + frame-ancestors 'self' di netlify.toml, panel cadangan (↗ Buka langsung / Bagikan ke WA) di `installJaringKembali`.
+- Uji `uji-lapisan-netlify.cjs` (17 cek; versi 20-4 + netlify.toml lama gagal 6 cek). Gambar hasil: `preview-lapisan-hasil.cjs`.

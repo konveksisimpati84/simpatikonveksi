@@ -2760,6 +2760,50 @@
             if (!lapisanHalamanTerbuka.length) { try { document.documentElement.style.overflow = lapis.__overflowLama || ''; } catch (e) {} }
             return true;
         };
+        // Jaring pengaman lapisan: bila ±6 detik isi halaman masih kosong (diblokir pengaturan hosting / internet lambat),
+        // tampilkan tombol cadangan "↗ Buka langsung" (halaman penuh + tombol "‹ Ke aplikasi") dan "Bagikan ke WA".
+        // Panel hilang sendiri bila halamannya kemudian tampil. Hanya membaca isi lapisan, tidak memanggil server.
+        const isiLapisanKosong = (bingkai) => {
+            try {
+                const w = bingkai.contentWindow, d = bingkai.contentDocument;
+                if (!w || !d) return true;
+                const alamat = String(w.location.href || '');
+                if (!alamat || alamat === 'about:blank' || alamat.indexOf(location.origin) !== 0) return true;
+                const b = d.body;
+                if (!b) return true;
+                return !((b.innerText || '').trim().length || b.querySelector('img,svg,canvas,video'));
+            } catch (e) { return true; } // halaman galat dari browser (diblokir) tidak bisa dibaca
+        };
+        const pasangJaringLapisan = (lapis, bingkai, href) => {
+            const mulai = Date.now();
+            let panel = null;
+            const buatPanel = () => {
+                const k = document.createElement('div'); k.setAttribute('data-lapis-cadangan', '');
+                k.style.cssText = 'position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);width:min(500px,calc(100% - 32px));box-sizing:border-box;background:#fff;border:1px solid #e5e7eb;border-radius:18px;padding:22px 18px;text-align:center;font-family:-apple-system,system-ui,Segoe UI,Roboto,Arial,sans-serif;box-shadow:0 10px 30px rgba(15,23,42,.14);z-index:1';
+                const j = document.createElement('div'); j.textContent = 'Halaman belum tampil di sini';
+                j.style.cssText = 'font-weight:800;font-size:18px;color:#111827';
+                const t = document.createElement('div'); t.textContent = 'Mungkin internet lambat atau halaman tidak bisa dibuka di lapisan ini. Silakan buka langsung.';
+                t.style.cssText = 'font-size:14px;line-height:1.5;color:#4b5563;margin:8px 0 16px';
+                const buka = document.createElement('button'); buka.type = 'button'; buka.setAttribute('data-lapis-buka-langsung', '');
+                buka.style.cssText = GAYA_TOMBOL_KEMBALI + ';background:#2563eb;color:#fff;margin:4px'; buka.textContent = '↗ Buka langsung';
+                buka.onclick = () => { try { location.assign(href); } catch (e) {} };
+                const wa = document.createElement('button'); wa.type = 'button'; wa.setAttribute('data-lapis-cadangan-wa', '');
+                wa.style.cssText = GAYA_TOMBOL_KEMBALI + ';background:#16a34a;color:#fff;margin:4px'; wa.textContent = 'Bagikan ke WA';
+                wa.onclick = () => { try { window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(href), '_blank'); } catch (e) {} };
+                const c = document.createElement('div'); c.textContent = '"Buka langsung" membuka halaman penuh; tombol kecil ‹ Ke aplikasi untuk kembali.';
+                c.style.cssText = 'font-size:12.5px;line-height:1.5;color:#6b7280;margin-top:12px';
+                k.append(j, t, buka, wa, c);
+                return k;
+            };
+            const cek = () => {
+                if (!lapis.isConnected) return;
+                const kosong = isiLapisanKosong(bingkai);
+                if (!kosong) { if (panel) { panel.remove(); panel = null; } }
+                else if (!panel && Date.now() - mulai >= 6000) { panel = buatPanel(); lapis.appendChild(panel); }
+                if (Date.now() - mulai < 60000) setTimeout(cek, 1000);
+            };
+            setTimeout(cek, 1000);
+        };
         const bukaHalamanDiAplikasi = (href) => {
             let u; try { u = new URL(href, location.href); } catch (e) { return null; }
             const lapis = document.createElement('div');
@@ -2779,6 +2823,7 @@
             bingkai.style.cssText = 'flex:1;width:100%;border:0;background:#fff';
             bingkai.src = u.href;
             lapis.append(bar, bingkai);
+            pasangJaringLapisan(lapis, bingkai, u.href);
             lapis.__overflowLama = lapisanHalamanTerbuka.length ? lapisanHalamanTerbuka[0].__overflowLama : (document.documentElement.style.overflow || '');
             document.body.appendChild(lapis);
             document.documentElement.style.overflow = 'hidden';
