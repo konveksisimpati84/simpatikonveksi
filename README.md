@@ -14,6 +14,7 @@ Aplikasi web manajemen operasional pabrik konveksi, dibangun sebagai Single-Page
 | Pembelian Bahan | Manajemen bahan baku per order, rekap vendor, pembayaran |
 | Proses Produksi | Log kerja per tahap (Cutting, Sablon, Jahit, Kancing, Finishing) |
 | Pengiriman | Surat Jalan otomatis, accordion per instansi, riwayat |
+| Katalog | Katalog model untuk customer (link `/katalog`, link pribadi marketing, QR), tanpa harga |
 | Biaya | Pencatatan biaya operasional |
 | Invoice | Invoice multi jenis/size, saldo klien, komisi marketing |
 | Klien / Instansi | Database klien, riwayat transaksi, saldo DP |
@@ -867,6 +868,29 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Waktu input dibaca dari nomor transaksi (DO-, PAY-, BPAY-, KASBON-… berisi jam dibuat). Tidak ada kolom atau data baru di Supabase. Transaksi yang nomornya tidak berisi jam tidak diberi tanda.
 - Saldo, total, dan Excel tidak berubah (filter hanya mengatur tampilan).
 - Uji: `node scripts/uji/uji-dana-baru-diinput.cjs`.
+
+## Katalog Produk untuk customer (v2026.12.20-2)
+
+- **Menu 🛍️ Katalog** (Admin otomatis; akun lain lewat centang *Katalog Produk (link customer)* di Master Akun). Tab **Produk** dan **Tim Marketing**.
+- **Link customer**: `konveksisimpati.com/katalog` — tanpa login, tanpa pasang aplikasi. Isinya hanya produk bertanda **Tampil** yang punya foto: model 3D yang bisa digeser, zoom foto (ketuk 2× / klik / cubit), titik detail desain (ketuk → zoom ke bagian itu), rak kartu per kategori, tim marketing. **Tanpa harga, bahan & ukuran** — tombol *Tanya* membuka WhatsApp marketing dengan pesan otomatis berisi nama produk.
+- **Link pribadi marketing**: `konveksisimpati.com/katalog/<kode>` (mis. `/katalog/rina`) — customer langsung dilayani marketing itu (tanpa memilih). Kode dibuat dari nama saat data marketing pertama kali disimpan dan tidak berubah. Marketing yang tidak tampil → link-nya menampilkan katalog umum.
+- **Unduh QR** (umum & per marketing): kartu PNG 1080×1350 siap cetak (logo, QR, alamat link). Pustaka QR (`qrcode-generator@1.4.4`) dimuat dari CDN **hanya saat tombol ditekan**.
+- **Data**: satu baris `app_data` id `katalog` → `{ kategori, produk, marketing, pembuka, diubah }`. Simpan selalu membaca data terbaru dulu lalu mengubah bagian yang diedit saja. Data marketing di katalog hanya `id, empId, nama, foto, wa, ahli, jam, tampil` (tanpa gaji/komisi); nama diambil dari Data Master divisi Marketing, nomor WA terisi dari data karyawan dan bisa diubah.
+- **Foto**: Supabase Storage bucket `katalog` (publik). Tiap foto produk otomatis dibuat 2 ukuran JPEG di HP/komputer admin: kecil (sisi 720 px, ≤ 130 KB) untuk daftar & besar (sisi 1600 px, ≤ 380 KB) yang hanya diunduh customer saat zoom. Foto marketing 360 px. Warna panggung 3D otomatis dari foto.
+- **Halaman customer ringan**: `/katalog` tidak memuat data aplikasi (order, keuangan, karyawan); hanya baris `katalog` + nama/logo usaha (diunduh sejak awal di `<head>`), disimpan di HP agar dibuka ulang langsung tampil. Tidak menawarkan pasang aplikasi & tidak memasang service worker. Alamat `/katalog` dilayani oleh aturan `/*  /index.html  200` yang sudah ada (tanpa file baru).
+- **Sekali saja di Supabase (SQL Editor)** agar foto bisa diupload — juga tampil di aplikasi (kotak kuning + tombol salin) bila belum dijalankan. Tidak ada izin ubah/hapus foto lewat aplikasi. File: `docs/sql-katalog.sql`.
+
+```sql
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('katalog', 'katalog', true, 1048576, array['image/jpeg'])
+on conflict (id) do update set public = true, file_size_limit = 1048576, allowed_mime_types = array['image/jpeg'];
+
+drop policy if exists "katalog unggah foto" on storage.objects;
+create policy "katalog unggah foto" on storage.objects
+  for insert to anon, authenticated with check (bucket_id = 'katalog');
+```
+
+- Uji: `node scripts/uji/uji-katalog.cjs` (data & foto contoh dari `scripts/uji/katalog-contoh.cjs`; Supabase & Storage tiruan). Gambar laporan: `node scripts/uji/preview-katalog-aplikasi.cjs`.
 
 ## Rencana yang ditunda
 

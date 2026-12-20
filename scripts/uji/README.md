@@ -23,7 +23,7 @@ node scripts/uji/preview-invoice-sebutan.cjs   # invoice lama, invoice terkait S
 Bagian baru ditempel ke layar aplikasi asli (garis biru putus-putus + label BARU). Aplikasi & kode tidak diubah.
 
 ## File
-- `app.cjs` – pembuka aplikasi + data contoh (order ORD-412/413/414, SMA Negeri 3 (contoh)). Tambah data contoh di `DATA`.
+- `app.cjs` – pembuka aplikasi + data contoh (order ORD-412/413/414, SMA Negeri 3 (contoh)). Tambah data contoh di `DATA`. Pilihan: `path` (mis. `/katalog/rina`), `init` (skrip sebelum halaman dibuka), `simpan` (tulisan ke app_data diingat), `storage` / `storageGagal` (Supabase Storage tiruan); hasil `rek` mencatat baca/tulis/unggahan.
 - `help.js` – fungsi bantu untuk menempel tampilan baru (gaya, label BARU, menu Sales Order).
 - `hasil/` & `.libs/` tidak disimpan ke GitHub.
 
@@ -37,4 +37,7 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `uji-dana-baru-diinput.cjs`: Dana Operasional "Baru diinput" hanya untuk Super Admin; `buka({ user: {...} })` masuk sebagai akun lain.
 - `uji-saldo-dana-konsisten.cjs`: audit — saldo dana operasional versi cepat harus sama dengan hitung langsung (data acak).
 - `uji-rekap-vendor.cjs` (20 Des, v2026.12.20-1): Pembelian Bahan › 📋 Rekap Vendor — total/dibayar/sisa, nota lama tanpa rincian, cek dobel 4 jenis, centang, WA, cetak, mode tanggal, "Bukan dobel" (Admin saja, tetap tersimpan sesudah edit), Buka nota & kembali, kolom No. Nota dari Vendor + peringatan saat simpan, HP. Gagal di v2026.12.14-2, lulus mulai v2026.12.20-1.
-- `preview-katalog.cjs` (20 Des): usulan menu 🛍️ Katalog (admin upload foto & info produk) + halaman katalog customer konsep 3D (`aset-preview/katalog-contoh.html`: jajaran melengkung, warna latar ikut produk, putar depan/belakang, kartu miring, Daftar Pesan → WhatsApp). Hasil: gambar, video `katalog-3d.mp4` & `katalog-customer.html`. Belum dikerjakan, menunggu persetujuan.
+- `preview-katalog.cjs` (20 Des, usulan): usulan menu 🛍️ Katalog (admin upload foto & info produk) + halaman katalog customer konsep 3D (`aset-preview/katalog-contoh.html`: jajaran melengkung, warna latar ikut produk, putar depan/belakang, kartu miring, Daftar Pesan → WhatsApp). Hasil: gambar, video `katalog-3d.mp4` & `katalog-customer.html`. Revisi 2–3: tanpa Daftar Pesan & tanpa harga, konsultasi ke marketing. Sudah dikerjakan di v2026.12.20-2 (lihat di bawah).
+- `uji-katalog.cjs` (20 Des, v2026.12.20-2): menu 🛍️ Katalog + halaman customer `/katalog` & link pribadi `/katalog/<marketing>` — hanya produk Tampil + berfoto, tanpa harga, hanya data katalog yang diunduh (bukan order/karyawan), geser model, kategori, titik detail → zoom (foto besar baru diunduh saat zoom), ketuk 2× kembali, Tanya → pilih marketing → WA berisi nama produk, link pribadi langsung WA marketing itu, katalog kosong; admin: Tampil/sembunyi, upload foto → 2 ukuran JPEG (≤130/≤380 KB), titik detail, simpan, Tim Marketing dari divisi Marketing (WA dari Data Master, tanpa gaji), salin link pribadi, Unduh QR (pustaka dimuat saat ditekan), kotak SQL bila Storage belum siap, akun tanpa izin, HP. Gagal di v2026.12.20-1, lulus mulai v2026.12.20-2.
+- `katalog-contoh.cjs`: data & foto contoh Katalog (foto model dibuat dari ilustrasi `aset-preview/katalog-contoh.html`), dipakai `uji-katalog.cjs` & `preview-katalog-aplikasi.cjs`.
+- `preview-katalog-aplikasi.cjs` (20 Des): gambar laporan Katalog dari aplikasi asli (customer HP & komputer, link pribadi, admin produk/edit/tim, QR, HP admin) → `hasil/preview-katalog-aplikasi/`.

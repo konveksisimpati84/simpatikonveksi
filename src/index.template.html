@@ -20,7 +20,7 @@
     <script>
     (function () {
         try {
-            if (/^#[a-z-]+=/.test(location.hash || '')) return;
+            if (/^#[a-z-]+=/.test(location.hash || '') || /^\/katalog(\/|$)/i.test(location.pathname || '')) return;
             var l = document.createElement('link'); l.rel = 'manifest'; l.href = '/manifest.webmanifest'; document.head.appendChild(l);
             if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
                 window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(function () {}); });
@@ -54,6 +54,18 @@
     (function () {
         try {
             var h = location.hash || '', U = '__SB_URL__', K = '__SB_KEY__', koleksi = '', id = '', kol = 'id', pakaiTpl = false;
+            // Halaman katalog customer (/katalog, /katalog/<marketing>): isi katalog + nama/logo usaha diunduh sejak awal
+            if (/^\/katalog(\/|$)/i.test(location.pathname || '')) {
+                if (!window.fetch || !window.Promise) return;
+                var hk = { apikey: K, Authorization: 'Bearer ' + K };
+                var kolK = ['companyLogoMini', 'companyName', 'companyContact', 'companyAddress'];
+                var nol = function () { return null; };
+                window.__shareAwal = {
+                    katalog: { kunci: 'katalog', p: fetch(U + '/rest/v1/app_data?id=eq.katalog&select=data', { headers: hk }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { return Array.isArray(d) && d[0] ? d[0].data : null; }).catch(nol) },
+                    tpl: { kunci: 'templates', kolom: kolK, p: fetch(U + '/rest/v1/app_data?id=eq.templates&select=' + kolK.map(function (k) { return k + ':data->' + k; }).join(','), { headers: hk }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { return Array.isArray(d) && d[0] ? d[0] : null; }).catch(nol) }
+                };
+                return;
+            }
             // [awalan link, daftar data, kolom pencocok, perlu pengaturan tampilan (logo/nama usaha)?]
             var jenis = [
                 ['#rekap-gaji=', 'rekapKinerja', 'id', true],
@@ -257,6 +269,7 @@
             var h = location.hash || '', el = document.getElementById('boot-teks'), t = '';
             var daftar = [['#invoice-share=', 'Memuat tagihan invoice...'], ['#rekap-gaji=', 'Memuat slip gaji...'], ['#driver-rekap-gaji=', 'Memuat slip gaji...'], ['#driver-confirm=', 'Memuat order pengiriman...'], ['#dana=', 'Memuat bukti dana...'], ['#nota-vendor=', 'Memuat nota pembelian...'], ['#biaya=', 'Memuat bukti pembayaran...'], ['#promosi-share=', 'Memuat bagi hasil promosi...'], ['#investor-share=', 'Memuat laporan investasi...'], ['#marketing-share=', 'Memuat laporan marketing...'], ['#customer-tracking=', 'Memuat status pesanan...']];
             for (var i = 0; i < daftar.length; i++) if (h.indexOf(daftar[i][0]) === 0) { t = daftar[i][1]; break; }
+            if (/^\/katalog(\/|$)/i.test(location.pathname || '')) t = 'Memuat katalog...';
             if (el && t) el.textContent = t;
         } catch (e) {}
     })();

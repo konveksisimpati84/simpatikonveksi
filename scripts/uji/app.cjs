@@ -5,7 +5,7 @@ const path = require('path');
 // Lokasi pustaka (react, react-dom, supabase-js) & index.html bisa diganti lewat UJI_LIBS / UJI_APP
 const L = (process.env.UJI_LIBS || path.join(__dirname, '.libs', 'node_modules')) + '/';
 const APP = process.env.UJI_APP || path.join(__dirname, '..', '..', 'index.html');
-const libs = { 'react.production.min.js': L+'react/umd/react.production.min.js', 'react-dom.production.min.js': L+'react-dom/umd/react-dom.production.min.js', 'supabase.js': L+'@supabase/supabase-js/dist/umd/supabase.js' };
+const libs = { 'react.production.min.js': L+'react/umd/react.production.min.js', 'react-dom.production.min.js': L+'react-dom/umd/react-dom.production.min.js', 'supabase.js': L+'@supabase/supabase-js/dist/umd/supabase.js', 'qrcode.js': L+'qrcode-generator/qrcode.js' };
 const now = new Date().toISOString();
 const log = (size, qty, i) => ({ id: 'wl-' + size + i, empId: 'E1', size, qty, isReported: false, checkBefore: true, checkAfter: true, createdAt: now, _syncUpdatedAt: now });
 const logs = (sizes) => Object.entries(sizes).map(([s, q], i) => log(s, q, i));
@@ -23,15 +23,31 @@ const DATA = {
 module.exports = async function buka(opts = {}) {
   const b = await chromium.launch({ proxy: { server: 'http://127.0.0.1:9' }, args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] }); /* browser uji tidak punya jalan ke internet sama sekali (preconnect dll ke Supabase asli ikut terputus); semua jawaban dari route di bawah */ const p = await b.newPage({ viewport: opts.viewport || { width: 1366, height: 900 }, deviceScaleFactor: opts.dpr || 1, isMobile: !!opts.mobile, hasTouch: !!opts.mobile });
   const errs = []; p.on('pageerror', e => errs.push(e.message));
+  // opts.simpan: tulisan ke app_data diingat (dibaca lagi sesudahnya) · opts.storage: { 'path': Buffer } foto di Storage
+  // opts.storageGagal: upload foto ditolak (tempat foto belum disiapkan) · tulisan & unggahan dicatat di `rek`
+  const simpanan = {}; const storage = Object.assign({}, opts.storage || {}); const rek = { tulis: [], unggah: [], baca: [] };
   await p.route('**/*', async r => {
     const u = r.request().url();
     if (u.startsWith('http://app.local/')) return r.fulfill({ path: APP, contentType: 'text/html' });
     if (u.includes('cdn.jsdelivr.net')) { const k = Object.keys(libs).find(k => u.endsWith(k)); if (k) return r.fulfill({ path: libs[k], contentType: 'application/javascript' }); }
+    if (u.includes('supabase.co/storage/v1/object/')) {
+      const path = decodeURIComponent(u.split(/\/storage\/v1\/object\/(?:public\/)?katalog\//)[1] || '').split('?')[0];
+      if (r.request().method() === 'POST') {
+        if (opts.storageGagal) return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ statusCode: '404', error: 'Bucket not found', message: 'Bucket not found' }) });
+        const buf = r.request().postDataBuffer(); storage[path] = buf; rek.unggah.push({ path, size: buf ? buf.length : 0, type: r.request().headers()['content-type'] });
+        return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ Key: 'katalog/' + path }) }); }
+      return storage[path] ? r.fulfill({ status: 200, contentType: path.endsWith('.png') ? 'image/png' : 'image/jpeg', body: storage[path] }) : r.fulfill({ status: 404, body: '' });
+    }
     if (u.includes('supabase.co')) {
       const m = u.match(/[?&]id=eq\.([^&]+)/); const key = m ? decodeURIComponent(m[1]) : null;
+      if (key) rek.baca.push(key);
       const obj = String(r.request().headers()['accept'] || '').includes('vnd.pgrst.object');
-      const val = key && ({ ...DATA, ...(opts.data || {}) })[key];
-      const semua = { ...DATA, ...(opts.data || {}) };
+      const semua = { ...DATA, ...(opts.data || {}), ...simpanan };
+      const val = key && semua[key];
+      if (r.request().method() === 'POST' && u.includes('/rest/v1/app_data')) {
+        let isi = null; try { isi = JSON.parse(r.request().postData() || 'null'); } catch (e) {}
+        (Array.isArray(isi) ? isi : [isi]).forEach(x => { if (x && x.id) { rek.tulis.push({ id: x.id, data: x.data }); if (opts.simpan) simpanan[x.id] = x.data; } });
+      }
       if (u.includes('/rpc/share_cocok') || u.includes('/rpc/share_ids')) { /* fungsi link share: saring data contoh seperti fungsi SQL aslinya */
         let a = {}; try { a = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
         const isi = Array.isArray(semua[a.koleksi]) ? semua[a.koleksi] : [];
@@ -43,7 +59,8 @@ module.exports = async function buka(opts = {}) {
     }
     return r.abort();
   });
+  if (opts.init) await p.addInitScript(opts.init);
   if (!opts.tamu) await p.addInitScript((u) => { const s = JSON.stringify({ user: u || { id: 'u1', username: 'admin', name: 'Admin', role: 'Admin' }, lastActiveAt: new Date().toISOString() }); localStorage.setItem('simpati_auth_session', s); sessionStorage.setItem('simpati_auth_session', s); }, opts.user || null);
-  await p.goto('http://app.local/index.html' + (opts.hash || '')); await p.waitForTimeout(4500);
-  return { b, p, errs };
+  await p.goto('http://app.local' + (opts.path || '/index.html') + (opts.hash || '')); await p.waitForTimeout(opts.tunggu || 4500);
+  return { b, p, errs, rek, storage };
 };

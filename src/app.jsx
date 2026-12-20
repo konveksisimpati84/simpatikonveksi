@@ -105,6 +105,7 @@
             { id: 'stock_barang', label: 'Stock Barang' },
             { id: 'absensi_finger', label: 'Absensi Finger' },
             { id: 'hpp_kalkulator', label: 'Kalkulator HPP' },
+            { id: 'katalog', label: 'Katalog Produk (link customer)' },
         ];
 
         const getDefaultMenuAccess = (role) => {
@@ -459,6 +460,7 @@
         const HP_AKSI_BTN = 'flex-auto inline-flex flex-col items-center justify-center gap-0.5 px-1.5 py-1.5 rounded-lg text-xs leading-tight font-bold whitespace-nowrap transition-colors';
         const HP_AKSI_HAPUS = 'flex-none ml-auto w-10 inline-flex items-center justify-center py-1.5 rounded-lg transition-colors';
         const IconShieldUser = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 3l7 3v5c0 4.6-3 8.5-7 10-4-1.5-7-5.4-7-10V6l7-3zM8.8 16.2a3.4 3.4 0 016.4 0"/><circle cx="12" cy="10.6" r="2.1" strokeWidth="2"/></svg>;
+        const IconKatalog = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>;
         const IconTag = () => <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>;
         const IconEye = () => <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>;
         const IconCash = () => <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>;
@@ -46168,6 +46170,7 @@ ${getRekapShareLink(rekap)}
                 { id: 'antrean', label: 'Monitor Antrean', icon: <IconMonitor /> },
                 { id: 'pembelian_bahan', label: 'Pembelian Bahan', icon: <IconShoppingCart /> },
                 { id: 'pengiriman', label: 'Pengiriman', icon: <IconTruck /> },
+                { id: 'katalog', label: 'Katalog', icon: <IconKatalog /> },
                 { id: 'ekspedisi', label: 'SIJEK', icon: <IconSkuter /> },
                 { id: 'absensi_finger', label: 'Absensi Finger', icon: <IconFingerprint /> },
                 { id: 'invoice', label: 'Invoice', icon: <IconInvoiceRp /> },
@@ -46389,6 +46392,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('master_akun', canOpen('master_akun')) && <div hidden={!tabVisible('master_akun')}><MasterAkunView accounts={accounts} setAccounts={updateAccounts} employees={employees} showToast={showToast} authUser={authUser} maintenance={maintenance} onSetMaintenance={setMaintenanceMode} /></div>}
                                 {tabMounted('stock_barang', canOpen('stock_barang')) && <div hidden={!tabVisible('stock_barang')}><StockBarangView stockItems={stockItems} setStockItems={updateStockItems} clients={clients} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('absensi_finger', canOpen('absensi_finger')) && <div hidden={!tabVisible('absensi_finger')}><AbsensiFingerView employees={employees} setEmployees={updateEmployees} absensiEdits={absensiEdits} setAbsensiEdits={updateAbsensiEdits} absensiRawLogs={absensiRawLogs} refreshAbsensiRawLogs={refreshAbsensiRawLogs} showToast={showToast} templates={templates} setTemplates={updateTemplates} authUser={authUser} accounts={accounts} /></div>}
+                                {activeTab === 'katalog' && canOpen('katalog') && <KatalogView employees={employees} showToast={showToast} templates={templates} />}
                                 {activeTab === 'hpp_kalkulator' && canOpen('hpp_kalkulator') && <HppKalkulatorView supabaseClient={supabaseClient} showToast={showToast} templates={templates} namaPengguna={authUser?.name || authUser?.username || ''} />}
                                 {activeMenuAllowed === false && (
                                     <Card>
@@ -49538,6 +49542,1124 @@ ${getRekapShareLink(rekap)}
         };
         // ── END LABEL MAKER ───────────────────────────────────────────────────────
 
+        // ======================================================================
+        // KATALOG PRODUK — halaman customer (/katalog dan /katalog/<marketing>) & menu admin "Katalog"
+        // Data: baris app_data 'katalog' { kategori, produk, marketing, pembuka, diubah }.
+        // Foto: Supabase Storage bucket 'katalog' (publik), 2 ukuran: kecil (daftar) & besar (hanya diunduh saat di-zoom).
+        // Halaman customer hanya membaca baris 'katalog' + nama/logo usaha: order, keuangan & karyawan tidak diunduh.
+        // Harga, bahan & ukuran sengaja tidak ada (dijelaskan marketing saat konsultasi lewat WhatsApp).
+        // ======================================================================
+        const KATALOG_BARIS = 'katalog';
+        const KATALOG_BUCKET = 'katalog';
+        const KATALOG_KATEGORI_AWAL = [
+            { id: 'jas', nama: 'Jas Almamater', warna: '#1f2f6b' },
+            { id: 'pdh', nama: 'Kemeja PDH', warna: '#a98f5e' },
+            { id: 'seragam', nama: 'Seragam Kerja', warna: '#2563eb' },
+            { id: 'kaos', nama: 'Kaos & Polo', warna: '#dc2626' },
+            { id: 'jaket', nama: 'Jaket & Hoodie', warna: '#334155' },
+            { id: 'rompi', nama: 'Rompi', warna: '#ea580c' },
+        ];
+        const KATALOG_JUDUL_FOTO = ['Model depan', 'Model belakang', 'Detail / zoom'];
+        const KATALOG_MAKS_FOTO = 6;
+        const KATALOG_MAKS_TITIK = 8;
+        const KATALOG_POLA_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
+        const KATALOG_KAT_LAIN = { id: '__lain', nama: 'Lainnya', warna: '#64748b' };
+        // Dijalankan SEKALI di Supabase (SQL Editor) agar foto katalog bisa diupload. Foto yang sudah diupload tidak bisa
+        // ditimpa / dihapus lewat aplikasi (tidak ada izin hapus) — aman dari orang iseng.
+        const KATALOG_SQL = `-- Tempat foto Katalog (jalankan sekali saja)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('katalog', 'katalog', true, 1048576, array['image/jpeg'])
+on conflict (id) do update set public = true, file_size_limit = 1048576, allowed_mime_types = array['image/jpeg'];
+
+drop policy if exists "katalog unggah foto" on storage.objects;
+create policy "katalog unggah foto" on storage.objects
+  for insert to anon, authenticated with check (bucket_id = 'katalog');`;
+        // Alamat halaman: /katalog (umum) atau /katalog/<kode marketing> (link pribadi)
+        const jalurKatalog = () => {
+            try {
+                const m = String(window.location.pathname || '').match(/^\/katalog(?:\/([^/]*))?\/?$/i);
+                if (!m) return null;
+                let slug = '';
+                try { slug = decodeURIComponent(m[1] || '').toLowerCase(); } catch (e) {}
+                return { slug: KATALOG_POLA_SLUG.test(slug) ? slug : '' };
+            } catch (e) { return null; }
+        };
+        const linkKatalog = (slug = '') => `${window.location.origin}/katalog${slug ? '/' + slug : ''}`;
+        const slugKatalog = (nama, dipakai = []) => {
+            let s = String(nama || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30).replace(/-+$/, '');
+            if (!s) s = 'marketing';
+            const set = new Set(dipakai);
+            let h = s, n = 2;
+            while (set.has(h)) h = `${s}-${n++}`;
+            return h;
+        };
+        // Nomor WA → 62xxxxxxxx (kosong bila tidak wajar)
+        const waKatalog = (v) => {
+            let d = String(v || '').replace(/\D/g, '');
+            if (d.startsWith('0')) d = '62' + d.slice(1);
+            else if (d.startsWith('8')) d = '62' + d;
+            return /^62\d{8,13}$/.test(d) ? d : '';
+        };
+        const tampilWaKatalog = (d) => d ? ('0' + String(d).replace(/^62/, '')).replace(/^(\d{4})(\d{4})(\d+)$/, '$1-$2-$3') : '-';
+        const hexKatalog = (h) => /^#[0-9a-f]{6}$/i.test(String(h || ''));
+        const campurWarna = (hex, amt) => {
+            const n = parseInt((hexKatalog(hex) ? hex : '#dbe4ff').slice(1), 16);
+            const f = (c) => Math.max(0, Math.min(255, Math.round(amt > 0 ? c + (255 - c) * amt : c * (1 + amt))));
+            return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(f).map(x => x.toString(16).padStart(2, '0')).join('');
+        };
+        const namaUsahaKatalog = (t) => String((t && t.companyName) || 'Simpati Konveksi').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
+        const normalisasiKatalog = (d) => {
+            const x = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+            const kategori = safeArray(x.kategori).filter(k => k && k.id && k.nama);
+            return {
+                kategori: kategori.length ? kategori : KATALOG_KATEGORI_AWAL,
+                produk: safeArray(x.produk).filter(p => p && p.id).map(p => ({ ...p, foto: safeArray(p.foto).filter(f => f && f.k).map(f => ({ ...f, titik: safeArray(f.titik).filter(t => t && isFinite(t.x) && isFinite(t.y)) })) })),
+                marketing: safeArray(x.marketing).filter(m => m && m.id),
+                pembuka: String(x.pembuka || ''),
+                diubah: x.diubah || '',
+            };
+        };
+        const urutKatalog = (a, b) => (Number(a.urut) || 0) - (Number(b.urut) || 0);
+        const produkTampilKatalog = (k) => k.produk.filter(p => p.tampil && String(p.nama || '').trim() && p.foto.length).sort(urutKatalog);
+        const jumlahTitikKatalog = (p) => safeArray(p && p.foto).reduce((s, f) => s + safeArray(f.titik).length, 0);
+        const pesanWaKatalog = (m, p, katNama, usaha) => `Halo Kak ${m.nama} 👋\nSaya lihat katalog ${usaha}` + (p ? ` dan tertarik dengan *${p.nama}*${katNama ? ` (${katNama})` : ''}.\nBoleh konsultasi untuk desain ini?` : '.\nBoleh konsultasi?');
+        const linkWaKatalog = (m, teks) => `https://api.whatsapp.com/send?phone=${m.wa}&text=${encodeURIComponent(teks)}`;
+        const bacaKatalog = async () => {
+            if (!supabaseClient) throw new Error('offline');
+            const { data, error } = await supabaseClient.from('app_data').select('data').eq('id', KATALOG_BARIS).maybeSingle();
+            if (error) throw error;
+            return normalisasiKatalog(data && data.data);
+        };
+        // Simpan: baca data terbaru dulu, lalu ubah bagian yang diedit saja (aman bila 2 admin mengubah bersamaan)
+        const ubahKatalog = async (ubah) => {
+            const lama = await bacaKatalog();
+            const baru = normalisasiKatalog(ubah(lama));
+            baru.diubah = new Date().toISOString();
+            const { error } = await supabaseClient.from('app_data').upsert({ id: KATALOG_BARIS, data: baru }, { onConflict: 'id' });
+            if (error) throw error;
+            return baru;
+        };
+        // Foto → JPEG ukuran tertentu (sisi terpanjang maks `maks` px, dikecilkan mutunya sampai ≤ batas byte)
+        const bacaGambarFile = (file) => new Promise((resolve, reject) => {
+            if (!file || !/^image\//.test(file.type || '')) { reject(new Error('Berkas bukan foto')); return; }
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => { resolve({ img, selesai: () => URL.revokeObjectURL(url) }); };
+            img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Foto tidak bisa dibaca')); };
+            img.src = url;
+        });
+        const jpegKatalog = (img, maks, mutu, batas) => new Promise((resolve, reject) => {
+            const lw = img.naturalWidth || img.width, lh = img.naturalHeight || img.height;
+            const sk = Math.min(1, maks / Math.max(lw, lh));
+            const c = document.createElement('canvas');
+            c.width = Math.max(1, Math.round(lw * sk)); c.height = Math.max(1, Math.round(lh * sk));
+            const g = c.getContext('2d');
+            g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+            g.drawImage(img, 0, 0, c.width, c.height);
+            let m = mutu;
+            const coba = () => c.toBlob((b) => {
+                if (!b) { reject(new Error('Foto gagal diproses')); return; }
+                if (b.size > batas && m > 0.45) { m -= 0.1; coba(); return; }
+                resolve({ blob: b, w: c.width, h: c.height });
+            }, 'image/jpeg', m);
+            coba();
+        });
+        // Warna panggung 3D otomatis: rata-rata warna pinggir foto (latar), dibuat lembut
+        const warnaDariFoto = (img) => {
+            try {
+                const c = document.createElement('canvas'); c.width = 24; c.height = 24;
+                const g = c.getContext('2d'); g.drawImage(img, 0, 0, 24, 24);
+                const d = g.getImageData(0, 0, 24, 24).data;
+                let r = 0, gg = 0, b = 0, n = 0;
+                for (let y = 0; y < 24; y++) for (let x = 0; x < 24; x++) {
+                    if (x > 2 && x < 21 && y > 2 && y < 21) continue;
+                    const i = (y * 24 + x) * 4; r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++;
+                }
+                const hex = '#' + [r, gg, b].map(v => Math.round(v / n).toString(16).padStart(2, '0')).join('');
+                return campurWarna(hex, 0.55);
+            } catch (e) { return ''; }
+        };
+        const olahFotoKatalog = async (file) => {
+            const { img, selesai } = await bacaGambarFile(file);
+            try {
+                const kecil = await jpegKatalog(img, 720, 0.8, 130000);
+                const besar = await jpegKatalog(img, 1600, 0.82, 380000);
+                return { kecil, besar, warna: warnaDariFoto(img) };
+            } finally { selesai(); }
+        };
+        const olahFotoMarketing = async (file) => {
+            const { img, selesai } = await bacaGambarFile(file);
+            try {
+                // Potong persegi di tengah agar bulat rapi
+                const s = Math.min(img.naturalWidth, img.naturalHeight);
+                const c = document.createElement('canvas'); c.width = s; c.height = s;
+                c.getContext('2d').drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, s, s);
+                const kotak = new Image();
+                await new Promise((res, rej) => { kotak.onload = res; kotak.onerror = rej; kotak.src = c.toDataURL('image/png'); });
+                return await jpegKatalog(kotak, 360, 0.82, 60000);
+            } finally { selesai(); }
+        };
+        const unggahFotoKatalog = async (blob, nama) => {
+            const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${KATALOG_BUCKET}/${nama}`, {
+                method: 'POST',
+                headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000', 'x-upsert': 'false' },
+                body: blob,
+            });
+            if (!res.ok) {
+                let t = '';
+                try { t = await res.text(); } catch (e) {}
+                const err = new Error('Upload foto gagal');
+                err.belumSiap = res.status === 404 || res.status === 403 || /bucket not found|row-level security|violates|unauthorized/i.test(t);
+                throw err;
+            }
+            return `${SUPABASE_URL}/storage/v1/object/public/${KATALOG_BUCKET}/${nama}`;
+        };
+        const kodeAcakKatalog = () => hexAcak(5);
+        // QR dimuat hanya saat tombol "Unduh QR" ditekan
+        const loadQrcode = () => window.qrcode ? Promise.resolve() : loadScriptOnce('qrcode', ['https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', 'https://unpkg.com/qrcode-generator@1.4.4/qrcode.js']);
+        const gambarDariSrc = (src) => new Promise((resolve) => {
+            if (!src) { resolve(null); return; }
+            const i = new Image();
+            const t = setTimeout(() => resolve(null), 4000);
+            i.onload = () => { clearTimeout(t); resolve(i); };
+            i.onerror = () => { clearTimeout(t); resolve(null); };
+            i.src = src;
+        });
+        // Kartu QR siap cetak (1080×1350): logo/nama usaha, QR besar, alamat link & nama marketing
+        const buatKartuQrKatalog = async ({ url, usaha, logo, marketing }) => {
+            await loadQrcode();
+            const qr = window.qrcode(0, 'M');
+            qr.addData(url);
+            qr.make();
+            const n = qr.getModuleCount();
+            const W = 1080, H = 1350;
+            const c = document.createElement('canvas'); c.width = W; c.height = H;
+            const g = c.getContext('2d');
+            g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+            g.fillStyle = '#10264A'; g.fillRect(0, 0, W, 18);
+            g.textAlign = 'center';
+            const lg = await gambarDariSrc(logo);
+            let y = 70;
+            if (lg) {
+                const tinggi = 150, lebar = Math.min(620, lg.width * tinggi / lg.height);
+                g.drawImage(lg, (W - lebar) / 2, y, lebar, lebar * lg.height / lg.width);
+                y += tinggi + 30;
+            } else {
+                g.fillStyle = '#E31B23'; g.font = 'italic 900 84px Inter, Arial, sans-serif';
+                g.fillText(usaha, W / 2, y + 90); y += 140;
+            }
+            g.fillStyle = '#10264A'; g.font = '900 64px Inter, Arial, sans-serif';
+            g.fillText('KATALOG PRODUK', W / 2, y + 40);
+            g.fillStyle = '#475569'; g.font = '600 34px Inter, Arial, sans-serif';
+            g.fillText('Scan untuk melihat model & desain', W / 2, y + 95);
+            const ukuran = Math.min(760, H - (y + 150) - (marketing ? 190 : 130)), x0 = (W - ukuran) / 2, y0 = y + 140, sel = ukuran / (n + 4);
+            g.fillStyle = '#ffffff'; g.fillRect(x0, y0, ukuran, ukuran);
+            g.fillStyle = '#0f172a';
+            for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) g.fillRect(Math.floor(x0 + (k + 2) * sel), Math.floor(y0 + (r + 2) * sel), Math.ceil(sel), Math.ceil(sel));
+            let yb = y0 + ukuran + 64;
+            g.fillStyle = '#0f172a'; g.font = '800 38px Inter, Arial, sans-serif';
+            g.fillText(url.replace(/^https?:\/\//, ''), W / 2, yb);
+            if (marketing) {
+                yb += 58;
+                g.fillStyle = '#15803d'; g.font = '800 34px Inter, Arial, sans-serif';
+                g.fillText(`Konsultasi: ${marketing.nama}${marketing.wa ? ' · WA ' + tampilWaKatalog(marketing.wa) : ''}`, W / 2, yb);
+            }
+            g.fillStyle = '#10264A'; g.fillRect(0, H - 18, W, 18);
+            return c.toDataURL('image/png');
+        };
+
+        // ===== Tampilan halaman customer (CSS khusus, semua di bawah .ktg agar tidak mengganggu aplikasi) =====
+        const KATALOG_CSS = `
+.ktg{--merah:#E31B23;--navy:#10264A;--tint:#dbe4ff;min-height:100vh;background:#f6f4f0;color:#111827;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;overflow-x:hidden}
+.ktg *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+.ktg button{font:inherit;cursor:pointer}
+.ktg .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.14em;text-transform:uppercase}
+.ktg .top{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:10px;padding:10px 16px;background:rgba(246,244,240,.9);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid rgba(16,38,74,.08)}
+.ktg .brand{display:flex;align-items:center;gap:8px;min-width:0}
+.ktg .brand img{height:38px;max-width:150px;object-fit:contain}
+.ktg .brand b{font-size:20px;font-weight:900;font-style:italic;color:var(--merah);letter-spacing:-.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ktg .top .sp{flex:1}
+.ktg .konsul{display:flex;align-items:center;gap:8px;border:0;border-radius:999px;background:#16a34a;color:#fff;font-weight:800;font-size:13px;padding:6px 14px 6px 6px;box-shadow:0 6px 14px rgba(22,163,74,.25);white-space:nowrap}
+.ktg .tumpuk{display:flex}.ktg .tumpuk .av{width:28px;height:28px;border:2px solid #fff;margin-left:-9px;font-size:12px}.ktg .tumpuk .av:first-child{margin-left:0}
+.ktg .av{border-radius:50%;object-fit:cover;background:#e0e7ff;color:#3730a3;font-weight:900;display:inline-flex;align-items:center;justify-content:center;flex:none;overflow:hidden}
+.ktg .dilayani{display:flex;align-items:center;gap:10px;padding:8px 16px;background:#ecfdf3;border-bottom:1px solid #bbf7d0;font-size:13px;color:#14532d}
+.ktg .dilayani .av{width:34px;height:34px}
+.ktg section{padding:26px 16px 10px;max-width:1180px;margin:0 auto}
+.ktg .lbl{font-size:11px;color:#6b7280;margin-bottom:6px}
+.ktg h1,.ktg h2{margin:0;font-weight:900;letter-spacing:-.02em;line-height:1.02}
+.ktg h1{font-size:40px}.ktg h2{font-size:32px}
+.ktg h1 em,.ktg h2 em{font-style:normal;color:var(--merah)}
+.ktg .pembuka{font-size:14px;color:#4b5563;margin-top:8px;max-width:640px}
+.ktg .chips{display:flex;gap:8px;overflow-x:auto;padding:14px 0 6px;scrollbar-width:none}
+.ktg .chips::-webkit-scrollbar{display:none}
+.ktg .chip{flex:none;border:1.5px solid rgba(16,38,74,.15);background:#fff;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:800;color:var(--navy);display:flex;align-items:center;gap:7px;transition:all .25s}
+.ktg .chip i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.ktg .chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.ktg .stage{position:relative;margin-top:10px;height:520px;border-radius:28px;overflow:hidden;background-color:var(--tint);transition:background-color .7s ease;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.ktg .stage:before{content:"";position:absolute;inset:-20%;background:repeating-radial-gradient(circle at 50% 42%,rgba(255,255,255,.34) 0 2px,transparent 2px 38px);opacity:.55}
+.ktg .stage:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.7),transparent 58%);pointer-events:none}
+.ktg .lantai{position:absolute;left:8%;right:8%;bottom:112px;height:60px;border-radius:50%;background:radial-gradient(ellipse at center,rgba(255,255,255,.75),transparent 70%);z-index:1}
+.ktg .arc{position:absolute;left:50%;top:40px;width:0;height:300px;perspective:1100px;transform-style:preserve-3d;z-index:2}
+.ktg .item{position:absolute;left:-105px;top:0;width:210px;height:300px;transition:transform .7s cubic-bezier(.2,.8,.2,1),opacity .7s,filter .7s;transform-style:preserve-3d;cursor:pointer}
+.ktg .item img{width:100%;height:100%;object-fit:cover;border-radius:22px;background:#fff;box-shadow:0 18px 30px rgba(0,0,0,.2);display:block;-webkit-user-drag:none;pointer-events:none}
+.ktg .nama{position:absolute;left:12px;right:12px;bottom:64px;text-align:center;z-index:3}
+.ktg .nama b{display:block;font-size:24px;font-weight:900;color:#111827;text-transform:uppercase;line-height:1.05}
+.ktg .nama span{font-size:12.5px;font-weight:700;color:rgba(17,24,39,.6)}
+.ktg .tanyaPanggung{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:4;white-space:nowrap}
+.ktg .no{position:absolute;right:16px;top:28px;font-size:54px;font-weight:900;color:transparent;-webkit-text-stroke:1.5px rgba(255,255,255,.95);z-index:3;line-height:1;pointer-events:none}
+.ktg .navbtn{position:absolute;top:150px;z-index:4;width:42px;height:42px;border-radius:50%;border:0;background:rgba(255,255,255,.88);font-size:22px;font-weight:900;color:var(--navy);box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.ktg .navbtn.kiri{left:10px}.ktg .navbtn.kanan{right:10px}
+.ktg .dots{position:absolute;left:0;right:0;top:16px;display:flex;justify-content:center;gap:6px;z-index:4}
+.ktg .dots i{width:7px;height:7px;border-radius:9px;background:rgba(17,24,39,.25);transition:all .3s}
+.ktg .dots i.on{width:22px;background:var(--navy)}
+.ktg .terbang{position:absolute;z-index:1;font-size:22px;opacity:.85;transition:transform 1s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+@keyframes ktgNgambang{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+.ktg .terbang>span{display:inline-block;animation:ktgNgambang 4s ease-in-out infinite}
+.ktg .btn-wa{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:14px;background:#16a34a;color:#fff;font-weight:900;font-size:14.5px;padding:11px 18px;box-shadow:0 8px 18px rgba(22,163,74,.3);text-decoration:none}
+.ktg .btn-wa.lebar{width:100%;margin-top:14px;padding:13px}
+.ktg .detail{display:grid;grid-template-columns:1fr;gap:16px;margin-top:14px}
+.ktg .lihat{position:relative;height:470px;border-radius:28px;background:var(--tint);transition:background-color .7s;overflow:hidden;touch-action:pan-y;cursor:zoom-in;user-select:none;-webkit-user-select:none}
+.ktg .lihat:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.55),transparent 60%);pointer-events:none;z-index:1}
+.ktg .lihat.zoom{cursor:grab;touch-action:none}
+.ktg .geser{position:absolute;inset:0;transition:transform .55s cubic-bezier(.2,.8,.2,1);z-index:2}
+.ktg .lihat.seret .geser{transition:none}
+.ktg .bingkai{position:absolute;animation:ktgMasuk .7s cubic-bezier(.2,.8,.2,1)}
+@keyframes ktgMasuk{from{opacity:0;transform:perspective(900px) rotateY(-55deg) scale(.92)}to{opacity:1;transform:none}}
+.ktg .bingkai img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border-radius:16px;-webkit-user-drag:none;pointer-events:none}
+.ktg .bingkai img.besar{opacity:0;transition:opacity .3s}.ktg .bingkai img.besar.siap{opacity:1}
+.ktg .lup{position:absolute;right:14px;top:14px;z-index:4;background:rgba(17,24,39,.78);color:#fff;font-size:12px;font-weight:800;border-radius:999px;padding:6px 11px;pointer-events:none}
+.ktg .petunjuk{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:4;background:#fff;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:800;color:var(--navy);box-shadow:0 4px 12px rgba(0,0,0,.12);white-space:nowrap;pointer-events:none;transition:opacity .3s}
+.ktg .thumbs{display:flex;gap:8px;margin-top:10px;overflow-x:auto;padding-bottom:2px}
+.ktg .thumbs button{flex:none;width:72px;height:88px;border-radius:14px;border:2px solid transparent;background:var(--tint);padding:0;position:relative;overflow:hidden}
+.ktg .thumbs button.on{border-color:var(--navy)}
+.ktg .thumbs button img{width:100%;height:100%;object-fit:cover;display:block}
+.ktg .thumbs button span{position:absolute;left:0;right:0;bottom:0;background:rgba(16,38,74,.82);color:#fff;font-size:9.5px;font-weight:800;padding:2px 0;text-align:center}
+.ktg .titik{position:absolute;width:22px;height:22px;min-width:0;min-height:0;margin:-11px 0 0 -11px;padding:0;border-radius:50%;border:0;background:#fff;color:var(--navy);font-size:11px;font-weight:900;box-shadow:0 0 0 3px rgba(255,255,255,.4),0 3px 8px rgba(0,0,0,.3);z-index:3;transition:opacity .3s}
+.ktg .titik:after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #fff;animation:ktgDenyut 1.8s ease-out infinite}
+@keyframes ktgDenyut{0%{transform:scale(.7);opacity:1}100%{transform:scale(1.5);opacity:0}}
+.ktg .lihat.zoom .titik{opacity:0;pointer-events:none}
+.ktg .kat{display:inline-block;background:#eef2ff;color:#3730a3;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800;margin-bottom:8px}
+.ktg .desk{font-size:14px;color:#374151;line-height:1.5;margin:4px 0 12px;white-space:pre-line}
+.ktg .dtl{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1.5px solid #e5e7eb;background:#fff;border-radius:14px;padding:9px 11px;margin-top:7px;font-weight:800;font-size:14px;color:#111827}
+.ktg .dtl i{font-style:normal;flex:none;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center}
+.ktg .dtl span{flex:1}.ktg .dtl small{color:#16a34a;font-weight:800;font-size:12px}
+.ktg .dtl.on{border-color:var(--navy);background:#f8fafc}
+.ktg .sub2{font-size:12px;font-weight:800;color:#6b7280;margin-top:14px;text-transform:uppercase;letter-spacing:.06em}
+.ktg .info{background:#fff;border-radius:22px;padding:16px 18px;border:1px solid rgba(16,38,74,.08);align-self:start}
+.ktg .info h3{margin:0 0 2px;font-size:22px;font-weight:900}
+.ktg .catatan{font-size:11.5px;color:#6b7280;text-align:center;margin-top:8px}
+.ktg .rak{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.ktg .kartu{position:relative;border-radius:20px;padding:10px 10px 12px;transition:transform .2s ease-out,box-shadow .2s;box-shadow:0 6px 16px rgba(16,38,74,.08);overflow:hidden;cursor:pointer;min-width:0}
+.ktg .kartu .kilau{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at var(--gx,50%) var(--gy,0%),rgba(255,255,255,.55),transparent 45%);opacity:0;transition:opacity .2s}
+.ktg .kartu:hover .kilau{opacity:1}
+.ktg .kartu .lbl2{font-size:10px;font-weight:900;letter-spacing:.06em;color:rgba(17,24,39,.65);text-transform:uppercase}
+.ktg .kartu .nm{font-size:14px;font-weight:900;line-height:1.15;margin-top:2px;min-height:32px;overflow-wrap:anywhere}
+.ktg .kartu img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;border-radius:14px;margin-top:6px;background:#fff}
+.ktg .kartu .bwh{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:6px}
+.ktg .kartu .hg{font-size:11.5px;color:rgba(17,24,39,.7);font-weight:700}
+.ktg .tanya{border:0;border-radius:999px;background:#16a34a;color:#fff;font-size:12px;font-weight:900;padding:8px 11px;white-space:nowrap;box-shadow:0 4px 10px rgba(22,163,74,.3)}
+.ktg .badge{position:absolute;top:10px;right:10px;background:var(--merah);color:#fff;font-size:10px;font-weight:900;border-radius:999px;padding:3px 8px;z-index:1}
+.ktg .badge.baru{background:#2563eb}
+.ktg .tim{display:grid;grid-template-columns:1fr;gap:12px;margin-top:14px}
+.ktg .mk{display:flex;align-items:center;gap:14px;background:#fff;border-radius:22px;padding:14px;border:1px solid rgba(16,38,74,.08);box-shadow:0 6px 16px rgba(16,38,74,.06)}
+.ktg .mk .foto{position:relative;flex:none}
+.ktg .mk .foto .av{width:72px;height:72px;font-size:28px}
+.ktg .mk .foto i{position:absolute;right:2px;bottom:4px;width:14px;height:14px;border-radius:50%;background:#22c55e;border:2.5px solid #fff}
+.ktg .mk .t{flex:1;min-width:0}.ktg .mk .t b{font-size:17px;display:block}.ktg .mk .t small{display:block;color:#6b7280;font-size:12.5px;margin-top:1px}
+.ktg .mk .t .ahli{display:inline-block;margin-top:5px;background:#eef2ff;color:#3730a3;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:800}
+.ktg .tutup{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:90}
+.ktg .sheet{position:fixed;left:0;right:0;bottom:0;z-index:100;background:#fff;border-radius:24px 24px 0 0;padding:16px 16px calc(22px + env(safe-area-inset-bottom,0px));max-width:560px;margin:0 auto;box-shadow:0 -10px 30px rgba(0,0,0,.15);max-height:88vh;overflow:auto;animation:ktgNaik .4s cubic-bezier(.2,.8,.2,1)}
+@keyframes ktgNaik{from{transform:translateY(105%)}to{transform:none}}
+.ktg .sheet h4{margin:0 0 2px;font-size:18px;font-weight:900}
+.ktg .produkKecil{display:flex;align-items:center;gap:10px;background:#f8fafc;border-radius:14px;padding:8px;margin:10px 0}
+.ktg .produkKecil img{width:48px;height:64px;object-fit:cover;border-radius:10px;flex:none}
+.ktg .pilihMk{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1.5px solid #e5e7eb;background:#fff;border-radius:16px;padding:10px;margin-top:8px}
+.ktg .pilihMk .av{width:52px;height:52px;font-size:20px}
+.ktg .pilihMk .t{flex:1;min-width:0}.ktg .pilihMk b{display:block;font-size:15px}.ktg .pilihMk small{color:#6b7280;font-size:12px}
+.ktg .pilihMk .go{background:#16a34a;color:#fff;border-radius:999px;padding:7px 12px;font-weight:900;font-size:12.5px;white-space:nowrap}
+.ktg .kosong{background:#fff;border-radius:22px;padding:28px 18px;text-align:center;color:#4b5563;margin-top:14px;border:1px solid rgba(16,38,74,.08)}
+.ktg footer{max-width:1180px;margin:20px auto 0;padding:24px 16px 60px;color:#6b7280;font-size:12.5px;text-align:center;line-height:1.6}
+@media (min-width:900px){
+ .ktg h1{font-size:60px}.ktg h2{font-size:44px}
+ .ktg section{padding:34px 28px 10px}
+ .ktg .stage{height:620px}.ktg .arc{top:46px;height:380px}.ktg .item{left:-135px;width:270px;height:380px}.ktg .lantai{bottom:128px}.ktg .navbtn{top:200px}
+ .ktg .nama b{font-size:32px}.ktg .nama{bottom:70px}.ktg .no{font-size:96px;top:auto;bottom:70px}
+ .ktg .detail{grid-template-columns:1.25fr 1fr}.ktg .lihat{height:600px}
+ .ktg .rak{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .ktg .tim{grid-template-columns:repeat(2,1fr)}
+}
+@media (min-width:1150px){.ktg .rak{grid-template-columns:repeat(5,minmax(0,1fr))}}
+`;
+        const AvatarKatalog = ({ m, kelas = '' }) => m && m.foto
+            ? <img className={`av ${kelas}`} src={m.foto} alt={m.nama} loading="lazy" />
+            : <span className={`av ${kelas}`}>{String((m && m.nama) || '?').trim().charAt(0).toUpperCase()}</span>;
+        // Ukuran elemen (lebar & tinggi) yang selalu diperbarui
+        const useUkuranKatalog = () => {
+            const [uk, setUk] = React.useState({ w: 0, h: 0 });
+            const roRef = React.useRef(null);
+            const ref = React.useCallback((el) => {
+                if (roRef.current) { roRef.current.disconnect(); roRef.current = null; }
+                if (!el) return;
+                const ukur = () => { const r = el.getBoundingClientRect(); setUk(u => (u.w === Math.round(r.width) && u.h === Math.round(r.height)) ? u : { w: Math.round(r.width), h: Math.round(r.height) }); };
+                ukur();
+                if (typeof ResizeObserver !== 'undefined') { const ro = new ResizeObserver(ukur); ro.observe(el); roRef.current = ro; }
+            }, []);
+            return [ref, uk];
+        };
+        const KATALOG_HIAS = ['🧵', '🪡', '✂️', '🔘', '📏', '🧷'];
+        const KATALOG_POS_HIAS = [[6, 14], [86, 10], [8, 56], [88, 50], [28, 6], [74, 62]];
+
+        const KatalogPublikView = ({ slug = '' }) => {
+            const CACHE = 'simpati_share_katalog';
+            const awalCache = React.useMemo(() => bacaCacheShare(CACHE), []);
+            const [kat, setKat] = React.useState(() => awalCache && awalCache.kat ? normalisasiKatalog(awalCache.kat) : null);
+            const [tpl, setTpl] = React.useState(() => (awalCache && awalCache.tpl) || {});
+            const [gagal, setGagal] = React.useState(false);
+            const [katAktif, setKatAktif] = React.useState('');
+            const [aktif, setAktif] = React.useState(-1);
+            const [fotoIdx, setFotoIdx] = React.useState(0);
+            const [zoom, setZoomState] = React.useState({ s: 1, x: 0, y: 0 });
+            const [besarSiap, setBesarSiap] = React.useState('');
+            const [titikOn, setTitikOn] = React.useState(-1);
+            const [konsul, setKonsul] = React.useState(null);
+            const [lebar, setLebar] = React.useState(() => window.innerWidth || 390);
+            const [lihatRef, uk] = useUkuranKatalog();
+            const lihatEl = React.useRef(null);
+            const tundaZoom = React.useRef(null);
+            const ges = React.useRef(null);
+            const jari = React.useRef(new Map());
+            const ketuk = React.useRef(0);
+            const geserPanggung = React.useRef(null);
+            const baruGeser = React.useRef(false);
+            const pasangLihat = React.useCallback((el) => { lihatEl.current = el; lihatRef(el); }, []);
+
+            React.useEffect(() => {
+                let batal = false;
+                (async () => {
+                    try {
+                        let d = null;
+                        const awal = ambilAwalShare('katalog', 'katalog');
+                        if (awal) d = await batasWaktuAwal(awal);
+                        if (!d) {
+                            if (!supabaseClient) throw new Error('offline');
+                            const { data, error } = await supabaseClient.from('app_data').select('data').eq('id', KATALOG_BARIS).maybeSingle();
+                            if (error) throw error;
+                            d = data && data.data;
+                        }
+                        let t = {};
+                        try { t = await ambilPengaturanShare(['companyName', 'companyContact', 'companyAddress']); } catch (e) {}
+                        if (batal) return;
+                        const k = normalisasiKatalog(d);
+                        setKat(k); setTpl(t || {});
+                        simpanCacheShare(CACHE, { kat: k, tpl: { companyName: t.companyName || '', companyContact: t.companyContact || '', companyAddress: t.companyAddress || '', companyLogo: (t.companyLogo && String(t.companyLogo).length < 80000) ? t.companyLogo : '' } });
+                    } catch (e) { if (!batal) setGagal(true); }
+                })();
+                return () => { batal = true; };
+            }, []);
+            React.useEffect(() => {
+                const ubah = () => setLebar(window.innerWidth || 390);
+                window.addEventListener('resize', ubah);
+                return () => window.removeEventListener('resize', ubah);
+            }, []);
+            const usaha = namaUsahaKatalog(tpl);
+            React.useEffect(() => { try { document.title = `Katalog — ${usaha}`; } catch (e) {} }, [usaha]);
+
+            const katMap = React.useMemo(() => new Map((kat ? kat.kategori : []).map(k => [k.id, k])), [kat]);
+            const produk = React.useMemo(() => kat ? produkTampilKatalog(kat) : [], [kat]);
+            const katDari = (p) => katMap.get(p && p.kat) || KATALOG_KAT_LAIN;
+            const grup = React.useMemo(() => {
+                if (!kat) return [];
+                const g = kat.kategori.filter(k => produk.some(p => p.kat === k.id));
+                if (produk.some(p => !katMap.has(p.kat))) g.push(KATALOG_KAT_LAIN);
+                return g;
+            }, [kat, produk, katMap]);
+            const katSekarang = grup.find(g => g.id === katAktif) || grup[0] || null;
+            const daftar = katSekarang ? produk.filter(p => katDari(p).id === katSekarang.id) : [];
+            const idx = daftar.length ? (aktif >= 0 && aktif < daftar.length ? aktif : Math.min(daftar.length - 1, Math.floor(daftar.length / 2))) : -1;
+            const item = idx >= 0 ? daftar[idx] : null;
+            const foto = item ? (item.foto[fotoIdx] || item.foto[0]) : null;
+            const fIdx = item && item.foto[fotoIdx] ? fotoIdx : 0;
+            const tint = item ? (hexKatalog(item.warna) ? item.warna : campurWarna(katDari(item).warna, 0.82)) : '#dbe4ff';
+            const mkSemua = kat ? kat.marketing.filter(m => m.tampil && m.wa && m.nama) : [];
+            const mkTetap = slug ? mkSemua.find(m => m.id === slug) || null : null;
+            const mkList = mkTetap ? [mkTetap] : mkSemua;
+            const semuaTitik = item ? item.foto.flatMap((f, fi) => f.titik.map((t, ti) => ({ ...t, fi, ti }))) : [];
+
+            const pilihKat = (id) => { setKatAktif(id); setAktif(-1); setFotoIdx(0); setZoom(1, 0, 0); setTitikOn(-1); };
+            const pilihItem = (i) => { setAktif(i); setFotoIdx(0); setZoom(1, 0, 0); setTitikOn(-1); };
+            const geser = (arah) => { if (daftar.length) pilihItem((idx + arah + daftar.length) % daftar.length); };
+
+            // ===== Zoom =====
+            const kotakFoto = () => {
+                const W = uk.w, H = uk.h;
+                if (!foto || !W || !H) return { bx: 0, by: 0, bw: W, bh: H, W, H };
+                const fw = Number(foto.w) || 3, fh = Number(foto.h) || 4;
+                const sk = Math.min((W - 24) / fw, (H - 24) / fh);
+                const bw = fw * sk, bh = fh * sk;
+                return { bx: (W - bw) / 2, by: (H - bh) / 2, bw, bh, W, H };
+            };
+            const batasi = (s, x, y) => { const mx = (s - 1) * (uk.w || 0) / 2, my = (s - 1) * (uk.h || 0) / 2; return { s, x: Math.max(-mx, Math.min(mx, x)), y: Math.max(-my, Math.min(my, y)) }; };
+            function setZoom(s, x, y) { setZoomState(s <= 1.01 ? { s: 1, x: 0, y: 0 } : batasi(s, x, y)); }
+            const zoomKe = (fx, fy, s) => setZoom(s, (uk.w || 0) * s * (0.5 - fx), (uk.h || 0) * s * (0.5 - fy));
+            const zoomTitik = (fi, ti) => {
+                setTitikOn(semuaTitik.findIndex(t => t.fi === fi && t.ti === ti));
+                if (fi !== fIdx) { tundaZoom.current = { fi, ti }; setFotoIdx(fi); setZoom(1, 0, 0); return; }
+                const t = item && item.foto[fi] && item.foto[fi].titik[ti];
+                if (!t) return;
+                const k = kotakFoto();
+                if (!k.W) return;
+                zoomKe((k.bx + t.x * k.bw) / k.W, (k.by + t.y * k.bh) / k.H, 2.8);
+            };
+            React.useEffect(() => {
+                const t = tundaZoom.current;
+                if (t && t.fi === fIdx && uk.w) { tundaZoom.current = null; const id = setTimeout(() => zoomTitik(t.fi, t.ti), 380); return () => clearTimeout(id); }
+            });
+            const posisiRel = (e) => { const el = lihatEl.current; const r = el ? el.getBoundingClientRect() : { left: 0, top: 0, width: 1, height: 1 }; return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height }; };
+            const tukarZoom = (e) => { if (zoom.s > 1) { setZoom(1, 0, 0); setTitikOn(-1); } else { const { fx, fy } = posisiRel(e); zoomKe(fx, fy, 2.6); } };
+            const onDown = (e) => {
+                jari.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                if (jari.current.size === 2) {
+                    const [a, b] = [...jari.current.values()];
+                    ges.current = { mode: 'cubit', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, s0: zoom.s, x0: zoom.x, y0: zoom.y };
+                    return;
+                }
+                ges.current = { mode: 'satu', x0: e.clientX, y0: e.clientY, zx: zoom.x, zy: zoom.y, gerak: false };
+                if (zoom.s > 1) { try { e.currentTarget.setPointerCapture(e.pointerId); } catch (er) {} }
+            };
+            const onMove = (e) => {
+                if (!jari.current.has(e.pointerId)) return;
+                jari.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                const g = ges.current;
+                if (!g) return;
+                if (g.mode === 'cubit' && jari.current.size === 2) {
+                    const [a, b] = [...jari.current.values()];
+                    const s = Math.max(1, Math.min(4, g.s0 * (Math.hypot(a.x - b.x, a.y - b.y) / g.d0)));
+                    setZoom(s, g.x0 * (s / Math.max(1, g.s0)), g.y0 * (s / Math.max(1, g.s0)));
+                    return;
+                }
+                if (g.mode === 'satu') {
+                    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+                    if (Math.abs(dx) + Math.abs(dy) > 6) g.gerak = true;
+                    if (g.gerak && zoom.s > 1) { lihatEl.current && lihatEl.current.classList.add('seret'); setZoom(zoom.s, g.zx + dx, g.zy + dy); }
+                }
+            };
+            const onUp = (e) => {
+                jari.current.delete(e.pointerId);
+                const g = ges.current;
+                lihatEl.current && lihatEl.current.classList.remove('seret');
+                if (!g) return;
+                if (g.mode === 'cubit') { if (jari.current.size === 0) ges.current = null; return; }
+                ges.current = null;
+                if (g.gerak) return;
+                if (e.pointerType === 'mouse') { tukarZoom(e); return; }
+                const now = Date.now();
+                if (now - ketuk.current < 330) { ketuk.current = 0; tukarZoom(e); } else ketuk.current = now;
+            };
+            const onCancel = (e) => { jari.current.delete(e.pointerId); ges.current = null; lihatEl.current && lihatEl.current.classList.remove('seret'); };
+
+            // ===== Konsultasi =====
+            const kirimWa = (m, p) => {
+                const teks = pesanWaKatalog(m, p, p ? katDari(p).nama : '', usaha);
+                const url = linkWaKatalog(m, teks);
+                // Browser di dalam aplikasi (Instagram/TikTok) kadang menolak tab baru → buka di halaman ini
+                const w = window.open(url, '_blank');
+                if (w) { try { w.opener = null; } catch (e) {} } else window.location.href = url;
+                setKonsul(null);
+            };
+            const bukaKonsul = (p) => {
+                if (mkList.length === 1) { kirimWa(mkList[0], p); return; }
+                setKonsul({ p });
+            };
+
+            // ===== Kartu miring 3D =====
+            const miring = (e) => {
+                if (e.pointerType !== 'mouse') return;
+                const k = e.currentTarget, r = k.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+                k.style.transform = `perspective(700px) rotateY(${(x - 0.5) * 16}deg) rotateX(${(0.5 - y) * 16}deg) translateY(-4px)`;
+                k.style.setProperty('--gx', x * 100 + '%'); k.style.setProperty('--gy', y * 100 + '%');
+                k.style.boxShadow = '0 18px 30px rgba(16,38,74,.18)';
+            };
+            const lurus = (e) => { e.currentTarget.style.transform = ''; e.currentTarget.style.boxShadow = ''; };
+
+            if (!kat) {
+                return (
+                    <div className="ktg" data-katalog-publik>
+                        <style>{KATALOG_CSS}</style>
+                        <div style={{ minHeight: '80vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24, textAlign: 'center' }}>
+                            {gagal ? <>
+                                <div style={{ fontSize: 40 }}>📶</div>
+                                <b style={{ fontSize: 18 }}>Katalog belum bisa dibuka</b>
+                                <div style={{ fontSize: 14, color: '#6b7280' }}>Periksa koneksi internet, lalu coba lagi.</div>
+                                <button type="button" className="btn-wa" onClick={() => window.location.reload()}>Coba lagi</button>
+                            </> : <>
+                                <div style={{ width: 44, height: 44, border: '4px solid #cbd5e1', borderTopColor: '#10264A', borderRadius: '50%', animation: 'boot-spin .8s linear infinite' }} />
+                                <div style={{ fontSize: 14, color: '#6b7280' }}>Memuat katalog...</div>
+                            </>}
+                        </div>
+                    </div>
+                );
+            }
+
+            const hp = lebar < 900;
+            const jarak = hp ? 118 : 230, dalam = hp ? 160 : 230;
+            const kotak = kotakFoto();
+            const pakaiBesar = zoom.s > 1 && foto && foto.b;
+            return (
+                <div className="ktg" style={{ '--tint': tint }} data-katalog-publik data-katalog-slug={mkTetap ? mkTetap.id : ''}>
+                    <style>{KATALOG_CSS}</style>
+                    <div className="top">
+                        <div className="brand">{tpl.companyLogo ? <img src={tpl.companyLogo} alt={usaha} /> : <b>{usaha}</b>}</div>
+                        <div className="sp" />
+                        {mkList.length > 0 && <button type="button" className="konsul" data-katalog-konsul onClick={() => bukaKonsul(null)}>
+                            <span className="tumpuk">{mkList.slice(0, 3).map(m => <AvatarKatalog key={m.id} m={m} />)}</span>Konsultasi
+                        </button>}
+                    </div>
+                    {mkTetap && <div className="dilayani" data-katalog-dilayani><AvatarKatalog m={mkTetap} /><div>Anda dilayani oleh <b>{mkTetap.nama}</b> · Marketing {usaha}</div></div>}
+
+                    <section>
+                        <div className="lbl mono">01 — Katalog · Geser untuk melihat</div>
+                        <h1>Pilih <em>Model</em>-nya.</h1>
+                        {kat.pembuka && <div className="pembuka">{kat.pembuka}</div>}
+                        {produk.length === 0 ? (
+                            <div className="kosong" data-katalog-kosong>
+                                <div style={{ fontSize: 36 }}>🧵</div>
+                                <b style={{ fontSize: 17, color: '#111827' }}>Katalog sedang disiapkan</b>
+                                <div style={{ fontSize: 14, marginTop: 6 }}>Silakan konsultasi langsung dengan marketing kami untuk melihat contoh model.</div>
+                            </div>
+                        ) : <>
+                            <div className="chips" data-katalog-chips>
+                                {grup.map(g => <button key={g.id} type="button" data-katalog-kat={g.id} className={`chip ${katSekarang && katSekarang.id === g.id ? 'on' : ''}`} onClick={() => pilihKat(g.id)}><i style={{ background: g.warna || '#64748b' }} />{g.nama} <span style={{ opacity: 0.5 }}>{produk.filter(p => katDari(p).id === g.id).length}</span></button>)}
+                            </div>
+                            <div className="stage" data-katalog-panggung
+                                onPointerDown={(e) => { geserPanggung.current = e.clientX; baruGeser.current = false; }}
+                                onPointerUp={(e) => { const x0 = geserPanggung.current; geserPanggung.current = null; if (x0 == null) return; const dx = e.clientX - x0; if (Math.abs(dx) > 40) { baruGeser.current = true; geser(dx < 0 ? 1 : -1); } }}>
+                                <div className="dots">{daftar.map((p, i) => <i key={p.id} className={i === idx ? 'on' : ''} />)}</div>
+                                <div className="lantai" />
+                                {KATALOG_HIAS.map((h, i) => { const [x, y] = KATALOG_POS_HIAS[i]; return <div key={h} className="terbang" style={{ left: x + '%', top: y + '%', transform: `translate(${(idx - 2) * (i % 2 ? -14 : 14)}px,${(idx % 2 ? 1 : -1) * (8 + i * 2)}px) rotate(${idx * 25 + i * 40}deg)` }}><span style={{ animationDelay: `${-i * 0.7}s` }}>{h}</span></div>; })}
+                                <div className="arc">
+                                    {daftar.map((p, i) => {
+                                        const d = i - idx, a = Math.abs(d);
+                                        if (a > 2) return null;
+                                        return <div key={p.id} className="item" data-katalog-item={p.id} onClick={() => { if (baruGeser.current) { baruGeser.current = false; return; } pilihItem(i); }} style={{ transform: `translateX(${d * jarak}px) translateZ(${-a * dalam}px) rotateY(${-d * 28}deg) scale(${a ? 0.84 : 1.06})`, opacity: a ? 0.92 : 1, zIndex: 10 - a, filter: a ? 'saturate(.85) blur(.4px)' : 'none' }}><img src={p.foto[0].k} alt={p.nama} draggable="false" /></div>;
+                                    })}
+                                </div>
+                                {daftar.length > 1 && <button type="button" className="navbtn kiri" aria-label="Sebelumnya" onPointerDown={e => e.stopPropagation()} onClick={() => geser(-1)}>‹</button>}
+                                {daftar.length > 1 && <button type="button" className="navbtn kanan" aria-label="Berikutnya" onPointerDown={e => e.stopPropagation()} onClick={() => geser(1)}>›</button>}
+                                {item && <div className="nama"><b data-katalog-nama-aktif>{item.nama}</b><span>{katDari(item).nama}{jumlahTitikKatalog(item) ? ` · ${jumlahTitikKatalog(item)} detail desain` : ''}</span></div>}
+                                <div className="no">{String(idx + 1).padStart(2, '0')}</div>
+                                {item && mkList.length > 0 && <button type="button" className="btn-wa tanyaPanggung" data-katalog-tanya-panggung onPointerDown={e => e.stopPropagation()} onClick={() => bukaKonsul(item)}>💬 Tanya Marketing soal model ini</button>}
+                            </div>
+                        </>}
+                    </section>
+
+                    {item && foto && (
+                        <section>
+                            <div className="lbl mono">02 — Detail desain{semuaTitik.length ? ' · ketuk titik' : ''}</div>
+                            <h2>Zoom & <em>Periksa</em>.</h2>
+                            <div className="detail">
+                                <div>
+                                    <div className={`lihat ${zoom.s > 1 ? 'zoom' : ''}`} data-katalog-lihat data-zoom={zoom.s.toFixed(2)}
+                                        ref={pasangLihat}
+                                        onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
+                                        <div className="geser" style={{ transform: `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.s})` }}>
+                                            {kotak.W > 0 && <div key={item.id + ':' + fIdx} className="bingkai" style={{ left: kotak.bx, top: kotak.by, width: kotak.bw, height: kotak.bh }}>
+                                                <img src={foto.k} alt={item.nama} draggable="false" />
+                                                {pakaiBesar && <img src={foto.b} alt="" draggable="false" data-katalog-besar className={`besar ${besarSiap === foto.b ? 'siap' : ''}`} onLoad={() => setBesarSiap(foto.b)} />}
+                                                {foto.titik.map((t, ti) => <button key={ti} type="button" className="titik" data-katalog-titik={ti} style={{ left: t.x * 100 + '%', top: t.y * 100 + '%' }}
+                                                    onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} onClick={() => zoomTitik(fIdx, ti)}>{semuaTitik.findIndex(x => x.fi === fIdx && x.ti === ti) + 1}</button>)}
+                                            </div>}
+                                        </div>
+                                        <div className="lup">🔍 {zoom.s > 1 ? zoom.s.toFixed(1).replace('.0', '') : 1}×</div>
+                                        <div className="petunjuk" style={{ opacity: zoom.s > 1 ? 0 : 1 }}>{hp ? '👆 Ketuk 2× untuk zoom' : '🖱 Klik untuk zoom · geser saat diperbesar'}</div>
+                                    </div>
+                                    {item.foto.length > 1 && <div className="thumbs" data-katalog-thumbs>
+                                        {item.foto.map((f, fi) => <button key={fi} type="button" className={fi === fIdx ? 'on' : ''} onClick={() => { setFotoIdx(fi); setZoom(1, 0, 0); setTitikOn(-1); }}><img src={f.k} alt="" loading="lazy" /><span>{f.judul || `Foto ${fi + 1}`}</span></button>)}
+                                    </div>}
+                                </div>
+                                <div className="info" data-katalog-info>
+                                    <span className="kat">{katDari(item).nama}</span>
+                                    <h3>{item.nama}</h3>
+                                    {item.desk && <p className="desk">{item.desk}</p>}
+                                    {semuaTitik.length > 0 && <>
+                                        <div className="sub2">Detail desain · ketuk untuk zoom</div>
+                                        {semuaTitik.map((t, i) => <button key={i} type="button" data-katalog-detail={i} className={`dtl ${titikOn === i ? 'on' : ''}`} onClick={() => { zoomTitik(t.fi, t.ti); if (hp && lihatEl.current) lihatEl.current.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}><i>{i + 1}</i><span>{t.t || `Detail ${i + 1}`}</span><small>🔍 zoom</small></button>)}
+                                    </>}
+                                    {daftar.length > 1 && <>
+                                        <div className="sub2">Model lain di {katDari(item).nama}</div>
+                                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                                            {daftar.map((p, i) => <button key={p.id} type="button" title={p.nama} onClick={() => pilihItem(i)} style={{ width: 40, height: 52, minWidth: 0, minHeight: 0, padding: 0, borderRadius: 10, overflow: 'hidden', border: i === idx ? '2.5px solid #10264A' : '2px solid #e5e7eb', background: '#fff' }}><img src={p.foto[0].k} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /></button>)}
+                                        </div>
+                                    </>}
+                                    {mkList.length > 0 && <button type="button" className="btn-wa lebar" data-katalog-tanya-detail onClick={() => bukaKonsul(item)}>💬 Konsultasi model ini dengan Marketing</button>}
+                                    <div className="catatan">Harga, bahan & ukuran dijelaskan langsung oleh marketing · gratis konsultasi</div>
+                                </div>
+                            </div>
+                        </section>
+                    )}
+
+                    {daftar.length > 0 && (
+                        <section>
+                            <div className="lbl mono">03 — Semua model · kartu miring 3D</div>
+                            <h2>Pilih & <em>Tanya</em>.</h2>
+                            <div style={{ fontSize: 13, color: '#6b7280', marginTop: 6 }}>Menampilkan <b>{katSekarang.nama} ({daftar.length})</b> · ketuk kartu untuk lihat dekat</div>
+                            <div className="rak" data-katalog-rak>
+                                {daftar.map((p, i) => (
+                                    <div key={p.id} className="kartu" data-katalog-kartu={p.id} style={{ background: hexKatalog(p.warna) ? p.warna : campurWarna(katDari(p).warna, 0.82) }}
+                                        onPointerMove={miring} onPointerLeave={lurus}
+                                        onClick={() => { pilihItem(i); if (lihatEl.current) lihatEl.current.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}>
+                                        {p.label && <span className={`badge ${p.label === 'Baru' ? 'baru' : ''}`}>{p.label}</span>}
+                                        <div className="kilau" />
+                                        <div className="lbl2">{katDari(p).nama}</div>
+                                        <div className="nm">{p.nama}</div>
+                                        <img src={p.foto[0].k} alt={p.nama} loading="lazy" draggable="false" />
+                                        <div className="bwh">
+                                            <div className="hg">{jumlahTitikKatalog(p) ? `🔍 ${jumlahTitikKatalog(p)} detail` : `📷 ${p.foto.length} foto`}</div>
+                                            {mkList.length > 0 && <button type="button" className="tanya" data-katalog-tanya-kartu={p.id} onClick={(e) => { e.stopPropagation(); bukaKonsul(p); }}>💬 Tanya</button>}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    )}
+
+                    {mkList.length > 0 && (
+                        <section>
+                            <div className="lbl mono">{produk.length ? '04' : '02'} — Konsultasi dulu, gratis</div>
+                            <h2>{mkTetap ? <>Marketing <em>Anda</em>.</> : <>Tim <em>Marketing</em> Kami.</>}</h2>
+                            <div style={{ fontSize: 13, color: '#6b7280', marginTop: 6 }}>Chat langsung lewat WhatsApp. Pesanan diproses lewat marketing.</div>
+                            <div className="tim" data-katalog-tim>
+                                {mkList.map(m => (
+                                    <div key={m.id} className="mk" data-katalog-mk={m.id}>
+                                        <div className="foto"><AvatarKatalog m={m} /><i /></div>
+                                        <div className="t"><b>{m.nama}</b><small>Marketing{m.jam ? ` · balas ${m.jam}` : ''}</small>{m.ahli && <span className="ahli">{m.ahli}</span>}</div>
+                                        <button type="button" className="btn-wa" data-katalog-chat={m.id} onClick={() => kirimWa(m, null)}>💬 Chat</button>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    )}
+
+                    <footer>
+                        <b style={{ color: '#10264A' }}>{usaha}</b>
+                        {tpl.companyAddress && <><br />{tpl.companyAddress}</>}
+                        {tpl.companyContact && <><br />{tpl.companyContact}</>}
+                        <br />Harga, bahan & ukuran dijelaskan langsung oleh marketing.
+                    </footer>
+
+                    {konsul && <>
+                        <div className="tutup" onClick={() => setKonsul(null)} />
+                        <div className="sheet" data-katalog-sheet>
+                            <h4>💬 Konsultasi dengan Marketing</h4>
+                            <div style={{ fontSize: 12.5, color: '#6b7280' }}>Pilih marketing — WhatsApp langsung terbuka dengan pesan otomatis.</div>
+                            {konsul.p && <div className="produkKecil"><img src={konsul.p.foto[0].k} alt="" /><div><b>{konsul.p.nama}</b><div style={{ fontSize: 12, color: '#6b7280' }}>{katDari(konsul.p).nama}</div></div></div>}
+                            {mkList.map(m => <button key={m.id} type="button" className="pilihMk" data-katalog-pilih-mk={m.id} onClick={() => kirimWa(m, konsul.p)}><AvatarKatalog m={m} /><div className="t"><b>{m.nama}</b><small>{[m.ahli, m.jam ? `balas ${m.jam}` : ''].filter(Boolean).join(' · ') || 'Marketing'}</small></div><span className="go">WhatsApp ›</span></button>)}
+                        </div>
+                    </>}
+                </div>
+            );
+        };
+
+        // ===== Pop-up QR (dibuat di perangkat, tidak dikirim ke server) =====
+        const KatalogQrModal = ({ data, onTutup, showToast }) => {
+            const [gambar, setGambar] = React.useState('');
+            const [galat, setGalat] = React.useState(false);
+            React.useEffect(() => {
+                let batal = false;
+                buatKartuQrKatalog(data).then(g => { if (!batal) setGambar(g); }).catch(() => { if (!batal) setGalat(true); });
+                return () => { batal = true; };
+            }, []);
+            const salin = async () => { try { await navigator.clipboard.writeText(data.url); showToast('Link disalin.', 'success'); } catch (e) { showToast('Gagal menyalin. Salin manual: ' + data.url, 'error'); } };
+            return (
+                <div className="fixed inset-0 z-[200] bg-black/50 flex items-center justify-center p-3" onClick={onTutup}>
+                    <div data-katalog-qr className="bg-white rounded-2xl shadow-2xl w-full max-w-sm max-h-[92vh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center justify-between mb-2"><b className="text-gray-900">▦ QR Katalog{data.marketing ? ` · ${data.marketing.nama}` : ''}</b><button type="button" onClick={onTutup} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button></div>
+                        <div className="rounded-xl border border-gray-200 bg-gray-50 flex items-center justify-center" style={{ aspectRatio: '1080 / 1350' }}>
+                            {gambar ? <img data-katalog-qr-gambar src={gambar} alt="QR katalog" className="w-full h-full object-contain rounded-xl" /> : <span className="text-sm text-gray-500 font-semibold">{galat ? 'QR gagal dibuat. Periksa internet lalu coba lagi.' : 'Membuat QR...'}</span>}
+                        </div>
+                        <div className="text-xs text-gray-500 mt-2 break-all text-center">{data.url}</div>
+                        <div className="grid grid-cols-2 gap-2 mt-3">
+                            <button type="button" onClick={salin} className="rounded-lg border border-gray-300 text-gray-700 font-bold text-sm py-2">🔗 Salin link</button>
+                            {gambar ? <a data-katalog-qr-unduh href={gambar} download={`qr-katalog${data.marketing ? '-' + data.marketing.id : ''}.png`} className="rounded-lg bg-blue-600 text-white font-bold text-sm py-2 text-center">⬇ Unduh QR</a>
+                                : <span className="rounded-lg bg-gray-200 text-gray-500 font-bold text-sm py-2 text-center">⬇ Unduh QR</span>}
+                        </div>
+                        <div className="text-[11px] text-gray-500 mt-2 text-center">Cetak di brosur, nota, kartu nama atau spanduk. Customer cukup scan pakai kamera HP.</div>
+                    </div>
+                </div>
+            );
+        };
+
+        const TombolTampilKatalog = ({ on, onClick, disabled = false, label = true, labelOff = 'Disembunyikan', ...rest }) => (
+            <button type="button" onClick={onClick} disabled={disabled} {...rest} className={`shrink-0 flex flex-col items-center gap-0.5 text-[10.5px] font-bold text-gray-500 ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}>
+                <span className={`relative inline-flex w-[38px] h-[22px] rounded-full transition-colors ${on ? 'bg-green-600' : 'bg-gray-300'}`}><i className={`absolute top-[3px] w-4 h-4 rounded-full bg-white transition-all ${on ? 'left-[19px]' : 'left-[3px]'}`} /></span>
+                {label && <span>{on ? 'Tampil' : labelOff}</span>}
+            </button>
+        );
+
+        // ===== Menu admin "Katalog" =====
+        const KatalogView = ({ employees = [], showToast, templates = {} }) => {
+            const [kat, setKat] = React.useState(null);
+            const [muat, setMuat] = React.useState(true);
+            const [galat, setGalat] = React.useState('');
+            const [tab, setTab] = React.useState('produk');
+            const [filter, setFilter] = React.useState('semua');
+            const [edit, setEdit] = React.useState(null);
+            const [fotoAktif, setFotoAktif] = React.useState(0);
+            const [sibuk, setSibuk] = React.useState('');
+            const [perluSql, setPerluSql] = React.useState(false);
+            const [qr, setQr] = React.useState(null);
+            const [aturKat, setAturKat] = React.useState(null);
+            const [editMk, setEditMk] = React.useState(null);
+            const [pembuka, setPembuka] = React.useState(null);
+            const [tanyaHapus, setTanyaHapus] = React.useState(false);
+            const usaha = namaUsahaKatalog(templates);
+            const logoQr = templates.companyLogo || templates.companyLogoMini || '';
+
+            const muatUlang = async () => {
+                setMuat(true); setGalat('');
+                try { setKat(await bacaKatalog()); } catch (e) { setGalat('Katalog belum bisa dimuat. Periksa internet lalu coba lagi.'); }
+                setMuat(false);
+            };
+            React.useEffect(() => { muatUlang(); }, []);
+            const simpan = async (ubah, pesan) => {
+                setSibuk('simpan');
+                try { const baru = await ubahKatalog(ubah); setKat(baru); if (pesan) showToast(pesan, 'success'); return baru; }
+                catch (e) { showToast('Gagal menyimpan katalog. Periksa internet lalu coba lagi.', 'error'); return null; }
+                finally { setSibuk(''); }
+            };
+            const salinLink = async (url) => { try { await navigator.clipboard.writeText(url); showToast('Link disalin: ' + url, 'success'); } catch (e) { showToast('Gagal menyalin. Link: ' + url, 'error'); } };
+
+            if (muat && !kat) return <Card><div className="text-center py-10 text-gray-500 font-bold">Memuat katalog...</div></Card>;
+            if (!kat) return <Card><div className="text-center py-10"><div className="text-gray-600 font-bold mb-3">{galat}</div><button type="button" onClick={muatUlang} className="bg-blue-600 text-white font-bold px-4 py-2 rounded-lg">Coba lagi</button></div></Card>;
+
+            const katMap = new Map(kat.kategori.map(k => [k.id, k]));
+            const namaKat = (id) => (katMap.get(id) || KATALOG_KAT_LAIN).nama;
+            const semuaProduk = [...kat.produk].sort(urutKatalog);
+            const daftarProduk = filter === 'semua' ? semuaProduk : semuaProduk.filter(p => (katMap.has(p.kat) ? p.kat : '__lain') === filter);
+            const jumlahTampil = produkTampilKatalog(kat).length;
+            const marketingEmp = safeArray(employees).filter(isVisibleRecord).filter(e => getEmployeeDivisions(e).includes('Marketing'));
+            const barisMk = [
+                ...marketingEmp.map(e => ({ emp: e, mk: kat.marketing.find(m => String(m.empId) === String(e.id)) || null })),
+                ...kat.marketing.filter(m => !marketingEmp.some(e => String(e.id) === String(m.empId))).map(m => ({ emp: null, mk: m })),
+            ];
+            const jumlahMkTampil = kat.marketing.filter(m => m.tampil && m.wa).length;
+
+            const tukarTampil = (p) => {
+                if (!p.tampil && !p.foto.length) { showToast('Upload minimal 1 foto dulu sebelum ditampilkan.', 'error'); return; }
+                simpan(d => ({ ...d, produk: d.produk.map(x => x.id === p.id ? { ...x, tampil: !x.tampil, diubah: new Date().toISOString() } : x) }), p.tampil ? 'Produk disembunyikan dari katalog.' : 'Produk tampil di katalog.');
+            };
+            const pindah = (p, arah) => simpan(d => {
+                const urut = [...d.produk].sort(urutKatalog);
+                const i = urut.findIndex(x => x.id === p.id), j = i + arah;
+                if (i < 0 || j < 0 || j >= urut.length) return d;
+                [urut[i], urut[j]] = [urut[j], urut[i]];
+                return { ...d, produk: urut.map((x, n) => ({ ...x, urut: n + 1 })) };
+            });
+            const produkBaru = () => { setTanyaHapus(false); setFotoAktif(0); setEdit({ id: genId('KP-'), nama: '', kat: filter !== 'semua' && katMap.has(filter) ? filter : kat.kategori[0].id, desk: '', label: '', warna: '', tampil: true, foto: [], baru: true }); };
+            const bukaEdit = (p) => { setTanyaHapus(false); setFotoAktif(0); setEdit(JSON.parse(JSON.stringify(p))); };
+            const unggahFoto = async (files) => {
+                const list = [...(files || [])].slice(0, KATALOG_MAKS_FOTO - edit.foto.length);
+                if (!list.length) return;
+                setSibuk('foto');
+                try {
+                    for (const file of list) {
+                        const hasil = await olahFotoKatalog(file);
+                        const dasar = `p/${String(edit.id).replace(/[^A-Za-z0-9-]/g, '')}/${Date.now()}-${kodeAcakKatalog()}`;
+                        const [k, b] = await Promise.all([unggahFotoKatalog(hasil.kecil.blob, dasar + '-k.jpg'), unggahFotoKatalog(hasil.besar.blob, dasar + '-b.jpg')]);
+                        setEdit(ed => {
+                            if (!ed) return ed;
+                            const n = ed.foto.length;
+                            return { ...ed, warna: ed.warna || hasil.warna, foto: [...ed.foto, { k, b, w: hasil.besar.w, h: hasil.besar.h, kb: Math.round(hasil.kecil.blob.size / 1024), bb: Math.round(hasil.besar.blob.size / 1024), judul: KATALOG_JUDUL_FOTO[n] || 'Foto lain', titik: [] }] };
+                        });
+                    }
+                    setPerluSql(false);
+                } catch (e) {
+                    if (e && e.belumSiap) setPerluSql(true);
+                    showToast(e && e.belumSiap ? 'Tempat foto katalog belum disiapkan di Supabase (lihat kotak kuning).' : 'Foto gagal diupload. Periksa internet lalu coba lagi.', 'error');
+                } finally { setSibuk(''); }
+            };
+            const ubahFoto = (fi, ubah) => setEdit(ed => ({ ...ed, foto: ed.foto.map((f, i) => i === fi ? ubah(f) : f) }));
+            const hapusFoto = (fi) => { setEdit(ed => ({ ...ed, foto: ed.foto.filter((_, i) => i !== fi) })); setFotoAktif(0); };
+            const tambahTitik = (e) => {
+                const f = edit.foto[fotoAktif];
+                if (!f) return;
+                if (f.titik.length >= KATALOG_MAKS_TITIK) { showToast(`Maksimal ${KATALOG_MAKS_TITIK} titik per foto.`, 'error'); return; }
+                const r = e.currentTarget.getBoundingClientRect();
+                const x = Math.max(0.02, Math.min(0.98, (e.clientX - r.left) / r.width)), y = Math.max(0.02, Math.min(0.98, (e.clientY - r.top) / r.height));
+                ubahFoto(fotoAktif, ff => ({ ...ff, titik: [...ff.titik, { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000, t: '' }] }));
+                setTimeout(() => { const el = document.querySelectorAll('[data-katalog-titik-nama]'); const last = el[el.length - 1]; if (last) last.focus(); }, 50);
+            };
+            const simpanProduk = async () => {
+                const nama = String(edit.nama || '').trim();
+                if (!nama) { showToast('Nama produk wajib diisi.', 'error'); return; }
+                let tampil = !!edit.tampil;
+                if (tampil && !edit.foto.length) { tampil = false; showToast('Belum ada foto: produk disimpan tapi belum tampil.', 'error'); }
+                const { baru, ...isi } = edit;
+                const bersih = { ...isi, nama, desk: String(edit.desk || '').trim(), tampil, foto: edit.foto.map(f => ({ ...f, titik: f.titik.map(t => ({ ...t, t: String(t.t || '').trim() })) })), diubah: new Date().toISOString() };
+                const hasil = await simpan(d => {
+                    const ada = d.produk.some(p => p.id === bersih.id);
+                    const maks = d.produk.reduce((m, p) => Math.max(m, Number(p.urut) || 0), 0);
+                    return { ...d, produk: ada ? d.produk.map(p => p.id === bersih.id ? { ...bersih, urut: p.urut } : p) : [...d.produk, { ...bersih, urut: maks + 1 }] };
+                }, 'Produk disimpan.');
+                if (hasil) setEdit(null);
+            };
+            const hapusProduk = async () => {
+                const hasil = await simpan(d => ({ ...d, produk: d.produk.filter(p => p.id !== edit.id) }), 'Produk dihapus dari katalog.');
+                if (hasil) setEdit(null);
+            };
+            const simpanMk = async () => {
+                const e = editMk;
+                const wa = waKatalog(e.wa);
+                if (e.tampil && !wa) { showToast('Nomor WA belum benar (contoh 0812xxxxxxxx).', 'error'); return; }
+                const hasil = await simpan(d => {
+                    const ada = d.marketing.find(m => (e.empId && String(m.empId) === String(e.empId)) || m.id === e.id);
+                    const id = ada ? ada.id : slugKatalog(e.nama, d.marketing.map(m => m.id));
+                    const isi = { id, empId: e.empId || (ada && ada.empId) || '', nama: String(e.nama || '').trim(), foto: e.foto || '', wa, ahli: String(e.ahli || '').trim(), jam: String(e.jam || '').trim(), tampil: !!(e.tampil && wa) };
+                    return { ...d, marketing: ada ? d.marketing.map(m => m.id === ada.id ? isi : m) : [...d.marketing, isi] };
+                }, 'Data marketing disimpan.');
+                if (hasil) setEditMk(null);
+            };
+            const unggahFotoMk = async (file) => {
+                if (!file) return;
+                setSibuk('fotomk');
+                try {
+                    const h = await olahFotoMarketing(file);
+                    const url = await unggahFotoKatalog(h.blob, `m/${Date.now()}-${kodeAcakKatalog()}.jpg`);
+                    setEditMk(m => m ? { ...m, foto: url } : m);
+                    setPerluSql(false);
+                } catch (e) {
+                    if (e && e.belumSiap) setPerluSql(true);
+                    showToast(e && e.belumSiap ? 'Tempat foto katalog belum disiapkan di Supabase (lihat kotak kuning).' : 'Foto gagal diupload. Coba lagi.', 'error');
+                } finally { setSibuk(''); }
+            };
+            const tukarTampilMk = (mk) => {
+                if (!mk) return;
+                if (!mk.tampil && !mk.wa) { showToast('Isi nomor WA dulu (tombol ✏️ Atur).', 'error'); return; }
+                simpan(d => ({ ...d, marketing: d.marketing.map(m => m.id === mk.id ? { ...m, tampil: !m.tampil } : m) }), mk.tampil ? 'Marketing tidak ditampilkan.' : 'Marketing tampil di katalog.');
+            };
+            const simpanKategori = async () => {
+                const daftar = aturKat.map(k => ({ ...k, nama: String(k.nama || '').trim() })).filter(k => k.nama);
+                if (!daftar.length) { showToast('Minimal 1 kategori.', 'error'); return; }
+                const hasil = await simpan(d => ({ ...d, kategori: daftar }), 'Kategori disimpan.');
+                if (hasil) setAturKat(null);
+            };
+
+            const tombol = 'inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 px-3 py-2 text-[13px] font-bold';
+            const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-300 outline-none';
+            const fotoSel = edit && edit.foto[fotoAktif];
+            const linkUmum = linkKatalog();
+
+            return (
+                <div data-katalog-admin className="space-y-3">
+                    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                        <div>
+                            <h2 className="text-2xl font-black text-gray-900">🛍️ Katalog Produk</h2>
+                            <p className="text-sm text-gray-500">Foto & model produk untuk customer. Customer membuka lewat link, tanpa login. Tanpa harga — konsultasi lewat marketing.</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <button type="button" data-katalog-salin-link className={tombol} onClick={() => salinLink(linkUmum)}>🔗 Salin link katalog</button>
+                            <button type="button" className={tombol} onClick={() => window.open(linkUmum, '_blank', 'noopener')}>👁 Lihat sebagai customer</button>
+                            <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-green-600 hover:bg-green-700 text-white px-3 py-2 text-[13px] font-bold" onClick={() => window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(`Lihat katalog model ${usaha} di sini:\n${linkUmum}`)}`, '_blank', 'noopener')}>💬 Bagikan ke WA</button>
+                            <button type="button" data-katalog-unduh-qr className={tombol} onClick={() => setQr({ url: linkUmum, usaha, logo: logoQr, marketing: null })}>▦ Unduh QR</button>
+                            {tab === 'produk' && <button type="button" data-katalog-produk-baru className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 text-[13px] font-bold" onClick={produkBaru}>＋ Produk Baru</button>}
+                        </div>
+                    </div>
+
+                    {perluSql && (
+                        <div data-katalog-perlu-sql className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                            <b>⚠ Tempat foto katalog belum disiapkan (sekali saja).</b>
+                            <div className="mt-1 text-[13px]">Buka Supabase → <b>SQL Editor</b> → tempel kode di bawah → <b>Run</b>. Setelah itu upload foto lagi. Tidak menambah biaya (sudah termasuk paket Supabase).</div>
+                            <pre className="mt-2 bg-white border border-amber-200 rounded-lg p-2 text-[11px] overflow-x-auto whitespace-pre">{KATALOG_SQL}</pre>
+                            <button type="button" className="mt-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg" onClick={async () => { try { await navigator.clipboard.writeText(KATALOG_SQL); showToast('Kode SQL disalin.', 'success'); } catch (e) { showToast('Gagal menyalin, salin manual dari kotak.', 'error'); } }}>📋 Salin kode SQL</button>
+                        </div>
+                    )}
+
+                    <div className="flex gap-1 border-b-2 border-gray-200">
+                        {[['produk', `👕 Produk (${kat.produk.length})`], ['tim', `🧑‍💼 Tim Marketing (${jumlahMkTampil})`]].map(([k, t]) => (
+                            <button key={k} type="button" data-katalog-tab={k} onClick={() => { setTab(k); setEdit(null); setEditMk(null); }} className={`px-3 py-2 text-sm font-extrabold -mb-[2px] ${tab === k ? 'border-b-[3px] border-blue-600 text-blue-700' : 'text-gray-500'}`}>{t}</button>
+                        ))}
+                    </div>
+
+                    {tab === 'produk' && <>
+                        <div className="flex flex-wrap gap-2">
+                            {[{ id: 'semua', nama: 'Semua' }, ...kat.kategori, ...(kat.produk.some(p => !katMap.has(p.kat)) ? [KATALOG_KAT_LAIN] : [])].map(k => {
+                                const n = k.id === 'semua' ? kat.produk.length : kat.produk.filter(p => (katMap.has(p.kat) ? p.kat : '__lain') === k.id).length;
+                                return <button key={k.id} type="button" data-katalog-filter={k.id} onClick={() => setFilter(k.id)} className={`rounded-full px-3 py-1.5 text-[12.5px] font-extrabold ${filter === k.id ? 'bg-slate-900 text-white' : 'border border-gray-200 bg-white text-slate-700'}`}>{k.nama} <span className="opacity-60">{n}</span></button>;
+                            })}
+                            <button type="button" data-katalog-atur-kat onClick={() => setAturKat(kat.kategori.map(k => ({ ...k })))} className="rounded-full px-3 py-1.5 text-[12.5px] font-extrabold border-[1.5px] border-dashed border-slate-400 text-slate-600">⚙ Atur kategori</button>
+                        </div>
+                        <div className="text-xs text-gray-500">{jumlahTampil} produk tampil ke customer · yang disembunyikan tidak terlihat di link.</div>
+                        <div className={`grid grid-cols-1 gap-3 items-start ${edit ? 'lg:grid-cols-[1.05fr_1fr]' : ''}`}>
+                            <div className="bg-white border border-gray-200 rounded-xl p-1.5">
+                                {daftarProduk.length === 0 && <div className="text-center text-sm text-gray-500 py-8">Belum ada produk{filter !== 'semua' ? ' di kategori ini' : ''}. Tekan <b>＋ Produk Baru</b>.</div>}
+                                {daftarProduk.map((p, i) => (
+                                    <div key={p.id} data-katalog-baris={p.id} className={`flex items-center gap-2.5 px-2 py-2 rounded-lg ${edit && edit.id === p.id ? 'bg-blue-50 ring-1 ring-blue-200' : ''} ${i ? 'border-t border-slate-100' : ''}`}>
+                                        <div className="flex flex-col shrink-0">
+                                            <button type="button" aria-label="Naik" disabled={sibuk === 'simpan' || i === 0} onClick={() => pindah(p, -1)} className="text-slate-400 hover:text-slate-700 disabled:opacity-30 text-[11px] leading-none px-1" style={{ minHeight: 18, minWidth: 22 }}>▲</button>
+                                            <button type="button" aria-label="Turun" disabled={sibuk === 'simpan' || i === daftarProduk.length - 1} onClick={() => pindah(p, 1)} className="text-slate-400 hover:text-slate-700 disabled:opacity-30 text-[11px] leading-none px-1" style={{ minHeight: 18, minWidth: 22 }}>▼</button>
+                                        </div>
+                                        <button type="button" onClick={() => bukaEdit(p)} className="flex items-center gap-2.5 flex-1 min-w-0 text-left">
+                                            <span className="w-[46px] h-[56px] rounded-lg overflow-hidden shrink-0 flex items-center justify-center" style={{ background: hexKatalog(p.warna) ? p.warna : '#f1f5f9' }}>{p.foto[0] ? <img src={p.foto[0].k} alt="" loading="lazy" className="w-full h-full object-cover" /> : <span className="text-lg">📷</span>}</span>
+                                            <span className="min-w-0">
+                                                <span className="block font-extrabold text-sm text-gray-900 truncate">{p.nama || '(tanpa nama)'}{p.label && <span className={`ml-1.5 rounded-full px-1.5 py-px text-[10.5px] ${p.label === 'Baru' ? 'bg-blue-100 text-blue-700' : 'bg-red-100 text-red-700'}`}>{p.label}</span>}</span>
+                                                <span className="block text-xs text-gray-500">{namaKat(p.kat)} · {p.foto.length} foto · {jumlahTitikKatalog(p)} titik detail</span>
+                                            </span>
+                                        </button>
+                                        <TombolTampilKatalog on={!!p.tampil} data-katalog-tampil={p.id} disabled={sibuk === 'simpan'} onClick={() => tukarTampil(p)} />
+                                    </div>
+                                ))}
+                                {daftarProduk.length > 1 && <div className="text-[11.5px] text-gray-500 px-2 py-1.5">▲▼ atur urutan tampil di katalog</div>}
+                            </div>
+
+                            {edit && (
+                                <div className="fixed inset-0 z-[160] bg-black/40 overflow-y-auto p-3 lg:static lg:z-auto lg:bg-transparent lg:p-0 lg:overflow-visible" onClick={() => setEdit(null)}>
+                                    <div data-katalog-edit className="bg-white border border-gray-200 rounded-xl p-4 shadow-xl lg:shadow-none max-w-xl mx-auto lg:max-w-none" onClick={e => e.stopPropagation()}>
+                                        <div className="flex items-center justify-between mb-3"><b className="text-base text-gray-900">{edit.baru ? '＋ Produk Baru' : `✏️ Edit Produk · ${edit.nama}`}</b><button type="button" onClick={() => setEdit(null)} className="text-gray-400 hover:text-gray-700 text-xl leading-none">×</button></div>
+                                        <div className="grid grid-cols-2 gap-2.5">
+                                            <label className="block"><span className="block text-xs font-bold text-gray-700 mb-1">Nama produk</span><input data-katalog-nama className={input} value={edit.nama} maxLength={60} placeholder="mis. PDH Hitam" onChange={e => setEdit(ed => ({ ...ed, nama: e.target.value }))} /></label>
+                                            <label className="block"><span className="block text-xs font-bold text-gray-700 mb-1">Kategori</span><select data-katalog-kategori className={input} value={katMap.has(edit.kat) ? edit.kat : ''} onChange={e => setEdit(ed => ({ ...ed, kat: e.target.value }))}>{!katMap.has(edit.kat) && <option value="">Lainnya</option>}{kat.kategori.map(k => <option key={k.id} value={k.id}>{k.nama}</option>)}</select></label>
+                                        </div>
+                                        <div className="text-xs font-bold text-gray-700 mt-3 mb-1">Foto model <span className="font-semibold text-gray-500">(otomatis 2 ukuran: kecil ± 100 KB untuk daftar · besar ± 300 KB hanya saat di-zoom)</span></div>
+                                        <div className="flex gap-2 overflow-x-auto pb-1">
+                                            {edit.foto.map((f, fi) => (
+                                                <div key={fi} className="w-[84px] shrink-0">
+                                                    <button type="button" data-katalog-foto={fi} onClick={() => setFotoAktif(fi)} className={`relative block w-full h-[96px] rounded-xl overflow-hidden border-2 ${fi === fotoAktif ? 'border-blue-500' : 'border-green-300'}`}>
+                                                        <img src={f.k} alt="" className="w-full h-full object-cover" />
+                                                        {f.kb ? <span className="absolute bottom-0.5 right-1 text-[9.5px] font-extrabold text-green-700 bg-white/90 rounded px-1">✓ {f.kb} KB</span> : null}
+                                                        {f.titik.length > 0 && <span className="absolute top-0.5 left-1 text-[9.5px] font-extrabold text-white bg-slate-900/80 rounded px-1">{f.titik.length} titik</span>}
+                                                    </button>
+                                                    <input className="w-full mt-1 text-[11px] font-bold text-slate-600 text-center border border-transparent hover:border-gray-200 rounded px-1 py-0.5" value={f.judul || ''} maxLength={20} onChange={e => ubahFoto(fi, ff => ({ ...ff, judul: e.target.value }))} />
+                                                    <button type="button" onClick={() => hapusFoto(fi)} className="w-full text-[11px] text-red-600 font-bold" style={{ minHeight: 22 }}>✕ hapus</button>
+                                                </div>
+                                            ))}
+                                            {edit.foto.length < KATALOG_MAKS_FOTO && (
+                                                <label className={`w-[84px] h-[96px] shrink-0 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center text-center text-xs font-bold text-slate-500 cursor-pointer ${sibuk === 'foto' ? 'opacity-60 pointer-events-none' : ''}`}>
+                                                    {sibuk === 'foto' ? <span>⏳<br />Upload...</span> : <span>📷<br />{edit.foto.length ? '＋ Foto lain' : 'Upload foto'}<br /><span className="font-semibold text-[10px]">{KATALOG_JUDUL_FOTO[edit.foto.length] || ''}</span></span>}
+                                                    <input type="file" accept="image/*" multiple data-katalog-upload className="hidden" onChange={e => { unggahFoto(e.target.files); e.target.value = ''; }} />
+                                                </label>
+                                            )}
+                                        </div>
+                                        <label className="block mt-3"><span className="block text-xs font-bold text-gray-700 mb-1">Keterangan desain (singkat · tanpa harga)</span><textarea data-katalog-desk className={input} rows={3} maxLength={300} value={edit.desk} placeholder="mis. Kemeja PDH lengan panjang dengan saku tutup di dada dan epolet di bahu." onChange={e => setEdit(ed => ({ ...ed, desk: e.target.value }))} /></label>
+                                        <div className="text-xs font-bold text-gray-700 mt-3 mb-1">Titik detail <span className="font-semibold text-gray-500">· ketuk foto untuk menaruh titik, customer bisa zoom ke titik itu</span></div>
+                                        {fotoSel ? (
+                                            <div className="flex gap-3 items-start">
+                                                <div data-katalog-titik-foto onClick={tambahTitik} className="relative w-[120px] shrink-0 rounded-xl overflow-hidden cursor-crosshair bg-slate-100" style={{ aspectRatio: `${fotoSel.w || 3} / ${fotoSel.h || 4}` }}>
+                                                    <img src={fotoSel.k} alt="" className="w-full h-full object-cover pointer-events-none" />
+                                                    {fotoSel.titik.map((t, ti) => <span key={ti} className="absolute w-4 h-4 -ml-2 -mt-2 rounded-full bg-white text-slate-900 text-[9.5px] font-black flex items-center justify-center shadow" style={{ left: t.x * 100 + '%', top: t.y * 100 + '%' }}>{ti + 1}</span>)}
+                                                </div>
+                                                <div className="flex-1 min-w-0 space-y-1.5">
+                                                    <div className="text-[11px] text-gray-500 font-semibold">Foto: {fotoSel.judul || `Foto ${fotoAktif + 1}`}</div>
+                                                    {fotoSel.titik.map((t, ti) => (
+                                                        <div key={ti} className="flex items-center gap-1.5">
+                                                            <b className="w-5 h-5 rounded-full bg-slate-900 text-white text-[11px] inline-flex items-center justify-center shrink-0">{ti + 1}</b>
+                                                            <input data-katalog-titik-nama className="flex-1 min-w-0 border border-gray-300 rounded-lg px-2 py-1 text-[13px]" value={t.t} maxLength={40} placeholder="mis. Bordir logo" onChange={e => ubahFoto(fotoAktif, ff => ({ ...ff, titik: ff.titik.map((x, j) => j === ti ? { ...x, t: e.target.value } : x) }))} />
+                                                            <button type="button" aria-label="Hapus titik" onClick={() => ubahFoto(fotoAktif, ff => ({ ...ff, titik: ff.titik.filter((_, j) => j !== ti) }))} className="text-slate-400 hover:text-red-600 text-sm" style={{ minHeight: 26, minWidth: 26 }}>✕</button>
+                                                        </div>
+                                                    ))}
+                                                    <div className="text-xs text-blue-600 font-extrabold">＋ Tambah titik (ketuk di foto)</div>
+                                                </div>
+                                            </div>
+                                        ) : <div className="text-xs text-gray-500 bg-gray-50 rounded-lg p-2">Upload foto dulu, lalu ketuk bagian foto (mis. bordir logo, kerah, saku).</div>}
+                                        <div className="grid grid-cols-2 gap-2.5 mt-3">
+                                            <label className="block"><span className="block text-xs font-bold text-gray-700 mb-1">Warna panggung 3D</span>
+                                                <span className="flex items-center gap-2 border border-gray-300 rounded-lg px-2 py-1.5"><input type="color" value={hexKatalog(edit.warna) ? edit.warna : campurWarna((katMap.get(edit.kat) || KATALOG_KAT_LAIN).warna, 0.82)} onChange={e => setEdit(ed => ({ ...ed, warna: e.target.value }))} className="w-7 h-7 border-0 p-0 bg-transparent" style={{ minHeight: 0, minWidth: 0 }} /><span className="text-xs text-gray-600">{hexKatalog(edit.warna) ? 'Otomatis dari foto' : 'Ikut kategori'}</span></span>
+                                            </label>
+                                            <label className="block"><span className="block text-xs font-bold text-gray-700 mb-1">Label</span><select className={input} value={edit.label || ''} onChange={e => setEdit(ed => ({ ...ed, label: e.target.value }))}><option value="">Tanpa label</option><option value="Baru">Baru</option><option value="Terlaris">Terlaris</option></select></label>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2 mt-4 pt-3 border-t border-slate-100 flex-wrap">
+                                            <span className="flex items-center gap-2 text-[13px] font-bold"><TombolTampilKatalog on={!!edit.tampil} label={false} data-katalog-edit-tampil onClick={() => setEdit(ed => ({ ...ed, tampil: !ed.tampil }))} /> {edit.tampil ? 'Tampil di katalog' : 'Disembunyikan'}</span>
+                                            <div className="flex items-center gap-2">
+                                                {!edit.baru && (tanyaHapus
+                                                    ? <><span className="text-xs text-red-700 font-bold">Hapus produk?</span><button type="button" data-katalog-hapus-ya onClick={hapusProduk} className="bg-red-600 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg">Ya, hapus</button><button type="button" onClick={() => setTanyaHapus(false)} className="text-xs font-bold px-2 py-1.5">Batal</button></>
+                                                    : <button type="button" data-katalog-hapus onClick={() => setTanyaHapus(true)} className="text-xs text-red-600 font-bold px-2 py-1.5">🗑 Hapus</button>)}
+                                                <button type="button" data-katalog-simpan disabled={sibuk !== ''} onClick={simpanProduk} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-extrabold text-sm px-5 py-2 rounded-lg">{sibuk === 'simpan' ? 'Menyimpan...' : 'Simpan'}</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                        <div className="bg-slate-50 border border-gray-200 rounded-xl p-3">
+                            <div className="font-black text-sm text-gray-900">⚙ Kalimat pembuka katalog</div>
+                            {pembuka === null
+                                ? <div className="flex items-center gap-2 flex-wrap mt-1"><span className="text-[13px] text-gray-600 flex-1 min-w-0">{kat.pembuka || <i className="text-gray-400">Belum diisi (opsional) — tampil di bawah judul katalog.</i>}</span><button type="button" data-katalog-ubah-pembuka onClick={() => setPembuka(kat.pembuka)} className={tombol}>✏️ Ubah</button></div>
+                                : <div className="mt-1 space-y-2"><textarea className={input} rows={2} maxLength={200} value={pembuka} placeholder="mis. Konveksi seragam & almamater sejak 2010. Gratis konsultasi desain." onChange={e => setPembuka(e.target.value)} /><div className="flex gap-2"><button type="button" className="bg-blue-600 text-white font-bold text-sm px-4 py-1.5 rounded-lg" onClick={async () => { const h = await simpan(d => ({ ...d, pembuka: String(pembuka || '').trim() }), 'Kalimat pembuka disimpan.'); if (h) setPembuka(null); }}>Simpan</button><button type="button" className="text-sm font-bold px-3" onClick={() => setPembuka(null)}>Batal</button></div></div>}
+                        </div>
+                    </>}
+
+                    {tab === 'tim' && <>
+                        <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-[12.5px] text-blue-900">ℹ Nama diambil dari <b>Data Master › Karyawan divisi Marketing</b>. Yang tampil ke customer <b>hanya</b> foto, nama, keahlian & jam balas — nomor WA dipakai untuk tombol chat. Gaji & data lain <b>tidak</b> ikut.</div>
+                        <div className="bg-white border border-gray-200 rounded-xl p-1.5">
+                            {barisMk.length === 0 && <div className="text-center text-sm text-gray-500 py-8">Belum ada karyawan divisi <b>Marketing</b> di Data Master.</div>}
+                            {barisMk.map(({ emp, mk }, i) => {
+                                const nama = (emp && emp.name) || (mk && mk.nama) || '-';
+                                const kunci = emp ? 'e' + emp.id : 'm' + mk.id;
+                                const sedangEdit = editMk && editMk.kunci === kunci;
+                                const lengkap = mk && mk.wa;
+                                return (
+                                    <div key={kunci} data-katalog-mk-baris={nama} className={`p-2.5 ${i ? 'border-t border-slate-100' : ''}`}>
+                                        <div className="grid grid-cols-[52px_1fr_auto] sm:flex sm:items-center gap-x-3 gap-y-2 items-center">
+                                            <span className="w-[52px] h-[52px] rounded-full overflow-hidden bg-indigo-100 text-indigo-700 font-black text-xl flex items-center justify-center shrink-0">{mk && mk.foto ? <img src={mk.foto} alt="" className="w-full h-full object-cover" /> : nama.charAt(0).toUpperCase()}</span>
+                                            <div className="min-w-0 sm:flex-1">
+                                                <div className="font-black text-[15px] text-gray-900">{nama} <span className="text-[11.5px] text-gray-500 font-bold">· Marketing</span>{!emp && <span className="ml-1 text-[10.5px] bg-amber-100 text-amber-800 rounded-full px-1.5">tidak ada di Data Master</span>}</div>
+                                                <div className="text-xs text-gray-500">{lengkap ? `${mk.ahli ? 'Keahlian: ' + mk.ahli : 'Keahlian belum diisi'}${mk.jam ? ' · balas ' + mk.jam : ''}` : 'Belum diisi untuk katalog'}</div>
+                                                <div className="text-xs text-gray-500">WA: {lengkap ? tampilWaKatalog(mk.wa) : '-'}</div>
+                                            </div>
+                                            <TombolTampilKatalog on={!!(mk && mk.tampil)} labelOff="Tidak tampil" data-katalog-mk-tampil={nama} disabled={sibuk === 'simpan' || !mk} onClick={() => tukarTampilMk(mk)} />
+                                            <div className="col-span-3 flex flex-wrap gap-1.5 sm:col-auto">
+                                                <button type="button" data-katalog-mk-atur={nama} className={tombol} onClick={() => setEditMk(sedangEdit ? null : { kunci, empId: emp ? emp.id : (mk && mk.empId) || '', id: mk ? mk.id : '', nama, foto: (mk && mk.foto) || '', wa: mk && mk.wa ? '0' + String(mk.wa).replace(/^62/, '') : String((emp && emp.phone) || ''), ahli: (mk && mk.ahli) || '', jam: (mk && mk.jam) || '08.00–17.00', tampil: mk ? !!mk.tampil : true })}>✏️ Atur</button>
+                                                {mk && mk.tampil && <button type="button" data-katalog-mk-link={mk.id} className={tombol} onClick={() => salinLink(linkKatalog(mk.id))}>🔗 Salin link pribadi <span className="text-gray-400 font-semibold">/katalog/{mk.id}</span></button>}
+                                                {mk && mk.tampil && <button type="button" data-katalog-mk-qr={mk.id} className={tombol} onClick={() => setQr({ url: linkKatalog(mk.id), usaha, logo: logoQr, marketing: mk })}>▦ QR</button>}
+                                            </div>
+                                        </div>
+                                        {sedangEdit && (
+                                            <div data-katalog-mk-edit className="mt-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                <div className="flex items-center gap-3 sm:col-span-2">
+                                                    <span className="w-16 h-16 rounded-full overflow-hidden bg-indigo-100 text-indigo-700 font-black text-2xl flex items-center justify-center shrink-0">{editMk.foto ? <img src={editMk.foto} alt="" className="w-full h-full object-cover" /> : nama.charAt(0).toUpperCase()}</span>
+                                                    <label className={`${tombol} cursor-pointer ${sibuk === 'fotomk' ? 'opacity-60 pointer-events-none' : ''}`}>{sibuk === 'fotomk' ? '⏳ Upload...' : '📷 Foto marketing'}<input type="file" accept="image/*" data-katalog-mk-upload className="hidden" onChange={e => { unggahFotoMk(e.target.files && e.target.files[0]); e.target.value = ''; }} /></label>
+                                                </div>
+                                                <label className="block"><span className="block text-xs font-bold text-gray-700 mb-1">Nomor WhatsApp</span><input data-katalog-mk-wa className={input} inputMode="tel" value={editMk.wa} placeholder="0812xxxxxxxx" onChange={e => setEditMk(m => ({ ...m, wa: e.target.value }))} /></label>
+                                                <label className="block"><span className="block text-xs font-bold text-gray-700 mb-1">Jam balas</span><input className={input} value={editMk.jam} maxLength={30} placeholder="08.00–17.00" onChange={e => setEditMk(m => ({ ...m, jam: e.target.value }))} /></label>
+                                                <label className="block sm:col-span-2"><span className="block text-xs font-bold text-gray-700 mb-1">Keahlian (singkat)</span><input data-katalog-mk-ahli className={input} value={editMk.ahli} maxLength={50} placeholder="mis. Almamater & PDH kampus" onChange={e => setEditMk(m => ({ ...m, ahli: e.target.value }))} /></label>
+                                                <div className="sm:col-span-2 flex items-center justify-between gap-2 flex-wrap">
+                                                    <span className="flex items-center gap-2 text-[13px] font-bold"><TombolTampilKatalog on={!!editMk.tampil} label={false} onClick={() => setEditMk(m => ({ ...m, tampil: !m.tampil }))} /> {editMk.tampil ? 'Tampil di katalog' : 'Tidak tampil'}</span>
+                                                    <div className="flex gap-2"><button type="button" className="text-sm font-bold px-3" onClick={() => setEditMk(null)}>Batal</button><button type="button" data-katalog-mk-simpan disabled={sibuk !== ''} onClick={simpanMk} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-extrabold text-sm px-5 py-2 rounded-lg">Simpan</button></div>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        <div className="text-[12.5px] text-slate-600">🔗 <b>Link pribadi</b>: customer yang membuka link dari marketing itu langsung dilayani marketing tersebut (tidak memilih marketing lain).</div>
+                    </>}
+
+                    {aturKat && (
+                        <div className="fixed inset-0 z-[200] bg-black/50 flex items-center justify-center p-3" onClick={() => setAturKat(null)}>
+                            <div data-katalog-kat-modal className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto p-4" onClick={e => e.stopPropagation()}>
+                                <b className="block text-gray-900 mb-2">⚙ Atur kategori</b>
+                                <div className="space-y-2">
+                                    {aturKat.map((k, i) => {
+                                        const dipakai = kat.produk.filter(p => p.kat === k.id).length;
+                                        return (
+                                            <div key={k.id} className="flex items-center gap-2">
+                                                <input type="color" value={hexKatalog(k.warna) ? k.warna : '#64748b'} onChange={e => setAturKat(a => a.map((x, j) => j === i ? { ...x, warna: e.target.value } : x))} className="w-8 h-8 border-0 p-0 bg-transparent shrink-0" style={{ minHeight: 0, minWidth: 0 }} />
+                                                <input className={input} value={k.nama} maxLength={30} onChange={e => setAturKat(a => a.map((x, j) => j === i ? { ...x, nama: e.target.value } : x))} />
+                                                <span className="text-xs text-gray-500 w-14 shrink-0 text-right">{dipakai} produk</span>
+                                                <button type="button" disabled={dipakai > 0} title={dipakai ? 'Masih ada produk di kategori ini' : 'Hapus'} onClick={() => setAturKat(a => a.filter((_, j) => j !== i))} className="text-red-500 disabled:opacity-30 text-sm shrink-0">✕</button>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                <button type="button" onClick={() => setAturKat(a => [...a, { id: genId('KK-'), nama: '', warna: '#64748b' }])} className="mt-2 text-sm text-blue-600 font-extrabold">＋ Tambah kategori</button>
+                                <div className="flex justify-end gap-2 mt-4"><button type="button" className="text-sm font-bold px-3" onClick={() => setAturKat(null)}>Batal</button><button type="button" disabled={sibuk !== ''} onClick={simpanKategori} className="bg-blue-600 text-white font-extrabold text-sm px-5 py-2 rounded-lg">Simpan</button></div>
+                            </div>
+                        </div>
+                    )}
+                    {qr && <KatalogQrModal data={qr} showToast={showToast} onTutup={() => setQr(null)} />}
+                </div>
+            );
+        };
+
         class ErrorBoundary extends React.Component {
             constructor(props) { super(props); this.state = { hasError: false, error: null }; }
             static getDerivedStateFromError(error) { return { hasError: true, error }; }
@@ -49561,5 +50683,8 @@ ${getRekapShareLink(rekap)}
         const root = ReactDOM.createRoot(document.getElementById('root'));
         // Tampilkan aplikasi setelah salinan data di perangkat siap dibaca (maks. ±4 detik)
         const renderApp = () => { root.render(<ErrorBoundary><App /></ErrorBoundary>); window.__APP_BOOT_OK = true; };
-        initDataCache().then(renderApp, renderApp);
+        // Halaman katalog untuk customer (/katalog, /katalog/<marketing>): tampil sendiri, data aplikasi tidak dimuat
+        const jalurKatalogAwal = jalurKatalog();
+        if (jalurKatalogAwal) { root.render(<ErrorBoundary><KatalogPublikView slug={jalurKatalogAwal.slug} /></ErrorBoundary>); window.__APP_BOOT_OK = true; }
+        else initDataCache().then(renderApp, renderApp);
     

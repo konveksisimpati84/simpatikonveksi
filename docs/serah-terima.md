@@ -228,3 +228,10 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
       3 link customer + bukti DP, 4 Input Order dari SO, 5 pengiriman per setel + Siap Ditagih). Menunggu jawaban 3 pertanyaan
       (Input Order langsung hanya Admin? pembuat SO? rekening dari Pengaturan Cetak?) lalu "kerjakan tahap 1".
 - Catatan: dokumen ini sempat rusak (isi tergandakan ~197 ribu baris, commit e61ff5c s/d f9c1641); dipulihkan 14 Des dari e92a046 + catatan di atas.
+
+### 20 Des 2026 — Katalog Produk untuk customer (v2026.12.20-2, cabang `claude/versi-14-2-berjalan`)
+- Pemilik: "Sesuai saran, kerjakan dengan link pribadi dan Unduh QR". Dibuat di versi berjalan (v2026.12.14-2 + Rekap Vendor v2026.12.20-1).
+- Menu 🛍️ Katalog (tab Produk | Tim Marketing) + halaman customer `/katalog` & link pribadi `/katalog/<marketing>` + Unduh QR. Tanpa harga/bahan/ukuran (konsultasi WA ke marketing).
+- Data: baris `app_data` `katalog`; foto di Supabase Storage bucket `katalog` → **pemilik perlu menjalankan SQL sekali** (`docs/sql-katalog.sql`, juga muncul di aplikasi saat upload pertama gagal).
+- Ide "Tempel dari Claude" (Claude mengisi nama/keterangan/titik dari foto) **tidak** dikerjakan — pemilik kembali ke pembahasan katalog.
+- Uji `uji-katalog.cjs` (53 cek), gambar `preview-katalog-aplikasi.cjs`. Nanti ikut digabung ke cabang terbaru (Sales Order) bersama Rekap Vendor.
