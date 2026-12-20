@@ -21,6 +21,18 @@ Bagian yang tidak bisa dipastikan diberi tanda **(belum pasti)**.
     kerja ini (rencana: digabung tiap fitur selesai & disetujui pemilik), build ulang, jalankan semua uji.
     Menu Pembelian Bahan hampir tidak berubah di cabang kerja → penggabungan diperkirakan mudah.
   - Nomor versi kedua jalur bisa sama tanggalnya (mis. v2026.12.20-1 di kedua cabang) — cek nama cabang/commit.
+- **20 Des 2026 — BRAND KEDUA "UMSA Garment" (PENDING, belum dikerjakan):**
+  - Pemilik ingin aplikasi yang sama untuk usaha konveksi lain: nama **UMSA Garment**, warna **ungu & emas**,
+    logo di `scripts/uji/aset-preview/umsa-logo.png` (ikon `umsa-ikon.png`). Dasar: **versi terbaru (ada Sales Order)**.
+    Preview: `scripts/uji/preview-umsa-branding.cjs` (kode aplikasi belum diubah).
+  - Rencana yang disetujui arahnya: **1 repo GitHub & 1 kode → 2 hasil build/zip** (Simpati tetap sama persis, dijaga uji;
+    UMSA dari folder mis. `branding/umsa/`). Rekap Vendor digabung dulu ke versi terbaru. Netlify: situs baru di akun sama.
+    Data UMSA mulai kosong; akun admin pertama dibuat lewat file SQL setup (password sementara, langsung diganti).
+  - **Belum diputuskan:** database UMSA → saran **project Supabase baru** (data & kunci terpisah; kemungkinan tambah
+    ± US$10/bln compute, pemilik cek Billing) vs **ikut project Simpati** dgn tabel terpisah (biaya tidak naik, tapi
+    anon key sama → data saling bisa dibaca, server & kuota & backup berbagi). Tunggu keputusan pemilik + "sesuai saran".
+  - Saat diminta fitur: tanyakan/catat **untuk dua-duanya / khusus UMSA / khusus Simpati** (bawaan: dua-duanya).
+  - Repo GitHub saat ini **publik**; sudah disarankan (opsional) diubah ke private — keputusan pemilik.
 - **Dasar yang dipakai sekarang:** v2026.12.10-3 (commit `e7cf9d4`), ditambah perbaikan di bawah ini.
   Dasar ini dipakai mulai 12 Des 2026.
 - **Versi kode terakhir:** **v2026.12.12-6** (commit `498f449`).
