@@ -243,3 +243,9 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
 - Hanya aktif di aplikasi terpasang (display-mode standalone); unduhan lewat lembar Bagikan hanya iPad/iPhone. Browser biasa tidak berubah.
 - Uji `uji-tombol-kembali.cjs` (32 cek; gagal di v2026.12.20-2), `cek-dasar` biasa & `UJI_TERPASANG=1`. Gambar: `preview-tombol-kembali.cjs` (usulan), `preview-tombol-kembali-hasil.cjs` (hasil).
 
+### 20 Des 2026 — Kemampuan Karyawan (v2026.12.20-4, cabang `claude/versi-14-2-berjalan`)
+- Permintaan pemilik: tahu kemampuan tiap karyawan menjahit (celana, jas almamater, kaos, dll) per hari/minggu/bulan. Preview usulan: `preview-kemampuan-jahit.cjs`.
+- Pemilik bertanya sumber data → dijelaskan: dari ambil/setor di Proses Produksi (pcs = setor, periode = tanggal setor, kecepatan = pcs ÷ hari kerja ambil–setor).
+- Pemilik: "Sesuai saran, kerjakan dengan hati hati" → tab 🧵 Kemampuan Karyawan di Laporan Kinerja (lihat README).
+- Beda kecil dari preview: Rata-rata/hari = total ÷ hari pengerjaan (lebih tepat), Hadir hanya informasi dari Absensi Finger.
+- Uji `uji-kemampuan-karyawan.cjs` (32 cek; gagal di v2026.12.20-3). Gambar hasil: `preview-kemampuan-hasil.cjs`.

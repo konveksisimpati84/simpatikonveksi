@@ -16,6 +16,7 @@ Aplikasi web manajemen operasional pabrik konveksi, dibangun sebagai Single-Page
 | Pengiriman | Surat Jalan otomatis, accordion per instansi, riwayat |
 | Katalog | Katalog model untuk customer (link `/katalog`, link pribadi marketing, QR), tanpa harga |
 | Tombol kembali | Aplikasi terpasang di iPad/iPhone: halaman link, jendela cetak & unduhan tidak lagi buntu (selalu ada "‹ Kembali ke aplikasi") |
+| Kemampuan Karyawan | Laporan Kinerja › 🧵 Kemampuan Karyawan: pcs per karyawan per jenis produk (Celana, Jas Almamater, Kaos…) per hari/minggu/bulan, ≈ pcs/hari, ⭐ tercepat |
 | Biaya | Pencatatan biaya operasional |
 | Invoice | Invoice multi jenis/size, saldo klien, komisi marketing |
 | Klien / Instansi | Database klien, riwayat transaksi, saldo DP |
@@ -908,6 +909,21 @@ Aplikasi yang dipasang di layar utama ("Tambahkan ke Layar Utama") tidak punya t
 - Di **browser biasa** (komputer / HP yang tidak dipasang) semuanya tetap seperti sebelumnya. Tidak menambah biaya Supabase.
 - Uji: `scripts/uji/uji-tombol-kembali.cjs` (32 cek, meniru aplikasi terpasang iPad) · `UJI_TERPASANG=1 node scripts/uji/cek-dasar.cjs` (semua menu dalam mode terpasang).
 
+## Kemampuan Karyawan (v2026.12.20-4)
+
+Laporan Kinerja › tab **🧵 Kemampuan Karyawan** (tidak tampil untuk akun Karyawan):
+
+- Tabel **karyawan × jenis produk** (Celana, Jas Almamater, Kaos, Kemeja PDH, Jaket, Rompi, Rok, Toga, Topi, + jenis tambahan, Lainnya):
+  jumlah pcs dan **≈ pcs/hari**. ⭐ = tercepat di jenis itu (minimal 2 hari pengerjaan). Kolom **Total**, **Hadir** (Absensi Finger, "–" bila tidak ada data), **Rata-rata/hari**.
+- Periode **Hari ini / Minggu ini (Senin–hari ini) / Bulan ini / 📅 Pilih tanggal**; pilihan **Tahap** (default Jahit; bisa Cutting, Sablon, Bordir, Finishing…).
+- **Sumber data:** setoran yang sudah dicentang di Proses Produksi (ambil & setor). pcs = jumlah setor; masuk periode menurut **tanggal setor**.
+  ≈ pcs/hari = pcs ÷ hari pengerjaan (tanggal ambil s/d setor, Senin–Sabtu). Rata-rata/hari = total ÷ gabungan hari pengerjaan. Tanggal = saat admin mencentang.
+- Klik nama → **rincian**: per jenis, grafik per minggu (8 minggu), riwayat setoran. Di HP tampil sebagai kartu.
+- **⚙️ Atur jenis produk:** nama produk di order dikelompokkan otomatis dari katanya; yang belum dikenali masuk Lainnya (ditandai ⚠) — pilih sekali, bisa tambah jenis baru. Disimpan di `templates.jenisProdukKinerja`.
+- **🖨 Cetak / PDF** (A4 mendatar).
+- Hanya membaca data yang sudah dimuat (order, karyawan, absensi) — tidak menambah biaya Supabase. Satu-satunya penulisan: saat Simpan di Atur jenis produk.
+- Uji: `scripts/uji/uji-kemampuan-karyawan.cjs` (32 cek). Gambar: `scripts/uji/preview-kemampuan-hasil.cjs`.
+
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
@@ -922,6 +938,7 @@ Aplikasi yang dipasang di layar utama ("Tambahkan ke Layar Utama") tidak punya t
 
 ## Changelog Versi Terbaru
 
+- ✅ Laporan Kinerja: tab 🧵 Kemampuan Karyawan — pcs per karyawan per jenis produk per hari/minggu/bulan, ≈ pcs/hari, ⭐ tercepat, rincian, atur jenis produk, Cetak/PDF (v2026.12.20-4)
 - ✅ Pembelian Bahan: tab 📋 Rekap Vendor (rekap seluruh tagihan 1 vendor + cek nota/pembayaran dobel, Cetak/PDF, WA, Excel) + kolom No. Nota dari Vendor dengan peringatan nota dobel saat simpan (v2026.12.20-1, cabang `claude/versi-14-2-berjalan` di atas v2026.12.14-2)
 - ✅ Biaya: kotak Cari bisa memakai nomor transaksi EXP-... (utuh atau sebagian) (v2026.12.13-1)
 - ✅ Dana Operasional: tombol "🕐 Baru diinput" + tanda waktu input, khusus Super Admin (v2026.12.14-2)

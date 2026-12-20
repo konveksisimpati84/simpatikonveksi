@@ -45,4 +45,6 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `uji-tombol-kembali.cjs` (20 Des): uji tombol kembali di aplikasi terpasang iPad (lapisan link, bar jendela cetak, "‹ Ke aplikasi", lembar Bagikan) + browser biasa tetap sama. Gagal di v2026.12.20-2.
 - `preview-tombol-kembali-hasil.cjs` (20 Des): gambar hasil tombol kembali dari aplikasi asli → `hasil/preview-tombol-kembali-hasil/`.
 - `preview-kemampuan-jahit.cjs` (20 Des): preview usulan Laporan Kinerja › "🧵 Kemampuan Karyawan" (pcs per karyawan per jenis produk per hari/minggu/bulan, ≈ pcs/hari, rincian, atur jenis) → `hasil/preview-kemampuan-jahit/`. Kode aplikasi tidak diubah.
+- `uji-kemampuan-karyawan.cjs` (20 Des): uji tab 🧵 Kemampuan Karyawan (periode, ≈ pcs/hari, ⭐, hadir, rincian, tahap, atur jenis + simpan, cetak, kartu HP, akun Karyawan tidak melihat). Gagal di v2026.12.20-3.
+- `preview-kemampuan-hasil.cjs` (20 Des): gambar hasil Kemampuan Karyawan dari aplikasi asli → `hasil/preview-kemampuan-hasil/`.
 - `cek-dasar.cjs` dengan `UJI_TERPASANG=1`: semua menu dibuka seperti aplikasi terpasang di iPad.
