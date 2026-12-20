@@ -26,9 +26,16 @@ module.exports = async function buka(opts = {}) {
   // opts.simpan: tulisan ke app_data diingat (dibaca lagi sesudahnya) · opts.storage: { 'path': Buffer } foto di Storage
   // opts.storageGagal: upload foto ditolak (tempat foto belum disiapkan) · tulisan & unggahan dicatat di `rek`
   const simpanan = {}; const storage = Object.assign({}, opts.storage || {}); const rek = { tulis: [], unggah: [], baca: [] };
+  // opts.netlify: header halaman seperti di Netlify (dibaca dari blok `for = "/*"` di netlify.toml; true = netlify.toml repo, atau path lain)
+  const headerNetlify = {};
+  if (opts.netlify) {
+    const toml = require('fs').readFileSync(opts.netlify === true ? require('path').join(__dirname, '..', '..', 'netlify.toml') : opts.netlify, 'utf8');
+    const blok = (toml.split('[[headers]]').find(b => /for\s*=\s*"\/\*"/.test(b)) || '');
+    for (const m of blok.matchAll(/^\s*([A-Za-z-]+)\s*=\s*"([^"]*)"/gm)) if (m[1] !== 'for') headerNetlify[m[1]] = m[2];
+  }
   await p.route('**/*', async r => {
     const u = r.request().url();
-    if (u.startsWith('http://app.local/')) return r.fulfill({ path: APP, contentType: 'text/html' });
+    if (u.startsWith('http://app.local/')) return r.fulfill({ path: APP, contentType: 'text/html', headers: headerNetlify });
     if (u.includes('cdn.jsdelivr.net')) { const k = Object.keys(libs).find(k => u.endsWith(k)); if (k) return r.fulfill({ path: libs[k], contentType: 'application/javascript' }); }
     if (u.includes('supabase.co/storage/v1/object/')) {
       const path = decodeURIComponent(u.split(/\/storage\/v1\/object\/(?:public\/)?katalog\//)[1] || '').split('?')[0];

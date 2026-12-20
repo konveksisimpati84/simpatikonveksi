@@ -47,4 +47,5 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `preview-kemampuan-jahit.cjs` (20 Des): preview usulan Laporan Kinerja › "🧵 Kemampuan Karyawan" (pcs per karyawan per jenis produk per hari/minggu/bulan, ≈ pcs/hari, rincian, atur jenis) → `hasil/preview-kemampuan-jahit/`. Kode aplikasi tidak diubah.
 - `uji-kemampuan-karyawan.cjs` (20 Des): uji tab 🧵 Kemampuan Karyawan (periode, ≈ pcs/hari, ⭐, hadir, rincian, tahap, atur jenis + simpan, cetak, kartu HP, akun Karyawan tidak melihat). Gagal di v2026.12.20-3.
 - `preview-kemampuan-hasil.cjs` (20 Des): gambar hasil Kemampuan Karyawan dari aplikasi asli → `hasil/preview-kemampuan-hasil/`.
+- `preview-katalog-putih.cjs` (20 Des): audit "Lihat sebagai customer" putih kosong di aplikasi terpasang iPad (netlify.toml `X-Frame-Options: DENY` memblokir lapisan) → sekarang / sesudah SAMEORIGIN / usulan jaring pengaman → `hasil/preview-katalog-putih/`. Kode aplikasi tidak diubah. `app.cjs` kini bisa meniru header Netlify (`netlify: true`).
 - `cek-dasar.cjs` dengan `UJI_TERPASANG=1`: semua menu dibuka seperti aplikasi terpasang di iPad.
