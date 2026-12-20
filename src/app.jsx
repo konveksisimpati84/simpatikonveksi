@@ -2725,6 +2725,241 @@
         };
         installPrintSharpener();
 
+        // ===== Tombol kembali di aplikasi terpasang (iPad/iPhone "Tambahkan ke Layar Utama") =====
+        // Aplikasi terpasang tidak punya tombol kembali bawaan browser. Semua pembuka halaman dijaga di SATU tempat ini:
+        // A. Link milik aplikasi (katalog, tagihan, nota vendor, biaya, slip gaji, tracking) dibuka di lapisan dalam aplikasi + bar "‹ Kembali ke aplikasi".
+        // B. Jendela cetak / PDF diberi bar "‹ Kembali ke aplikasi" + "🖨 Cetak / Simpan PDF" (tidak ikut tercetak).
+        // C. Halaman link yang terbuka penuh di aplikasi terpasang diberi tombol kecil "‹ Ke aplikasi" (customer di browser tidak melihatnya).
+        // D. iPad/iPhone: unduh gambar/PDF/berkas lewat lembar Bagikan (Simpan ke Foto/File, WA), bukan layar penuh tanpa tombol kembali.
+        // Di browser biasa (komputer / HP tanpa dipasang) semuanya tetap seperti sebelumnya.
+        const diAplikasiTerpasang = () => { try { return !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true); } catch (e) { return false; } };
+        const perangkatAppleSentuh = () => { try { return /iPad|iPhone|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); } catch (e) { return false; } };
+        // D aktif: aplikasi terpasang di iPad/iPhone yang punya lembar Bagikan
+        const perluLembarBagikan = () => diAplikasiTerpasang() && perangkatAppleSentuh() && !!navigator.share;
+        const AWALAN_LINK_SHARE = ['#invoice-share=', '#rekap-gaji=', '#driver-rekap-gaji=', '#marketing-share=', '#promosi-share=', '#dana=', '#nota-vendor=', '#biaya=', '#investor-share=', '#driver-confirm=', '#customer-tracking='];
+        const halamanLinkPublik = (path, hash) => /^\/katalog(\/|$)/i.test(path || '') || AWALAN_LINK_SHARE.some(a => String(hash || '').startsWith(a));
+        const judulHalamanLink = (u) => {
+            const h = u.hash || '';
+            if (/^\/katalog(\/|$)/i.test(u.pathname)) return 'Katalog — tampilan customer';
+            if (h.startsWith('#invoice-share=')) return 'Tagihan — tampilan customer';
+            if (h.startsWith('#customer-tracking=')) return 'Tracking — tampilan customer';
+            if (h.startsWith('#nota-vendor=')) return 'Nota vendor — tampilan link';
+            if (h.startsWith('#biaya=')) return 'Biaya — tampilan link';
+            if (h.startsWith('#rekap-gaji=') || h.startsWith('#driver-rekap-gaji=')) return 'Slip gaji — tampilan link';
+            return 'Tampilan link';
+        };
+        const GAYA_TOMBOL_KEMBALI = 'display:inline-flex;align-items:center;gap:6px;border:0;border-radius:12px;padding:10px 16px;font:900 15px/1.2 -apple-system,system-ui,Segoe UI,Roboto,Arial,sans-serif;cursor:pointer;white-space:nowrap;-webkit-tap-highlight-color:transparent';
+        const GAYA_BAR_KEMBALI = 'display:flex;align-items:center;gap:10px;background:#fff;border-bottom:1px solid #e5e7eb;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));box-shadow:0 2px 10px rgba(15,23,42,.08);font-family:-apple-system,system-ui,Segoe UI,Roboto,Arial,sans-serif;box-sizing:border-box';
+        // A. Lapisan halaman link di dalam aplikasi. Mengembalikan jendela halaman itu (seperti window.open).
+        const lapisanHalamanTerbuka = [];
+        const tutupLapisanHalaman = (lapis) => {
+            const i = lapisanHalamanTerbuka.indexOf(lapis);
+            if (i < 0) return false;
+            lapisanHalamanTerbuka.splice(i, 1);
+            try { lapis.remove(); } catch (e) {}
+            if (!lapisanHalamanTerbuka.length) { try { document.documentElement.style.overflow = lapis.__overflowLama || ''; } catch (e) {} }
+            return true;
+        };
+        const bukaHalamanDiAplikasi = (href) => {
+            let u; try { u = new URL(href, location.href); } catch (e) { return null; }
+            const lapis = document.createElement('div');
+            lapis.setAttribute('data-lapis-halaman', '');
+            lapis.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#fff;display:flex;flex-direction:column';
+            const bar = document.createElement('div'); bar.style.cssText = GAYA_BAR_KEMBALI;
+            const kembali = document.createElement('button'); kembali.type = 'button'; kembali.setAttribute('data-lapis-kembali', '');
+            kembali.style.cssText = GAYA_TOMBOL_KEMBALI + ';background:#2563eb;color:#fff'; kembali.textContent = '‹ Kembali ke aplikasi';
+            const judul = document.createElement('b'); judul.textContent = judulHalamanLink(u);
+            judul.style.cssText = 'flex:1;min-width:0;font-size:14.5px;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+            const wa = document.createElement('button'); wa.type = 'button'; wa.setAttribute('data-lapis-wa', '');
+            wa.style.cssText = GAYA_TOMBOL_KEMBALI + ';background:#16a34a;color:#fff;font-size:13.5px;padding:9px 14px'; wa.textContent = 'Bagikan ke WA';
+            wa.onclick = () => { try { window.open('https://api.whatsapp.com/send?text=' + encodeURIComponent(u.href), '_blank'); } catch (e) {} };
+            bar.append(kembali, judul, wa);
+            const bingkai = document.createElement('iframe');
+            bingkai.setAttribute('data-lapis-bingkai', ''); bingkai.title = judul.textContent;
+            bingkai.style.cssText = 'flex:1;width:100%;border:0;background:#fff';
+            bingkai.src = u.href;
+            lapis.append(bar, bingkai);
+            lapis.__overflowLama = lapisanHalamanTerbuka.length ? lapisanHalamanTerbuka[0].__overflowLama : (document.documentElement.style.overflow || '');
+            document.body.appendChild(lapis);
+            document.documentElement.style.overflow = 'hidden';
+            lapisanHalamanTerbuka.push(lapis);
+            // Tombol kembali HP Android / geser kembali ikut menutup lapisan
+            let pakaiRiwayat = false;
+            try { history.pushState({ skLapisHalaman: Date.now() }, ''); pakaiRiwayat = true; } catch (e) {}
+            kembali.onclick = () => {
+                if (!tutupLapisanHalaman(lapis)) return;
+                if (pakaiRiwayat && history.state && history.state.skLapisHalaman) { try { history.back(); } catch (e) {} }
+            };
+            try { return bingkai.contentWindow; } catch (e) { return null; }
+        };
+        // B. Bar kembali di jendela cetak (dipasang sesudah isi ditulis; dipasang lagi bila isi ditulis ulang)
+        const pasangBarJendelaCetak = (w) => {
+            try {
+                if (!w || w.closed) return false;
+                const d = w.document;
+                if (!d || !d.body || !d.body.firstChild || d.readyState === 'loading') return false;
+                if (d.querySelector('[data-cetak-bar-kembali]')) return true;
+                const gaya = d.createElement('style');
+                gaya.setAttribute('data-cetak-bar-kembali-gaya', '');
+                gaya.textContent = '@media screen{html.sk-ada-bar-kembali{padding-top:62px!important}}@media screen and (max-width:470px){[data-cetak-bar-kembali] .sk-judul{display:none!important}}@media print{[data-cetak-bar-kembali],[data-cetak-bar-kembali-gaya]{display:none!important}html.sk-ada-bar-kembali{padding-top:0!important}}';
+                (d.head || d.body).appendChild(gaya);
+                const bar = d.createElement('div');
+                bar.setAttribute('data-cetak-bar-kembali', '');
+                bar.style.cssText = GAYA_BAR_KEMBALI + ';position:fixed;top:0;left:0;right:0;z-index:2147483000;height:auto;min-height:58px;margin:0;color:#111827;text-align:left';
+                const kembali = d.createElement('button'); kembali.type = 'button'; kembali.setAttribute('data-cetak-kembali', '');
+                kembali.style.cssText = GAYA_TOMBOL_KEMBALI + ';background:#2563eb;color:#fff'; kembali.textContent = '‹ Kembali ke aplikasi';
+                const judul = d.createElement('b'); judul.className = 'sk-judul'; judul.textContent = d.title || 'Cetak';
+                judul.style.cssText = 'flex:1;min-width:0;font-size:14.5px;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+                const cetak = d.createElement('button'); cetak.type = 'button'; cetak.setAttribute('data-cetak-cetak', '');
+                cetak.style.cssText = GAYA_TOMBOL_KEMBALI + ';background:#0f172a;color:#fff;font-size:14px;margin-left:auto'; cetak.textContent = '🖨 Cetak / Simpan PDF';
+                const asal = location.origin;
+                kembali.onclick = () => {
+                    try { w.close(); } catch (e) {}
+                    // Bila jendela tidak bisa ditutup (aplikasi terpasang tertentu): buka ulang aplikasi di sini, tidak buntu
+                    try { w.setTimeout(() => { try { if (!w.closed) w.location.replace(asal + '/'); } catch (e) {} }, 450); } catch (e) {}
+                };
+                cetak.onclick = () => { try { w.focus(); w.print(); } catch (e) {} };
+                bar.append(kembali, judul, cetak);
+                d.body.appendChild(bar);
+                d.documentElement.classList.add('sk-ada-bar-kembali');
+                return true;
+            } catch (e) { return false; }
+        };
+        const jagaJendelaCetak = (w) => {
+            try {
+                const pasangUlang = (d) => {
+                    if (!d || d.__skJagaKembali) return;
+                    d.__skJagaKembali = true;
+                    const tutupAsli = d.close, bukaAsli = d.open;
+                    d.close = function () {
+                        const r = tutupAsli.apply(d, arguments);
+                        if (!pasangBarJendelaCetak(w)) { try { w.setTimeout(() => pasangBarJendelaCetak(w), 60); w.setTimeout(() => pasangBarJendelaCetak(w), 400); } catch (e) {} }
+                        return r;
+                    };
+                    d.open = function () { const r = bukaAsli.apply(d, arguments); try { if (w.document !== d) pasangUlang(w.document); } catch (e) {} return r; };
+                };
+                pasangUlang(w.document);
+                const printAsli = w.print;
+                w.print = function () { pasangBarJendelaCetak(w); return printAsli.apply(w, arguments); };
+                // Cadangan untuk cetakan yang tidak memanggil document.close()
+                let n = 0;
+                const t = setInterval(() => { n++; try { if (w.closed || n > 60) { clearInterval(t); return; } pasangBarJendelaCetak(w); } catch (e) { clearInterval(t); } }, 500);
+            } catch (e) {}
+        };
+        // D. Simpan / bagikan berkas lewat lembar Bagikan iPad/iPhone
+        const unduhBerkasBiasa = (blob, nama) => {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = nama; a.rel = 'noopener'; a.style.display = 'none'; a.setAttribute('data-unduh-biasa', '');
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+        };
+        const panelBagikanBerkas = (file) => {
+            // Lembar Bagikan harus dibuka oleh ketukan: tampilkan tombol bila ketukan sebelumnya sudah kedaluwarsa
+            try { const lama = document.querySelector('[data-panel-bagikan-berkas]'); if (lama) lama.remove(); } catch (e) {}
+            const lapis = document.createElement('div'); lapis.setAttribute('data-panel-bagikan-berkas', '');
+            lapis.style.cssText = 'position:fixed;inset:0;z-index:2147483100;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;font-family:-apple-system,system-ui,Segoe UI,Roboto,Arial,sans-serif';
+            const kotak = document.createElement('div'); kotak.style.cssText = 'background:#fff;border-radius:18px;padding:18px;width:100%;max-width:360px;box-shadow:0 20px 50px rgba(0,0,0,.3);text-align:center';
+            const jdl = document.createElement('div'); jdl.style.cssText = 'font-weight:900;font-size:16px;color:#111827'; jdl.textContent = '✓ Berkas siap';
+            const nm = document.createElement('div'); nm.style.cssText = 'font-size:12.5px;color:#6b7280;margin:4px 0 14px;word-break:break-all'; nm.textContent = file.name;
+            const bt = document.createElement('button'); bt.type = 'button'; bt.setAttribute('data-panel-bagikan', '');
+            bt.style.cssText = GAYA_TOMBOL_KEMBALI + ';width:100%;justify-content:center;background:#2563eb;color:#fff'; bt.textContent = '📤 Simpan / Bagikan';
+            const tt = document.createElement('button'); tt.type = 'button'; tt.setAttribute('data-panel-tutup', '');
+            tt.style.cssText = GAYA_TOMBOL_KEMBALI + ';width:100%;justify-content:center;background:#f3f4f6;color:#374151;margin-top:8px'; tt.textContent = 'Tutup';
+            const tutup = () => { try { lapis.remove(); } catch (e) {} };
+            bt.onclick = async () => { try { await navigator.share({ files: [file], title: file.name }); tutup(); } catch (e) { if (e && e.name === 'AbortError') return; tutup(); } };
+            tt.onclick = tutup;
+            kotak.append(jdl, nm, bt, tt); lapis.appendChild(kotak); document.body.appendChild(lapis);
+        };
+        const simpanAtauBagikanBerkas = async (blob, nama) => {
+            if (!perluLembarBagikan()) { unduhBerkasBiasa(blob, nama); return 'unduh'; }
+            let file = null;
+            try { file = new File([blob], nama, { type: blob.type || 'application/octet-stream' }); } catch (e) {}
+            let bisa = false;
+            try { bisa = !!(file && (!navigator.canShare || navigator.canShare({ files: [file] }))); } catch (e) {}
+            if (!bisa) { unduhBerkasBiasa(blob, nama); return 'unduh'; }
+            try { await navigator.share({ files: [file], title: nama }); return 'bagikan'; }
+            catch (e) {
+                if (e && e.name === 'AbortError') return 'batal';
+                panelBagikanBerkas(file); return 'panel';
+            }
+        };
+        const blobDariDataUrl = (s) => {
+            const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(s);
+            if (!m) return null;
+            const isi = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
+            const b = new Uint8Array(isi.length);
+            for (let i = 0; i < isi.length; i++) b[i] = isi.charCodeAt(i) & 255;
+            return new Blob([b], { type: m[1] || 'application/octet-stream' });
+        };
+        // C. Tombol kecil "‹ Ke aplikasi" di halaman link yang terbuka penuh di aplikasi terpasang
+        const pasangTombolKeAplikasi = () => {
+            try {
+                if (window.top !== window.self) return; // di dalam lapisan A sudah ada bar kembali
+                if (!halamanLinkPublik(location.pathname, location.hash)) return;
+                if (document.querySelector('[data-ke-aplikasi]')) return;
+                const b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-ke-aplikasi', '');
+                b.style.cssText = GAYA_TOMBOL_KEMBALI + ';position:fixed;left:12px;bottom:max(16px,env(safe-area-inset-bottom));z-index:85;border-radius:999px;padding:11px 16px;font-size:14px;background:rgba(15,23,42,.88);color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.3)';
+                b.textContent = '‹ Ke aplikasi';
+                b.onclick = () => {
+                    try { window.close(); } catch (e) {}
+                    setTimeout(() => { try { location.replace(location.origin + '/'); } catch (e) {} }, 350);
+                };
+                document.body.appendChild(b);
+            } catch (e) {}
+        };
+        const installJaringKembali = () => {
+            if (typeof window === 'undefined' || window.__simpatiJaringKembali) return;
+            window.__simpatiJaringKembali = true;
+            const openSebelum = window.open;
+            window.open = function (url) {
+                if (diAplikasiTerpasang()) {
+                    const teks = url == null ? '' : String(url);
+                    if (teks && teks !== 'about:blank') {
+                        let u = null; try { u = new URL(teks, location.href); } catch (e) {}
+                        if (u && /^https?:$/.test(u.protocol) && u.origin === location.origin) return bukaHalamanDiAplikasi(u.href);
+                    }
+                }
+                const w = openSebelum.apply(window, arguments);
+                if (w && (!url || url === 'about:blank') && diAplikasiTerpasang()) jagaJendelaCetak(w);
+                return w;
+            };
+            // Catat berkas (blob) yang dibuatkan link, agar unduhan bisa dialihkan ke lembar Bagikan (D)
+            const petaBerkas = new Map();
+            try {
+                const buatAsli = URL.createObjectURL, hapusAsli = URL.revokeObjectURL;
+                URL.createObjectURL = function (obj) { const u = buatAsli.apply(URL, arguments); try { if (obj instanceof Blob && perluLembarBagikan()) petaBerkas.set(u, obj); } catch (e) {} return u; };
+                URL.revokeObjectURL = function (u) { petaBerkas.delete(u); return hapusAsli.apply(URL, arguments); };
+            } catch (e) {}
+            document.addEventListener('click', (ev) => {
+                try {
+                    if (ev.defaultPrevented || !diAplikasiTerpasang()) return;
+                    const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+                    if (!a || a.hasAttribute('data-unduh-biasa')) return;
+                    const href = a.getAttribute('href') || '';
+                    if (a.hasAttribute('download')) {
+                        if (!perluLembarBagikan()) return;
+                        const blob = href.startsWith('data:') ? blobDariDataUrl(href) : petaBerkas.get(a.href) || null;
+                        if (!blob) return;
+                        ev.preventDefault();
+                        simpanAtauBagikanBerkas(blob, a.getAttribute('download') || 'berkas');
+                        return;
+                    }
+                    const target = (a.getAttribute('target') || '').toLowerCase();
+                    if (!target || target === '_self' || target === '_top' || target === '_parent') return;
+                    let u = null; try { u = new URL(a.href, location.href); } catch (e) {}
+                    if (!u || !/^https?:$/.test(u.protocol) || u.origin !== location.origin) return;
+                    ev.preventDefault();
+                    bukaHalamanDiAplikasi(u.href);
+                } catch (e) {}
+            }, true);
+            window.addEventListener('popstate', () => { const atas = lapisanHalamanTerbuka[lapisanHalamanTerbuka.length - 1]; if (atas) tutupLapisanHalaman(atas); });
+            const pasangC = () => { if (diAplikasiTerpasang()) pasangTombolKeAplikasi(); };
+            if (document.body) pasangC(); else document.addEventListener('DOMContentLoaded', pasangC);
+            window.addEventListener('hashchange', () => { if (!halamanLinkPublik(location.pathname, location.hash)) { const b = document.querySelector('[data-ke-aplikasi]'); if (b) b.remove(); } else pasangC(); });
+        };
+        installJaringKembali();
+
         // ===== Data Kalkulator HPP: salinan di perangkat + gabung 3 arah dengan cloud =====
         // base  = nilai cloud terakhir yang diketahui perangkat ini
         // local = nilai di perangkat sekarang (bisa berisi perubahan yang belum terkirim)
@@ -49107,7 +49342,10 @@ ${getRekapShareLink(rekap)}
                     });
                 });
 
-                doc.save(`label-${paper.type}-${toLocalDateStr()}.pdf`);
+                const namaPdfLabel = `label-${paper.type}-${toLocalDateStr()}.pdf`;
+                // iPad/iPhone (aplikasi terpasang): lewat lembar Bagikan agar tidak terbuka layar penuh tanpa tombol kembali
+                if (perluLembarBagikan()) simpanAtauBagikanBerkas(doc.output('blob'), namaPdfLabel);
+                else doc.save(namaPdfLabel);
             };
 
             const doSave = () => {
@@ -50279,7 +50517,7 @@ create policy "katalog unggah foto" on storage.objects
                         <div className="text-xs text-gray-500 mt-2 break-all text-center">{data.url}</div>
                         <div className="grid grid-cols-2 gap-2 mt-3">
                             <button type="button" onClick={salin} className="rounded-lg border border-gray-300 text-gray-700 font-bold text-sm py-2">🔗 Salin link</button>
-                            {gambar ? <a data-katalog-qr-unduh href={gambar} download={`qr-katalog${data.marketing ? '-' + data.marketing.id : ''}.png`} className="rounded-lg bg-blue-600 text-white font-bold text-sm py-2 text-center">⬇ Unduh QR</a>
+                            {gambar ? <a data-katalog-qr-unduh href={gambar} download={`qr-katalog${data.marketing ? '-' + data.marketing.id : ''}.png`} className="rounded-lg bg-blue-600 text-white font-bold text-sm py-2 text-center">{perluLembarBagikan() ? '📤 Simpan / Bagikan' : '⬇ Unduh QR'}</a>
                                 : <span className="rounded-lg bg-gray-200 text-gray-500 font-bold text-sm py-2 text-center">⬇ Unduh QR</span>}
                         </div>
                         <div className="text-[11px] text-gray-500 mt-2 text-center">Cetak di brosur, nota, kartu nama atau spanduk. Customer cukup scan pakai kamera HP.</div>

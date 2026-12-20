@@ -42,3 +42,6 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `katalog-contoh.cjs`: data & foto contoh Katalog (foto model dibuat dari ilustrasi `aset-preview/katalog-contoh.html`), dipakai `uji-katalog.cjs` & `preview-katalog-aplikasi.cjs`.
 - `preview-katalog-aplikasi.cjs` (20 Des): gambar laporan Katalog dari aplikasi asli (customer HP & komputer, link pribadi, admin produk/edit/tim, QR, HP admin) → `hasil/preview-katalog-aplikasi/`.
 - `preview-tombol-kembali.cjs` (20 Des): preview audit halaman tanpa tombol kembali di aplikasi terpasang iPad/iPhone + usulan (bar "‹ Kembali ke aplikasi", bar di jendela cetak, tombol jaring pengaman, Simpan/Bagikan) → `hasil/preview-tombol-kembali/`. Kode aplikasi tidak diubah.
+- `uji-tombol-kembali.cjs` (20 Des): uji tombol kembali di aplikasi terpasang iPad (lapisan link, bar jendela cetak, "‹ Ke aplikasi", lembar Bagikan) + browser biasa tetap sama. Gagal di v2026.12.20-2.
+- `preview-tombol-kembali-hasil.cjs` (20 Des): gambar hasil tombol kembali dari aplikasi asli → `hasil/preview-tombol-kembali-hasil/`.
+- `cek-dasar.cjs` dengan `UJI_TERPASANG=1`: semua menu dibuka seperti aplikasi terpasang di iPad.

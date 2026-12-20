@@ -15,6 +15,7 @@ Aplikasi web manajemen operasional pabrik konveksi, dibangun sebagai Single-Page
 | Proses Produksi | Log kerja per tahap (Cutting, Sablon, Jahit, Kancing, Finishing) |
 | Pengiriman | Surat Jalan otomatis, accordion per instansi, riwayat |
 | Katalog | Katalog model untuk customer (link `/katalog`, link pribadi marketing, QR), tanpa harga |
+| Tombol kembali | Aplikasi terpasang di iPad/iPhone: halaman link, jendela cetak & unduhan tidak lagi buntu (selalu ada "‹ Kembali ke aplikasi") |
 | Biaya | Pencatatan biaya operasional |
 | Invoice | Invoice multi jenis/size, saldo klien, komisi marketing |
 | Klien / Instansi | Database klien, riwayat transaksi, saldo DP |
@@ -891,6 +892,21 @@ create policy "katalog unggah foto" on storage.objects
 ```
 
 - Uji: `node scripts/uji/uji-katalog.cjs` (data & foto contoh dari `scripts/uji/katalog-contoh.cjs`; Supabase & Storage tiruan). Gambar laporan: `node scripts/uji/preview-katalog-aplikasi.cjs`.
+
+## Tombol kembali di aplikasi terpasang iPad/iPhone (v2026.12.20-3)
+
+Aplikasi yang dipasang di layar utama ("Tambahkan ke Layar Utama") tidak punya tombol kembali bawaan browser, sehingga beberapa halaman dulu buntu
+(harus menutup aplikasi). Sekarang dijaga di **satu tempat pusat** (`installJaringKembali` di `src/app.jsx`), berlaku untuk semua menu:
+
+- **Halaman link milik aplikasi** (Katalog › 👁 Lihat sebagai customer, 👁 Lihat halaman nota vendor & biaya, Lihat tagihan, Buka Preview rekap gaji,
+  Link Customer tracking) dibuka di **lapisan di dalam aplikasi** dengan bar **‹ Kembali ke aplikasi** (+ Bagikan ke WA). Tombol kembali HP juga menutupnya.
+- **Semua jendela 🖨 Cetak / PDF** (invoice, kwitansi, surat jalan, SPK, stiker, label, laporan, slip, struk, rekap…) mendapat bar
+  **‹ Kembali ke aplikasi** + **🖨 Cetak / Simpan PDF**. Bar **tidak ikut tercetak** dan tidak mengubah ukuran kertas struk.
+- **Jaring pengaman:** halaman link yang terbuka penuh di aplikasi terpasang menampilkan tombol kecil **‹ Ke aplikasi**. Customer yang membuka dari WA/browser tidak melihatnya.
+- **iPad/iPhone:** ⬇ Unduh QR menjadi **📤 Simpan / Bagikan**; PDF Label Maker, backup data & PDF lain lewat lembar Bagikan (Simpan ke Foto/File, WA).
+  Bila iPad meminta ketukan ulang, muncul panel kecil "📤 Simpan / Bagikan".
+- Di **browser biasa** (komputer / HP yang tidak dipasang) semuanya tetap seperti sebelumnya. Tidak menambah biaya Supabase.
+- Uji: `scripts/uji/uji-tombol-kembali.cjs` (32 cek, meniru aplikasi terpasang iPad) · `UJI_TERPASANG=1 node scripts/uji/cek-dasar.cjs` (semua menu dalam mode terpasang).
 
 ## Rencana yang ditunda
 

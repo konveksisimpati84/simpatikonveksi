@@ -235,3 +235,11 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
 - Data: baris `app_data` `katalog`; foto di Supabase Storage bucket `katalog` → **pemilik perlu menjalankan SQL sekali** (`docs/sql-katalog.sql`, juga muncul di aplikasi saat upload pertama gagal).
 - Ide "Tempel dari Claude" (Claude mengisi nama/keterangan/titik dari foto) **tidak** dikerjakan — pemilik kembali ke pembahasan katalog.
 - Uji `uji-katalog.cjs` (53 cek), gambar `preview-katalog-aplikasi.cjs`. Nanti ikut digabung ke cabang terbaru (Sales Order) bersama Rekap Vendor.
+
+### 20 Des 2026 — Tombol kembali di aplikasi terpasang iPad/iPhone (v2026.12.20-3, cabang `claude/versi-14-2-berjalan`)
+- Keluhan pemilik: beberapa halaman yang dibuka di aplikasi (iPad, dipasang di layar utama) tidak bisa kembali → harus menutup aplikasi.
+- Audit: 5 tombol link ke halaman aplikasi sendiri, ±36 jendela cetak/PDF, 4 unduhan (QR, PDF label, backup, PDF slip). WA & Maps aman.
+- Pemilik: "Sesuai saran, kerjakan semua dengan hati hati" → usulan A–D dikerjakan di satu tempat pusat `installJaringKembali` (lihat README).
+- Hanya aktif di aplikasi terpasang (display-mode standalone); unduhan lewat lembar Bagikan hanya iPad/iPhone. Browser biasa tidak berubah.
+- Uji `uji-tombol-kembali.cjs` (32 cek; gagal di v2026.12.20-2), `cek-dasar` biasa & `UJI_TERPASANG=1`. Gambar: `preview-tombol-kembali.cjs` (usulan), `preview-tombol-kembali-hasil.cjs` (hasil).
+
