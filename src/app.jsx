@@ -35495,6 +35495,7 @@ ${getRekapShareLink(rekap)}
                     ${drvKerjaLainTotal(rekap) > 0 ? `<div class="row"><span>Pekerjaan Lain</span><span>+ ${formatRupiah(drvKerjaLainTotal(rekap))}</span></div>` : ''}
                     ${tipsTot > 0 ? `<div class="row"><span>Total Tip</span><span>+ ${formatRupiah(tipsTot)}</span></div>` : ''}
                     ${apr > 0 ? `<div class="row"><span>Apresiasi</span><span>+ ${formatRupiah(apr)}</span></div>` : ''}
+                    ${pot > 0 && drvRekapBruto(rekap) > 0 ? `<div class="row" data-struk-total-gaji style="font-weight:900;border-top:1px dashed #000;padding-top:4px;margin-top:3px"><span>Total Gaji (sebelum potongan)</span><span>${formatRupiah(drvRekapBruto(rekap))}</span></div>` : ''}
                     ${pot > 0 ? `<div class="row red"><span>Potongan Kasbon</span><span>- ${formatRupiah(pot)}</span></div>` : ''}
                     <div class="row grand" style="${pot > 0 || apr > 0 || tipsTot > 0 || drvKerjaLainTotal(rekap) > 0 ? 'border-top:1px dashed #000;padding-top:5px;margin-top:4px' : ''}"><span>Gaji Diterima</span><span>${formatRupiah(safeMoney(rekap.gajiDiterima != null ? rekap.gajiDiterima : rekap.totalOngkir))}</span></div>
                 </div>
@@ -37465,7 +37466,7 @@ ${getRekapShareLink(rekap)}
                 const drv = visibleDrivers.find(d => d.id === rekap.driverId);
                 const pot = safeMoney(rekap.potonganKasbon);
                 const apr = safeMoney(rekap.apresiasi);
-                const msg = `Halo *${drv ? drv.name : (rekap.driverName || 'Driver')}*,\n\n🧾 *SLIP GAJI PENGIRIMAN*\n${rekap.periodeDari ? '📅 ' + labelPeriodeRekap(rekap) + '\n' : ''}\n• Jumlah trip: ${rekap.jumlahTrip || 0}\n• Total ongkir: ${rpWa(safeMoney(rekap.totalOngkir))}\n${drvKerjaLainTotal(rekap) > 0 ? `• Pekerjaan lain: ${rpWa(drvKerjaLainTotal(rekap))}\n${drvKerjaLain(rekap).map(x => `   - ${fmtTglPendek(x.tanggal)} ${x.uraian}: ${rpWa(safeMoney(x.nominal))}`).join('\n')}\n` : ''}${safeMoney(rekap.totalTips) > 0 ? `• Tip: ${rpWa(safeMoney(rekap.totalTips))}\n` : ''}${apr > 0 ? `• Apresiasi: ${rpWa(apr)}${rekap.apresiasiNote ? ` (${rekap.apresiasiNote})` : ''}\n` : ''}${pot > 0 ? `• Potong kasbon: −${rpWa(pot)}\n` : ''}\n💰 *Gaji diterima: ${rpWa(safeMoney(rekap.gajiDiterima != null ? rekap.gajiDiterima : rekap.totalOngkir))}*\n${drvRekapStatus(rekap) === 'lunas' ? '✅ Sudah dibayar\n' : `⏳ ${DRV_STATUS_BAYAR_LABEL[drvRekapStatus(rekap)]}${drvRekapDibayar(rekap) > 0 ? ` · sudah dibayar ${rpWa(drvRekapDibayar(rekap))}` : ''} · sisa *${rpWa(drvRekapSisa(rekap))}*\n`}${apr > 0 ? '\nTerima kasih atas kerja kerasnya 🙏\n' : ''}\n👇 Ketuk untuk melihat slip gaji & Simpan PDF:\n${linkSlip(rekap)}`;
+                const msg = `Halo *${drv ? drv.name : (rekap.driverName || 'Driver')}*,\n\n🧾 *SLIP GAJI PENGIRIMAN*\n${rekap.periodeDari ? '📅 ' + labelPeriodeRekap(rekap) + '\n' : ''}\n• Jumlah trip: ${rekap.jumlahTrip || 0}\n• Total ongkir: ${rpWa(safeMoney(rekap.totalOngkir))}\n${drvKerjaLainTotal(rekap) > 0 ? `• Pekerjaan lain: ${rpWa(drvKerjaLainTotal(rekap))}\n${drvKerjaLain(rekap).map(x => `   - ${fmtTglPendek(x.tanggal)} ${x.uraian}: ${rpWa(safeMoney(x.nominal))}`).join('\n')}\n` : ''}${safeMoney(rekap.totalTips) > 0 ? `• Tip: ${rpWa(safeMoney(rekap.totalTips))}\n` : ''}${apr > 0 ? `• Apresiasi: ${rpWa(apr)}${rekap.apresiasiNote ? ` (${rekap.apresiasiNote})` : ''}\n` : ''}${pot > 0 ? `${drvRekapBruto(rekap) > 0 ? `💵 *Total gaji: ${rpWa(drvRekapBruto(rekap))}*\n` : ''}• Potong kasbon: −${rpWa(pot)}\n` : ''}\n💰 *Gaji diterima: ${rpWa(safeMoney(rekap.gajiDiterima != null ? rekap.gajiDiterima : rekap.totalOngkir))}*\n${drvRekapStatus(rekap) === 'lunas' ? '✅ Sudah dibayar\n' : `⏳ ${DRV_STATUS_BAYAR_LABEL[drvRekapStatus(rekap)]}${drvRekapDibayar(rekap) > 0 ? ` · sudah dibayar ${rpWa(drvRekapDibayar(rekap))}` : ''} · sisa *${rpWa(drvRekapSisa(rekap))}*\n`}${apr > 0 ? '\nTerima kasih atas kerja kerasnya 🙏\n' : ''}\n👇 Ketuk untuk melihat slip gaji & Simpan PDF:\n${linkSlip(rekap)}`;
                 const phone = drv && drv.phone ? drv.phone.replace(/[^0-9]/g, '').replace(/^0/, '62') : '';
                 window.open(phone ? `https://api.whatsapp.com/send?phone=${phone}&text=${encodeURIComponent(msg)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`, '_blank');
             };
@@ -39240,6 +39241,10 @@ ${getRekapShareLink(rekap)}
             const pot = safeMoney(rekap.potonganKasbon);
             const apr = safeMoney(rekap.apresiasi);
             const diterima = safeMoney(rekap.gajiDiterima != null ? rekap.gajiDiterima : rekap.totalOngkir);
+            // Total gaji sebelum potongan kasbon (agar driver tahu pendapatan sebenarnya) — hanya bila ada potongan
+            const brutoDrv = drvRekapBruto(rekap);
+            const tampilTotalGaji = pot > 0 && brutoDrv > 0;
+            const rumusGajiCocok = tampilTotalGaji && Math.max(0, brutoDrv - pot) === diterima;
             // Nota untuk PDF: sama persis dengan cetakan admin. Pengaturan cetak lengkap (logo asli & tanda tangan) diunduh sekali saat pertama kali dibuat.
             const buatHtmlNotaDrv = async () => {
                 let gabung = tplLengkapRef.current || tpl;
@@ -39300,7 +39305,7 @@ ${getRekapShareLink(rekap)}
                                                 <div className="msg">Terima kasih atas kerja kerasnya{namaDepanDrv ? `, ${namaDepanDrv}` : ''}! 🙏 Terus semangat!</div>
                                             </div>
                                         </div>
-                                        <div className="aprNote">Sudah termasuk dalam Gaji Diterima</div>
+                                        <div className="aprNote">Sudah termasuk dalam {tampilTotalGaji ? 'Total Gaji' : 'Gaji Diterima'}</div>
                                     </div>
                                 )}
                                 <div className="border border-gray-200 rounded-xl p-4 space-y-1.5 text-sm" data-rg-uang>
@@ -39308,10 +39313,12 @@ ${getRekapShareLink(rekap)}
                                     {drvKerjaLainTotal(rekap) > 0 && <div className="flex justify-between text-indigo-700" data-rg-kerja><span>🧰 Pekerjaan lain ({drvKerjaLain(rekap).length})</span><b>+ {formatRupiah(drvKerjaLainTotal(rekap))}</b></div>}
                                     {safeMoney(rekap.totalTips) > 0 && <div className="flex justify-between text-green-700" data-rg-tips><span>🎁 Total tip</span><b>+ {formatRupiah(safeMoney(rekap.totalTips))}</b></div>}
                                     {apr > 0 && <div className="flex justify-between text-amber-700"><span>⭐ Apresiasi</span><b>+ {formatRupiah(apr)}</b></div>}
-                                    {pot > 0 && <div className="flex justify-between text-red-600"><span>Potongan kasbon</span><b>- {formatRupiah(pot)}</b></div>}
+                                    {tampilTotalGaji && <div className="flex justify-between items-center gap-3 border-t border-dashed border-slate-300 bg-slate-50 rounded-lg mt-2 px-2 py-2" data-rg-total-gaji><span className="font-black text-slate-900 leading-tight">TOTAL GAJI<small className="block font-semibold text-slate-500 text-xs">sebelum potongan</small></span><b className="text-xl font-black text-slate-900 whitespace-nowrap">{formatRupiah(brutoDrv)}</b></div>}
+                                    {pot > 0 && <div className="flex justify-between text-red-600" data-rg-potongan><span>{tampilTotalGaji ? '💳 Potongan kasbon (cicilan)' : 'Potongan kasbon'}</span><b>- {formatRupiah(pot)}</b></div>}
                                 </div>
-                                <div className="bg-green-100 text-green-800 rounded-xl px-4 py-3 flex items-center justify-between" data-rg-diterima>
-                                    <span className="font-black text-sm">GAJI DITERIMA</span><span className="text-2xl font-black">{formatRupiah(diterima)}</span>
+                                <div className="bg-green-100 text-green-800 rounded-xl px-4 py-3" data-rg-diterima>
+                                    <div className="flex items-center justify-between gap-3"><span className="font-black text-sm">GAJI DITERIMA</span><span className="text-2xl font-black">{formatRupiah(diterima)}</span></div>
+                                    {rumusGajiCocok && <div className="text-[12.5px] font-semibold mt-0.5" data-rg-rumus>= Total gaji {formatRupiah(brutoDrv)} − potongan kasbon {formatRupiah(pot)}</div>}
                                 </div>
                                 {drvRekapNet(rekap) > 0 && !drvRekapLama(rekap) && drvRekapBayar(rekap).length > 0 && (() => {
                                     const st = drvRekapStatus(rekap);

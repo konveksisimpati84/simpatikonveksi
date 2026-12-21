@@ -284,3 +284,10 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   server sebelumnya gagal 13 cek. `uji-server-absensi-cadangan.cjs` tetap 17 LULUS.
 - Panduan pemilik: `docs/panduan-server-hp-android.html` (+ `.jpg`).
 
+### 21 Des 2026 — Rekap Gaji Driver: Total Gaji sebelum potongan (v2026.12.21-2, cabang `claude/versi-14-2-berjalan`)
+- Pemilik (foto link gaji driver): driver tidak tahu total gaji sebelum potongan kasbon, mengira gajinya kecil.
+- Preview `scripts/uji/preview-gaji-driver-total.cjs` (`docs/preview-gaji-driver-total.jpg`); pemilik: "Sesuai saran, kerjakan dengan hati hati".
+- Dikerjakan di `DriverRekapGajiShareView` (baris TOTAL GAJI `data-rg-total-gaji`, keterangan `data-rg-rumus`), `htmlStrukRekapGaji`
+  (baris Total Gaji) dan `kirimSlipWA` (💵 Total gaji). Hanya bila ada potongan; rumus disembunyikan bila angka tersimpan tidak cocok.
+- Uji `uji-gaji-driver-total.cjs` (15 cek; v2026.12.21-1 gagal 8 cek). Regresi lain LULUS. Gambar hasil: `docs/hasil-gaji-driver-total.jpg`.
+

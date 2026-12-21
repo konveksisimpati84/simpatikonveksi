@@ -966,6 +966,14 @@ Laporan Kinerja › tab **🧵 Kemampuan Karyawan** (tidak tampil untuk akun Kar
 - Hanya membaca data yang sudah dimuat (order, karyawan, absensi) — tidak menambah biaya Supabase. Satu-satunya penulisan: saat Simpan di Atur jenis produk.
 - Uji: `scripts/uji/uji-kemampuan-karyawan.cjs` (32 cek). Gambar: `scripts/uji/preview-kemampuan-hasil.cjs`.
 
+## Rekap Gaji Driver: Total Gaji sebelum potongan (v2026.12.21-2)
+
+Bila rekap memotong kasbon, link slip gaji driver (`#driver-rekap-gaji=`), Cetak/Simpan PDF (struk) dan pesan WA "Kirim slip"
+menampilkan **TOTAL GAJI (sebelum potongan)** = ongkir + pekerjaan lain + tip + apresiasi (`drvRekapBruto`, rumus yang sama dengan
+Laporan Keuangan) tepat sebelum baris potongan kasbon. Di bawah GAJI DITERIMA tampil "= Total gaji … − potongan kasbon …" (hanya bila
+angka tersimpan cocok dengan rinciannya); apresiasi "Sudah termasuk dalam Total Gaji". Tanpa potongan kasbon tampilan tidak berubah.
+Tidak ada data baru. Slip gaji karyawan konveksi tidak diubah. Uji: `scripts/uji/uji-gaji-driver-total.cjs`.
+
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
@@ -980,6 +988,7 @@ Laporan Kinerja › tab **🧵 Kemampuan Karyawan** (tidak tampil untuk akun Kar
 
 ## Changelog Versi Terbaru
 
+- ✅ Rekap Gaji Driver: link slip, Cetak/PDF & pesan WA menampilkan TOTAL GAJI sebelum potongan kasbon + keterangan "= Total gaji − potongan kasbon" (v2026.12.21-2)
 - ✅ Server Absensi Finger di HP Android (Termux): 1 file pemasang `pasang-absensi.sh`, tombol widget "Ambil Data Absensi" (minta 31 hari, berhenti sendiri setelah terkirim), penanda cloud dikirim saat server berhenti; panduan `docs/panduan-server-hp-android.html` (server-absensi 2026.12.21-2, aplikasi tetap v2026.12.21-1)
 - ✅ Server Absensi Finger (server-absensi 2026.12.21): PC cadangan — data scan digabung dengan cloud, PC yang datanya ketinggalan tidak lagi menimpa scan di cloud; panduan `docs/panduan-pc-cadangan-absensi.html` (aplikasi tetap v2026.12.21-1)
 - ✅ Perbaikan katalog customer di HP: Zoom & Periksa tidak terpotong (5–6 foto), katalog tampil duluan, rem darurat koneksi tidak salah menyala saat pindah halaman (v2026.12.21-1)
