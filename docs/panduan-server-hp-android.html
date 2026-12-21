@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panduan Server Absensi di HP Android</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f1f5f9;color:#0f172a;line-height:1.5}
+  .wrap{max-width:980px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:#475569;margin:0 0 16px}
+  .pita{background:#fef3c7;border:1px solid #f59e0b;border-radius:10px;padding:8px 12px;margin:0 0 16px;font-size:14px}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px 20px;margin:0 0 16px}
+  .card h2{font-size:18px;margin:0 0 10px;display:flex;align-items:center;gap:10px}
+  .no{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#16a34a;color:#fff;font-size:15px;flex:none}
+  .no.b{background:#2563eb}
+  ol,ul{margin:6px 0 0;padding-left:22px} li{margin:4px 0}
+  code{font-family:ui-monospace,Consolas,monospace;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:6px;padding:1px 6px;font-size:13px}
+  .baru{display:inline-block;background:#dc2626;color:#fff;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;vertical-align:middle;letter-spacing:.3px}
+  .tanda{outline:3px dashed #dc2626;outline-offset:3px;border-radius:10px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:18px;align-items:start}
+  .hp{width:250px;margin:0 auto;background:#0f172a;border-radius:30px;padding:12px 10px 16px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+  .hp .layar{background:#fff;border-radius:20px;overflow:hidden;min-height:430px;position:relative}
+  .hp .status{display:flex;justify-content:space-between;font-size:11px;padding:6px 14px;color:#334155}
+  .hp .cap{text-align:center;color:#cbd5e1;font-size:12px;margin-top:8px}
+  .term{background:#000;color:#e5e7eb;font-family:ui-monospace,Consolas,monospace;font-size:10.5px;padding:8px 9px;min-height:404px;white-space:pre-wrap;word-break:break-word;line-height:1.45}
+  .term .h{color:#4ade80} .term .y{color:#fde047} .term .c{color:#67e8f9} .term .r{color:#fca5a5}
+  .term .tb2{background:#7f1d1d;color:#fde047;border-radius:3px;padding:0 3px;font-weight:700}
+  .term .ok{display:block;background:#14532d;color:#bbf7d0;border:1px solid #22c55e;border-radius:6px;padding:5px 7px;margin-top:6px;font-weight:700}
+  .keys{display:flex;gap:4px;background:#111827;padding:5px 6px}
+  .keys span{flex:1;text-align:center;color:#e5e7eb;font-size:10px;border:1px solid #374151;border-radius:4px;padding:3px 0}
+  .hp .layar.home{background:linear-gradient(160deg,#1e3a8a,#0f766e);min-height:430px;padding:14px}
+  .widget{background:rgba(255,255,255,.92);border-radius:16px;padding:10px 12px;font-size:13px}
+  .widget .t{font-size:11px;color:#64748b;margin-bottom:4px}
+  .widget .tb{display:flex;align-items:center;gap:8px;background:#16a34a;color:#fff;border-radius:10px;padding:9px 10px;font-weight:700}
+  .ikon{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:22px}
+  .ikon div{text-align:center;color:#fff;font-size:10px}
+  .ikon i{display:block;width:40px;height:40px;margin:0 auto 4px;border-radius:12px;background:rgba(255,255,255,.25)}
+  .set{font-size:12.5px}
+  .set .hd{background:#f8fafc;border-bottom:1px solid #e2e8f0;padding:10px 12px;font-weight:700}
+  .set .row{display:flex;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid #f1f5f9}
+  .set .row b{font-weight:600}
+  .set .v{color:#2563eb;font-weight:600;text-align:right}
+  .set .pil{border:2px solid #2563eb;border-radius:8px;padding:2px 8px;color:#2563eb;font-weight:700}
+  .mesin{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;background:#1e293b;color:#e2e8f0;border-radius:12px;padding:14px 16px;max-width:360px;font-size:14px}
+  .mesin .judul{grid-column:1/-1;font-weight:700;color:#93c5fd;border-bottom:1px solid #334155;padding-bottom:6px}
+  .mesin .nilai{font-family:ui-monospace,Consolas,monospace;background:#0f172a;border-radius:6px;padding:1px 8px}
+  .mesin .ganti{background:#fde047;color:#0f172a}
+  .catatan{border-left:4px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:10px 14px;margin:10px 0 0}
+  .aman{border-left:4px solid #16a34a;background:#f0fdf4;border-radius:8px;padding:10px 14px;margin:10px 0 0}
+  .larang{border-left:4px solid #dc2626;background:#fef2f2;border-radius:8px;padding:10px 14px;margin:10px 0 0}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+  th,td{border:1px solid #e2e8f0;padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:#f8fafc}
+  .dua{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+  .pilihan{border:2px solid #e2e8f0;border-radius:12px;padding:12px 14px}
+  .pilihan.rek{border-color:#16a34a;background:#f0fdf4}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📱 Server Absensi di HP Android — nyala sesekali</h1>
+  <p class="sub">HP dinyalakan sebentar (±5–10 menit), misalnya 1x sehari, untuk mengambil scan dari mesin lalu mengirimnya ke cloud. Bisa juga sebagai cadangan saat PC rusak. iPad / iPhone tidak bisa.</p>
+  <div class="pita">Server versi <b>2026.12.21-2</b> · cukup <b>1 file</b>: <code>pasang-absensi.sh</code> (berisi program server + tombol widget). Contoh IP &amp; data hanya contoh.</div>
+
+  <div class="card">
+    <h2>🧭 Dua cara pakai</h2>
+    <div class="dua">
+      <div class="pilihan rek"><b>A. Tanpa PC (HP saja)</b> — disarankan bila PC sering mati<br>Mesin <b>selalu</b> diarahkan ke IP HP. HP dinyalakan 1x sehari. Mesin menyimpan scan sendiri selama HP mati.</div>
+      <div class="pilihan"><b>B. PC utama, HP cadangan</b><br>Mesin diarahkan ke PC. Hanya saat PC rusak, Server Address di mesin diganti ke IP HP. Data tetap digabung dengan benar.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no b">1</span> Pasang sekali saja (±20 menit, perlu internet)</h2>
+    <div class="grid">
+      <div>
+        <ol>
+          <li>Pasang <b>F-Droid</b> (f-droid.org), lalu dari F-Droid pasang <b>Termux</b> dan <b>Termux:Widget</b>.<br><small>Jangan memakai Termux dari Play Store (versi lama, tidak bisa memasang Node.js).</small></li>
+          <li>Kirim file <code>pasang-absensi.sh</code> ke HP sampai masuk folder <b>Download</b>: lewat kabel USB, Google Drive (⋮ → Unduh) atau email (Unduh).<br><small>Dari WA: buka file → ⋮ → Bagikan/Simpan → pilih folder Download. Nama harus tepat <code>pasang-absensi.sh</code> (hapus file lama bernama sama supaya tidak menjadi "pasang-absensi (1).sh").</small></li>
+          <li>Buka Termux, ketik <code>termux-setup-storage</code> → Enter → <b>Izinkan</b>.</li>
+          <li>Ketik baris ini → Enter, tunggu sampai muncul <b>"✅ Pemasangan selesai"</b>:<br><code>bash ~/storage/downloads/pasang-absensi.sh</code><br><small>Bila Termux bertanya "Y/n", ketik <b>y</b> → Enter.</small></li>
+        </ol>
+        <div class="aman">Pemasang mengerjakan semuanya sendiri: memasang Node.js, menyalin program server ke folder <code>~/absensi</code>, <code>npm install</code>, dan membuat tombol widget <b>"Ambil Data Absensi"</b>.</div>
+      </div>
+      <div class="hp"><div class="layar">
+        <div class="term"><span class="c">~ $</span> bash ~/storage/downloads/pasang-absensi.sh
+<span class="y">[1/4]</span> Memasang Node.js ...
+      (tunggu, beberapa menit)
+<span class="y">[2/4]</span> Menyalin program server ke /data/data/com.termux/files/home/absensi ...
+<span class="y">[3/4]</span> npm install ...
+<span class="y">[4/4]</span> Membuat tombol widget "Ambil Data Absensi" ...
+
+<span class="ok">✅ Pemasangan selesai (server 2026.12.21-2).
+Langkah berikut: atur baterai Termux (Tidak dibatasi) &amp; pasang widget Termux:Widget di layar utama.</span>
+<span class="c">~ $</span> _</div>
+      </div><div class="cap">Termux — pemasangan</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no b">2</span> Atur HP (sekali saja)</h2>
+    <div class="grid">
+      <div class="hp"><div class="layar set">
+        <div class="status"><span>10:12</span><span>📶 🔋</span></div>
+        <div class="hd">‹ Termux · Baterai</div>
+        <div class="row"><b>Tidak dibatasi</b><span class="pil">●</span></div>
+        <div class="row"><span>Dioptimalkan</span><span>○</span></div>
+        <div class="row"><span>Dibatasi</span><span>○</span></div>
+        <div style="padding:10px 12px;color:#64748b">Pengaturan → Aplikasi → Termux → Baterai. Supaya server tidak dihentikan Android saat layar mati.</div>
+      </div><div class="cap">Baterai Termux</div></div>
+      <div class="hp"><div class="layar set">
+        <div class="status"><span>10:13</span><span>📶 🔋</span></div>
+        <div class="hd">‹ WiFi KONVEKSI · Pengaturan IP</div>
+        <div class="row"><b>Pengaturan IP</b><span class="v">Statis</span></div>
+        <div class="row"><b>Alamat IP</b><span class="v">192.168.1.12</span></div>
+        <div class="row"><b>Gateway</b><span class="v">192.168.1.1</span></div>
+        <div class="row"><b>Panjang prefiks</b><span class="v">24</span></div>
+        <div class="row"><b>DNS 1</b><span class="v">192.168.1.1</span></div>
+        <div style="padding:10px 12px;color:#64748b">IP HP harus <b>tetap</b> dan tidak sama dengan PC / mesin / modem. Atau minta teknisi mengunci IP HP di modem.</div>
+      </div><div class="cap">IP tetap untuk HP</div></div>
+      <div class="hp"><div class="layar home">
+        <div class="widget"><div class="t">Termux:Widget</div><div class="tb">▶ Ambil Data Absensi</div></div>
+        <div class="ikon"><div><i></i>Telepon</div><div><i></i>WA</div><div><i></i>Kamera</div><div><i></i>Termux</div><div><i></i>Galeri</div><div><i></i>Simpati</div><div><i></i>F-Droid</div><div><i></i>Setelan</div></div>
+        <div style="color:#e0f2fe;font-size:11px;margin-top:18px">Tekan lama layar utama → Widget → Termux:Widget → seret ke layar.</div>
+      </div><div class="cap">Tombol 1x ketuk</div></div>
+    </div>
+    <p style="margin:12px 0 6px">Lalu di mesin AT-620 (<b>Menu → Comm. → Cloud Server Setting</b>) isi IP HP (untuk cara A; cara B hanya saat PC rusak):</p>
+    <div class="mesin">
+      <div class="judul">Cloud Server Setting</div>
+      <span>Server Address</span><span class="nilai ganti">192.168.1.12</span>
+      <span>Server Port</span><span class="nilai">8081</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">3</span> Setiap mengambil data (1x sehari, mis. sore)</h2>
+    <div class="grid">
+      <div>
+        <ol>
+          <li>Pastikan HP tersambung ke <b>WiFi konveksi</b> (jaringan yang sama dengan mesin).</li>
+          <li>Ketuk <b>▶ Ambil Data Absensi</b> di layar utama.</li>
+          <li>Tunggu ±5–10 menit. Layar boleh mati.</li>
+          <li>Muncul <b>"✅ SELESAI — data sudah di cloud"</b> → server sudah berhenti sendiri. Tekan Enter untuk menutup.</li>
+        </ol>
+        <div class="aman">Mode tombol ini meminta data <b>31 hari</b> terakhir ke mesin, lalu berhenti sendiri setelah scan terkirim dan 2 menit tidak ada scan baru (paling lama 15 menit). Tidak perlu Ctrl+C.</div>
+        <div class="catatan">Server di PC (Windows) tetap seperti sekarang: 7 hari, menyala terus. Aplikasi Simpati tidak berubah.</div>
+      </div>
+      <div class="hp"><div class="layar">
+        <div class="term"><span class="h">═══════════════════════════════
+  🚀 SERVER TERPADU ABSENSI + KONVEKSI AKTIF 🚀
+═══════════════════════════════</span>
+  Port        : 8081
+  Mode        : <span class="tb2">sesekali · minta 31 hari</span> · berhenti sendiri setelah data terkirim
+  Pengaturan Mesin AT-620:
+    Server IP   : <span class="tb2">lihat Pengaturan WiFi HP/PC (Alamat IP)</span>
+    Server Port : 8081
+[ADMS] Handshake dari mesin (SN: CONTOH123)
+[CMD] Minta data scan: … StartTime=2026-11-21 …
+✅ Absen: PIN 7 · 2026-12-21 16:58
+✅ Absen: PIN 12 · 2026-12-21 17:01
+[Supabase] Sinkron 2.431 log absensi ke cloud
+[Supabase] Penanda data scan terbaru diperbarui
+<span class="ok">✅ SELESAI — data sudah di cloud (16 scan baru dari mesin).
+Server berhenti sendiri. HP boleh dipakai lagi.</span>
+[INFO] Server berhenti dengan kode: 0
+
+Tekan Enter untuk menutup.</div>
+        <div class="keys"><span>ESC</span><span>CTRL</span><span>ALT</span><span>↑</span><span>↓</span></div>
+      </div><div class="cap">Saat mengambil data</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>⚠ Bila muncul "Belum terkirim / belum lengkap"</h2>
+    <table>
+      <tr><th>Tulisan</th><th>Yang dilakukan</th></tr>
+      <tr><td>Mesin belum terhubung ke HP</td><td>Cek HP tersambung ke WiFi konveksi, IP HP masih sama, dan Server Address di mesin = IP HP. Ketuk tombol lagi.</td></tr>
+      <tr><td>Data belum terkirim ke cloud (internet?)</td><td>Internet sedang mati. Scan aman di HP &amp; mesin. Ketuk tombol lagi setelah internet normal.</td></tr>
+      <tr><td>Mesin masih mengirim data</td><td>Data banyak (15 menit belum cukup). Ketuk tombol lagi, data diteruskan.</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>🔄 Memperbarui server di HP</h2>
+    <ol>
+      <li>Kirim file <code>pasang-absensi.sh</code> versi baru ke folder Download (hapus yang lama dulu).</li>
+      <li>Buka Termux, ketik lagi <code>bash ~/storage/downloads/pasang-absensi.sh</code> → Enter.</li>
+      <li>Data scan di HP (<code>absensi_logs.json</code>) tidak disentuh; program lama dicadangkan sebagai <code>.lama.js</code>.</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>⚠ Yang perlu dijaga</h2>
+    <table>
+      <tr><th>Hal</th><th>Kenapa</th></tr>
+      <tr><td>Nyalakan paling lambat <b>tiap 31 hari</b> (disarankan 1x sehari)</td><td>Scan lebih lama dari 31 hari tidak diminta ulang. Data absensi di aplikasi baru bertambah setelah HP dinyalakan (penting sebelum rekap gaji).</td></tr>
+      <tr><td>PC (bila masih dipakai) juga memakai server versi 2026.12.21</td><td>Server versi lama bisa menimpa scan dari HP.</td></tr>
+      <tr><td>Hanya <b>1 server</b> yang diarahkan di mesin</td><td>Mesin mengirim ke 1 alamat. HP &amp; PC boleh sama-sama terpasang; data tetap digabung benar.</td></tr>
+      <tr><td>HP di WiFi yang sama dengan mesin</td><td>Sebagian modem memisahkan perangkat WiFi dari kabel; bila mesin tidak terhubung ke HP, minta teknisi mematikan "AP isolation".</td></tr>
+      <tr><td>Jangan hapus aplikasi Termux / data Termux</td><td>Salinan scan di HP ikut terhapus (cloud &amp; mesin tetap punya).</td></tr>
+      <tr><td>Kuota Supabase</td><td>Unduh penuh 1x saat server menyala, kirim 1–2x. 1x sehari = sangat hemat.</td></tr>
+    </table>
+  </div>
+</div>
+</body>
+</html>

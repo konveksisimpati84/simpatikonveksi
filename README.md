@@ -468,6 +468,22 @@ Jadi PC 2 boleh dipasangi program yang sama sebagai cadangan: saat PC 1 mati, ga
 (gambar: `docs/panduan-pc-cadangan-absensi.jpg`). Uji: `scripts/uji/uji-server-absensi-cadangan.cjs`.
 Variabel `PORT_ABSENSI` dan `SUPABASE_URL_UJI` hanya untuk uji (cloud tiruan); di PC tidak perlu diisi.
 
+### Server di HP Android (Termux, nyala sesekali)
+
+HP Android bisa menjalankan server yang sama lewat Termux (dari F-Droid). iPad/iPhone tidak bisa.
+`node scripts/buat-paket-android.cjs` membuat **1 file** `kirim/pasang-absensi.sh` (program server + `package.json` dalam base64,
+tombol widget Termux:Widget "Ambil Data Absensi"). Di HP: `termux-setup-storage`, lalu `bash ~/storage/downloads/pasang-absensi.sh`
+(memasang Node.js bila belum ada, menyalin ke `~/absensi`, `npm install`; pasang ulang = memperbarui, `absensi_logs.json` tidak disentuh,
+server lama dicadangkan `.lama.js`).
+
+Tombol widget menjalankan `node backend_terpadu_absensi_konveksi.js --sesekali`: minta data 31 hari ke mesin, berhenti sendiri bila
+semua scan terkirim dan 2 menit tidak ada kiriman dari mesin (paling lama 15 menit; bila belum terkirim/mesin tidak terhubung keluar
+dengan peringatan, kode 3). Bila mesin menolak batas tanggal, langsung diminta ulang tanpa batas. Tanpa `--sesekali` (PC) tetap 7 hari &
+menyala terus. Saat berhenti (Ctrl+C atau sesekali selesai) penanda `_timestamps.absensiRawLogs` yang masih menunggu jadwal 5 menit
+dikirim dulu. IP yang tidak bisa dibaca (Android baru) ditampilkan sebagai petunjuk "lihat Pengaturan WiFi".
+Panduan: `docs/panduan-server-hp-android.html` (+ `.jpg`). Uji: `scripts/uji/uji-server-absensi-hp.cjs`.
+`UJI_SESEKALI_TENANG_MS` / `UJI_SESEKALI_MAKS_MS` hanya untuk uji.
+
 ---
 
 ## Pembukuan — Tahap 1 (kategori & Laba Rugi akrual)
@@ -963,6 +979,7 @@ Laporan Kinerja › tab **🧵 Kemampuan Karyawan** (tidak tampil untuk akun Kar
 
 ## Changelog Versi Terbaru
 
+- ✅ Server Absensi Finger di HP Android (Termux): 1 file pemasang `pasang-absensi.sh`, tombol widget "Ambil Data Absensi" (minta 31 hari, berhenti sendiri setelah terkirim), penanda cloud dikirim saat server berhenti; panduan `docs/panduan-server-hp-android.html` (server-absensi 2026.12.21-2, aplikasi tetap v2026.12.21-1)
 - ✅ Server Absensi Finger (server-absensi 2026.12.21): PC cadangan — data scan digabung dengan cloud, PC yang datanya ketinggalan tidak lagi menimpa scan di cloud; panduan `docs/panduan-pc-cadangan-absensi.html` (aplikasi tetap v2026.12.21-1)
 - ✅ Perbaikan katalog customer di HP: Zoom & Periksa tidak terpotong (5–6 foto), katalog tampil duluan, rem darurat koneksi tidak salah menyala saat pindah halaman (v2026.12.21-1)
 - ✅ Perbaikan: "Lihat sebagai customer" & halaman link lain tidak lagi putih kosong di aplikasi terpasang iPad (netlify.toml SAMEORIGIN) + panel cadangan "↗ Buka langsung" (v2026.12.20-5)

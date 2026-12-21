@@ -274,3 +274,13 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   yang hanya diubah baris PORT & SUPABASE_URL ke variabel uji). **Jangan menjalankan file server tanpa variabel uji di container: alamatnya Supabase asli.**
 - Panduan pemilik: `docs/panduan-pc-cadangan-absensi.html` (+ `.jpg`). Kedua PC wajib versi baru.
 
+### 21 Des 2026 — Server Absensi di HP Android, nyala sesekali (server-absensi 2026.12.21-2, cabang `claude/versi-14-2-berjalan`)
+- Pemilik: server di HP untuk sesekali menyala mengambil data & sebagai cadangan. Preview `docs/preview-server-hp-android.html`;
+  pemilik: "Sesuai saran, kerjakan dengan hati hati".
+- Dikerjakan: mode `--sesekali` (31 hari, berhenti sendiri, kode 0 SELESAI / 3 belum), flush penanda `_timestamps` saat berhenti
+  (juga Ctrl+C di PC — dulu penanda bisa tertinggal 5 menit), IP tak terbaca di Android tidak error, pesan port bentrok non-Windows.
+  `scripts/buat-paket-android.cjs` → 1 file `pasang-absensi.sh` (beda dari preview: bukan zip, supaya HP tidak perlu unzip).
+- Uji `uji-server-absensi-hp.cjs` (21 cek, cloud & mesin tiruan, juga menjalankan pemasang dengan HOME sementara + npm install);
+  server sebelumnya gagal 13 cek. `uji-server-absensi-cadangan.cjs` tetap 17 LULUS.
+- Panduan pemilik: `docs/panduan-server-hp-android.html` (+ `.jpg`).
+
