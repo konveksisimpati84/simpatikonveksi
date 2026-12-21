@@ -1,6 +1,6 @@
 {
   "name": "server-absensi-simpati",
-  "version": "2026.10.30",
+  "version": "2026.12.21",
   "private": true,
   "description": "Server absensi finger AT-620 (ADMS) untuk Simpati Konveksi",
   "main": "backend_terpadu_absensi_konveksi.js",

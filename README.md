@@ -455,6 +455,19 @@ versi yang dipakai; untuk pemasangan di PC baru jalankan `npm install` di folder
 Pengaturan jaringan mesin (menu Ethernet): IP mesin harus berbeda dari IP modem (mis. 192.168.1.201),
 Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC server, port 8081.
 
+### PC cadangan (server versi 2026.12.21)
+
+Server sekarang **menggabungkan** daftar scan dengan cloud sebelum mengirim (tidak lagi menimpa). Saat menyala,
+data cloud diunduh sekali lalu digabung dengan `absensi_logs.json` (scan sama tidak dobel, scan yang dihapus tetap terhapus).
+Setiap kiriman memberi tanda unik `_kirim` di scan teratas; sebelum mengirim, server hanya membaca tanda itu
+(`data->0->>_kirim`, beberapa byte). Bila tanda berbeda (PC lain sempat mengirim), data cloud diunduh & digabung dulu.
+Bila cloud tidak bisa dibaca (internet mati) server tidak mengirim apa pun dan mencoba lagi tiap 1 menit.
+
+Jadi PC 2 boleh dipasangi program yang sama sebagai cadangan: saat PC 1 mati, ganti Server Address di mesin ke IP PC 2.
+**Kedua PC wajib memakai versi server ini.** Panduan bergambar: `docs/panduan-pc-cadangan-absensi.html`
+(gambar: `docs/panduan-pc-cadangan-absensi.jpg`). Uji: `scripts/uji/uji-server-absensi-cadangan.cjs`.
+Variabel `PORT_ABSENSI` dan `SUPABASE_URL_UJI` hanya untuk uji (cloud tiruan); di PC tidak perlu diisi.
+
 ---
 
 ## Pembukuan — Tahap 1 (kategori & Laba Rugi akrual)
@@ -950,6 +963,7 @@ Laporan Kinerja › tab **🧵 Kemampuan Karyawan** (tidak tampil untuk akun Kar
 
 ## Changelog Versi Terbaru
 
+- ✅ Server Absensi Finger (server-absensi 2026.12.21): PC cadangan — data scan digabung dengan cloud, PC yang datanya ketinggalan tidak lagi menimpa scan di cloud; panduan `docs/panduan-pc-cadangan-absensi.html` (aplikasi tetap v2026.12.21-1)
 - ✅ Perbaikan katalog customer di HP: Zoom & Periksa tidak terpotong (5–6 foto), katalog tampil duluan, rem darurat koneksi tidak salah menyala saat pindah halaman (v2026.12.21-1)
 - ✅ Perbaikan: "Lihat sebagai customer" & halaman link lain tidak lagi putih kosong di aplikasi terpasang iPad (netlify.toml SAMEORIGIN) + panel cadangan "↗ Buka langsung" (v2026.12.20-5)
 - ✅ Laporan Kinerja: tab 🧵 Kemampuan Karyawan — pcs per karyawan per jenis produk per hari/minggu/bulan, ≈ pcs/hari, ⭐ tercepat, rincian, atur jenis produk, Cetak/PDF (v2026.12.20-4)

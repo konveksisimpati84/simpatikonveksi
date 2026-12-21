@@ -263,3 +263,14 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   (2) permintaan data yang terputus saat pindah/muat ulang halaman menyalakan rem darurat koneksi 30 detik → kueri logo/nama dicoba ulang 1+2+4 detik, katalog menunggu (uji: 8,4 → 1,5 detik).
 - Pemilik: "Sesuai saran, kerjakan dengan hati hati" → `minmax(0,1fr)`, katalog tampil duluan, tanda `halamanSedangDitinggal` di penjaga fetch Supabase (beforeunload/pagehide, 4 detik).
 - Uji `uji-katalog-cepat.cjs` (19 cek; gagal 10 cek di v2026.12.20-5). `app.cjs`: opsi `tunda` (tahan/putus jawaban), `server503`, `cpu`.
+
+### 21 Des 2026 — Server Absensi Finger: PC cadangan (server-absensi 2026.12.21, cabang `claude/versi-14-2-berjalan`)
+- Pemilik bertanya apakah bisa 2 PC (PC 2 cadangan saat PC 1 mati). Masalah lama: server mengunggah seluruh daftar lokal
+  ke `absensiRawLogs` (menimpa), jadi PC yang datanya ketinggalan menghapus scan di cloud.
+- Pemilik: "Sesuai saran, kerjakan dengan hati hati" → server menggabungkan dengan cloud sebelum mengirim
+  (`pastikanSelarasCloud`, `gabungLog`), tanda unik `_kirim` di scan teratas + cek kecil `data->0->>_kirim`,
+  internet mati = tidak mengirim. Aplikasi (`index.html`) tidak berubah.
+- Uji `uji-server-absensi-cadangan.cjs` (17 cek, cloud tiruan lokal; server lama gagal 12 cek — diuji dengan salinan
+  yang hanya diubah baris PORT & SUPABASE_URL ke variabel uji). **Jangan menjalankan file server tanpa variabel uji di container: alamatnya Supabase asli.**
+- Panduan pemilik: `docs/panduan-pc-cadangan-absensi.html` (+ `.jpg`). Kedua PC wajib versi baru.
+

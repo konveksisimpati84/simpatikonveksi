@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panduan PC Cadangan Server Absensi Finger</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f1f5f9;color:#0f172a;line-height:1.5}
+  .wrap{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:#475569;margin:0 0 20px}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px 20px;margin:0 0 16px}
+  .card h2{font-size:18px;margin:0 0 10px;display:flex;align-items:center;gap:10px}
+  .no{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#2563eb;color:#fff;font-size:15px;flex:none}
+  ol,ul{margin:6px 0 0;padding-left:22px}
+  li{margin:4px 0}
+  code,.kode{font-family:ui-monospace,Consolas,monospace;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:6px;padding:1px 6px;font-size:13px}
+  .alur{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:8px 0 4px}
+  .kotak{border:2px solid #cbd5e1;border-radius:12px;padding:10px 14px;text-align:center;min-width:130px;background:#fff}
+  .kotak b{display:block;font-size:15px}
+  .kotak small{color:#64748b}
+  .aktif{border-color:#16a34a;background:#f0fdf4}
+  .mati{border-color:#cbd5e1;background:#f8fafc;color:#94a3b8}
+  .awan{border-color:#2563eb;background:#eff6ff}
+  .panah{font-size:22px;color:#64748b}
+  .layar{background:#0b1220;color:#d1fae5;font-family:ui-monospace,Consolas,monospace;font-size:13px;border-radius:10px;padding:12px 14px;white-space:pre;overflow-x:auto;margin:10px 0 0}
+  .sorot{background:#fde047;color:#0f172a;border-radius:3px;padding:0 3px}
+  .mesin{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;background:#1e293b;color:#e2e8f0;border-radius:12px;padding:14px 16px;max-width:380px;margin:10px 0 0;font-size:14px}
+  .mesin .judul{grid-column:1/-1;font-weight:700;color:#93c5fd;border-bottom:1px solid #334155;padding-bottom:6px;margin-bottom:2px}
+  .mesin .nilai{font-family:ui-monospace,Consolas,monospace;background:#0f172a;border-radius:6px;padding:1px 8px}
+  .mesin .ganti{background:#fde047;color:#0f172a}
+  .catatan{border-left:4px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:10px 14px;margin:10px 0 0}
+  .aman{border-left:4px solid #16a34a;background:#f0fdf4;border-radius:8px;padding:10px 14px;margin:10px 0 0}
+  .larang{border-left:4px solid #dc2626;background:#fef2f2;border-radius:8px;padding:10px 14px;margin:10px 0 0}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+  th,td{border:1px solid #e2e8f0;padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:#f8fafc}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🖐 PC Cadangan untuk Server Absensi Finger</h1>
+  <p class="sub">Bila PC 1 mati/rusak, PC 2 bisa menggantikan. Server versi <b>2026.12.21</b> menggabungkan data dengan cloud, jadi scan tidak hilang walau data di PC 2 ketinggalan.</p>
+
+  <div class="card">
+    <h2>📌 Gambaran</h2>
+    <div class="alur">
+      <div class="kotak"><b>Mesin AT-620</b><small>kirim scan ke 1 alamat</small></div>
+      <div class="panah">➜</div>
+      <div class="kotak aktif"><b>PC 1 (utama)</b><small>menyala · 192.168.1.10</small></div>
+      <div class="panah">➜</div>
+      <div class="kotak awan"><b>☁ Cloud</b><small>aplikasi membaca dari sini</small></div>
+    </div>
+    <div class="alur">
+      <div class="kotak mati"><b>PC 2 (cadangan)</b><small>dipakai saat PC 1 mati · 192.168.1.11</small></div>
+    </div>
+    <p style="margin:8px 0 0">Mesin hanya bisa mengirim ke <b>1 PC</b> pada satu waktu. Saat PC 1 mati, alamat di mesin diganti ke PC 2 (langkah 3).</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">1</span> Pasang program di PC 2 (sekali saja)</h2>
+    <ol>
+      <li>Pasang <b>Node.js 18 atau lebih baru</b> di PC 2 (dari nodejs.org, pilih LTS).</li>
+      <li>Salin folder <code>C:\AbsensiServer</code> dari PC 1 ke PC 2 (lewat flashdisk), <b>beserta</b> file server terbaru <code>backend_terpadu_absensi_konveksi.js</code> versi 2026.12.21.</li>
+      <li>Di PC 2, buka folder itu → ketik <code>cmd</code> di kotak alamat folder → Enter → ketik <code>npm install</code> → Enter. Tunggu selesai.</li>
+      <li>Jalankan <code>start_absensi_server.bat</code> sekali untuk mencoba, lalu catat <b>IP PC 2</b> dari layar (langkah 2).</li>
+    </ol>
+    <div class="larang">⚠ <b>PC 1 juga wajib memakai file server versi baru ini.</b> Bila salah satu PC masih versi lama, PC versi lama bisa menimpa scan dari PC lain.</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">2</span> Lihat IP PC dari layar server</h2>
+    <p style="margin:0">Saat server menyala, layar hitam menampilkan alamat yang harus diisi di mesin:</p>
+<div class="layar">═══════════════════════════════════════════════════
+  🚀  SERVER TERPADU ABSENSI + KONVEKSI AKTIF  🚀
+═══════════════════════════════════════════════════
+  Port        : 8081
+  Pengaturan Mesin AT-620:
+    Server IP   : <span class="sorot">192.168.1.11</span>
+    Server Port : <span class="sorot">8081</span>
+═══════════════════════════════════════════════════
+[Supabase] Gabung dengan cloud: 241 scan di cloud, 3 scan baru masuk ke PC ini, total 244
+[Supabase] Sinkron 244 log absensi ke cloud</div>
+    <p style="margin:8px 0 0">Baris <i>"Gabung dengan cloud"</i> berarti PC ini sudah mengambil scan dari cloud. Ini wajar terjadi sekali saat server baru menyala.</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">3</span> Saat PC 1 mati → pindahkan mesin ke PC 2</h2>
+    <ol>
+      <li>Nyalakan PC 2, jalankan <code>start_absensi_server.bat</code>. Pastikan muncul layar seperti langkah 2.</li>
+      <li>Di mesin AT-620: <b>Menu → Comm./Komunikasi → Cloud Server Setting</b>.</li>
+      <li>Ganti <b>Server Address</b> ke IP PC 2. Port tetap <b>8081</b>. Simpan, lalu matikan-nyalakan mesin bila diminta.</li>
+    </ol>
+    <div class="mesin">
+      <div class="judul">Cloud Server Setting</div>
+      <span>Server Address</span><span class="nilai ganti">192.168.1.11</span>
+      <span>Server Port</span><span class="nilai">8081</span>
+      <span>Proxy</span><span class="nilai">OFF</span>
+    </div>
+    <div class="aman">✅ Scan yang masih tersimpan di mesin selama PC 1 mati akan diambil PC 2 (data 7 hari terakhir diminta saat server menyala). Scan lama di cloud tetap ada.</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">4</span> PC 1 sudah normal → kembalikan</h2>
+    <ol>
+      <li>Nyalakan server di PC 1 lebih dulu. PC 1 otomatis menggabungkan scan yang masuk lewat PC 2 dari cloud.</li>
+      <li>Di mesin, ganti <b>Server Address</b> kembali ke IP PC 1.</li>
+      <li>Di PC 2, tutup server dengan <b>Ctrl+C</b> (sisa scan dikirim dulu, tunggu sampai jendela tertutup).</li>
+    </ol>
+    <div class="catatan">💡 Boleh juga membiarkan kedua server menyala; yang menerima scan hanya PC yang alamatnya diisi di mesin. Data tetap digabung dengan benar.</div>
+  </div>
+
+  <div class="card">
+    <h2>⚠ Yang perlu dijaga</h2>
+    <table>
+      <tr><th>Hal</th><th>Kenapa</th></tr>
+      <tr><td><b>IP PC dibuat tetap</b> (static IP, mis. PC 1 = .10, PC 2 = .11)</td><td>Bila IP PC berubah sendiri setelah restart, mesin mengirim ke alamat yang salah. Atur di pengaturan jaringan Windows atau minta teknisi mengatur di modem (DHCP reservation).</td></tr>
+      <tr><td><b>Jangan</b> memberi IP yang sama ke kedua PC</td><td>Jaringan bentrok, mesin bisa tidak terhubung ke PC mana pun.</td></tr>
+      <tr><td><b>Jangan</b> menghapus <code>absensi_logs.json</code></td><td>File ini salinan scan di PC tersebut.</td></tr>
+      <tr><td>Internet PC mati</td><td>Server tidak mengirim apa pun dan tidak menimpa cloud. Scan aman di file &amp; mesin, dikirim otomatis setelah internet kembali (dicoba tiap 1 menit).</td></tr>
+      <tr><td>Kuota Supabase</td><td>Unduhan penuh hanya saat server baru menyala atau setelah PC lain mengirim. Kiriman biasa hanya membaca tanda kecil (beberapa byte).</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>🔄 Cara memperbarui server di PC 1 (dan PC 2)</h2>
+    <ol>
+      <li>Tutup server dengan <b>Ctrl+C</b>, tunggu jendela tertutup.</li>
+      <li>Cadangkan file lama: ganti nama menjadi <code>backend_terpadu_absensi_konveksi.lama.js</code>.</li>
+      <li>Salin file baru dengan nama <code>backend_terpadu_absensi_konveksi.js</code> ke <code>C:\AbsensiServer</code>.</li>
+      <li>Jalankan <code>start_absensi_server.bat</code>. Muncul baris <i>"Gabung dengan cloud"</i> lalu <i>"Sinkron … log absensi ke cloud"</i> = berhasil.</li>
+    </ol>
+  </div>
+</div>
+</body>
+</html>

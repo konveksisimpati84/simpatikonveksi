@@ -24,6 +24,16 @@
  *   - Kiriman ke cloud dikumpulkan (15 detik setelah scan terakhir, paling lama 1 menit), diulang
  *     otomatis bila gagal, dan dikirim dulu sebelum server ditutup (Ctrl+C).
  *   - Cek scan dobel memakai indeks (tetap cepat walau data sudah puluhan ribu).
+ *
+ * Revisi 2026-12-21 (PC cadangan):
+ *   - Daftar scan di cloud TIDAK lagi ditimpa begitu saja. Saat server menyala, data cloud diunduh sekali lalu
+ *     DIGABUNG dengan absensi_logs.json (scan yang sama tidak dobel). Jadi PC 2 / PC yang datanya ketinggalan
+ *     aman dinyalakan: scan dari PC lain tidak hilang.
+ *   - Setiap kiriman diberi tanda unik (kolom "_kirim" di scan teratas). Sebelum mengirim, server mengecek kecil tanda
+ *     itu di cloud; bila bukan tanda kiriman terakhir PC ini (berarti PC lain sempat mengirim), data cloud diunduh &
+ *     digabung dulu. Kedua PC harus memakai versi server ini.
+ *   - Bila cloud belum bisa dibaca (internet mati), server tidak mengirim apa pun; scan tetap aman di file & mesin,
+ *     dicoba lagi tiap 1 menit.
  */
 
 const express = require('express');
@@ -32,12 +42,12 @@ const fs      = require('fs');
 const path    = require('path');
 
 const app      = express();
-const PORT     = 8081;
+const PORT     = Number(process.env.PORT_ABSENSI) || 8081; // PORT_ABSENSI hanya untuk uji
 const LOG_FILE = path.join(__dirname, 'absensi_logs.json');
 
 // ── Sinkronisasi ke Supabase (agar data terlihat dari device manapun) ───────
 
-const SUPABASE_URL      = 'https://rnmbsjntfdamuhkejpxx.supabase.co';
+const SUPABASE_URL      = process.env.SUPABASE_URL_UJI || 'https://rnmbsjntfdamuhkejpxx.supabase.co'; // SUPABASE_URL_UJI hanya untuk uji
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJubWJzam50ZmRhbXVoa2VqcHh4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwMzM0NjIsImV4cCI6MjA5NTYwOTQ2Mn0.v_NjP9ukuufVk9XkOfPkJ1BWmd5lItHo8K0c6ckGYQ4';
 
 const SUPABASE_HEADERS = {
@@ -90,6 +100,65 @@ const scheduleTimestampBump = () => {
     }, wait);
 };
 
+// ── Gabung dengan data cloud (PC cadangan / data ketinggalan) ────────────────
+// Dua PC bergantian menerima scan dari mesin. Sebelum mengirim, daftar di cloud digabung dulu dengan daftar PC ini
+// supaya scan yang hanya tercatat di PC lain tidak terhapus.
+let sudahGabungCloud = false;   // data cloud sudah pernah digabung sejak server menyala
+let tandaTerkirim    = null;    // tanda unik kiriman terakhir PC ini (penanda "belum ada PC lain yang mengirim")
+
+const waktuLog = (l) => `${l.tanggal || ''} ${l.jam || ''}`;
+const waktuUbah = (l) => String(l.deletedAt || l.editedAt || '');
+
+// Gabung 2 daftar: scan dengan id sama → yang paling baru diubah/dihapus; scan sama (PIN + tanggal + jam) → tidak dobel.
+const gabungLog = (lokal, cloud) => {
+    const perId = new Map();
+    safeArr(lokal).forEach(l => { if (l && l.id) perId.set(l.id, l); });
+    let tambah = 0;
+    safeArr(cloud).forEach(c => {
+        if (!c || !c.id) return;
+        const ada = perId.get(c.id);
+        if (ada) { if (waktuUbah(c) > waktuUbah(ada)) perId.set(c.id, c); return; }
+        perId.set(c.id, c); tambah++;
+    });
+    // Buang dobel isi (PIN + tanggal + jam sama, belum dihapus) — mis. scan yang sama diterima kedua PC
+    const sudah = new Set();
+    const hasil = [];
+    [...perId.values()]
+        .sort((a, b) => waktuLog(b).localeCompare(waktuLog(a)) || String(a.id).localeCompare(String(b.id)))
+        .forEach(l => {
+            if (!l.isDeleted) { const k = kunciLog(l); if (sudah.has(k)) return; sudah.add(k); }
+            hasil.push(l);
+        });
+    return { hasil, tambah };
+};
+const safeArr = (x) => Array.isArray(x) ? x : [];
+
+const bacaCloud = async (select) => {
+    const resp = await fetch(`${SUPABASE_URL}/rest/v1/app_data?id=eq.absensiRawLogs&select=${select}`, { headers: SUPABASE_HEADERS });
+    if (!resp.ok) throw new Error(`baca cloud ${resp.status}`);
+    const rows = await resp.json();
+    return Array.isArray(rows) ? rows[0] || null : null;
+};
+
+// Pastikan aman mengirim: bila belum pernah digabung, atau scan teratas di cloud bukan kiriman terakhir PC ini → gabung dulu.
+// Melempar galat bila cloud tidak bisa dibaca (kiriman ditunda, data tetap aman di file).
+const pastikanSelarasCloud = async () => {
+    if (sudahGabungCloud) {
+        const row = await bacaCloud('tanda:data->0->>_kirim'); // cek kecil: hanya tanda kiriman di scan teratas
+        const tandaCloud = row && row.tanda ? row.tanda : null;
+        if (tandaCloud === tandaTerkirim) return;
+        console.log('[Supabase] Data cloud berubah dari PC lain — digabung dulu sebelum mengirim');
+    }
+    const row = await bacaCloud('data');
+    const cloud = row ? safeArr(row.data) : [];
+    const { hasil, tambah } = gabungLog(attendanceLogs, cloud);
+    attendanceLogs = hasil;
+    saveLogs(attendanceLogs);
+    bangunIndeksLog();
+    sudahGabungCloud = true;
+    console.log(`[Supabase] Gabung dengan cloud: ${cloud.length} scan di cloud, ${tambah} scan baru masuk ke PC ini, total ${attendanceLogs.length}`);
+};
+
 // Kirim daftar log ke cloud. Dijalankan satu per satu (antre) supaya kiriman lama
 // tidak sampai belakangan dan menimpa daftar yang lebih baru.
 let syncRunning = false;
@@ -107,16 +176,25 @@ const syncLogsToSupabase = async () => {
             syncAgain = false;
             gagal = false;
             try {
+                await pastikanSelarasCloud();
+                // Tanda unik kiriman ini di scan teratas (tanda lama di scan lain dibuang)
+                const tanda = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+                const kiriman = attendanceLogs.map((l, i) => {
+                    if (i === 0) return { ...l, _kirim: tanda };
+                    if (l && l._kirim !== undefined) { const { _kirim, ...sisa } = l; return sisa; }
+                    return l;
+                });
                 const resp = await fetch(`${SUPABASE_URL}/rest/v1/app_data`, {
                     method: 'POST',
                     headers: { ...SUPABASE_HEADERS, 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-                    body: JSON.stringify({ id: 'absensiRawLogs', data: attendanceLogs })
+                    body: JSON.stringify({ id: 'absensiRawLogs', data: kiriman })
                 });
                 if (!resp.ok) {
                     gagal = true;
                     console.error('[Supabase] Gagal sync log absensi:', resp.status, await resp.text());
                 } else {
-                    console.log(`[Supabase] Sinkron ${attendanceLogs.length} log absensi ke cloud`);
+                    tandaTerkirim = kiriman.length ? tanda : null;
+                    console.log(`[Supabase] Sinkron ${kiriman.length} log absensi ke cloud`);
                     scheduleTimestampBump();
                 }
             } catch (e) {
