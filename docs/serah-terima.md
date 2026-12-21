@@ -291,3 +291,14 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   (baris Total Gaji) dan `kirimSlipWA` (💵 Total gaji). Hanya bila ada potongan; rumus disembunyikan bila angka tersimpan tidak cocok.
 - Uji `uji-gaji-driver-total.cjs` (15 cek; v2026.12.21-1 gagal 8 cek). Regresi lain LULUS. Gambar hasil: `docs/hasil-gaji-driver-total.jpg`.
 
+### 21 Des 2026 — Pembayaran Invoice: foto bukti wajib + Cek Pembayaran Super Admin (v2026.12.21-3, cabang `claude/versi-14-2-berjalan`)
+- Pemilik: approval pembayaran invoice oleh Super Admin/Direktur + wajib foto bukti transfer. Preview `docs/preview-approval-bayar-invoice.jpg`.
+  Keputusan pemilik: **Tunai tetap foto (foto uangnya)**, **DP juga wajib foto**, **hanya Super Admin** yang menyetujui, ada tombol **Buka Invoice**.
+  Lalu: "Sesuai saran, kerjakan dengan hati hati".
+- Dikerjakan (pilihan A): pembayaran langsung dihitung, bertanda ⏳ Menunggu cek sampai disetujui. Fungsi bantu global `statusCekBayar`,
+  `bayarMenungguCek`, `bayarDisetujuiCek`, `getInvoicePaymentsDitolak`, `jumlahMenungguCekInvoice`, `jumlahDitolakBaruInvoice`.
+  Di `EnhancedInvoiceView` (prop baru `superAdmin`): `setujuiPembayaran`, `tolakPembayaran`, `daftarCekBayar`, tab `cek_bayar`, dialog tolak,
+  aturan DP di `saveInvoice` (`dpSama`, kunci DP disetujui, cegah DP yang sudah ditolak tersimpan lagi dari form lama), `handleDpProofUpload`.
+  Pemindahan foto: jenis tugas `invoiceDp` (+ `adoptImageRefs` untuk `invoiceDp.proofImage`).
+- Catatan: pembayaran lama (tanpa `cek`) tidak dikunci — perilakunya sama seperti sebelumnya. Saldo DP klien (Data Master → Klien) tidak termasuk.
+- Uji `uji-approval-bayar-invoice.cjs` (44 cek; v2026.12.21-2 gagal). Regresi lain LULUS. Buka menu Invoice (300 invoice, HP, CPU 4×): 310 → 366 ms.

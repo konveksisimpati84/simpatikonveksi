@@ -1072,6 +1072,11 @@
             [...IMG_RECORD_FIELDS, 'bukti', 'fotoNota'].forEach(f => {
                 if (isInlineImage(out[f]) && imgRefMatchesInline(other[f], out[f])) { if (out === target) out = { ...target }; out[f] = other[f]; }
             });
+            // Bukti DP invoice
+            if (out.invoiceDp && typeof out.invoiceDp === 'object' && isInlineImage(out.invoiceDp.proofImage) && other.invoiceDp && typeof other.invoiceDp === 'object' && imgRefMatchesInline(other.invoiceDp.proofImage, out.invoiceDp.proofImage)) {
+                if (out === target) out = { ...target };
+                out.invoiceDp = { ...out.invoiceDp, proofImage: other.invoiceDp.proofImage };
+            }
             if (Array.isArray(out.payments) && Array.isArray(other.payments) && out.payments.some(p => isInlineImage(p?.proofImage))) {
                 const otherById = new Map(other.payments.filter(p => p && p.id != null).map(p => [String(p.id), p]));
                 let changed = false;
@@ -2536,6 +2541,19 @@
         // getInvoiceCashInflow excludes linkedDpAmount (for laporan keuangan, avoids double-count)
         const getInvoiceCashInflow = (invoice) => getInvoiceDpAmount(invoice) + getInvoicePayments(invoice).reduce((sum, pay) => sum + safeMoney(pay?.amount), 0);
         const getInvoicePcsTotal = (invoice) => getInvoiceItems(invoice).reduce((sum, item) => sum + (item.sizes || []).reduce((s, size) => s + safeMoney(size.qty), 0), 0);
+        // ===== Cek pembayaran invoice oleh Super Admin =====
+        // cek: { status: 'menunggu' | 'setuju' | 'tolak', oleh, at, alasan }. Tanpa `cek` = data lama → dianggap sudah disetujui.
+        // Pembayaran yang ditolak ditandai isDeleted (tidak dihitung lagi); DP yang ditolak dipindah ke inv.dpDitolak.
+        const statusCekBayar = (x) => (x && x.cek && x.cek.status) || 'setuju';
+        const bayarMenungguCek = (x) => statusCekBayar(x) === 'menunggu';
+        const bayarDisetujuiCek = (x) => !!(x && x.cek && x.cek.status === 'setuju');
+        const getInvoicePaymentsDitolak = (invoice) => (Array.isArray(invoice?.payments) ? invoice.payments : []).filter(p => p && p.isDeleted && p.cek && p.cek.status === 'tolak');
+        const getInvoiceDpMenungguCek = (invoice) => getInvoiceDpAmount(invoice) > 0 && bayarMenungguCek(getInvoiceDp(invoice));
+        const jumlahMenungguCekInvoice = (invoice) => getInvoicePayments(invoice).filter(bayarMenungguCek).length + (getInvoiceDpMenungguCek(invoice) ? 1 : 0);
+        // Penolakan dalam 14 hari terakhir (ditampilkan ke kasir di daftar invoice)
+        const jumlahDitolakBaruInvoice = (invoice, sekarang = Date.now()) => [...getInvoicePaymentsDitolak(invoice), ...safeArray(invoice?.dpDitolak)].filter(x => { const t = new Date(x?.cek?.at || 0).getTime(); return Number.isFinite(t) && sekarang - t <= 14 * 86400000; }).length;
+        const labelCaraBayarInvoice = (m) => { const v = String(m || 'Transfer'); return `${v} → ${akunDariMetode(v) === 'tunai' ? '💵 Kas Tunai' : '🏦 Bank BCA'}`; };
+        const PESAN_FOTO_WAJIB = 'Foto bukti wajib diupload. Transfer/QRIS/Debit: foto bukti transfer · Tunai: foto uangnya.';
         const getInvoicePaymentStatus = (invoice) => {
             const total = getInvoiceTotals(invoice).total;
             const paid = getInvoicePaidTotal(invoice);
@@ -19344,7 +19362,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 </div>
             );
         };
-        const EnhancedInvoiceView = ({ invoices, setInvoices, clients, setClients, employees, setEmployees, showToast, templates, bagiHasilPromosi, updateBagiHasilPromosi, danaOperasional, purchaseNotes, expenses, rekapKinerja, gajiSensitif = null, bukaBhpDana = null, penggunaNama = '', bukaRekapGaji = null, isAdmin = false }) => {
+        const EnhancedInvoiceView = ({ invoices, setInvoices, clients, setClients, employees, setEmployees, showToast, templates, bagiHasilPromosi, updateBagiHasilPromosi, danaOperasional, purchaseNotes, expenses, rekapKinerja, gajiSensitif = null, bukaBhpDana = null, penggunaNama = '', bukaRekapGaji = null, isAdmin = false, superAdmin = false }) => {
             // Komisi marketing hanya untuk akun dengan akses "Lihat Gaji Direksi & Marketing"
             const canViewKomisi = gajiSensitif ? !!gajiSensitif.lihat : true;
             // Pemberitahuan setelah menyimpan invoice yang komisinya sudah direkap (isi sesuai hak akses)
@@ -19400,6 +19418,40 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
             const [mktShareModal, setMktShareModal] = useState(null);
             const [invShareModal, setInvShareModal] = useState(null);
             const [activeInvoiceTab, setActiveInvoiceTab] = useState('invoice');
+            // Cek Pembayaran (khusus Super Admin): filter, pilihan untuk setujui sekaligus, dialog tolak
+            const [cekFilter, setCekFilter] = useState('menunggu');
+            const [cekPilih, setCekPilih] = useState({});
+            const [tolakDialog, setTolakDialog] = useState(null); // { invId, payId ('__dp' untuk DP), label, alasan }
+            const namaPencatat = String(penggunaNama || '').trim() || '-';
+            const badgeCekBayar = (x) => {
+                const st = x && x.cek ? x.cek.status : '';
+                if (st === 'menunggu') return <span data-cek-status="menunggu" className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full font-black whitespace-nowrap">⏳ Menunggu cek</span>;
+                if (st === 'setuju') return <span data-cek-status="setuju" title={`Disetujui ${x.cek.oleh || ''}${x.cek.at ? ' · ' + fmtWaktuRiwayat(x.cek.at) : ''}`} className="text-[10px] bg-green-100 text-green-800 px-1.5 py-0.5 rounded-full font-black whitespace-nowrap">✅ Disetujui</span>;
+                return null;
+            };
+            const daftarCekBayar = React.useMemo(() => {
+                if (!superAdmin) return { menunggu: [], setuju: [], tolak: [] };
+                const menunggu = [], setuju = [], tolak = [];
+                (Array.isArray(invoices) ? invoices : []).filter(isVisibleRecord).forEach(inv => {
+                    const dasar = { invId: String(inv.id), inv };
+                    const dp = getInvoiceDp(inv);
+                    if (safeMoney(dp.amount) > 0 && dp.cek) {
+                        const it = { ...dasar, key: inv.id + '|__dp', payId: '__dp', jenis: 'DP', amount: safeMoney(dp.amount), date: dp.date || inv.date, method: dp.method, proofImage: dp.proofImage, oleh: dp.dicatatOleh, at: dp.diinputAt || dp.dicatatAt, cek: dp.cek };
+                        if (dp.cek.status === 'menunggu') menunggu.push(it); else if (dp.cek.status === 'setuju') setuju.push(it);
+                    }
+                    safeArray(inv.dpDitolak).forEach(d => { if (d && d.cek && d.cek.status === 'tolak') tolak.push({ ...dasar, key: inv.id + '|dpx|' + d.id, payId: '__dp', jenis: 'DP', amount: safeMoney(d.amount), date: d.date || inv.date, method: d.method, proofImage: d.proofImage, oleh: d.dicatatOleh, at: d.diinputAt || d.dicatatAt, cek: d.cek }); });
+                    (Array.isArray(inv.payments) ? inv.payments : []).forEach(p => {
+                        if (!p || !p.cek) return;
+                        const it = { ...dasar, key: inv.id + '|' + p.id, payId: String(p.id), jenis: 'Pembayaran', amount: safeMoney(p.amount), date: p.date, method: p.method, proofImage: p.proofImage, oleh: p.dicatatOleh, at: p.dicatatAt, cek: p.cek };
+                        if (p.isDeleted) { if (p.cek.status === 'tolak') tolak.push(it); return; }
+                        if (p.cek.status === 'menunggu') menunggu.push(it); else if (p.cek.status === 'setuju') setuju.push(it);
+                    });
+                });
+                const baru = (a, b) => String(b.cek?.at || b.at || '').localeCompare(String(a.cek?.at || a.at || ''));
+                menunggu.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+                return { menunggu, setuju: setuju.sort(baru).slice(0, 100), tolak: tolak.sort(baru).slice(0, 100) };
+            }, [invoices, superAdmin]);
+            const jmlMenungguCekSemua = daftarCekBayar.menunggu.length;
             // Filter periode (Tahun/Bulan) untuk tab Invoice, Komisi Marketing & Bagi Hasil Promosi. Bawaan: tahun ini, semua bulan.
             const [invTahun, setInvTahun] = useState(() => tahunIniStr());
             const [invBulan, setInvBulan] = useState('');
@@ -19566,8 +19618,10 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 if (form.globalDiscountType === '%' && safeMoney(form.globalDiscountValue) > 100) return showToast('Diskon global invoice maksimal 100%.', 'error');
                 if (cleanedItems.some(item => (item.sizes || []).some(size => size.discountPercent > 100))) return showToast('Diskon per barang maksimal 100%.', 'error');
                 if (cleanedTotal <= 0) return showToast("Total invoice tidak boleh Rp 0. Periksa harga dan jumlah item.", "error");
+                // Data invoice tersimpan terbaru (pembayaran & persetujuan bisa berubah selama form edit terbuka)
+                const invTersimpan = editId ? safeInvoiceRows.find(inv => String(inv.id) === String(editId)) : null;
                 // Uang tunai yang sudah diterima (DP + cicilan) tidak boleh melebihi total baru — jangan sampai DP terpotong diam-diam
-                const sudahDiterima = safeMoney(form.invoiceDp?.amount) + getInvoicePayments(form).reduce((sum, p) => sum + safeMoney(p?.amount), 0);
+                const sudahDiterima = safeMoney(form.invoiceDp?.amount) + getInvoicePayments(invTersimpan || form).reduce((sum, p) => sum + safeMoney(p?.amount), 0);
                 if (sudahDiterima > cleanedTotal + 0.01) return showToast(`Total baru ${formatRupiah(cleanedTotal)} lebih kecil dari yang sudah dibayar ${formatRupiah(sudahDiterima)} (DP + cicilan). Kurangi atau hapus pembayaran/DP dulu (selisih ${formatRupiah(sudahDiterima - cleanedTotal)}), atau periksa kembali isi invoice. Invoice belum disimpan.`, "error");
                 // Auto-calculate commission from employee settings (only for new invoices; editing preserves existing rates)
                 const marketingEmp = safeEmployeeRows.filter(isVisibleRecord).find(emp => normalizeText(emp.name) === normalizeText(form.marketing));
@@ -19578,11 +19632,29 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 // Waktu DP pertama kali dicatat (Posisi Uang: DP baru pada invoice lama tetap masuk saldo rekening/tunai)
                 const dpLamaInv = editId ? getInvoiceDpAmount(safeInvoiceRows.find(inv => String(inv.id) === String(editId))) : 0;
                 const dpDicatatAt = safeDpAmount > 0 ? ((dpLamaInv > 0 && form.invoiceDp?.dicatatAt) || (dpLamaInv > 0 ? '' : now)) : '';
+                // DP: foto bukti wajib & masuk Cek Pembayaran Super Admin bila DP baru / diubah. DP yang sudah disetujui terkunci (kecuali Super Admin).
+                const dpForm = form.invoiceDp || {};
+                const dpSimpan = invTersimpan ? getInvoiceDp(invTersimpan) : {};
+                const dpSama = !!invTersimpan && safeDpAmount === safeMoney(dpSimpan.amount) && String(dpForm.method || 'Transfer') === String(dpSimpan.method || 'Transfer') && String(dpForm.date || '') === String(dpSimpan.date || '') && !dpForm._fotoBaru;
+                if (!dpSama && invTersimpan && !superAdmin && bayarDisetujuiCek(dpSimpan) && safeMoney(dpSimpan.amount) > 0) return showToast('DP invoice ini sudah disetujui Super Admin, jadi tidak bisa diubah. Minta Super Admin bila perlu koreksi.', 'error');
+                if (!dpSama && invTersimpan && dpForm.dpId && !dpForm._fotoBaru && safeArray(invTersimpan.dpDitolak).some(d => String(d?.id) === String(dpForm.dpId))) return showToast('DP ini sudah ditolak Super Admin. Tutup form lalu buka lagi invoicenya, atau upload foto bukti yang baru.', 'error');
+                if (!dpSama && safeDpAmount > 0 && !dpForm.proofImage) return showToast('DP: ' + PESAN_FOTO_WAJIB, 'error');
+                const { _fotoBaru: _fb, ...dpFormBersih } = dpForm;
+                let dpRow;
+                if (dpSama) dpRow = { ...dpFormBersih, ...dpSimpan, amount: safeDpAmount, dicatatAt: dpDicatatAt };
+                else if (safeDpAmount > 0) dpRow = { ...dpFormBersih, amount: safeDpAmount, dicatatAt: dpDicatatAt, dpId: genId('DP-'), dicatatOleh: namaPencatat, diinputAt: now, cek: superAdmin ? { status: 'setuju', oleh: namaPencatat, at: now, otomatis: true } : { status: 'menunggu' } };
+                else dpRow = { date: dpFormBersih.date || '', amount: 0, method: dpFormBersih.method || 'Transfer', note: dpFormBersih.note || '', dicatatAt: '' };
                 const formClient = resolveFormClient(form.customer, editId);
                 // Invoice butuh klien (saldo DP & piutang): nama mirip klien lain harus dijawab dulu agar tidak membuat klien dobel
                 const miripInv = !formClient ? klienMiripBelumDijawab(safeClientRows, form.customer, klienAbaikanInv) : null;
                 if (miripInv) return showToast(`Nama "${form.customer}" mirip klien "${miripInv.name}". Pilih dulu di bawah kolom nama: Pakai "${miripInv.name}" atau Tetap klien baru.`, "error");
-                const row = { ...form, marketingEmpId: marketingEmp?.id || '', clientId: formClient?.id || siapkanKodeKlien(safeClientRows, form.customer, now).clientId || genId('CLI-'), id: editId || genId('INV-'), invoiceItems: cleanedItems, invoiceDp: { ...form.invoiceDp, amount: safeDpAmount, dicatatAt: dpDicatatAt }, commissionType: empCommType, commissionValue: empCommValue, linkedDpAmount: Math.max(0, Math.min(safeMoney(form.linkedDpAmount || 0), availableDpForForm, cleanedTotal - safeDpAmount - getInvoicePayments(form).reduce((s, p) => s + safeMoney(p.amount), 0))), shippingCost: Math.max(0, safeMoney(form.shippingCost)), shippingNote: String(form.shippingNote || ''), _syncUpdatedAt: now };
+                const row = { ...form, marketingEmpId: marketingEmp?.id || '', clientId: formClient?.id || siapkanKodeKlien(safeClientRows, form.customer, now).clientId || genId('CLI-'), id: editId || genId('INV-'), invoiceItems: cleanedItems, invoiceDp: dpRow, commissionType: empCommType, commissionValue: empCommValue, linkedDpAmount: Math.max(0, Math.min(safeMoney(form.linkedDpAmount || 0), availableDpForForm, cleanedTotal - safeDpAmount - getInvoicePayments(form).reduce((s, p) => s + safeMoney(p.amount), 0))), shippingCost: Math.max(0, safeMoney(form.shippingCost)), shippingNote: String(form.shippingNote || ''), _syncUpdatedAt: now };
+                // Pembayaran & DP yang ditolak tidak diubah lewat form: pakai data tersimpan terbaru (persetujuan / hapus tidak tertimpa form lama)
+                if (invTersimpan) {
+                    if (invTersimpan.payments !== undefined) row.payments = invTersimpan.payments; else delete row.payments;
+                    if (invTersimpan.invoicePayments !== undefined) row.invoicePayments = invTersimpan.invoicePayments; else delete row.invoicePayments;
+                    if (invTersimpan.dpDitolak !== undefined) row.dpDitolak = invTersimpan.dpDitolak; else delete row.dpDitolak;
+                }
                 row.paymentStatus = getInvoicePaymentStatus(row);
                 // Riwayat perubahan invoice: siapa, kapan, apa yang berubah & dampaknya ke komisi (maks. 20 catatan)
                 const invLama = editId ? safeInvoiceRows.find(i => String(i.id) === String(editId)) : null;
@@ -19622,6 +19694,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
             const saveInvoicePayment = () => {
                 const amt = safeMoney(payForm.amount);
                 if (amt <= 0) return showToast('Isi nominal pembayaran.', 'error');
+                if (!payForm.proofImage) return showToast(PESAN_FOTO_WAJIB, 'error');
                 if (tolakTerkunci(showToast, payForm.date || toLocalDateStr())) return;
                 const targetInv = (invoices || []).find(inv => String(inv.id) === String(payInvId));
                 if (targetInv) {
@@ -19633,21 +19706,76 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => {
                     if (String(inv.id) !== String(payInvId)) return inv;
                     const rawPayments = Array.isArray(inv.payments) ? inv.payments : (Array.isArray(inv.invoicePayments) ? [...inv.invoicePayments] : []);
-                    const newPayments = [...rawPayments, { id: genId('PAY-'), date: payForm.date, amount: amt, method: payForm.method, note: payForm.note, proofImage: payForm.proofImage||'' }];
+                    const newPayments = [...rawPayments, { id: genId('PAY-'), date: payForm.date, amount: amt, method: payForm.method, note: payForm.note, proofImage: payForm.proofImage||'', dicatatOleh: namaPencatat, dicatatAt: now, cek: superAdmin ? { status: 'setuju', oleh: namaPencatat, at: now, otomatis: true } : { status: 'menunggu' }, _syncUpdatedAt: now }];
                     const { invoicePayments: _legacy, ...invClean } = inv;
                     const updated = { ...invClean, payments: newPayments, _syncUpdatedAt: now };
                     updated.paymentStatus = getInvoicePaymentStatus(updated);
                     return updated;
                 }));
-                showToast('Pembayaran berhasil dicatat.', 'success');
-                setPayInvId(null);
+                showToast(superAdmin ? 'Pembayaran berhasil dicatat.' : 'Pembayaran dicatat — ⏳ menunggu cek Super Admin.', 'success');
+                tutupModalBayar();
                 setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '', proofImage: '' });
+            };
+            // Tutup jendela Pembayaran Invoice (dari Cek Pembayaran: jendela muncul di atas daftar cek, jadi tertutup = kembali ke daftar)
+            const tutupModalBayar = () => setPayInvId(null);
+            // ===== Cek Pembayaran (Super Admin): setujui / tolak =====
+            // daftar: [{ invId, payId }] — payId '__dp' = DP invoice
+            const setujuiPembayaran = (daftar) => {
+                if (!superAdmin) return showToast('Hanya Super Admin yang bisa menyetujui pembayaran.', 'error');
+                const kunci = new Set(safeArray(daftar).map(d => String(d.invId) + '|' + String(d.payId)));
+                if (!kunci.size) return;
+                const now = new Date().toISOString();
+                const cekOk = { status: 'setuju', oleh: namaPencatat, at: now };
+                let jml = 0;
+                setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => {
+                    if (!inv || ![...kunci].some(k => k.startsWith(String(inv.id) + '|'))) return inv;
+                    let out = inv;
+                    if (kunci.has(String(inv.id) + '|__dp') && getInvoiceDpMenungguCek(inv)) { out = { ...out, invoiceDp: { ...getInvoiceDp(inv), cek: cekOk }, _syncUpdatedAt: now }; jml++; }
+                    if (Array.isArray(inv.payments) && inv.payments.some(p => p && !p.isDeleted && bayarMenungguCek(p) && kunci.has(String(inv.id) + '|' + String(p.id)))) {
+                        out = { ...out, payments: inv.payments.map(p => { if (!p || p.isDeleted || !bayarMenungguCek(p) || !kunci.has(String(inv.id) + '|' + String(p.id))) return p; jml++; return { ...p, cek: cekOk, _syncUpdatedAt: now }; }), _syncUpdatedAt: now };
+                    }
+                    return out;
+                }));
+                setCekPilih({});
+                showToast(kunci.size > 1 ? `${kunci.size} pembayaran disetujui.` : 'Pembayaran disetujui.', 'success');
+            };
+            const tolakPembayaran = (invId, payId, alasanMentah) => {
+                if (!superAdmin) return showToast('Hanya Super Admin yang bisa menolak pembayaran.', 'error');
+                const alasan = String(alasanMentah || '').trim().slice(0, 300);
+                if (!alasan) return showToast('Alasan penolakan wajib diisi (terlihat oleh kasir).', 'error');
+                const invT = safeInvoiceRows.find(i => String(i.id) === String(invId));
+                if (!invT) return;
+                const isDp = String(payId) === '__dp';
+                const dpT = getInvoiceDp(invT);
+                const payT = isDp ? null : getInvoicePayments(invT).find(p => String(p.id) === String(payId));
+                if (isDp ? !getInvoiceDpMenungguCek(invT) : !(payT && bayarMenungguCek(payT))) return showToast('Pembayaran ini sudah tidak menunggu cek.', 'error');
+                if (tolakTerkunci(showToast, isDp ? (dpT.date || invT.date) : (payT.date || invT.date))) return;
+                const now = new Date().toISOString();
+                const cekTolak = { status: 'tolak', oleh: namaPencatat, at: now, alasan };
+                setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => {
+                    if (!inv || String(inv.id) !== String(invId)) return inv;
+                    let updated;
+                    if (isDp) {
+                        const dp = getInvoiceDp(inv);
+                        if (!getInvoiceDpMenungguCek(inv)) return inv;
+                        updated = { ...inv, invoiceDp: { date: dp.date || '', amount: 0, method: dp.method || 'Transfer', note: '', dicatatAt: '' }, dpDitolak: [...safeArray(inv.dpDitolak), { ...dp, id: dp.dpId || genId('DP-'), cek: cekTolak }].slice(-10), _syncUpdatedAt: now };
+                    } else {
+                        if (!Array.isArray(inv.payments)) return inv;
+                        updated = { ...inv, payments: inv.payments.map(p => (p && String(p.id) === String(payId) && !p.isDeleted && bayarMenungguCek(p)) ? { ...p, isDeleted: true, deletedAt: now, cek: cekTolak, _syncUpdatedAt: now } : p), _syncUpdatedAt: now };
+                    }
+                    updated.paymentStatus = getInvoicePaymentStatus(updated);
+                    return updated;
+                }));
+                setTolakDialog(null);
+                setCekPilih(p => { const n = { ...p }; delete n[String(invId) + '|' + String(payId)]; return n; });
+                showToast('Pembayaran ditolak — sisa tagihan kembali seperti sebelum dicatat.', 'success');
             };
             const deleteInvoicePayment = (invId, payId) => {
                 {
                     const invD = (invoices || []).find(i => String(i.id) === String(invId));
                     const payD = invD && getInvoicePayments(invD).find(p => String(p.id) === String(payId));
                     if (payD && tolakTerkunci(showToast, payD.date || invD.date)) return;
+                    if (payD && bayarDisetujuiCek(payD) && !superAdmin) return showToast('Pembayaran ini sudah disetujui Super Admin, jadi hanya Super Admin yang bisa menghapusnya.', 'error');
                 }
                 const now = new Date().toISOString();
                 setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => {
@@ -19660,6 +19788,25 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                     return updated;
                 }));
                 showToast('Pembayaran dihapus.', 'success');
+            };
+            const handleDpProofUpload = (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const w = Math.min(img.width, 800), h = (img.height / img.width) * w;
+                        canvas.width = w; canvas.height = h;
+                        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                        const data = canvas.toDataURL('image/jpeg', 0.65);
+                        setForm(f => ({ ...f, invoiceDp: { ...(f.invoiceDp || {}), proofImage: data, _fotoBaru: true } }));
+                    };
+                    img.src = ev.target.result;
+                };
+                reader.readAsDataURL(file);
+                e.target.value = '';
             };
             const handlePayProofUpload = (e) => {
                 const file = e.target.files[0];
@@ -20130,11 +20277,12 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     </div>
 
                     {/* Tab Nav */}
-                    <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
+                    <div className="flex gap-1 bg-gray-100 p-1 rounded-xl overflow-x-auto">
                         <button onClick={() => setActiveInvoiceTab('invoice')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'invoice' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Daftar Invoice</button>
                         <button data-inv-tab="pricelist" onClick={() => setActiveInvoiceTab('pricelist')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'pricelist' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Price List</button>
                         <button onClick={() => setActiveInvoiceTab('marketing')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'marketing' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Laporan Marketing</button>
                         <button onClick={() => setActiveInvoiceTab('bagi_hasil')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'bagi_hasil' ? 'bg-white text-teal-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Bagi Hasil Promosi</button>
+                        {superAdmin && <button data-inv-tab="cek_bayar" onClick={() => setActiveInvoiceTab('cek_bayar')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all whitespace-nowrap ${activeInvoiceTab === 'cek_bayar' ? 'bg-white text-amber-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>✅ Cek Pembayaran{jmlMenungguCekSemua > 0 && <span data-cek-jumlah={jmlMenungguCekSemua} className="ml-1.5 bg-red-600 text-white text-[11px] font-black rounded-full px-1.5 py-px">{jmlMenungguCekSemua}</span>}</button>}
                     </div>
 
                     {activeInvoiceTab === 'invoice' && <>
@@ -20260,21 +20408,50 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 )}
 
                                 {/* Pembayaran */}
-                                <div>
-                                    <div className="flex items-center gap-2 mb-3">
+                                {(() => {
+                                    const dpTersimpan = editId ? getInvoiceDp(safeInvoiceRows.find(i => String(i.id) === String(editId))) : {};
+                                    const dpTerkunci = !!editId && !superAdmin && bayarDisetujuiCek(dpTersimpan) && safeMoney(dpTersimpan.amount) > 0;
+                                    const dpIsi = safeMoney(form.invoiceDp?.amount) > 0;
+                                    // Sama dengan aturan simpan: foto wajib hanya untuk DP baru / yang diubah (DP lama tanpa foto tetap boleh)
+                                    const dpBerubah = !editId || safeMoney(form.invoiceDp?.amount) !== safeMoney(dpTersimpan.amount) || String(form.invoiceDp?.method || 'Transfer') !== String(dpTersimpan.method || 'Transfer') || String(form.invoiceDp?.date || '') !== String(dpTersimpan.date || '') || !!form.invoiceDp?._fotoBaru;
+                                    const dpButuhFoto = dpIsi && dpBerubah && !form.invoiceDp?.proofImage;
+                                    const kls = "p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all disabled:opacity-60 disabled:cursor-not-allowed";
+                                    return (
+                                <div data-inv-dp-bagian>
+                                    <div className="flex items-center gap-2 mb-3 flex-wrap">
                                         <div className="w-1 h-5 bg-green-500 rounded-full"></div>
                                         <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">Pembayaran Invoice (Tunai / Transfer Langsung)</span>
+                                        {editId && dpIsi && badgeCekBayar(form.invoiceDp)}
                                     </div>
+                                    {dpTerkunci && <div data-inv-dp-terkunci className="mb-2 text-xs font-bold text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">🔒 DP ini sudah disetujui Super Admin — tidak bisa diubah. Minta Super Admin bila perlu koreksi.</div>}
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                        <input type="number" min="0" className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all text-right" placeholder="Nominal Pembayaran" value={form.invoiceDp?.amount || ''} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), amount: e.target.value } })}/>
-                                        <input type="date" className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" value={form.invoiceDp?.date || form.date} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), date: e.target.value } })}/>
-                                        <PilihCaraTerima className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" value={form.invoiceDp?.method || 'Transfer'} onChange={v => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), method: v } })} dataAttr="data-inv-dp-diterima" />
+                                        <input type="number" min="0" disabled={dpTerkunci} data-inv-dp-nominal className={kls + " text-right"} placeholder="Nominal Pembayaran" value={form.invoiceDp?.amount || ''} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), amount: e.target.value } })}/>
+                                        <input type="date" disabled={dpTerkunci} className={kls} value={form.invoiceDp?.date || form.date} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), date: e.target.value } })}/>
+                                        {dpTerkunci ? <input disabled className={kls} value={labelCaraBayarInvoice(form.invoiceDp?.method)} readOnly /> : <PilihCaraTerima className={kls} value={form.invoiceDp?.method || 'Transfer'} onChange={v => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), method: v } })} dataAttr="data-inv-dp-diterima" />}
                                     </div>
+                                    {(dpIsi || form.invoiceDp?.proofImage) && (
+                                        <div data-inv-dp-bukti className={`mt-3 rounded-xl p-3 border ${dpButuhFoto ? 'border-red-200 bg-red-50' : 'border-gray-200 bg-white'}`}>
+                                            <div className="text-xs font-bold text-gray-700">Bukti Pembayaran DP <span className="text-red-600">* wajib</span> <span className="font-medium text-gray-500">(Transfer/QRIS/Debit: foto bukti transfer · Tunai: foto uangnya)</span></div>
+                                            <div className="flex items-center gap-2 flex-wrap mt-2">
+                                                {!dpTerkunci && <label className="cursor-pointer px-3 py-2 border border-dashed border-gray-300 rounded-xl text-xs text-gray-600 bg-white hover:border-blue-400 hover:text-blue-600 flex items-center gap-1">
+                                                    📷 {form.invoiceDp?.proofImage ? 'Ganti foto' : 'Foto / pilih gambar bukti'}
+                                                    <input type="file" accept="image/*" data-inv-dp-foto className="hidden" onChange={handleDpProofUpload} />
+                                                </label>}
+                                                {form.invoiceDp?.proofImage && <StoredImg src={form.invoiceDp.proofImage} alt="bukti DP" onClick={() => setProofViewImg(form.invoiceDp.proofImage)} className="w-10 h-10 object-cover rounded-lg border cursor-pointer" />}
+                                                {form.invoiceDp?.proofImage && !dpTerkunci && <button type="button" onClick={() => setForm(f => ({ ...f, invoiceDp: { ...(f.invoiceDp || {}), proofImage: '', _fotoBaru: true } }))} className="text-red-500 text-xs font-bold">Hapus</button>}
+                                            </div>
+                                            {dpButuhFoto && <div data-inv-dp-foto-kurang className="text-xs text-red-700 font-bold mt-2">⚠ Nominal DP diisi tapi belum ada foto — invoice belum bisa disimpan.</div>}
+                                            {dpIsi && !dpBerubah && !form.invoiceDp?.proofImage && <div className="text-[11px] text-gray-500 mt-1">DP lama tanpa foto — tetap tersimpan seperti sebelumnya. Bila nominal / cara / tanggal DP diubah, foto wajib.</div>}
+                                            {dpIsi && dpBerubah && !superAdmin && !dpTerkunci && <div className="text-[11px] text-blue-900 mt-1">DP baru / yang diubah masuk daftar ✅ Cek Pembayaran Super Admin dengan tanda ⏳ Menunggu cek.</div>}
+                                        </div>
+                                    )}
                                 </div>
+                                    );
+                                })()}
 
                                 {/* Riwayat Pembayaran (hanya tampil saat edit) */}
                                 {editId && (() => {
-                                    const existingPays = getInvoicePayments(form);
+                                    const existingPays = getInvoicePayments(safeInvoiceRows.find(i => String(i.id) === String(editId)) || form);
                                     const dpAmt = getInvoiceDpAmount(form);
                                     if (existingPays.length === 0 && dpAmt <= 0) return null;
                                     return (
@@ -20292,6 +20469,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                                 <span className="text-xs font-black text-green-700">{formatRupiah(dpAmt)}</span>
                                                                 <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">{form.invoiceDp?.method || 'Transfer'}</span>
                                                                 <span className="text-[10px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded font-bold">DP Awal</span>
+                                                                {badgeCekBayar(form.invoiceDp)}
                                                             </div>
                                                             <div className="text-[10px] text-gray-400 mt-0.5">{form.invoiceDp?.date || form.date || '-'}</div>
                                                         </div>
@@ -20305,10 +20483,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                                 <span className="text-xs font-black text-green-700">{formatRupiah(safeMoney(pay.amount))}</span>
                                                                 <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">{pay.method || 'Transfer'}</span>
                                                                 {pay.note && <span className="text-[10px] text-gray-500 truncate max-w-[120px]">{pay.note}</span>}
+                                                                {badgeCekBayar(pay)}
                                                             </div>
                                                             <div className="text-[10px] text-gray-400 mt-0.5">{pay.date || '-'} · {pay.id}</div>
                                                         </div>
-                                                        <button type="button" onClick={() => { if (window.confirm(`Hapus pembayaran ${formatRupiah(safeMoney(pay.amount))} (${pay.date})?\n\nStatus invoice akan otomatis diperbarui.`)) deleteInvoicePayment(editId, pay.id); }} className="text-red-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-colors flex-shrink-0" title="Hapus pembayaran ini"><IconTrash /></button>
+                                                        {(superAdmin || !bayarDisetujuiCek(pay)) && <button type="button" onClick={() => { if (window.confirm(`Hapus pembayaran ${formatRupiah(safeMoney(pay.amount))} (${pay.date})?\n\nStatus invoice akan otomatis diperbarui.`)) deleteInvoicePayment(editId, pay.id); }} className="text-red-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-colors flex-shrink-0" title="Hapus pembayaran ini"><IconTrash /></button>}
                                                     </div>
                                                 ))}
                                             </div>
@@ -20455,6 +20634,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                         <div className="flex items-center gap-2 flex-wrap">
                                                             <span className="font-black text-gray-800 text-sm">{inv.customer}</span>
                                                             <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${style.badge}`}>{status}</span>
+                                                            {(() => { const nT = jumlahMenungguCekInvoice(inv); return nT > 0 ? <span data-inv-menunggu-cek={nT} className="px-2 py-0.5 rounded-full text-[11px] font-black bg-amber-200 text-amber-900">⏳ {nT} menunggu cek</span> : null; })()}
+                                                            {(() => { const nX = jumlahDitolakBaruInvoice(inv); return nX > 0 ? <button type="button" data-inv-ditolak={nX} onClick={() => { setPayInvId(inv.id); setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '', proofImage: '' }); }} title="Lihat alasan penolakan" className="px-2 py-0.5 rounded-full text-[11px] font-black bg-red-200 text-red-900">❌ {nX} ditolak</button> : null; })()}
                                                         </div>
                                                         <div className="text-xs text-gray-500 mt-0.5 flex gap-1.5 flex-wrap items-center">
                                                             <span>{inv.date}</span>
@@ -20500,12 +20681,86 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     {activeInvoiceTab === 'marketing' &&
                     <Card><h3 className="text-lg font-bold text-gray-800 mb-1">Laporan Marketing</h3><p data-lm-catatan className="text-xs text-gray-500 mb-3">Total Penjualan termasuk ongkir{canViewKomisi ? '; komisi dihitung dari nilai barang (setelah diskon, tanpa ongkir).' : '.'}</p><div className="overflow-x-auto hidden md:block"><table className="w-full text-sm text-left"><thead className="bg-gray-50"><tr><th className="p-3">Nama Marketing</th><th className="p-3 text-right">Jumlah Invoice</th><th className="p-3 text-right">Total Pcs</th><th className="p-3 text-right">Total Penjualan</th>{canViewKomisi && <th className="p-3 text-right">Nilai Barang (dasar komisi)</th>}{canViewKomisi && <th className="p-3 text-right">Total Komisi</th>}<th className="p-3 text-center">Share Link</th></tr></thead><tbody>{commissionRows.map(row => { const emp = safeEmployeeRows.find(e => !e.isDeleted && String(e.name).toLowerCase().trim() === String(row.marketing).toLowerCase().trim()); const hasToken = !!(emp && emp.marketingShareToken); return (<tr key={row.marketing} className="border-t"><td className="p-3 font-bold">{row.marketing}</td><td className="p-3 text-right">{row.invoices}</td><td className="p-3 text-right">{row.pcs}</td><td className="p-3 text-right font-bold">{formatRupiah(row.sales)}</td>{canViewKomisi && <td data-lm-nilai-barang className="p-3 text-right">{formatRupiah(row.barang)}</td>}{canViewKomisi && <td className="p-3 text-right font-bold text-purple-700" data-lm-komisi={row.commission}>{row.marketing === 'Tanpa Marketing' && !row.commission ? <span className="text-gray-400 font-normal" title="Invoice tanpa marketing tidak punya komisi">—</span> : formatRupiah(row.commission)}</td>}<td className="p-3 text-center">{emp && <button data-mk-share={row.marketing} onClick={() => { const tok = getOrCreateMktToken(row.marketing); if (tok) setMktShareModal({ marketing: row.marketing, token: tok }); }} className={`text-xs font-bold px-2.5 py-1 rounded ${hasToken ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>{hasToken ? '🔗 Aktif' : '+ Share'}</button>}</td></tr>); })}</tbody></table></div><div className="md:hidden divide-y divide-gray-100 -mx-4 sm:-mx-6">{commissionRows.map(row => { const emp = safeEmployeeRows.find(e => !e.isDeleted && String(e.name).toLowerCase().trim() === String(row.marketing).toLowerCase().trim()); const hasToken = !!(emp && emp.marketingShareToken); return (<div key={row.marketing} className="px-4 py-3 flex items-start gap-3"><div className="flex-1 min-w-0"><div className="flex items-center gap-2 flex-wrap mb-0.5"><span className="font-bold text-gray-900 text-sm">{row.marketing}</span></div><div className="text-xs text-gray-500 mt-0.5">{row.invoices} invoice · {row.pcs} pcs</div><div className="text-sm font-black text-blue-700 mt-1">{formatRupiah(row.sales)}</div>{canViewKomisi && <div className="text-xs text-purple-600 font-bold mt-0.5">Komisi: {row.marketing === 'Tanpa Marketing' && !row.commission ? '—' : formatRupiah(row.commission)} <span data-lm-nilai-barang className="font-normal text-gray-500">· dasar {formatRupiah(row.barang)}</span></div>}</div>{emp && <button data-mk-share={row.marketing} onClick={() => { const tok = getOrCreateMktToken(row.marketing); if (tok) setMktShareModal({ marketing: row.marketing, token: tok }); }} className={`text-xs font-bold px-2.5 py-1 rounded shrink-0 ${hasToken ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>{hasToken ? '🔗 Aktif' : '+ Share'}</button>}</div>); })}</div></Card>
                     }
+                    {activeInvoiceTab === 'cek_bayar' && superAdmin && (() => {
+                        const daftar = daftarCekBayar[cekFilter] || [];
+                        const dipilih = daftarCekBayar.menunggu.filter(it => cekPilih[it.key]);
+                        const semuaDipilih = daftarCekBayar.menunggu.length > 0 && dipilih.length === daftarCekBayar.menunggu.length;
+                        const pill = (k, label, n) => <button key={k} type="button" data-cek-filter={k} onClick={() => setCekFilter(k)} className={`px-3 py-1.5 rounded-full text-sm font-bold border transition-all ${cekFilter === k ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'}`}>{label}{n != null ? ` (${n})` : ''}</button>;
+                        return (
+                        <div data-cek-bayar-halaman className="space-y-3">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <h3 className="text-lg font-black text-gray-800">✅ Cek Pembayaran Invoice</h3>
+                                <span className="text-xs text-gray-500">👑 khusus Super Admin · cek foto bukti & nominal, lalu setujui atau tolak</span>
+                            </div>
+                            <div className="flex gap-2 flex-wrap items-center">
+                                {pill('menunggu', '⏳ Menunggu', daftarCekBayar.menunggu.length)}
+                                {pill('setuju', '✅ Disetujui')}
+                                {pill('tolak', '❌ Ditolak')}
+                                {cekFilter === 'menunggu' && daftarCekBayar.menunggu.length > 1 && <>
+                                    <label className="ml-auto inline-flex items-center gap-1.5 text-sm text-gray-700 cursor-pointer"><input type="checkbox" data-cek-pilih-semua checked={semuaDipilih} onChange={e => setCekPilih(e.target.checked ? Object.fromEntries(daftarCekBayar.menunggu.map(it => [it.key, true])) : {})} /> Pilih semua</label>
+                                    <button type="button" data-cek-setujui-pilihan disabled={!dipilih.length} onClick={() => { if (window.confirm(`Setujui ${dipilih.length} pembayaran yang dipilih (${formatRupiah(dipilih.reduce((t, it) => t + it.amount, 0))})?\n\nPastikan foto bukti & nominal sudah dicek.`)) setujuiPembayaran(dipilih); }} className="px-3 py-1.5 rounded-lg text-sm font-black bg-green-600 text-white disabled:opacity-40">☑ Setujui yang dipilih ({dipilih.length})</button>
+                                </>}
+                            </div>
+                            {daftar.length === 0 && <div data-cek-kosong className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-gray-500">{cekFilter === 'menunggu' ? '🎉 Tidak ada pembayaran yang menunggu cek.' : cekFilter === 'setuju' ? 'Belum ada pembayaran yang disetujui.' : 'Belum ada pembayaran yang ditolak.'}</div>}
+                            {daftar.map(it => {
+                                const tot = getInvoiceTotals(it.inv).total;
+                                const sisaIt = Math.max(0, tot - getInvoicePaidTotal(it.inv));
+                                const st = it.cek?.status;
+                                return (
+                                <div key={it.key} data-cek-kartu={it.key} className={`flex gap-3 rounded-2xl border p-3 ${st === 'tolak' ? 'bg-red-50 border-red-200' : st === 'setuju' ? 'bg-white border-green-200' : 'bg-white border-gray-200'}`}>
+                                    {st === 'menunggu' && <input type="checkbox" data-cek-pilih={it.key} className="mt-1 shrink-0" checked={!!cekPilih[it.key]} onChange={e => setCekPilih(p => ({ ...p, [it.key]: e.target.checked }))} title="Pilih untuk disetujui sekaligus" />}
+                                    {it.proofImage
+                                        ? <button type="button" data-cek-foto={it.key} onClick={() => setProofViewImg(it.proofImage)} title="Perbesar foto bukti" className="relative w-24 h-32 shrink-0 rounded-xl overflow-hidden border border-gray-200 bg-gray-50"><StoredImg src={it.proofImage} alt="bukti" className="w-full h-full object-cover object-top" placeholderClassName="w-full h-full" /><span className="absolute right-1 bottom-1 bg-white rounded-md px-1 text-xs shadow">🔍</span></button>
+                                        : <div className="w-24 h-32 shrink-0 rounded-xl border border-dashed border-gray-300 bg-gray-50 flex items-center justify-center text-center text-[11px] text-gray-500 p-1">Tanpa foto</div>}
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-baseline gap-2 flex-wrap">
+                                            <span className="font-black text-gray-800">{it.inv.id}</span>
+                                            <span className="text-sm text-gray-500 truncate">{it.inv.customer || '-'}</span>
+                                            {it.jenis === 'DP' && <span className="text-[11px] font-black bg-violet-100 text-violet-800 rounded-full px-2 py-px">DP</span>}
+                                        </div>
+                                        <div className={`text-2xl font-black my-0.5 ${st === 'tolak' ? 'text-gray-400 line-through' : 'text-green-700'}`}>{formatRupiah(it.amount)}</div>
+                                        <div className="text-[13px] text-gray-600 leading-relaxed">
+                                            <div>📅 {it.date || '-'} · {labelCaraBayarInvoice(it.method)}</div>
+                                            <div>👤 dicatat <b>{it.oleh || '-'}</b>{it.at ? ` · ${fmtWaktuRiwayat(it.at)}` : ''}</div>
+                                            {st === 'menunggu' && <div>Sisa tagihan sekarang: <b className={sisaIt > 0 ? 'text-red-600' : 'text-green-700'}>{sisaIt > 0 ? formatRupiah(sisaIt) : 'Lunas'}</b> <span className="text-gray-400">(dari {formatRupiah(tot)})</span></div>}
+                                        </div>
+                                        {st === 'tolak' && <div className="mt-1.5 bg-red-100 text-red-900 rounded-lg px-2 py-1 text-[13px] font-bold">❌ Ditolak: {it.cek?.alasan || '-'} <span className="font-normal text-red-700/80">· {it.cek?.oleh || ''} · {it.cek?.at ? fmtWaktuRiwayat(it.cek.at) : ''}</span></div>}
+                                        {st === 'setuju' && <div className="mt-1.5 text-green-800 font-bold text-[13px]">✅ Disetujui · {it.cek?.oleh || ''} · {it.cek?.at ? fmtWaktuRiwayat(it.cek.at) : ''}{it.cek?.otomatis ? ' (diinput Super Admin)' : ''}</div>}
+                                        <div className="flex gap-2 mt-2 flex-wrap items-center">
+                                            {st === 'menunggu' && <>
+                                                <button type="button" data-cek-setujui={it.key} onClick={() => setujuiPembayaran([it])} className="px-3 py-1.5 rounded-lg text-sm font-black bg-green-600 text-white hover:bg-green-700">✅ Setujui</button>
+                                                <button type="button" data-cek-tolak={it.key} onClick={() => setTolakDialog({ invId: it.invId, payId: it.payId, label: `${it.jenis === 'DP' ? 'DP ' : ''}${it.inv.id} · ${formatRupiah(it.amount)}`, alasan: '' })} className="px-3 py-1.5 rounded-lg text-sm font-black bg-white border border-red-400 text-red-600 hover:bg-red-50">❌ Tolak…</button>
+                                            </>}
+                                            <button type="button" data-cek-buka-invoice={it.invId} onClick={() => { setPayInvId(it.invId); setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '', proofImage: '' }); }} className="ml-auto px-3 py-1.5 rounded-lg text-sm font-black bg-blue-50 border border-blue-400 text-blue-700 hover:bg-blue-100">📄 Buka Invoice</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                );
+                            })}
+                        </div>
+                        );
+                    })()}
                     {activeInvoiceTab === 'bagi_hasil' &&
                     <BagiHasilPromosiTab bukaDetail={bukaBhpDana} periodeTahun={invTahun} periodeBulan={invBulan} onSemuaPeriode={() => setInvPeriode('', '')} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} invoices={safeInvoiceRows} showToast={showToast} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} />
                     }
                 </div>
+                {tolakDialog && (
+                    <div data-tolak-dialog className="fixed inset-0 bg-black/50 flex items-center justify-center z-[210] p-4" onClick={e => { if (e.target === e.currentTarget) setTolakDialog(null); }}>
+                        <div className="bg-white rounded-2xl shadow-xl p-5 w-full max-w-md">
+                            <h3 className="font-black text-lg text-gray-800">❌ Tolak pembayaran</h3>
+                            <div className="font-bold text-gray-700 mt-1">{tolakDialog.label}</div>
+                            <label className="block text-xs font-bold text-gray-600 mt-3 mb-1">Alasan <span className="text-red-600">* wajib</span> <span className="font-medium text-gray-500">(terlihat oleh kasir)</span></label>
+                            <textarea data-tolak-alasan autoFocus rows={3} maxLength={300} className="w-full p-2.5 border rounded-xl text-sm focus:ring-2 focus:ring-red-300" placeholder="mis. nominal di foto berbeda, foto tidak jelas, transfer belum masuk…" value={tolakDialog.alasan} onChange={e => setTolakDialog(d => d ? { ...d, alasan: e.target.value } : d)} />
+                            <div className="text-xs text-gray-500 mt-1">Ditolak = pembayaran dibatalkan: sisa tagihan & kas kembali seperti sebelum dicatat.</div>
+                            <div className="flex gap-2 mt-4">
+                                <button type="button" onClick={() => setTolakDialog(null)} className="flex-1 py-2.5 bg-gray-100 rounded-xl font-bold text-sm">Batal</button>
+                                <button type="button" data-tolak-kirim disabled={!String(tolakDialog.alasan || '').trim()} onClick={() => tolakPembayaran(tolakDialog.invId, tolakDialog.payId, tolakDialog.alasan)} className="flex-1 py-2.5 bg-red-600 text-white rounded-xl font-bold text-sm disabled:opacity-40">Tolak</button>
+                            </div>
+                        </div>
+                    </div>
+                )}
                 {proofViewImg && (
-                    <div className="fixed inset-0 bg-black/85 flex items-center justify-center z-[200] p-4">
+                    <div className="fixed inset-0 bg-black/85 flex items-center justify-center z-[220] p-4">
                         <div className="relative max-w-2xl w-full">
                             <StoredImg src={proofViewImg} alt="Bukti Transfer" className="w-full max-h-[80vh] object-contain rounded-xl shadow-2xl" placeholderClassName="w-full h-64 rounded-xl" />
                             <button onClick={() => setProofViewImg(null)} className="absolute top-2 right-2 bg-white text-gray-800 rounded-full w-8 h-8 flex items-center justify-center font-bold text-lg shadow">✕</button>
@@ -20518,34 +20773,74 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     const paid = inv ? getInvoicePaidTotal(inv) : 0;
                     const sisa = Math.max(0, totals.total - paid);
                     const existingPayments = inv ? getInvoicePayments(inv) : [];
+                    const dpM = inv ? getInvoiceDp(inv) : {};
+                    const dpAdaM = safeMoney(dpM.amount) > 0;
+                    const ditolakM = inv ? [...getInvoicePaymentsDitolak(inv).map(p => ({ ...p, _jenis: 'Pembayaran' })), ...safeArray(inv.dpDitolak).map(d => ({ ...d, _jenis: 'DP' }))].sort((a, b) => String(b?.cek?.at || '').localeCompare(String(a?.cek?.at || ''))) : [];
+                    const tombolCekSA = (payId, label) => superAdmin ? <>
+                        <button type="button" data-bayar-setujui={payId} onClick={() => setujuiPembayaran([{ invId: inv.id, payId }])} className="text-[11px] font-black text-white bg-green-600 rounded-md px-1.5 py-0.5 shrink-0">✅</button>
+                        <button type="button" data-bayar-tolak={payId} onClick={() => setTolakDialog({ invId: inv.id, payId, label, alasan: '' })} className="text-[11px] font-black text-red-600 border border-red-300 bg-white rounded-md px-1.5 py-0.5 shrink-0">❌</button>
+                    </> : null;
                     return (
                         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4">
                             <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
                                 <div className="flex justify-between items-start mb-4">
                                     <div>
                                         <h3 className="font-black text-lg">Pembayaran Invoice</h3>
-                                        <p className="text-sm text-gray-500">{inv?.customer || '-'} · <span className="font-mono text-blue-600">{inv?.id}</span></p>
+                                        <p className="text-sm text-gray-500">{inv?.customer || '-'} · <span className="font-mono text-blue-600">{inv?.id}</span>{inv && <button type="button" data-bayar-rincian onClick={() => setDetailInvId(inv.id)} className="ml-2 text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-1.5 py-0.5">👁 Rincian</button>}</p>
                                     </div>
-                                    <button onClick={() => setPayInvId(null)} className="text-gray-400 hover:text-gray-700 text-xl font-bold">✕</button>
+                                    <button onClick={tutupModalBayar} className="text-gray-400 hover:text-gray-700 text-xl font-bold">✕</button>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-4">
                                     <div className="bg-gray-50 rounded-lg p-2.5 text-center"><div className="text-xs text-gray-400 mb-0.5">Total</div><div className="font-black text-sm">{formatRupiah(totals.total)}</div></div>
                                     <div className="bg-green-50 rounded-lg p-2.5 text-center"><div className="text-xs text-gray-400 mb-0.5">Dibayar</div><div className="font-black text-sm text-green-700">{formatRupiah(paid)}</div></div>
                                     <div className="bg-red-50 rounded-lg p-2.5 text-center"><div className="text-xs text-gray-400 mb-0.5">Sisa</div><div className="font-black text-sm text-red-600">{formatRupiah(sisa)}</div></div>
                                 </div>
-                                {existingPayments.length > 0 && (
+                                {(existingPayments.length > 0 || dpAdaM) && (
                                     <div className="mb-4">
                                         <div className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Riwayat Pembayaran</div>
                                         <div className="space-y-2">
+                                            {dpAdaM && (
+                                                <div data-bayar-dp className="flex items-center gap-2 bg-gray-50 border border-gray-100 rounded-lg px-3 py-2 text-xs flex-wrap">
+                                                    <span className="text-gray-500 w-20 shrink-0">{dpM.date || inv?.date || '-'}</span>
+                                                    <span className="text-gray-600 shrink-0">{dpM.method || 'Transfer'}</span>
+                                                    <span className="text-[10px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded font-bold shrink-0">DP</span>
+                                                    <span className="font-bold text-green-700 flex-1">{formatRupiah(safeMoney(dpM.amount))}</span>
+                                                    {badgeCekBayar(dpM)}
+                                                    {dpM.proofImage && <StoredImg src={dpM.proofImage} alt="bukti DP" onClick={() => setProofViewImg(dpM.proofImage)} className="w-8 h-8 object-cover rounded cursor-pointer border border-gray-200 shrink-0" />}
+                                                    {bayarMenungguCek(dpM) && tombolCekSA('__dp', `DP ${inv?.id} · ${formatRupiah(safeMoney(dpM.amount))}`)}
+                                                </div>
+                                            )}
                                             {existingPayments.map((pay, pi) => (
                                                 <div key={pay.id} className="flex items-center gap-2 bg-gray-50 border border-gray-100 rounded-lg px-3 py-2 text-xs">
                                                     <span className="text-gray-500 w-20 shrink-0">{pay.date}</span>
                                                     <span className="text-gray-600 shrink-0">{pay.method||'-'}</span>
                                                     <span className="font-bold text-green-700 flex-1">{formatRupiah(pay.amount)}</span>
                                                     <span className="text-gray-400 truncate max-w-[80px]">{pay.note||''}</span>
+                                                    {badgeCekBayar(pay)}
                                                     {pay.proofImage && <StoredImg src={pay.proofImage} alt="bukti" onClick={() => setProofViewImg(pay.proofImage)} className="w-8 h-8 object-cover rounded cursor-pointer border border-gray-200 shrink-0" />}
+                                                    {bayarMenungguCek(pay) && tombolCekSA(pay.id, `${inv?.id} · ${formatRupiah(safeMoney(pay.amount))}`)}
                                                     <button onClick={() => { const dp = getInvoiceDpAmount(inv); const linked = getInvoiceLinkedDpAmount(inv); const cum = dp + linked + existingPayments.slice(0, pi+1).reduce((s,p) => s + safeMoney(p.amount), 0); printInvoicePayment(inv, pay, `Termin ke-${pi+1}`, cum >= totals.total); }} title="Cetak Kwitansi" className="text-slate-400 hover:text-blue-600 shrink-0 transition-colors"><IconPrinter /></button>
-                                                    <button onClick={() => deleteInvoicePayment(payInvId, pay.id)} className="text-red-400 hover:text-red-600 shrink-0 font-bold ml-1">✕</button>
+                                                    {(superAdmin || !bayarDisetujuiCek(pay)) && <button data-bayar-hapus={pay.id} onClick={() => deleteInvoicePayment(payInvId, pay.id)} className="text-red-400 hover:text-red-600 shrink-0 font-bold ml-1">✕</button>}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                                {ditolakM.length > 0 && (
+                                    <div data-bayar-ditolak-daftar className="mb-4">
+                                        <div className="text-xs font-bold text-red-700 uppercase tracking-wide mb-2">❌ Ditolak Super Admin (tidak dihitung)</div>
+                                        <div className="space-y-2">
+                                            {ditolakM.map((d, di) => (
+                                                <div key={String(d.id || di) + d._jenis} data-bayar-ditolak className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <span className="text-gray-500 shrink-0">{d.date || '-'}</span>
+                                                        <span className="text-gray-600 shrink-0">{d.method || '-'}</span>
+                                                        {d._jenis === 'DP' && <span className="text-[10px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded font-bold">DP</span>}
+                                                        <span className="font-bold text-gray-500 line-through flex-1">{formatRupiah(safeMoney(d.amount))}</span>
+                                                        {d.proofImage && <StoredImg src={d.proofImage} alt="bukti" onClick={() => setProofViewImg(d.proofImage)} className="w-8 h-8 object-cover rounded cursor-pointer border border-gray-200 shrink-0" />}
+                                                    </div>
+                                                    <div className="mt-1 font-bold text-red-800">❌ Ditolak: {d.cek?.alasan || '-'}</div>
+                                                    <div className="text-[10px] text-red-700/80 mt-0.5">{d.cek?.oleh || 'Super Admin'} · {d.cek?.at ? fmtWaktuRiwayat(d.cek.at) : '-'}{d.dicatatOleh ? ` · dicatat ${d.dicatatOleh}` : ''}</div>
                                                 </div>
                                             ))}
                                         </div>
@@ -20561,11 +20856,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                         <div><label className="block text-xs font-bold text-gray-600 mb-1">Diterima di</label><PilihCaraTerima className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400" value={payForm.method} onChange={v => setPayForm(p => ({ ...p, method: v }))} dataAttr="data-inv-bayar-diterima" /></div>
                                         <div><label className="block text-xs font-bold text-gray-600 mb-1">Catatan</label><input type="text" className="w-full p-2.5 border rounded-xl focus:ring-2 focus:ring-green-400" placeholder="Opsional" value={payForm.note} onChange={e => setPayForm(p => ({ ...p, note: e.target.value }))} /></div>
                                         <div>
-                                            <label className="block text-xs font-bold text-gray-600 mb-1">Bukti Transfer</label>
-                                            <div className="flex items-center gap-2 flex-wrap">
-                                                <label className="cursor-pointer px-3 py-2 border border-dashed border-gray-300 rounded-xl text-xs text-gray-500 hover:border-blue-400 hover:text-blue-500 flex items-center gap-1">
-                                                    📎 {payForm.proofImage ? 'Ganti Foto' : 'Upload Foto'}
-                                                    <input type="file" accept="image/*" className="hidden" onChange={handlePayProofUpload} />
+                                            <label className="block text-xs font-bold text-gray-600 mb-1">Bukti Pembayaran <span className="text-red-600">* wajib</span><span className="block font-medium text-[11px] text-gray-500">Transfer / QRIS / Debit: foto bukti transfer · Tunai: foto uangnya</span></label>
+                                            <div data-bayar-bukti className={`flex items-center gap-2 flex-wrap ${payForm.proofImage ? '' : 'bg-red-50 border border-red-200 rounded-xl p-2'}`}>
+                                                <label className="cursor-pointer px-3 py-2 border border-dashed border-gray-300 rounded-xl text-xs text-gray-600 bg-white hover:border-blue-400 hover:text-blue-500 flex items-center gap-1">
+                                                    📷 {payForm.proofImage ? 'Ganti Foto' : 'Foto / pilih gambar bukti'}
+                                                    <input type="file" accept="image/*" data-bayar-foto className="hidden" onChange={handlePayProofUpload} />
                                                 </label>
                                                 {payForm.proofImage && (<>
                                                     <img src={payForm.proofImage} alt="preview" onClick={() => setProofViewImg(payForm.proofImage)} className="w-10 h-10 object-cover rounded-lg border cursor-pointer" />
@@ -20575,9 +20870,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                         </div>
                                     </div>
                                     <div className="flex gap-2 mt-4">
-                                        <button onClick={() => setPayInvId(null)} className="flex-1 py-2.5 bg-gray-100 rounded-xl font-bold text-sm">Batal</button>
-                                        <button onClick={saveInvoicePayment} className="flex-1 py-2.5 bg-green-600 text-white rounded-xl font-bold text-sm">Simpan</button>
+                                        <button onClick={tutupModalBayar} className="flex-1 py-2.5 bg-gray-100 rounded-xl font-bold text-sm">Batal</button>
+                                        <button data-bayar-simpan onClick={saveInvoicePayment} disabled={!payForm.proofImage} className="flex-1 py-2.5 bg-green-600 text-white rounded-xl font-bold text-sm disabled:opacity-50 disabled:cursor-not-allowed">Simpan</button>
                                     </div>
+                                    {!payForm.proofImage && <div data-bayar-foto-kurang className="text-xs text-red-700 font-bold mt-2">⚠ Belum ada foto bukti — tombol Simpan terkunci sampai foto diupload.</div>}
+                                    {!superAdmin && <div className="text-[11px] text-blue-900 bg-blue-50 rounded-lg px-2.5 py-1.5 mt-2">ℹ Setelah disimpan, pembayaran langsung mengurangi sisa tagihan dengan tanda <b>⏳ Menunggu cek</b> sampai disetujui Super Admin.</div>}
                                 </div>
                             </div>
                         </div>
@@ -46424,6 +46721,10 @@ ${getRekapShareLink(rekap)}
                     safeArray(inv.payments).forEach(p => {
                         if (p && p.id != null && isInlineImage(p.proofImage)) tasks.push({ kind: 'invoice', id: String(inv.id), payId: String(p.id), value: p.proofImage, ref: `${IMG_REF_PREFIX}i:${inv.id}:${p.id}:${hashImageString(p.proofImage)}`, deleted: !!inv.isDeleted });
                     });
+                    // Bukti DP invoice (& DP yang ditolak)
+                    const dpI = inv.invoiceDp && typeof inv.invoiceDp === 'object' ? inv.invoiceDp : null;
+                    if (dpI && isInlineImage(dpI.proofImage)) tasks.push({ kind: 'invoiceDp', id: String(inv.id), value: dpI.proofImage, ref: `${IMG_REF_PREFIX}idp:${inv.id}:${hashImageString(dpI.proofImage)}`, deleted: !!inv.isDeleted });
+                    safeArray(inv.dpDitolak).forEach(d => { if (d && isInlineImage(d.proofImage)) tasks.push({ kind: 'invoiceDp', id: String(inv.id), value: d.proofImage, ref: `${IMG_REF_PREFIX}idp:${inv.id}:${hashImageString(d.proofImage)}`, deleted: true }); });
                 });
                 // Bukti transfer dana operasional
                 safeArray(imgOffloadDataRef.current.danaOperasional).forEach(d => {
@@ -46456,6 +46757,21 @@ ${getRekapShareLink(rekap)}
             const applyImageOffloadResults = (done) => {
                 const ordersDone = done.filter(d => d.kind === 'order');
                 const invDone = done.filter(d => d.kind === 'invoice');
+                const invDpDone = done.filter(d => d.kind === 'invoiceDp');
+                if (invDpDone.length) {
+                    // Hanya diganti bila fotonya masih sama (tidak diganti / dihapus pengguna selama proses)
+                    const byVal = new Map(invDpDone.map(d => [d.id + '|' + d.value, d]));
+                    const hitDp = (inv, x) => (x && isInlineImage(x.proofImage)) ? byVal.get(String(inv?.id) + '|' + x.proofImage) || null : null;
+                    const kenaDp = (inv) => !!inv && (!!hitDp(inv, inv.invoiceDp && typeof inv.invoiceDp === 'object' ? inv.invoiceDp : null) || safeArray(inv.dpDitolak).some(d => hitDp(inv, d)));
+                    if (safeArray(imgOffloadDataRef.current.invoices).some(kenaDp)) updateInvoices(prev => safeArray(prev).map(inv => {
+                        if (!kenaDp(inv)) return inv;
+                        const out = { ...inv };
+                        const dI = hitDp(inv, inv.invoiceDp && typeof inv.invoiceDp === 'object' ? inv.invoiceDp : null);
+                        if (dI) out.invoiceDp = { ...inv.invoiceDp, proofImage: dI.ref };
+                        if (Array.isArray(inv.dpDitolak)) out.dpDitolak = inv.dpDitolak.map(d => { const h = hitDp(inv, d); return h ? { ...d, proofImage: h.ref } : d; });
+                        return out;
+                    }));
+                }
                 const danaDone = done.filter(d => d.kind === 'dana');
                 const notaDone = done.filter(d => d.kind === 'nota' || d.kind === 'notaPay');
                 const biayaDone = done.filter(d => d.kind === 'biaya' || d.kind === 'biayaPay' || d.kind === 'biayaPayLain' || d.kind === 'biayaItem');
@@ -47073,7 +47389,7 @@ ${getRekapShareLink(rekap)}
                                 {tabMounted('produksi', canOpen('produksi')) && <div hidden={!tabVisible('produksi')}><ProduksiView orders={ordersTampil} setOrders={updateOrders} employees={employees} authUser={authUser} showToast={showToast} templates={templates} /></div>}
                                 {tabMounted('laporan', canOpen('laporan')) && <div hidden={!tabVisible('laporan')}><LaporanView bukaRekapDana={danaBukaReq && danaBukaReq.jenis === 'gaji' ? danaBukaReq : null} orders={ordersTampil} setOrders={updateOrders} employees={employees} setEmployees={updateEmployees} rekapKinerja={rekapKinerja} setRekapKinerja={updateRekapKinerja} invoices={invoices} setInvoices={updateInvoices} showToast={showToast} templates={templates} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} absensiRawSync={absensiRawSync} onRetryAbsensiRaw={() => { cloudHealth.allowProbeNow(); syncAbsensiRawForLaporan(true); }} setTemplates={updateTemplates} /></div>}
                                 {tabMounted('biaya', canOpen('biaya')) && <div hidden={!tabVisible('biaya')}><BiayaView setTemplates={updateTemplates} orders={orders} namaPencetak={authUser?.name || authUser?.username || ''} lihatSelisihKas={canOpen('laporan_keuangan')} isAdmin={authUser?.role === 'Admin'} bukaBiayaDana={danaBukaReq && danaBukaReq.jenis === 'biaya' ? danaBukaReq : null} expenses={expensesBiaya} setExpenses={setExpensesAman} bolehKunci={lihatBiayaKunci} showToast={showToast} templates={templates} kartuKredit={kartuKredit} setKartuKredit={updateKartuKredit} transaksiKartu={transaksiKartu} setTransaksiKartu={updateTransaksiKartu} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} rekapKinerja={rekapKinerja} bagiHasilPromosi={bagiHasilPromosi} /></div>}
-                                {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
+                                {tabMounted('invoice', canOpen('invoice')) && <div hidden={!tabVisible('invoice')}><EnhancedInvoiceView isAdmin={authUser?.role === 'Admin'} superAdmin={String(authUser?.username || '') === 'admin'} bukaBhpDana={danaBukaReq && danaBukaReq.jenis === 'bh' ? danaBukaReq : null} penggunaNama={authUser?.name || authUser?.username || ''} bukaRekapGaji={canOpen('laporan') ? (id) => { setDanaBukaReq({ jenis: 'gaji', id: String(id), empName: '', t: Date.now() }); setActiveTab('laporan'); } : null} invoices={invoices} setInvoices={updateInvoices} clients={clients} setClients={updateClients} employees={employees} setEmployees={updateEmployees} showToast={showToast} templates={templates} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expensesSamar} rekapKinerja={rekapKinerja} gajiSensitif={gajiSensitif} /></div>}
                                 {tabMounted('data_master', canOpen('data_master')) && <div hidden={!tabVisible('data_master')}><DataMasterView isAdmin={authUser?.role === 'Admin'} templates={templates} setTemplates={updateTemplates} showToast={showToast} izin={getAccountMenuAccess(authUser)} purchaseNotes={purchaseNotes}
                                     karyawanProps={{ employees, setEmployees: updateEmployees, showToast, templates, gajiSensitif, danaOperasional, purchaseNotes, expenses: expensesSamar, rekapKinerja, bagiHasilPromosi, bukaKasbonReq: danaBukaReq && danaBukaReq.jenis === 'kasbon' ? danaBukaReq : null }}
                                     klienProps={{ clients, setClients: updateClients, invoices, setInvoices: updateInvoices, showToast, templates }}
