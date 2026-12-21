@@ -465,7 +465,8 @@ Bila cloud tidak bisa dibaca (internet mati) server tidak mengirim apa pun dan m
 
 Jadi PC 2 boleh dipasangi program yang sama sebagai cadangan: saat PC 1 mati, ganti Server Address di mesin ke IP PC 2.
 **Kedua PC wajib memakai versi server ini.** Panduan bergambar: `docs/panduan-pc-cadangan-absensi.html`
-(gambar: `docs/panduan-pc-cadangan-absensi.jpg`). Uji: `scripts/uji/uji-server-absensi-cadangan.cjs`.
+(gambar: `docs/panduan-pc-cadangan-absensi.jpg`). Langkah lengkap pasang di PC 2 (Node.js, salin folder, npm install, Firewall,
+IP tetap, cek `/api/status`): `docs/panduan-pasang-pc2-absensi.html` (gambar 3 bagian `docs/panduan-pasang-pc2-absensi-1..3.jpg`). Uji: `scripts/uji/uji-server-absensi-cadangan.cjs`.
 Variabel `PORT_ABSENSI` dan `SUPABASE_URL_UJI` hanya untuk uji (cloud tiruan); di PC tidak perlu diisi.
 
 ### Server di HP Android (Termux, nyala sesekali)
