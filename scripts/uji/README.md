@@ -51,4 +51,6 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `uji-lapisan-netlify.cjs` (20 Des): lapisan "‹ Kembali ke aplikasi" dengan header Netlify asli tidak putih + panel cadangan bila diblokir (Buka langsung, WA) + browser biasa tetap. Gagal di v2026.12.20-4. `UJI_TOML=path` untuk netlify.toml lain.
 - `preview-lapisan-hasil.cjs` (20 Des): gambar hasil perbaikan lapisan di iPad → `hasil/preview-lapisan-hasil/`.
 - `preview-katalog-lemot.cjs` (20 Des): audit katalog customer di HP — "Zoom & Periksa" terpotong bila ≥5 foto, dan katalog lambat (rem darurat koneksi terpicu saat pindah halaman) → `hasil/preview-katalog-lemot/`. Kode aplikasi tidak diubah. `app.cjs` kini bisa memperlambat prosesor (`cpu: 6`).
+- `uji-katalog-cepat.cjs` (21 Des): katalog HP — zoom pas layar dengan 6 foto (390 & 360 px), komputer 2 kolom, rem darurat tidak menyala saat halaman ditinggalkan tapi tetap menyala untuk putus biasa & 503, katalog tampil duluan saat logo/nama lambat. Gagal di v2026.12.20-5. `app.cjs`: opsi `tunda: [{pola, ms, putus}]`, `server503: pola`.
+- `preview-katalog-cepat-hasil.cjs` (21 Des): gambar hasil katalog HP 6 foto → `hasil/preview-katalog-cepat-hasil/`.
 - `cek-dasar.cjs` dengan `UJI_TERPASANG=1`: semua menu dibuka seperti aplikasi terpasang di iPad.

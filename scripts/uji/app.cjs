@@ -45,6 +45,13 @@ module.exports = async function buka(opts = {}) {
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ Key: 'katalog/' + path }) }); }
       return storage[path] ? r.fulfill({ status: 200, contentType: path.endsWith('.png') ? 'image/png' : 'image/jpeg', body: storage[path] }) : r.fulfill({ status: 404, body: '' });
     }
+    if (u.includes('supabase.co') && u.includes('/rest/v1/')) {
+      // opts.tunda: [{ pola, ms, putus }] jawaban data yang cocok ditahan dulu (putus: lalu sambungannya diputus) · opts.server503: pola → jawab 503 (server bermasalah)
+      const dk = decodeURIComponent(u);
+      if (opts.server503 && new RegExp(opts.server503).test(dk)) { rek.gagal503 = (rek.gagal503 || 0) + 1; return r.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"Service Unavailable"}' }); }
+      const td = (opts.tunda || []).find(t => new RegExp(t.pola).test(dk));
+      if (td) { rek.ditunda = (rek.ditunda || 0) + 1; await new Promise(res => setTimeout(res, td.ms)); if (td.putus) return r.abort('failed'); } // putus: sesudah ditahan, sambungan diputus
+    }
     if (u.includes('supabase.co')) {
       const m = u.match(/[?&]id=eq\.([^&]+)/); const key = m ? decodeURIComponent(m[1]) : null;
       if (key) rek.baca.push(key);

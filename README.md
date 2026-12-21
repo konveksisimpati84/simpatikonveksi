@@ -893,6 +893,12 @@ create policy "katalog unggah foto" on storage.objects
 ```
 
 - Uji: `node scripts/uji/uji-katalog.cjs` (data & foto contoh dari `scripts/uji/katalog-contoh.cjs`; Supabase & Storage tiruan). Gambar laporan: `node scripts/uji/preview-katalog-aplikasi.cjs`.
+- **Perbaikan v2026.12.21-1 (katalog di HP):**
+  - "Zoom & Periksa" tidak lagi terpotong bila 1 model punya 5–6 foto: kotak zoom selalu pas lebar layar, deretan foto kecil digeser ke samping.
+  - Katalog **tampil duluan**, logo & nama usaha menyusul (dulu katalog ikut menunggu logo/nama).
+  - Permintaan data yang terputus karena halaman ditinggalkan (muat ulang, pindah halaman, "Buka langsung", tutup) **tidak lagi dihitung server bermasalah**,
+    jadi "rem darurat koneksi" tidak salah menyala 30 detik (dulu katalog jadi menunggu ±7 detik: 3 percobaan ulang 1+2+4 detik). Rem tetap menyala bila server memang bermasalah (5xx / sambungan putus biasa).
+  - Uji: `scripts/uji/uji-katalog-cepat.cjs` (19 cek). Gambar: `scripts/uji/preview-katalog-cepat-hasil.cjs`. Audit & ukur: `scripts/uji/preview-katalog-lemot.cjs`.
 
 ## Tombol kembali di aplikasi terpasang iPad/iPhone (v2026.12.20-3)
 
@@ -944,6 +950,7 @@ Laporan Kinerja › tab **🧵 Kemampuan Karyawan** (tidak tampil untuk akun Kar
 
 ## Changelog Versi Terbaru
 
+- ✅ Perbaikan katalog customer di HP: Zoom & Periksa tidak terpotong (5–6 foto), katalog tampil duluan, rem darurat koneksi tidak salah menyala saat pindah halaman (v2026.12.21-1)
 - ✅ Perbaikan: "Lihat sebagai customer" & halaman link lain tidak lagi putih kosong di aplikasi terpasang iPad (netlify.toml SAMEORIGIN) + panel cadangan "↗ Buka langsung" (v2026.12.20-5)
 - ✅ Laporan Kinerja: tab 🧵 Kemampuan Karyawan — pcs per karyawan per jenis produk per hari/minggu/bulan, ≈ pcs/hari, ⭐ tercepat, rincian, atur jenis produk, Cetak/PDF (v2026.12.20-4)
 - ✅ Pembelian Bahan: tab 📋 Rekap Vendor (rekap seluruh tagihan 1 vendor + cek nota/pembayaran dobel, Cetak/PDF, WA, Excel) + kolom No. Nota dari Vendor dengan peringatan nota dobel saat simpan (v2026.12.20-1, cabang `claude/versi-14-2-berjalan` di atas v2026.12.14-2)

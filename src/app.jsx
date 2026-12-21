@@ -7,6 +7,17 @@
         const SUPABASE_URL = 'https://rnmbsjntfdamuhkejpxx.supabase.co'; 
         const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJubWJzam50ZmRhbXVoa2VqcHh4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwMzM0NjIsImV4cCI6MjA5NTYwOTQ2Mn0.v_NjP9ukuufVk9XkOfPkJ1BWmd5lItHo8K0c6ckGYQ4';
         
+        // Saat halaman ditinggalkan (muat ulang, pindah halaman, "Buka langsung", tutup), browser memutus permintaan data
+        // yang sedang berjalan. Itu bukan tanda server bermasalah, jadi tidak boleh menyalakan rem darurat koneksi.
+        // Tanda dicabut lagi sesudah 4 detik bila halaman ternyata tidak jadi ditinggalkan (mis. batal di dialog).
+        let waktuHalamanDitinggal = 0;
+        const halamanSedangDitinggal = () => waktuHalamanDitinggal > 0 && Date.now() - waktuHalamanDitinggal < 4000;
+        try {
+            const tandaiDitinggal = () => { waktuHalamanDitinggal = Date.now(); };
+            window.addEventListener('beforeunload', tandaiDitinggal);
+            window.addEventListener('pagehide', tandaiDitinggal);
+            window.addEventListener('pageshow', () => { waktuHalamanDitinggal = 0; });
+        } catch (e) {}
         let supabaseClient = null;
         try {
             if (window.supabase) {
@@ -21,7 +32,8 @@
                         if (isRest && res.status >= 500) cloudHealth.fail();
                         return res;
                     } catch (e) {
-                        if (isRest && !(e && e.name === 'AbortError')) cloudHealth.fail();
+                        // Putus karena halaman sedang ditinggalkan (muat ulang / pindah halaman / tutup) bukan server bermasalah
+                        if (isRest && !(e && e.name === 'AbortError') && !halamanSedangDitinggal()) cloudHealth.fail();
                         throw e;
                     }
                 };
@@ -50497,7 +50509,7 @@ create policy "katalog unggah foto" on storage.objects
 .ktg .terbang>span{display:inline-block;animation:ktgNgambang 4s ease-in-out infinite}
 .ktg .btn-wa{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:14px;background:#16a34a;color:#fff;font-weight:900;font-size:14.5px;padding:11px 18px;box-shadow:0 8px 18px rgba(22,163,74,.3);text-decoration:none}
 .ktg .btn-wa.lebar{width:100%;margin-top:14px;padding:13px}
-.ktg .detail{display:grid;grid-template-columns:1fr;gap:16px;margin-top:14px}
+.ktg .detail{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:14px}.ktg .detail>*{min-width:0}
 .ktg .lihat{position:relative;height:470px;border-radius:28px;background:var(--tint);transition:background-color .7s;overflow:hidden;touch-action:pan-y;cursor:zoom-in;user-select:none;-webkit-user-select:none}
 .ktg .lihat:after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.55),transparent 60%);pointer-events:none;z-index:1}
 .ktg .lihat.zoom{cursor:grab;touch-action:none}
@@ -50564,7 +50576,7 @@ create policy "katalog unggah foto" on storage.objects
  .ktg section{padding:34px 28px 10px}
  .ktg .stage{height:620px}.ktg .arc{top:46px;height:380px}.ktg .item{left:-135px;width:270px;height:380px}.ktg .lantai{bottom:128px}.ktg .navbtn{top:200px}
  .ktg .nama b{font-size:32px}.ktg .nama{bottom:70px}.ktg .no{font-size:96px;top:auto;bottom:70px}
- .ktg .detail{grid-template-columns:1.25fr 1fr}.ktg .lihat{height:600px}
+ .ktg .detail{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}.ktg .lihat{height:600px}
  .ktg .rak{grid-template-columns:repeat(4,minmax(0,1fr))}
  .ktg .tim{grid-template-columns:repeat(2,1fr)}
 }
@@ -50626,12 +50638,18 @@ create policy "katalog unggah foto" on storage.objects
                             if (error) throw error;
                             d = data && data.data;
                         }
-                        let t = {};
-                        try { t = await ambilPengaturanShare(['companyName', 'companyContact', 'companyAddress']); } catch (e) {}
                         if (batal) return;
+                        // Katalog tampil duluan; logo & nama usaha menyusul (katalog tidak ikut menunggu)
                         const k = normalisasiKatalog(d);
-                        setKat(k); setTpl(t || {});
-                        simpanCacheShare(CACHE, { kat: k, tpl: { companyName: t.companyName || '', companyContact: t.companyContact || '', companyAddress: t.companyAddress || '', companyLogo: (t.companyLogo && String(t.companyLogo).length < 80000) ? t.companyLogo : '' } });
+                        setKat(k);
+                        const tplLama = (awalCache && awalCache.tpl) || {};
+                        simpanCacheShare(CACHE, { kat: k, tpl: tplLama });
+                        let t = null;
+                        try { t = await ambilPengaturanShare(['companyName', 'companyContact', 'companyAddress']); } catch (e) {}
+                        if (batal || !t) return;
+                        const tplBaru = { companyName: t.companyName || '', companyContact: t.companyContact || '', companyAddress: t.companyAddress || '', companyLogo: (t.companyLogo && String(t.companyLogo).length < 80000) ? t.companyLogo : '' };
+                        setTpl(t);
+                        simpanCacheShare(CACHE, { kat: k, tpl: tplBaru });
                     } catch (e) { if (!batal) setGagal(true); }
                 })();
                 return () => { batal = true; };
