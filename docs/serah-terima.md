@@ -329,3 +329,66 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
       3 link customer + bukti DP, 4 Input Order dari SO, 5 pengiriman per setel + Siap Ditagih). Menunggu jawaban 3 pertanyaan
       (Input Order langsung hanya Admin? pembuat SO? rekening dari Pengaturan Cetak?) lalu "kerjakan tahap 1".
 - Catatan: dokumen ini sempat rusak (isi tergandakan ~197 ribu baris, commit e61ff5c s/d f9c1641); dipulihkan 14 Des dari e92a046 + catatan di atas.
+
+### 20 Des 2026 — Katalog Produk untuk customer (v2026.12.20-2, cabang `claude/versi-14-2-berjalan`)
+- Pemilik: "Sesuai saran, kerjakan dengan link pribadi dan Unduh QR". Dibuat di versi berjalan (v2026.12.14-2 + Rekap Vendor v2026.12.20-1).
+- Menu 🛍️ Katalog (tab Produk | Tim Marketing) + halaman customer `/katalog` & link pribadi `/katalog/<marketing>` + Unduh QR. Tanpa harga/bahan/ukuran (konsultasi WA ke marketing).
+- Data: baris `app_data` `katalog`; foto di Supabase Storage bucket `katalog` → **pemilik perlu menjalankan SQL sekali** (`docs/sql-katalog.sql`, juga muncul di aplikasi saat upload pertama gagal).
+- Ide "Tempel dari Claude" (Claude mengisi nama/keterangan/titik dari foto) **tidak** dikerjakan — pemilik kembali ke pembahasan katalog.
+- Uji `uji-katalog.cjs` (53 cek), gambar `preview-katalog-aplikasi.cjs`. Nanti ikut digabung ke cabang terbaru (Sales Order) bersama Rekap Vendor.
+
+### 20 Des 2026 — Tombol kembali di aplikasi terpasang iPad/iPhone (v2026.12.20-3, cabang `claude/versi-14-2-berjalan`)
+- Keluhan pemilik: beberapa halaman yang dibuka di aplikasi (iPad, dipasang di layar utama) tidak bisa kembali → harus menutup aplikasi.
+- Audit: 5 tombol link ke halaman aplikasi sendiri, ±36 jendela cetak/PDF, 4 unduhan (QR, PDF label, backup, PDF slip). WA & Maps aman.
+- Pemilik: "Sesuai saran, kerjakan semua dengan hati hati" → usulan A–D dikerjakan di satu tempat pusat `installJaringKembali` (lihat README).
+- Hanya aktif di aplikasi terpasang (display-mode standalone); unduhan lewat lembar Bagikan hanya iPad/iPhone. Browser biasa tidak berubah.
+- Uji `uji-tombol-kembali.cjs` (32 cek; gagal di v2026.12.20-2), `cek-dasar` biasa & `UJI_TERPASANG=1`. Gambar: `preview-tombol-kembali.cjs` (usulan), `preview-tombol-kembali-hasil.cjs` (hasil).
+
+### 20 Des 2026 — Kemampuan Karyawan (v2026.12.20-4, cabang `claude/versi-14-2-berjalan`)
+- Permintaan pemilik: tahu kemampuan tiap karyawan menjahit (celana, jas almamater, kaos, dll) per hari/minggu/bulan. Preview usulan: `preview-kemampuan-jahit.cjs`.
+- Pemilik bertanya sumber data → dijelaskan: dari ambil/setor di Proses Produksi (pcs = setor, periode = tanggal setor, kecepatan = pcs ÷ hari kerja ambil–setor).
+- Pemilik: "Sesuai saran, kerjakan dengan hati hati" → tab 🧵 Kemampuan Karyawan di Laporan Kinerja (lihat README).
+- Beda kecil dari preview: Rata-rata/hari = total ÷ hari pengerjaan (lebih tepat), Hadir hanya informasi dari Absensi Finger.
+- Uji `uji-kemampuan-karyawan.cjs` (32 cek; gagal di v2026.12.20-3). Gambar hasil: `preview-kemampuan-hasil.cjs`.
+
+### 20 Des 2026 — Perbaikan lapisan putih kosong di iPad (v2026.12.20-5, cabang `claude/versi-14-2-berjalan`)
+- Pemilik mengirim foto iPad: Katalog › Lihat sebagai customer hanya bar "‹ Kembali ke aplikasi", isinya putih.
+- Penyebab: `netlify.toml` `X-Frame-Options: DENY` memblokir halaman aplikasi sendiri di lapisan (iframe). Lolos uji karena alat uji belum meniru header Netlify (sekarang bisa: opsi `netlify` di `scripts/uji/app.cjs`).
+- Preview `preview-katalog-putih.cjs`; pemilik: "Sesuai saran, kerjakan dengan hati hati".
+- Dikerjakan: SAMEORIGIN + frame-ancestors 'self' di netlify.toml, panel cadangan (↗ Buka langsung / Bagikan ke WA) di `installJaringKembali`.
+- Uji `uji-lapisan-netlify.cjs` (17 cek; versi 20-4 + netlify.toml lama gagal 6 cek). Gambar hasil: `preview-lapisan-hasil.cjs`.
+
+### 21 Des 2026 — Perbaikan katalog customer di HP (v2026.12.21-1, cabang `claude/versi-14-2-berjalan`)
+- Pemilik (foto HP Android): katalog terasa lebih lemot & "Zoom & Periksa" terpotong.
+- Audit (`preview-katalog-lemot.cjs`): (1) 5+ foto kecil melebarkan kolom grid `1fr` → kotak zoom lebih lebar dari layar;
+  (2) permintaan data yang terputus saat pindah/muat ulang halaman menyalakan rem darurat koneksi 30 detik → kueri logo/nama dicoba ulang 1+2+4 detik, katalog menunggu (uji: 8,4 → 1,5 detik).
+- Pemilik: "Sesuai saran, kerjakan dengan hati hati" → `minmax(0,1fr)`, katalog tampil duluan, tanda `halamanSedangDitinggal` di penjaga fetch Supabase (beforeunload/pagehide, 4 detik).
+- Uji `uji-katalog-cepat.cjs` (19 cek; gagal 10 cek di v2026.12.20-5). `app.cjs`: opsi `tunda` (tahan/putus jawaban), `server503`, `cpu`.
+
+### 21 Des 2026 — Server Absensi Finger: PC cadangan (server-absensi 2026.12.21, cabang `claude/versi-14-2-berjalan`)
+- Pemilik bertanya apakah bisa 2 PC (PC 2 cadangan saat PC 1 mati). Masalah lama: server mengunggah seluruh daftar lokal
+  ke `absensiRawLogs` (menimpa), jadi PC yang datanya ketinggalan menghapus scan di cloud.
+- Pemilik: "Sesuai saran, kerjakan dengan hati hati" → server menggabungkan dengan cloud sebelum mengirim
+  (`pastikanSelarasCloud`, `gabungLog`), tanda unik `_kirim` di scan teratas + cek kecil `data->0->>_kirim`,
+  internet mati = tidak mengirim. Aplikasi (`index.html`) tidak berubah.
+- Uji `uji-server-absensi-cadangan.cjs` (17 cek, cloud tiruan lokal; server lama gagal 12 cek — diuji dengan salinan
+  yang hanya diubah baris PORT & SUPABASE_URL ke variabel uji). **Jangan menjalankan file server tanpa variabel uji di container: alamatnya Supabase asli.**
+- Panduan pemilik: `docs/panduan-pc-cadangan-absensi.html` (+ `.jpg`). Kedua PC wajib versi baru.
+
+### 21 Des 2026 — Server Absensi di HP Android, nyala sesekali (server-absensi 2026.12.21-2, cabang `claude/versi-14-2-berjalan`)
+- Pemilik: server di HP untuk sesekali menyala mengambil data & sebagai cadangan. Preview `docs/preview-server-hp-android.html`;
+  pemilik: "Sesuai saran, kerjakan dengan hati hati".
+- Dikerjakan: mode `--sesekali` (31 hari, berhenti sendiri, kode 0 SELESAI / 3 belum), flush penanda `_timestamps` saat berhenti
+  (juga Ctrl+C di PC — dulu penanda bisa tertinggal 5 menit), IP tak terbaca di Android tidak error, pesan port bentrok non-Windows.
+  `scripts/buat-paket-android.cjs` → 1 file `pasang-absensi.sh` (beda dari preview: bukan zip, supaya HP tidak perlu unzip).
+- Uji `uji-server-absensi-hp.cjs` (21 cek, cloud & mesin tiruan, juga menjalankan pemasang dengan HOME sementara + npm install);
+  server sebelumnya gagal 13 cek. `uji-server-absensi-cadangan.cjs` tetap 17 LULUS.
+- Panduan pemilik: `docs/panduan-server-hp-android.html` (+ `.jpg`).
+
+### 21 Des 2026 — Rekap Gaji Driver: Total Gaji sebelum potongan (v2026.12.21-2, cabang `claude/versi-14-2-berjalan`)
+- Pemilik (foto link gaji driver): driver tidak tahu total gaji sebelum potongan kasbon, mengira gajinya kecil.
+- Preview `scripts/uji/preview-gaji-driver-total.cjs` (`docs/preview-gaji-driver-total.jpg`); pemilik: "Sesuai saran, kerjakan dengan hati hati".
+- Dikerjakan di `DriverRekapGajiShareView` (baris TOTAL GAJI `data-rg-total-gaji`, keterangan `data-rg-rumus`), `htmlStrukRekapGaji`
+  (baris Total Gaji) dan `kirimSlipWA` (💵 Total gaji). Hanya bila ada potongan; rumus disembunyikan bila angka tersimpan tidak cocok.
+- Uji `uji-gaji-driver-total.cjs` (15 cek; v2026.12.21-1 gagal 8 cek). Regresi lain LULUS. Gambar hasil: `docs/hasil-gaji-driver-total.jpg`.
+

@@ -24,6 +24,24 @@
  *   - Kiriman ke cloud dikumpulkan (15 detik setelah scan terakhir, paling lama 1 menit), diulang
  *     otomatis bila gagal, dan dikirim dulu sebelum server ditutup (Ctrl+C).
  *   - Cek scan dobel memakai indeks (tetap cepat walau data sudah puluhan ribu).
+ *
+ * Revisi 2026-12-21 (PC cadangan):
+ *   - Daftar scan di cloud TIDAK lagi ditimpa begitu saja. Saat server menyala, data cloud diunduh sekali lalu
+ *     DIGABUNG dengan absensi_logs.json (scan yang sama tidak dobel). Jadi PC 2 / PC yang datanya ketinggalan
+ *     aman dinyalakan: scan dari PC lain tidak hilang.
+ *   - Setiap kiriman diberi tanda unik (kolom "_kirim" di scan teratas). Sebelum mengirim, server mengecek kecil tanda
+ *     itu di cloud; bila bukan tanda kiriman terakhir PC ini (berarti PC lain sempat mengirim), data cloud diunduh &
+ *     digabung dulu. Kedua PC harus memakai versi server ini.
+ *   - Bila cloud belum bisa dibaca (internet mati), server tidak mengirim apa pun; scan tetap aman di file & mesin,
+ *     dicoba lagi tiap 1 menit.
+ *
+ * Revisi 2026-12-21 (HP Android, nyala sesekali):
+ *   - Mode sesekali: node backend_terpadu_absensi_konveksi.js --sesekali (dipakai tombol widget Termux di HP).
+ *     Minta data 31 hari ke mesin, lalu berhenti sendiri setelah scan terkirim & 2 menit tidak ada scan baru
+ *     (paling lama 15 menit). Tanpa --sesekali (PC) cara kerjanya tetap seperti sebelumnya.
+ *   - Saat server berhenti (Ctrl+C atau mode sesekali selesai), penanda _timestamps yang masih menunggu dikirim dulu,
+ *     supaya aplikasi tahu ada scan baru.
+ *   - IP yang tidak bisa dibaca (Android baru) tidak lagi memunculkan error; layar menyuruh melihat Pengaturan WiFi.
  */
 
 const express = require('express');
@@ -32,12 +50,15 @@ const fs      = require('fs');
 const path    = require('path');
 
 const app      = express();
-const PORT     = 8081;
+const PORT     = Number(process.env.PORT_ABSENSI) || 8081; // PORT_ABSENSI hanya untuk uji
 const LOG_FILE = path.join(__dirname, 'absensi_logs.json');
+
+// Mode sesekali (HP Android, lewat tombol widget): ambil data lalu berhenti sendiri. Lihat bagian "Mode sesekali".
+const MODE_SESEKALI = process.argv.includes('--sesekali');
 
 // ── Sinkronisasi ke Supabase (agar data terlihat dari device manapun) ───────
 
-const SUPABASE_URL      = 'https://rnmbsjntfdamuhkejpxx.supabase.co';
+const SUPABASE_URL      = process.env.SUPABASE_URL_UJI || 'https://rnmbsjntfdamuhkejpxx.supabase.co'; // SUPABASE_URL_UJI hanya untuk uji
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJubWJzam50ZmRhbXVoa2VqcHh4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwMzM0NjIsImV4cCI6MjA5NTYwOTQ2Mn0.v_NjP9ukuufVk9XkOfPkJ1BWmd5lItHo8K0c6ckGYQ4';
 
 const SUPABASE_HEADERS = {
@@ -51,6 +72,8 @@ const SUPABASE_HEADERS = {
 const TIMESTAMP_MIN_INTERVAL_MS = 5 * 60 * 1000; // paling sering 1x per 5 menit (hemat kuota HP)
 let lastTimestampAt = 0;
 let timestampTimer  = null;
+let penandaBerjalan = false; // sedang mengirim penanda
+let penandaGagal    = false; // kiriman penanda terakhir gagal
 
 const bumpRemoteTimestamp = async () => {
     const tryOnce = async () => {
@@ -66,18 +89,25 @@ const bumpRemoteTimestamp = async () => {
         });
         if (!putResp.ok) throw new Error(`simpan _timestamps ${putResp.status}: ${await putResp.text()}`);
     };
+    penandaBerjalan = true;
     try {
         await tryOnce();
+        penandaGagal = false;
         console.log('[Supabase] Penanda data scan terbaru diperbarui');
     } catch (e) {
         try {
             await new Promise(r => setTimeout(r, 3000));
             await tryOnce();
+            penandaGagal = false;
             console.log('[Supabase] Penanda data scan terbaru diperbarui');
         } catch (e2) {
+            penandaGagal = true;
             console.error('[Supabase] Gagal memperbarui penanda data scan:', e2.message);
         }
+    } finally {
+        penandaBerjalan = false;
     }
+    return !penandaGagal;
 };
 
 const scheduleTimestampBump = () => {
@@ -90,11 +120,82 @@ const scheduleTimestampBump = () => {
     }, wait);
 };
 
+// Kirim sekarang juga penanda yang masih menunggu jadwal (dipakai saat server berhenti)
+const kirimSisaPenanda = async () => {
+    while (penandaBerjalan) await new Promise(r => setTimeout(r, 200));
+    if (!timestampTimer) return !penandaGagal;
+    clearTimeout(timestampTimer);
+    timestampTimer = null;
+    lastTimestampAt = Date.now();
+    return bumpRemoteTimestamp();
+};
+
+// ── Gabung dengan data cloud (PC cadangan / data ketinggalan) ────────────────
+// Dua PC bergantian menerima scan dari mesin. Sebelum mengirim, daftar di cloud digabung dulu dengan daftar PC ini
+// supaya scan yang hanya tercatat di PC lain tidak terhapus.
+let sudahGabungCloud = false;   // data cloud sudah pernah digabung sejak server menyala
+let tandaTerkirim    = null;    // tanda unik kiriman terakhir PC ini (penanda "belum ada PC lain yang mengirim")
+
+const waktuLog = (l) => `${l.tanggal || ''} ${l.jam || ''}`;
+const waktuUbah = (l) => String(l.deletedAt || l.editedAt || '');
+
+// Gabung 2 daftar: scan dengan id sama → yang paling baru diubah/dihapus; scan sama (PIN + tanggal + jam) → tidak dobel.
+const gabungLog = (lokal, cloud) => {
+    const perId = new Map();
+    safeArr(lokal).forEach(l => { if (l && l.id) perId.set(l.id, l); });
+    let tambah = 0;
+    safeArr(cloud).forEach(c => {
+        if (!c || !c.id) return;
+        const ada = perId.get(c.id);
+        if (ada) { if (waktuUbah(c) > waktuUbah(ada)) perId.set(c.id, c); return; }
+        perId.set(c.id, c); tambah++;
+    });
+    // Buang dobel isi (PIN + tanggal + jam sama, belum dihapus) — mis. scan yang sama diterima kedua PC
+    const sudah = new Set();
+    const hasil = [];
+    [...perId.values()]
+        .sort((a, b) => waktuLog(b).localeCompare(waktuLog(a)) || String(a.id).localeCompare(String(b.id)))
+        .forEach(l => {
+            if (!l.isDeleted) { const k = kunciLog(l); if (sudah.has(k)) return; sudah.add(k); }
+            hasil.push(l);
+        });
+    return { hasil, tambah };
+};
+const safeArr = (x) => Array.isArray(x) ? x : [];
+
+const bacaCloud = async (select) => {
+    const resp = await fetch(`${SUPABASE_URL}/rest/v1/app_data?id=eq.absensiRawLogs&select=${select}`, { headers: SUPABASE_HEADERS });
+    if (!resp.ok) throw new Error(`baca cloud ${resp.status}`);
+    const rows = await resp.json();
+    return Array.isArray(rows) ? rows[0] || null : null;
+};
+
+// Pastikan aman mengirim: bila belum pernah digabung, atau scan teratas di cloud bukan kiriman terakhir PC ini → gabung dulu.
+// Melempar galat bila cloud tidak bisa dibaca (kiriman ditunda, data tetap aman di file).
+const pastikanSelarasCloud = async () => {
+    if (sudahGabungCloud) {
+        const row = await bacaCloud('tanda:data->0->>_kirim'); // cek kecil: hanya tanda kiriman di scan teratas
+        const tandaCloud = row && row.tanda ? row.tanda : null;
+        if (tandaCloud === tandaTerkirim) return;
+        console.log('[Supabase] Data cloud berubah dari PC lain — digabung dulu sebelum mengirim');
+    }
+    const row = await bacaCloud('data');
+    const cloud = row ? safeArr(row.data) : [];
+    const { hasil, tambah } = gabungLog(attendanceLogs, cloud);
+    attendanceLogs = hasil;
+    saveLogs(attendanceLogs);
+    bangunIndeksLog();
+    sudahGabungCloud = true;
+    console.log(`[Supabase] Gabung dengan cloud: ${cloud.length} scan di cloud, ${tambah} scan baru masuk ke PC ini, total ${attendanceLogs.length}`);
+};
+
 // Kirim daftar log ke cloud. Dijalankan satu per satu (antre) supaya kiriman lama
 // tidak sampai belakangan dan menimpa daftar yang lebih baru.
 let syncRunning = false;
 let syncAgain   = false;
 let syncRetryTimer = null;
+let versiData     = 0;  // naik setiap daftar scan berubah
+let versiTerkirim = -1; // versiData yang terakhir berhasil dikirim ke cloud
 const SYNC_RETRY_MS = 60 * 1000; // gagal kirim (mis. internet putus) → coba lagi 1 menit kemudian
 
 const syncLogsToSupabase = async () => {
@@ -107,16 +208,27 @@ const syncLogsToSupabase = async () => {
             syncAgain = false;
             gagal = false;
             try {
+                await pastikanSelarasCloud();
+                const versiKirim = versiData;
+                // Tanda unik kiriman ini di scan teratas (tanda lama di scan lain dibuang)
+                const tanda = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+                const kiriman = attendanceLogs.map((l, i) => {
+                    if (i === 0) return { ...l, _kirim: tanda };
+                    if (l && l._kirim !== undefined) { const { _kirim, ...sisa } = l; return sisa; }
+                    return l;
+                });
                 const resp = await fetch(`${SUPABASE_URL}/rest/v1/app_data`, {
                     method: 'POST',
                     headers: { ...SUPABASE_HEADERS, 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-                    body: JSON.stringify({ id: 'absensiRawLogs', data: attendanceLogs })
+                    body: JSON.stringify({ id: 'absensiRawLogs', data: kiriman })
                 });
                 if (!resp.ok) {
                     gagal = true;
                     console.error('[Supabase] Gagal sync log absensi:', resp.status, await resp.text());
                 } else {
-                    console.log(`[Supabase] Sinkron ${attendanceLogs.length} log absensi ke cloud`);
+                    tandaTerkirim = kiriman.length ? tanda : null;
+                    versiTerkirim = versiKirim;
+                    console.log(`[Supabase] Sinkron ${kiriman.length} log absensi ke cloud`);
                     scheduleTimestampBump();
                 }
             } catch (e) {
@@ -192,6 +304,7 @@ const bangunIndeksLog = () => {
 
 // Simpan ke file lokal sekarang, kirim ke cloud dikumpulkan (lihat jadwalkanSync)
 const persistLogs = (data) => {
+    versiData++;
     saveLogs(data);
     bangunIndeksLog();
     jadwalkanSync();
@@ -313,12 +426,14 @@ app.get('/iclock/cdata', (req, res) => {
 // Scan baru sudah dikirim langsung oleh mesin (Realtime=1); permintaan ini hanya jaga-jaga bila ada
 // kiriman yang terlewat. Dibatasi tanggal supaya mesin tidak mengirim seluruh riwayat setiap kali.
 const QUERY_INTERVAL_MS              = 5 * 60 * 1000;  // tiap 5 menit
-const QUERY_HARI_AWAL                = 7;              // saat server baru menyala: 7 hari terakhir (PC mungkin sempat mati)
+const QUERY_HARI_AWAL                = MODE_SESEKALI ? 31 : 7; // saat server baru menyala: 7 hari terakhir (PC mungkin sempat mati); HP sesekali: 31 hari
 const QUERY_HARI                     = 2;              // selanjutnya: kemarin & hari ini
 const QUERY_TANPA_FILTER_INTERVAL_MS = 30 * 60 * 1000; // bila mesin menolak batas tanggal: permintaan lama tiap 30 menit
 
 let cmdCounter = 1;
 let lastQueryTime = 0;
+let waktuAttlogTerakhir = 0; // kiriman data scan terakhir dari mesin (mode sesekali: menunggu mesin selesai mengirim)
+let scanBaruSesi = 0;        // scan baru dari mesin sejak server menyala
 let queryAwalTerkirim = false;
 let queryTanpaFilter = false;
 const cmdBatasTanggal = new Set(); // ID perintah yang memakai batas tanggal (untuk membaca jawaban mesin)
@@ -359,6 +474,7 @@ app.post('/iclock/devicecmd', (req, res) => {
         cmdBatasTanggal.delete(id);
         if (Number.isFinite(ret) && ret < 0 && !queryTanpaFilter) {
             queryTanpaFilter = true;
+            if (MODE_SESEKALI) lastQueryTime = 0; // HP sesekali: langsung minta ulang tanpa batas tanggal
             console.log(`[CMD] Mesin menolak permintaan dengan batas tanggal (kode ${ret}). Selanjutnya memakai permintaan biasa tiap 30 menit.`);
         }
     });
@@ -374,6 +490,7 @@ app.post('/iclock/cdata', (req, res) => {
     console.log(`[${table || 'UNKNOWN'}] panjang data: ${rawData.length} karakter`);
     if (rawData.length > 0) console.log(`[DATA] isi: ${rawData.substring(0, 500)}`);
 
+    if (table === 'ATTLOG') waktuAttlogTerakhir = Date.now();
     if (table === 'ATTLOG' && rawData.trim().length > 0) {
         const lines   = rawData.split('\n');
         let newCount  = 0;
@@ -410,6 +527,7 @@ app.post('/iclock/cdata', (req, res) => {
             console.log(`✅ Absen: PIN ${pin} · ${tanggal} ${jam}`);
         });
 
+        scanBaruSesi += newCount;
         if (newCount > 0) persistLogs(attendanceLogs);
         res.type('text').send(`OK: ${newCount}`);
     } else {
@@ -515,20 +633,73 @@ const berhenti = async (sinyal) => {
     if (sedangBerhenti) return;
     sedangBerhenti = true;
     console.log(`[INFO] ${sinyal}: mengirim sisa data ke cloud sebelum berhenti...`);
-    await Promise.race([kirimSisaSync(), new Promise(r => setTimeout(r, 10000))]);
+    await kirimSisaSemua();
     process.exit(0);
 };
+
+// Kirim scan & penanda yang belum terkirim (maks. 10 detik). true = semuanya sudah di cloud.
+const kirimSisaSemua = () => Promise.race([
+    (async () => {
+        await kirimSisaSync();
+        const penandaOk = await kirimSisaPenanda();
+        return penandaOk && versiTerkirim === versiData;
+    })(),
+    new Promise(r => setTimeout(() => r(false), 10000))
+]);
+
+// ── Mode sesekali (HP Android) ─────────────────────────────────────────────
+// Selesai bila: mesin sudah dimintai data, 2 menit tidak ada kiriman scan dari mesin, dan semua scan sudah terkirim.
+// Paling lama 15 menit; bila belum terkirim / mesin tidak terhubung, server berhenti dengan peringatan (data aman di HP & mesin).
+const spanduk = (baris) => {
+    console.log('');
+    console.log('═══════════════════════════════════════════════════');
+    baris.forEach(b => console.log('  ' + b));
+    console.log('═══════════════════════════════════════════════════');
+    console.log('');
+};
+if (MODE_SESEKALI) {
+    const TENANG_MS = Number(process.env.UJI_SESEKALI_TENANG_MS) || 2 * 60 * 1000;  // UJI_* hanya untuk uji
+    const MAKS_MS   = Number(process.env.UJI_SESEKALI_MAKS_MS)   || 15 * 60 * 1000;
+    const mulai     = Date.now();
+    const pemeriksa = setInterval(async () => {
+        if (sedangBerhenti) return;
+        const now = Date.now();
+        const semuaTerkirim = versiTerkirim === versiData && !syncTimer && !syncRunning && !syncRetryTimer;
+        const mesinSelesai  = lastQueryTime > 0 && now - Math.max(lastQueryTime, waktuAttlogTerakhir) >= TENANG_MS;
+        const habisWaktu    = now - mulai >= MAKS_MS;
+        if (!(semuaTerkirim && mesinSelesai && !penandaBerjalan) && !habisWaktu) return;
+        clearInterval(pemeriksa);
+        sedangBerhenti = true;
+        const ok = await kirimSisaSemua();
+        if (ok && mesinSelesai) {
+            spanduk([
+                `✅ SELESAI — data sudah di cloud (${scanBaruSesi} scan baru dari mesin).`,
+                'Server berhenti sendiri. HP boleh dipakai lagi.'
+            ]);
+            process.exit(0);
+        }
+        const alasan = [];
+        if (lastQueryTime === 0) alasan.push('Mesin belum terhubung ke HP: cek WiFi HP & Server Address di mesin = IP HP.');
+        else if (!mesinSelesai) alasan.push('Mesin masih mengirim data. Ketuk tombol lagi agar data diambil sampai habis.');
+        if (!ok) alasan.push('Data belum terkirim ke cloud (internet?). Scan aman di HP & mesin; ketuk tombol lagi nanti.');
+        spanduk([`⚠ Belum terkirim / belum lengkap (${scanBaruSesi} scan baru dari mesin).`, ...alasan]);
+        process.exit(3);
+    }, 2000);
+}
 ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach(s => process.on(s, () => berhenti(s)));
 
 const server = app.listen(PORT, '0.0.0.0', () => {
-    const { networkInterfaces } = require('os');
-    const nets = networkInterfaces();
-    const ips  = [];
-    for (const name of Object.keys(nets)) {
-        for (const net of nets[name]) {
-            if (net.family === 'IPv4' && !net.internal) ips.push(net.address);
+    // Android baru menolak pembacaan daftar IP → tampilkan petunjuk, bukan error
+    const ips = [];
+    try {
+        const nets = require('os').networkInterfaces();
+        for (const name of Object.keys(nets)) {
+            for (const net of nets[name]) {
+                if ((net.family === 'IPv4' || net.family === 4) && !net.internal) ips.push(net.address);
+            }
         }
-    }
+    } catch (e) {}
+    const ipPetunjuk = 'lihat Pengaturan WiFi HP/PC (Alamat IP)';
 
     console.log('');
     console.log('═══════════════════════════════════════════════════');
@@ -538,12 +709,15 @@ const server = app.listen(PORT, '0.0.0.0', () => {
     ips.forEach(ip => {
     console.log(`  URL Lokal   : http://${ip}:${PORT}`);
     });
+    if (!ips.length) console.log(`  URL Lokal   : ${ipPetunjuk}`);
     console.log(`  File Log    : ${LOG_FILE}`);
+    if (MODE_SESEKALI) console.log(`  Mode        : sesekali · minta ${QUERY_HARI_AWAL} hari · berhenti sendiri setelah data terkirim`);
     console.log('');
     console.log('  Pengaturan Mesin AT-620:');
     ips.forEach(ip => {
     console.log(`    Server IP   : ${ip}`);
     });
+    if (!ips.length) console.log(`    Server IP   : ${ipPetunjuk}`);
     console.log(`    Server Port : ${PORT}`);
     console.log('═══════════════════════════════════════════════════');
     console.log('');
@@ -551,7 +725,9 @@ const server = app.listen(PORT, '0.0.0.0', () => {
 
 server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
-        console.error(`[ERROR] Port ${PORT} sudah dipakai proses lain. Jalankan: taskkill /F /IM node.exe`);
+        console.error(process.platform === 'win32'
+            ? `[ERROR] Port ${PORT} sudah dipakai proses lain. Jalankan: taskkill /F /IM node.exe`
+            : `[ERROR] Port ${PORT} sudah dipakai: server absensi sudah menyala di sesi lain. Tutup dulu (notifikasi Termux → Exit), lalu coba lagi.`);
     } else {
         console.error('[ERROR] Server error:', err.message);
     }

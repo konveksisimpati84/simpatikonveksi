@@ -5,3 +5,6 @@ package.json
 scripts/uji/.libs/
 scripts/uji/hasil/
 simpati-deploy*.zip
+kirim/
+scripts/uji/.libs
+node_modules

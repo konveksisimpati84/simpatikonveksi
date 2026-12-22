@@ -14,6 +14,9 @@ Aplikasi web manajemen operasional pabrik konveksi, dibangun sebagai Single-Page
 | Pembelian Bahan | Manajemen bahan baku per order, rekap vendor, pembayaran |
 | Proses Produksi | Log kerja per tahap (Cutting, Sablon, Jahit, Kancing, Finishing) |
 | Pengiriman | Surat Jalan otomatis, accordion per instansi, riwayat |
+| Katalog | Katalog model untuk customer (link `/katalog`, link pribadi marketing, QR), tanpa harga |
+| Tombol kembali | Aplikasi terpasang di iPad/iPhone: halaman link, jendela cetak & unduhan tidak lagi buntu (selalu ada "‹ Kembali ke aplikasi") |
+| Kemampuan Karyawan | Laporan Kinerja › 🧵 Kemampuan Karyawan: pcs per karyawan per jenis produk (Celana, Jas Almamater, Kaos…) per hari/minggu/bulan, ≈ pcs/hari, ⭐ tercepat |
 | Biaya | Pencatatan biaya operasional |
 | Invoice | Invoice multi jenis/size, saldo klien, komisi marketing |
 | Klien / Instansi | Database klien, riwayat transaksi, saldo DP |
@@ -443,6 +446,23 @@ Fitur **AI Insight** di Dashboard menggunakan Google Gemini API:
   di luar periode), vendor & tanggal terakhir; rincian: riwayat harga, perbandingan vendor (TERMURAH hanya bila benar-benar
   lebih murah), terendah/tertinggi/rata-rata. Filter cari/vendor (kategori di Biaya)/periode/status/urut; cetak A4
   **Ringkas** / **Lengkap** (maks. 6 riwayat per bahan) & **Salin WA** mengikuti filter. Ejaan nama = yang paling sering.
+- **📋 Rekap Vendor** (tab di Pembelian Bahan, `RekapVendorPanel` / `cariDobelNota` / `htmlRekapVendor` / `teksWaRekapVendor`,
+  v2026.12.20-1, cabang `claude/versi-14-2-berjalan` di atas v2026.12.14-2): rekap seluruh tagihan 1 vendor untuk dikirim ke
+  vendor. Pilih vendor (bawaan: sisa terbesar; nama beda huruf besar/spasi digabung) & nota yang direkap (**Belum lunas saja**
+  = bawaan, semua tanggal; atau **Semua nota** pada rentang tanggal). Kartu jumlah nota / total tagihan / sudah dibayar / sisa;
+  centang ☑ per nota (nota yang dikeluarkan hanya untuk tampilan ini, tidak disimpan). Rumus sama dengan daftar nota
+  (`noteTotal` / `notePaid` / `noteStatus`); nota lama "Dibayar Sebagian" tanpa rincian bayar ditandai "?" dan tidak masuk
+  Dibayar/Sisa. **Cek dobel otomatis** (tidak menghapus apa pun): *Pasti dobel* = nomor nota vendor sama; *Sangat mungkin* =
+  tanggal, isi & total sama; *Mungkin* = total sama, selisih ≤ 7 hari; *Pembayaran dobel?* = tanggal & jumlah bayar sama ≥ 2×
+  di 1 nota. Tombol **📄 Buka nota** (tab Nota Pembelian hanya nota itu + "↩ Kembali ke Rekap Vendor") & **✓ Bukan dobel**
+  (khusus role Admin; disimpan di nota `bukanDobel: ['n:<id nota>' | 'p:<tgl>|<jumlah>']`, ikut terbawa saat nota diedit).
+  Kirim: **🖨 Cetak / PDF** (A4: daftar nota, pembayaran yang sudah dikirim, sisa, tanda tangan tanpa garis), **💬 Kirim WA**
+  (ringkas, maks. 60 baris), **⬇ Excel** (Daftar nota + Pembayaran). Ada peringatan bila masih ada kemungkinan dobel saat
+  cetak/kirim. Tanpa data baru & tanpa biaya Supabase tambahan.
+- **No. Nota dari Vendor** (opsional, `noNotaVendor`, maks. 40 huruf) di form nota pembelian: tampil di kartu nota ("No. …"),
+  bisa dicari, ikut Excel (kolom No Nota Vendor). Saat **Simpan Nota**: peringatan bila nomor yang sama (huruf besar/kecil &
+  tanda baca diabaikan) sudah dipakai nota vendor itu, atau bila sudah ada nota vendor itu dengan tanggal & total sama — boleh
+  tetap disimpan. Saat edit, peringatan hanya muncul bila vendor/tanggal/total/nomor berubah.
 - **Riwayat isian Biaya** (`IsiRiwayat`, `cariMirip`): kolom **Uraian item** & **Penerima/Pembayar** menampilkan isian
   yang pernah dipakai (dari data biaya, per jenis Keluar/Masuk, tanpa selisih kas; beda huruf besar/spasi digabung, ejaan
   tersering; maks. 8, tersering di atas). Memilih item mengisi nama baku + satuan (bila masih "pcs"/kosong) + harga
@@ -513,6 +533,36 @@ versi yang dipakai; untuk pemasangan di PC baru jalankan `npm install` di folder
 
 Pengaturan jaringan mesin (menu Ethernet): IP mesin harus berbeda dari IP modem (mis. 192.168.1.201),
 Gateway & DNS = IP modem. Menu Cloud Server Setting: Server Address = IP PC server, port 8081.
+
+### PC cadangan (server versi 2026.12.21)
+
+Server sekarang **menggabungkan** daftar scan dengan cloud sebelum mengirim (tidak lagi menimpa). Saat menyala,
+data cloud diunduh sekali lalu digabung dengan `absensi_logs.json` (scan sama tidak dobel, scan yang dihapus tetap terhapus).
+Setiap kiriman memberi tanda unik `_kirim` di scan teratas; sebelum mengirim, server hanya membaca tanda itu
+(`data->0->>_kirim`, beberapa byte). Bila tanda berbeda (PC lain sempat mengirim), data cloud diunduh & digabung dulu.
+Bila cloud tidak bisa dibaca (internet mati) server tidak mengirim apa pun dan mencoba lagi tiap 1 menit.
+
+Jadi PC 2 boleh dipasangi program yang sama sebagai cadangan: saat PC 1 mati, ganti Server Address di mesin ke IP PC 2.
+**Kedua PC wajib memakai versi server ini.** Panduan bergambar: `docs/panduan-pc-cadangan-absensi.html`
+(gambar: `docs/panduan-pc-cadangan-absensi.jpg`). Langkah lengkap pasang di PC 2 (Node.js, salin folder, npm install, Firewall,
+IP tetap, cek `/api/status`): `docs/panduan-pasang-pc2-absensi.html` (gambar 3 bagian `docs/panduan-pasang-pc2-absensi-1..3.jpg`). Uji: `scripts/uji/uji-server-absensi-cadangan.cjs`.
+Variabel `PORT_ABSENSI` dan `SUPABASE_URL_UJI` hanya untuk uji (cloud tiruan); di PC tidak perlu diisi.
+
+### Server di HP Android (Termux, nyala sesekali)
+
+HP Android bisa menjalankan server yang sama lewat Termux (dari F-Droid). iPad/iPhone tidak bisa.
+`node scripts/buat-paket-android.cjs` membuat **1 file** `kirim/pasang-absensi.sh` (program server + `package.json` dalam base64,
+tombol widget Termux:Widget "Ambil Data Absensi"). Di HP: `termux-setup-storage`, lalu `bash ~/storage/downloads/pasang-absensi.sh`
+(memasang Node.js bila belum ada, menyalin ke `~/absensi`, `npm install`; pasang ulang = memperbarui, `absensi_logs.json` tidak disentuh,
+server lama dicadangkan `.lama.js`).
+
+Tombol widget menjalankan `node backend_terpadu_absensi_konveksi.js --sesekali`: minta data 31 hari ke mesin, berhenti sendiri bila
+semua scan terkirim dan 2 menit tidak ada kiriman dari mesin (paling lama 15 menit; bila belum terkirim/mesin tidak terhubung keluar
+dengan peringatan, kode 3). Bila mesin menolak batas tanggal, langsung diminta ulang tanpa batas. Tanpa `--sesekali` (PC) tetap 7 hari &
+menyala terus. Saat berhenti (Ctrl+C atau sesekali selesai) penanda `_timestamps.absensiRawLogs` yang masih menunggu jadwal 5 menit
+dikirim dulu. IP yang tidak bisa dibaca (Android baru) ditampilkan sebagai petunjuk "lihat Pengaturan WiFi".
+Panduan: `docs/panduan-server-hp-android.html` (+ `.jpg`). Uji: `scripts/uji/uji-server-absensi-hp.cjs`.
+`UJI_SESEKALI_TENANG_MS` / `UJI_SESEKALI_MAKS_MS` hanya untuk uji.
 
 ---
 
@@ -930,6 +980,79 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 - Saldo, total, dan Excel tidak berubah (filter hanya mengatur tampilan).
 - Uji: `node scripts/uji/uji-dana-baru-diinput.cjs`.
 
+## Katalog Produk untuk customer (v2026.12.20-2)
+
+- **Menu 🛍️ Katalog** (Admin otomatis; akun lain lewat centang *Katalog Produk (link customer)* di Master Akun). Tab **Produk** dan **Tim Marketing**.
+- **Link customer**: `konveksisimpati.com/katalog` — tanpa login, tanpa pasang aplikasi. Isinya hanya produk bertanda **Tampil** yang punya foto: model 3D yang bisa digeser, zoom foto (ketuk 2× / klik / cubit), titik detail desain (ketuk → zoom ke bagian itu), rak kartu per kategori, tim marketing. **Tanpa harga, bahan & ukuran** — tombol *Tanya* membuka WhatsApp marketing dengan pesan otomatis berisi nama produk.
+- **Link pribadi marketing**: `konveksisimpati.com/katalog/<kode>` (mis. `/katalog/rina`) — customer langsung dilayani marketing itu (tanpa memilih). Kode dibuat dari nama saat data marketing pertama kali disimpan dan tidak berubah. Marketing yang tidak tampil → link-nya menampilkan katalog umum.
+- **Unduh QR** (umum & per marketing): kartu PNG 1080×1350 siap cetak (logo, QR, alamat link). Pustaka QR (`qrcode-generator@1.4.4`) dimuat dari CDN **hanya saat tombol ditekan**.
+- **Data**: satu baris `app_data` id `katalog` → `{ kategori, produk, marketing, pembuka, diubah }`. Simpan selalu membaca data terbaru dulu lalu mengubah bagian yang diedit saja. Data marketing di katalog hanya `id, empId, nama, foto, wa, ahli, jam, tampil` (tanpa gaji/komisi); nama diambil dari Data Master divisi Marketing, nomor WA terisi dari data karyawan dan bisa diubah.
+- **Foto**: Supabase Storage bucket `katalog` (publik). Tiap foto produk otomatis dibuat 2 ukuran JPEG di HP/komputer admin: kecil (sisi 720 px, ≤ 130 KB) untuk daftar & besar (sisi 1600 px, ≤ 380 KB) yang hanya diunduh customer saat zoom. Foto marketing 360 px. Warna panggung 3D otomatis dari foto.
+- **Halaman customer ringan**: `/katalog` tidak memuat data aplikasi (order, keuangan, karyawan); hanya baris `katalog` + nama/logo usaha (diunduh sejak awal di `<head>`), disimpan di HP agar dibuka ulang langsung tampil. Tidak menawarkan pasang aplikasi & tidak memasang service worker. Alamat `/katalog` dilayani oleh aturan `/*  /index.html  200` yang sudah ada (tanpa file baru).
+- **Sekali saja di Supabase (SQL Editor)** agar foto bisa diupload — juga tampil di aplikasi (kotak kuning + tombol salin) bila belum dijalankan. Tidak ada izin ubah/hapus foto lewat aplikasi. File: `docs/sql-katalog.sql`.
+
+```sql
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('katalog', 'katalog', true, 1048576, array['image/jpeg'])
+on conflict (id) do update set public = true, file_size_limit = 1048576, allowed_mime_types = array['image/jpeg'];
+
+drop policy if exists "katalog unggah foto" on storage.objects;
+create policy "katalog unggah foto" on storage.objects
+  for insert to anon, authenticated with check (bucket_id = 'katalog');
+```
+
+- Uji: `node scripts/uji/uji-katalog.cjs` (data & foto contoh dari `scripts/uji/katalog-contoh.cjs`; Supabase & Storage tiruan). Gambar laporan: `node scripts/uji/preview-katalog-aplikasi.cjs`.
+- **Perbaikan v2026.12.21-1 (katalog di HP):**
+  - "Zoom & Periksa" tidak lagi terpotong bila 1 model punya 5–6 foto: kotak zoom selalu pas lebar layar, deretan foto kecil digeser ke samping.
+  - Katalog **tampil duluan**, logo & nama usaha menyusul (dulu katalog ikut menunggu logo/nama).
+  - Permintaan data yang terputus karena halaman ditinggalkan (muat ulang, pindah halaman, "Buka langsung", tutup) **tidak lagi dihitung server bermasalah**,
+    jadi "rem darurat koneksi" tidak salah menyala 30 detik (dulu katalog jadi menunggu ±7 detik: 3 percobaan ulang 1+2+4 detik). Rem tetap menyala bila server memang bermasalah (5xx / sambungan putus biasa).
+  - Uji: `scripts/uji/uji-katalog-cepat.cjs` (19 cek). Gambar: `scripts/uji/preview-katalog-cepat-hasil.cjs`. Audit & ukur: `scripts/uji/preview-katalog-lemot.cjs`.
+
+## Tombol kembali di aplikasi terpasang iPad/iPhone (v2026.12.20-3)
+
+Aplikasi yang dipasang di layar utama ("Tambahkan ke Layar Utama") tidak punya tombol kembali bawaan browser, sehingga beberapa halaman dulu buntu
+(harus menutup aplikasi). Sekarang dijaga di **satu tempat pusat** (`installJaringKembali` di `src/app.jsx`), berlaku untuk semua menu:
+
+- **Halaman link milik aplikasi** (Katalog › 👁 Lihat sebagai customer, 👁 Lihat halaman nota vendor & biaya, Lihat tagihan, Buka Preview rekap gaji,
+  Link Customer tracking) dibuka di **lapisan di dalam aplikasi** dengan bar **‹ Kembali ke aplikasi** (+ Bagikan ke WA). Tombol kembali HP juga menutupnya.
+- **Semua jendela 🖨 Cetak / PDF** (invoice, kwitansi, surat jalan, SPK, stiker, label, laporan, slip, struk, rekap…) mendapat bar
+  **‹ Kembali ke aplikasi** + **🖨 Cetak / Simpan PDF**. Bar **tidak ikut tercetak** dan tidak mengubah ukuran kertas struk.
+- **Jaring pengaman:** halaman link yang terbuka penuh di aplikasi terpasang menampilkan tombol kecil **‹ Ke aplikasi**. Customer yang membuka dari WA/browser tidak melihatnya.
+- **iPad/iPhone:** ⬇ Unduh QR menjadi **📤 Simpan / Bagikan**; PDF Label Maker, backup data & PDF lain lewat lembar Bagikan (Simpan ke Foto/File, WA).
+  Bila iPad meminta ketukan ulang, muncul panel kecil "📤 Simpan / Bagikan".
+- Di **browser biasa** (komputer / HP yang tidak dipasang) semuanya tetap seperti sebelumnya. Tidak menambah biaya Supabase.
+- Uji: `scripts/uji/uji-tombol-kembali.cjs` (32 cek, meniru aplikasi terpasang iPad) · `UJI_TERPASANG=1 node scripts/uji/cek-dasar.cjs` (semua menu dalam mode terpasang).
+- **Perbaikan v2026.12.20-5 (lapisan putih kosong di iPad):** `netlify.toml` dulu mengirim `X-Frame-Options: DENY`, sehingga halaman aplikasi sendiri
+  dilarang tampil di lapisan (isi putih). Sekarang `X-Frame-Options: SAMEORIGIN` + `Content-Security-Policy: frame-ancestors 'self'`:
+  hanya aplikasi sendiri yang boleh menampilkan halamannya, website lain tetap diblokir. **`netlify.toml` wajib ikut diunggah** (sudah ada di zip 13 file).
+  Jaring pengaman: bila ±6 detik isi lapisan masih kosong, muncul panel **"Halaman belum tampil di sini"** dengan **↗ Buka langsung**
+  (halaman penuh + tombol "‹ Ke aplikasi") dan **Bagikan ke WA**; panel hilang sendiri bila halaman kemudian tampil.
+  Uji: `scripts/uji/uji-lapisan-netlify.cjs` (17 cek, memakai header dari `netlify.toml` asli).
+
+## Kemampuan Karyawan (v2026.12.20-4)
+
+Laporan Kinerja › tab **🧵 Kemampuan Karyawan** (tidak tampil untuk akun Karyawan):
+
+- Tabel **karyawan × jenis produk** (Celana, Jas Almamater, Kaos, Kemeja PDH, Jaket, Rompi, Rok, Toga, Topi, + jenis tambahan, Lainnya):
+  jumlah pcs dan **≈ pcs/hari**. ⭐ = tercepat di jenis itu (minimal 2 hari pengerjaan). Kolom **Total**, **Hadir** (Absensi Finger, "–" bila tidak ada data), **Rata-rata/hari**.
+- Periode **Hari ini / Minggu ini (Senin–hari ini) / Bulan ini / 📅 Pilih tanggal**; pilihan **Tahap** (default Jahit; bisa Cutting, Sablon, Bordir, Finishing…).
+- **Sumber data:** setoran yang sudah dicentang di Proses Produksi (ambil & setor). pcs = jumlah setor; masuk periode menurut **tanggal setor**.
+  ≈ pcs/hari = pcs ÷ hari pengerjaan (tanggal ambil s/d setor, Senin–Sabtu). Rata-rata/hari = total ÷ gabungan hari pengerjaan. Tanggal = saat admin mencentang.
+- Klik nama → **rincian**: per jenis, grafik per minggu (8 minggu), riwayat setoran. Di HP tampil sebagai kartu.
+- **⚙️ Atur jenis produk:** nama produk di order dikelompokkan otomatis dari katanya; yang belum dikenali masuk Lainnya (ditandai ⚠) — pilih sekali, bisa tambah jenis baru. Disimpan di `templates.jenisProdukKinerja`.
+- **🖨 Cetak / PDF** (A4 mendatar).
+- Hanya membaca data yang sudah dimuat (order, karyawan, absensi) — tidak menambah biaya Supabase. Satu-satunya penulisan: saat Simpan di Atur jenis produk.
+- Uji: `scripts/uji/uji-kemampuan-karyawan.cjs` (32 cek). Gambar: `scripts/uji/preview-kemampuan-hasil.cjs`.
+
+## Rekap Gaji Driver: Total Gaji sebelum potongan (v2026.12.21-2)
+
+Bila rekap memotong kasbon, link slip gaji driver (`#driver-rekap-gaji=`), Cetak/Simpan PDF (struk) dan pesan WA "Kirim slip"
+menampilkan **TOTAL GAJI (sebelum potongan)** = ongkir + pekerjaan lain + tip + apresiasi (`drvRekapBruto`, rumus yang sama dengan
+Laporan Keuangan) tepat sebelum baris potongan kasbon. Di bawah GAJI DITERIMA tampil "= Total gaji … − potongan kasbon …" (hanya bila
+angka tersimpan cocok dengan rinciannya); apresiasi "Sudah termasuk dalam Total Gaji". Tanpa potongan kasbon tampilan tidak berubah.
+Tidak ada data baru. Slip gaji karyawan konveksi tidak diubah. Uji: `scripts/uji/uji-gaji-driver-total.cjs`.
+
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
@@ -1131,6 +1254,13 @@ Pustaka `xlsx-js-style@1.2.0` dimuat dari CDN hanya saat tombol Unduh ditekan, j
 
 ## Changelog Versi Terbaru
 
+- ✅ Rekap Gaji Driver: link slip, Cetak/PDF & pesan WA menampilkan TOTAL GAJI sebelum potongan kasbon + keterangan "= Total gaji − potongan kasbon" (v2026.12.21-2)
+- ✅ Server Absensi Finger di HP Android (Termux): 1 file pemasang `pasang-absensi.sh`, tombol widget "Ambil Data Absensi" (minta 31 hari, berhenti sendiri setelah terkirim), penanda cloud dikirim saat server berhenti; panduan `docs/panduan-server-hp-android.html` (server-absensi 2026.12.21-2, aplikasi tetap v2026.12.21-1)
+- ✅ Server Absensi Finger (server-absensi 2026.12.21): PC cadangan — data scan digabung dengan cloud, PC yang datanya ketinggalan tidak lagi menimpa scan di cloud; panduan `docs/panduan-pc-cadangan-absensi.html` (aplikasi tetap v2026.12.21-1)
+- ✅ Perbaikan katalog customer di HP: Zoom & Periksa tidak terpotong (5–6 foto), katalog tampil duluan, rem darurat koneksi tidak salah menyala saat pindah halaman (v2026.12.21-1)
+- ✅ Perbaikan: "Lihat sebagai customer" & halaman link lain tidak lagi putih kosong di aplikasi terpasang iPad (netlify.toml SAMEORIGIN) + panel cadangan "↗ Buka langsung" (v2026.12.20-5)
+- ✅ Laporan Kinerja: tab 🧵 Kemampuan Karyawan — pcs per karyawan per jenis produk per hari/minggu/bulan, ≈ pcs/hari, ⭐ tercepat, rincian, atur jenis produk, Cetak/PDF (v2026.12.20-4)
+- ✅ Pembelian Bahan: tab 📋 Rekap Vendor (rekap seluruh tagihan 1 vendor + cek nota/pembayaran dobel, Cetak/PDF, WA, Excel) + kolom No. Nota dari Vendor dengan peringatan nota dobel saat simpan (v2026.12.20-1, cabang `claude/versi-14-2-berjalan` di atas v2026.12.14-2)
 - ✅ Hapus SO permanen (Super Admin): cek 6 tahapan tersambung + tombol Buka, alasan + ketik nomor SO, Catatan SO dihapus (v2026.12.16-7)
 - ✅ Tempel screenshot (Ctrl+V) & seret gambar ke semua kotak gambar di komputer + ⚠️ peringatan foto bukti bayar dobel (v2026.12.16-6)
 - ✅ Hapus DP yang belum masuk → SO kembali ⏳ Menunggu DP (alasan wajib; bila sudah ada order: tanda ⚠️ DP belum masuk), gambar desain per barang di SO otomatis ikut Input Order (v2026.12.16-5)

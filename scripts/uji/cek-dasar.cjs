@@ -1,10 +1,12 @@
 // Uji dasar: buka aplikasi ASLI (index.html) dengan data contoh, kunjungi menu utama,
 // pastikan tidak ada error halaman dan data contoh tampil. Tidak menyentuh database asli.
-// Pakai: node scripts/uji/cek-dasar.cjs   (jalankan scripts/uji/siapkan.sh sekali dulu)
+// Pakai: node scripts/uji/cek-dasar.cjs   (jalankan scripts/uji/siapkan.sh sekali dulu) · UJI_TERPASANG=1 = seperti aplikasi terpasang di iPad
 const buka = require('./app.cjs');
 const MENU = ['Dashboard', 'Input Order', 'Proses Produksi', 'Monitor Antrean', 'Pembelian Bahan', 'Pengiriman', 'Invoice', 'Biaya', 'Laporan Kinerja', 'Laporan Keuangan', 'Laporan Per Order', 'Data Master', 'Pengaturan Cetak'];
 (async () => {
-  const { b, p, errs } = await buka();
+  // UJI_TERPASANG=1: jalankan seperti aplikasi terpasang di iPad (layar utama), untuk memastikan jaring "tombol kembali" tidak mengganggu menu
+  const terpasang = "(() => { const a = window.matchMedia.bind(window); window.matchMedia = (q) => /display-mode:\\s*standalone/.test(q) ? { matches: true, media: q, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; } } : a(q); Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' }); navigator.share = async () => {}; navigator.canShare = () => true; })()";
+  const { b, p, errs } = await buka(process.env.UJI_TERPASANG ? { init: terpasang, mobile: true, viewport: { width: 1180, height: 820 } } : {});
   const gagal = [];
   const ada = (t) => p.evaluate(t => [...document.querySelectorAll('*')].some(e => e.children.length === 0 && e.textContent.trim() === t && e.getClientRects().length), t);
   const versi = await p.evaluate(() => (document.body.innerText.match(/v\d{4}\.\d{2}\.\d{2}-\d+/) || [''])[0]);

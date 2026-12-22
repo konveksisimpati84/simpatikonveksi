@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panduan Pasang Server Absensi di PC 2</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f1f5f9;color:#0f172a;line-height:1.5}
+  .wrap{max-width:980px;margin:0 auto;padding:24px 16px 48px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:#475569;margin:0 0 14px}
+  .pita{background:#eff6ff;border:1px solid #93c5fd;border-radius:10px;padding:8px 12px;margin:0 0 16px;font-size:14px}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px 20px;margin:0 0 16px}
+  .card h2{font-size:18px;margin:0 0 10px;display:flex;align-items:center;gap:10px}
+  .no{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:#2563eb;color:#fff;font-size:15px;flex:none}
+  .dua{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px;align-items:start}
+  @media(max-width:760px){.dua{grid-template-columns:minmax(0,1fr)}}
+  ol,ul{margin:4px 0 0;padding-left:22px} li{margin:4px 0}
+  code{font-family:ui-monospace,Consolas,monospace;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:6px;padding:1px 6px;font-size:13px}
+  .aman{border-left:4px solid #16a34a;background:#f0fdf4;border-radius:8px;padding:9px 13px;margin:10px 0 0;font-size:14px}
+  .catatan{border-left:4px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:9px 13px;margin:10px 0 0;font-size:14px}
+  .larang{border-left:4px solid #dc2626;background:#fef2f2;border-radius:8px;padding:9px 13px;margin:10px 0 0;font-size:14px}
+  /* jendela Windows tiruan */
+  .win{border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 6px 16px rgba(15,23,42,.12);font-size:13px}
+  .win .bar{display:flex;align-items:center;justify-content:space-between;background:#f8fafc;border-bottom:1px solid #e2e8f0;padding:6px 10px;font-size:12px;color:#334155}
+  .win .bar .btn3{letter-spacing:8px;color:#64748b}
+  .win .isi{padding:12px 14px}
+  .tombol{display:inline-block;border:1px solid #94a3b8;border-radius:6px;padding:4px 14px;background:#f8fafc;font-size:12.5px;margin-left:6px}
+  .tombol.utama{background:#2563eb;color:#fff;border-color:#2563eb}
+  .sorot{outline:3px solid #ef4444;outline-offset:2px;border-radius:6px}
+  .panah{color:#ef4444;font-weight:900}
+  .cmd{background:#0c0c0c;color:#e5e7eb;font-family:ui-monospace,Consolas,monospace;font-size:12px;padding:10px 12px;white-space:pre-wrap;line-height:1.45;min-height:120px}
+  .cmd .y{color:#fde047}.cmd .g{color:#4ade80}.cmd .c{color:#67e8f9}
+  .cmd .hl{background:#fde047;color:#0c0c0c;padding:0 3px;border-radius:2px}
+  .alamat{display:flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:6px;padding:4px 8px;background:#fff;font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+  .berkas{display:grid;grid-template-columns:20px 1fr auto;gap:4px 8px;font-size:12.5px;margin-top:8px}
+  .berkas .tg{color:#64748b;font-size:11.5px}
+  .baru{background:#fde047;border-radius:3px;padding:0 3px}
+  .fd{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:6px 0}
+  .kotak{border:2px solid #cbd5e1;border-radius:12px;padding:10px 14px;text-align:center;min-width:120px;background:#fff;font-size:13px}
+  .kotak b{display:block;font-size:14.5px}
+  .form{display:grid;grid-template-columns:auto 1fr;gap:7px 10px;align-items:center}
+  .form input{border:1px solid #94a3b8;border-radius:5px;padding:3px 7px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;width:100%}
+  .sw{display:inline-block;width:34px;height:18px;border-radius:9px;background:#2563eb;position:relative;vertical-align:middle}
+  .sw::after{content:"";position:absolute;right:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+  .cek{display:flex;gap:8px;align-items:flex-start;margin:4px 0}
+  .cek i{display:inline-flex;width:16px;height:16px;border:1.5px solid #475569;border-radius:3px;flex:none;align-items:center;justify-content:center;font-style:normal;font-size:12px;margin-top:2px}
+  .cek i.on{background:#2563eb;border-color:#2563eb;color:#fff}
+  .json{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 10px;word-break:break-all}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+  th,td{border:1px solid #e2e8f0;padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:#f8fafc}
+  .ceklist li{list-style:none;margin-left:-20px}
+  .ceklist li::before{content:"☐ ";font-size:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🖥 Cara Pasang Server Absensi di PC 2 (cadangan)</h1>
+  <p class="sub">Langkah lengkap dari awal: pasang Node.js, salin folder dari PC 1, jalankan, izinkan Firewall, buat IP tetap, lalu coba. ±30 menit, sekali saja.</p>
+  <div class="pita">Yang disiapkan: <b>flashdisk</b>, file <code>server-absensi-pc-2026.12.21-2.zip</code> (dari Claude), PC 2 Windows 10/11 yang tersambung ke <b>modem yang sama</b> dengan mesin finger, dan internet. Contoh IP: PC 1 = 192.168.1.10, PC 2 = 192.168.1.11, modem = 192.168.1.1 — sesuaikan dengan milik konveksi.</div>
+
+  <div class="card">
+    <h2>🧭 Gambaran</h2>
+    <div class="fd">
+      <div class="kotak"><b>PC 1</b>C:\AbsensiServer</div>
+      <div class="panah">➜ flashdisk ➜</div>
+      <div class="kotak"><b>PC 2</b>C:\AbsensiServer</div>
+      <div class="panah">+ file server baru 2026.12.21-2 (di kedua PC)</div>
+    </div>
+    <p style="margin:6px 0 0;font-size:14px">Folder disalin <b>utuh</b> dari PC 1 (termasuk <code>start_absensi_server.bat</code>), lalu file servernya diganti versi baru. <b>PC 1 juga harus diganti ke versi baru</b> (langkah 3).</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">1</span> Pasang Node.js di PC 2</h2>
+    <div class="dua">
+      <div>
+        <ol>
+          <li>Di PC 2 buka browser → <b>nodejs.org</b> → klik <b>Download Node.js (LTS)</b>.</li>
+          <li>Buka file <code>node-v…-x64.msi</code> yang terunduh.</li>
+          <li>Klik <b>Next</b> → centang <i>I accept…</i> → <b>Next</b> → <b>Next</b> → <b>Next</b> → <b>Install</b> → (Ya/Yes) → <b>Finish</b>. Pilihan lain biarkan bawaan.</li>
+          <li>Cek: tekan tombol <b>Windows</b>, ketik <code>cmd</code> → Enter → ketik <code>node -v</code> → Enter. Muncul <b>v22…</b> (atau angka ≥ 18) = berhasil.</li>
+        </ol>
+      </div>
+      <div>
+        <div class="win"><div class="bar"><span>Node.js Setup</span><span class="btn3">–□×</span></div>
+          <div class="isi">
+            <b style="font-size:14px">Welcome to the Node.js Setup Wizard</b>
+            <p style="margin:8px 0 14px;color:#475569">The Setup Wizard will install Node.js on your computer.</p>
+            <div style="text-align:right"><span class="tombol">Back</span><span class="tombol utama sorot">Next</span><span class="tombol">Cancel</span></div>
+          </div></div>
+        <div class="win" style="margin-top:10px"><div class="bar"><span>Command Prompt</span><span class="btn3">–□×</span></div>
+          <div class="cmd">C:\Users\Admin&gt; <span class="c">node -v</span>
+<span class="hl">v22.12.0</span>
+C:\Users\Admin&gt; _</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">2</span> Salin folder dari PC 1 ke flashdisk</h2>
+    <div class="dua">
+      <div>
+        <ol>
+          <li>Di PC 1, klik jendela hitam server → tekan <b>Ctrl + C</b> → tunggu jendela tertutup (sisa scan dikirim dulu).</li>
+          <li>Buka <b>File Explorer</b> → <code>C:\</code> → klik kanan folder <b>AbsensiServer</b> → <b>Salin (Copy)</b>.</li>
+          <li>Buka flashdisk → klik kanan → <b>Tempel (Paste)</b>. Tunggu selesai.</li>
+          <li>Nyalakan lagi server PC 1: klik dua kali <code>start_absensi_server.bat</code>.</li>
+        </ol>
+        <div class="aman">Isi folder <code>absensi_logs.json</code> ikut tersalin tidak apa-apa: server versi baru menggabungkannya dengan cloud (tidak dobel).</div>
+      </div>
+      <div class="win"><div class="bar"><span>📁 Local Disk (C:)</span><span class="btn3">–□×</span></div>
+        <div class="isi">
+          <div class="alamat">📁 C:\</div>
+          <div class="berkas">
+            <span>📁</span><span class="sorot"><b>AbsensiServer</b></span><span class="tg">klik kanan → Salin</span>
+            <span>📁</span><span>Program Files</span><span class="tg"></span>
+            <span>📁</span><span>Users</span><span class="tg"></span>
+            <span>📁</span><span>Windows</span><span class="tg"></span>
+          </div>
+          <div style="margin-top:10px;border-top:1px dashed #cbd5e1;padding-top:8px;color:#475569">Isi C:\AbsensiServer:</div>
+          <div class="berkas">
+            <span>📁</span><span>node_modules</span><span class="tg">folder</span>
+            <span>📄</span><span>absensi_logs.json</span><span class="tg">data scan</span>
+            <span>📄</span><span>backend_terpadu_absensi_konveksi.js</span><span class="tg">program server</span>
+            <span>📄</span><span>package.json</span><span class="tg"></span>
+            <span>⚙</span><span>start_absensi_server.bat</span><span class="tg">tombol nyalakan</span>
+          </div>
+        </div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">3</span> Tempel di PC 2, lalu ganti file server dengan versi baru</h2>
+    <div class="dua">
+      <div>
+        <ol>
+          <li>Colok flashdisk ke PC 2 → salin folder <b>AbsensiServer</b> → tempel di <code>C:\</code>. Hasilnya harus <b>C:\AbsensiServer</b> (nama &amp; letak sama dengan PC 1).</li>
+          <li>Buka zip <code>server-absensi-pc-2026.12.21-2.zip</code> (klik kanan → <b>Extract All / Ekstrak Semua</b>).</li>
+          <li>Salin <code>backend_terpadu_absensi_konveksi.js</code> dan <code>package.json</code> dari hasil ekstrak ke <code>C:\AbsensiServer</code> → pilih <b>Ganti file di tujuan (Replace)</b>.</li>
+          <li><b>Lakukan langkah 3 yang sama di PC 1</b> (setelah Ctrl+C), supaya kedua PC memakai versi baru.</li>
+        </ol>
+        <div class="larang">⚠ Jangan menghapus <code>absensi_logs.json</code>. Sebelum mengganti, boleh cadangkan file server lama dengan mengganti namanya menjadi <code>backend_terpadu_absensi_konveksi.lama.js</code>.</div>
+      </div>
+      <div class="win"><div class="bar"><span>Ganti atau Lewati File</span><span class="btn3">×</span></div>
+        <div class="isi">
+          <b>Menyalin 2 item dari server-absensi-pc-2026.12.21-2 ke AbsensiServer</b>
+          <p style="margin:6px 0 10px;color:#475569">Tujuan sudah memiliki file bernama "backend_terpadu_absensi_konveksi.js"</p>
+          <div class="sorot" style="padding:6px 8px">✔ <b>Ganti file di tujuan</b></div>
+          <div style="padding:6px 8px;color:#475569">↷ Lewati file ini</div>
+          <div style="padding:6px 8px;color:#475569">⧉ Biarkan saya memilih untuk setiap file</div>
+        </div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">4</span> Jalankan <code>npm install</code> (sekali)</h2>
+    <div class="dua">
+      <div>
+        <ol>
+          <li>Buka folder <code>C:\AbsensiServer</code> di PC 2.</li>
+          <li>Klik <b>kotak alamat</b> di atas, hapus isinya, ketik <code>cmd</code> → Enter. Jendela hitam terbuka di folder itu.</li>
+          <li>Ketik <code>npm install</code> → Enter. Tunggu sampai muncul <b>added … packages</b> / <b>up to date</b>.</li>
+          <li>Tutup jendela hitam itu.</li>
+        </ol>
+        <div class="catatan">Langkah ini memastikan program pendukung (express &amp; cors) lengkap di PC 2. Perlu internet. Tulisan <i>npm notice</i> boleh diabaikan.</div>
+      </div>
+      <div>
+        <div class="win"><div class="bar"><span>📁 AbsensiServer</span><span class="btn3">–□×</span></div>
+          <div class="isi"><div class="alamat sorot">cmd<span style="color:#94a3b8">  ← ketik di sini, lalu Enter</span></div></div></div>
+        <div class="win" style="margin-top:10px"><div class="bar"><span>C:\Windows\System32\cmd.exe</span><span class="btn3">–□×</span></div>
+          <div class="cmd">C:\AbsensiServer&gt; <span class="c">npm install</span>
+
+<span class="hl">added 66 packages</span>, and audited 67 packages in 5s
+found <span class="g">0</span> vulnerabilities
+
+C:\AbsensiServer&gt; _</div></div>
+        <div style="font-size:12px;color:#64748b;margin-top:4px">Angka packages bisa berbeda.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">5</span> Nyalakan server &amp; izinkan Firewall</h2>
+    <div class="dua">
+      <div>
+        <ol>
+          <li>Klik dua kali <code>start_absensi_server.bat</code>.</li>
+          <li>Bila muncul jendela <b>Windows Defender Firewall</b>: centang <b>Jaringan pribadi (Private)</b> → klik <b>Izinkan akses (Allow access)</b>.</li>
+          <li>Di jendela hitam, catat <b>Server IP</b> PC 2 (mis. 192.168.1.11).</li>
+          <li>Tunggu baris <b>"Gabung dengan cloud …"</b> lalu <b>"Sinkron … log absensi ke cloud"</b> = PC 2 sudah lengkap datanya.</li>
+        </ol>
+        <div class="larang">⚠ Firewall yang ditolak (Cancel) = mesin tidak bisa mengirim ke PC 2. Bila terlanjur: Panel Kontrol → Windows Defender Firewall → <i>Izinkan aplikasi melalui firewall</i> → centang <b>Node.js</b> (Pribadi).</div>
+      </div>
+      <div>
+        <div class="win"><div class="bar"><span>🛡 Peringatan Keamanan Windows</span><span class="btn3">×</span></div>
+          <div class="isi">
+            <b>Windows Defender Firewall telah memblokir beberapa fitur aplikasi ini</b>
+            <p style="margin:6px 0;color:#475569">Nama: <b>Node.js JavaScript Runtime</b></p>
+            <div class="cek sorot" style="padding:4px 6px"><i class="on">✓</i><span>Jaringan pribadi, misalnya jaringan rumah atau kantor</span></div>
+            <div class="cek" style="padding:0 6px"><i></i><span>Jaringan publik (tidak disarankan)</span></div>
+            <div style="text-align:right;margin-top:8px"><span class="tombol utama sorot">Izinkan akses</span><span class="tombol">Batal</span></div>
+          </div></div>
+        <div class="win" style="margin-top:10px"><div class="bar"><span>start_absensi_server.bat</span><span class="btn3">–□×</span></div>
+          <div class="cmd">[Storage] 2415 log dimuat dari file.
+<span class="g">═══════════════════════════════════════════════════
+  🚀  SERVER TERPADU ABSENSI + KONVEKSI AKTIF  🚀
+═══════════════════════════════════════════════════</span>
+  Port        : 8081
+  URL Lokal   : http://192.168.1.11:8081
+  File Log    : C:\AbsensiServer\absensi_logs.json
+
+  Pengaturan Mesin AT-620:
+    Server IP   : <span class="hl">192.168.1.11</span>
+    Server Port : <span class="hl">8081</span>
+═══════════════════════════════════════════════════
+[Supabase] Gabung dengan cloud: 2431 scan di cloud, 16 scan baru masuk ke PC ini, total 2431
+[Supabase] Sinkron 2431 log absensi ke cloud</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">6</span> Buat IP PC 2 tetap (tidak berubah)</h2>
+    <div class="dua">
+      <div>
+        <ol>
+          <li><b>Pengaturan (Settings)</b> → <b>Jaringan &amp; internet</b> → <b>Ethernet</b> (atau WiFi → nama WiFi konveksi).</li>
+          <li>Pada <b>Penetapan IP (IP assignment)</b> klik <b>Edit</b> → pilih <b>Manual</b> → nyalakan <b>IPv4</b>.</li>
+          <li>Isi: Alamat IP = IP dari langkah 5 (mis. <code>192.168.1.11</code>), Subnet mask <code>255.255.255.0</code>, Gateway &amp; DNS = IP modem (mis. <code>192.168.1.1</code>) → <b>Simpan</b>.</li>
+        </ol>
+        <div class="catatan">IP PC 2 tidak boleh sama dengan PC 1, mesin finger, atau modem. Bila ragu, minta teknisi mengunci IP PC 2 di modem (<i>DHCP reservation</i>) — hasilnya sama.</div>
+      </div>
+      <div class="win"><div class="bar"><span>Edit pengaturan IP</span><span class="btn3">×</span></div>
+        <div class="isi">
+          <div class="form">
+            <span>Penetapan IP</span><span class="sorot" style="padding:2px 6px;display:inline-block"><b>Manual</b> ▾</span>
+            <span>IPv4</span><span><span class="sw"></span> Aktif</span>
+            <span>Alamat IP</span><input class="sorot" value="192.168.1.11" readonly>
+            <span>Subnet mask</span><input value="255.255.255.0" readonly>
+            <span>Gateway</span><input value="192.168.1.1" readonly>
+            <span>DNS pilihan</span><input value="192.168.1.1" readonly>
+          </div>
+          <div style="text-align:right;margin-top:10px"><span class="tombol utama">Simpan</span><span class="tombol">Batal</span></div>
+        </div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">7</span> Coba PC 2</h2>
+    <div class="dua">
+      <div>
+        <ol>
+          <li>Selagi server PC 2 menyala, buka browser di PC 2 → ketik <code>http://localhost:8081/api/status</code> → Enter.</li>
+          <li>Muncul tulisan <b>"Server Absensi Aktif"</b> = server PC 2 siap.</li>
+          <li>Selesai mencoba: klik jendela hitam → <b>Ctrl + C</b>. PC 2 boleh dimatikan sampai dibutuhkan.</li>
+        </ol>
+        <div class="aman">Mesin finger <b>tetap diarahkan ke PC 1</b>. PC 2 baru dipakai saat PC 1 mati (langkah 8).</div>
+      </div>
+      <div class="win"><div class="bar"><span>🌐 localhost:8081/api/status</span><span class="btn3">–□×</span></div>
+        <div class="isi">
+          <div class="alamat">http://localhost:8081/api/status</div>
+          <div class="json sorot" style="margin-top:10px">{"success":true,"status":"Server Absensi Aktif","totalLogs":2431,"serverTime":"2026-12-21T10:15:00.000Z"}</div>
+        </div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="no">8</span> Saat PC 1 mati → pakai PC 2</h2>
+    <table>
+      <tr><th style="width:50%">PC 1 mati / rusak</th><th>PC 1 sudah normal lagi</th></tr>
+      <tr>
+        <td><ol>
+          <li>Nyalakan PC 2 → klik dua kali <code>start_absensi_server.bat</code>.</li>
+          <li>Di mesin: <b>Menu → Comm. → Cloud Server Setting</b> → <b>Server Address = IP PC 2</b> (mis. 192.168.1.11), port 8081 → simpan.</li>
+          <li>Scan yang tersimpan di mesin (7 hari terakhir) otomatis diambil PC 2.</li>
+        </ol></td>
+        <td><ol>
+          <li>Nyalakan server PC 1 dulu.</li>
+          <li>Di mesin: <b>Server Address = IP PC 1</b> (mis. 192.168.1.10) → simpan.</li>
+          <li>Di PC 2: Ctrl + C, tunggu jendela tertutup.</li>
+        </ol></td>
+      </tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>✅ Daftar periksa</h2>
+    <ul class="ceklist">
+      <li><code>node -v</code> di PC 2 menampilkan v18 atau lebih baru</li>
+      <li>Folder <code>C:\AbsensiServer</code> di PC 2 berisi file server versi 2026.12.21-2 (lihat <code>package.json</code> → "version")</li>
+      <li>PC 1 juga sudah memakai versi 2026.12.21-2</li>
+      <li>Firewall: Node.js diizinkan di jaringan pribadi</li>
+      <li>IP PC 2 tetap &amp; dicatat: ……………………</li>
+      <li><code>http://localhost:8081/api/status</code> menampilkan "Server Absensi Aktif"</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2>❓ Bila ada masalah</h2>
+    <table>
+      <tr><th>Tulisan / gejala</th><th>Yang dilakukan</th></tr>
+      <tr><td><code>'node' is not recognized…</code></td><td>Node.js belum terpasang atau PC belum dimulai ulang. Ulangi langkah 1, lalu restart PC.</td></tr>
+      <tr><td><code>Port 8081 sudah dipakai proses lain</code></td><td>Server sudah menyala di jendela lain. Tutup jendela itu, atau jalankan <code>taskkill /F /IM node.exe</code> di cmd.</td></tr>
+      <tr><td><code>Cannot find module 'express'</code></td><td>Ulangi langkah 4 (<code>npm install</code>) di folder <code>C:\AbsensiServer</code>.</td></tr>
+      <tr><td>Jendela bat langsung tertutup / error jalur</td><td>Pastikan folder tepat di <code>C:\AbsensiServer</code> (bukan C:\AbsensiServer\AbsensiServer).</td></tr>
+      <tr><td>Mesin tidak mengirim ke PC 2</td><td>Cek Firewall (langkah 5), Server Address di mesin = IP PC 2, dan PC 2 tersambung ke modem yang sama.</td></tr>
+      <tr><td><code>Akan dicoba kirim ulang 1 menit lagi</code></td><td>Internet PC 2 bermasalah. Scan aman di PC 2 &amp; mesin, terkirim sendiri setelah internet normal.</td></tr>
+    </table>
+  </div>
+</div>
+</body>
+</html>
