@@ -4,8 +4,8 @@
         // ==========================================
         // KONFIGURASI SUPABASE
         // ==========================================
-        const SUPABASE_URL = 'https://rnmbsjntfdamuhkejpxx.supabase.co'; 
-        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJubWJzam50ZmRhbXVoa2VqcHh4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwMzM0NjIsImV4cCI6MjA5NTYwOTQ2Mn0.v_NjP9ukuufVk9XkOfPkJ1BWmd5lItHo8K0c6ckGYQ4';
+        const SUPABASE_URL = 'https://rwxfupwpbrzzjqutdexx.supabase.co'; 
+        const SUPABASE_ANON_KEY = 'sb_publishable__nBcMFrsHtHx0fgAjM-kbA_SmzIrW37';
         
         // Saat halaman ditinggalkan (muat ulang, pindah halaman, "Buka langsung", tutup), browser memutus permintaan data
         // yang sedang berjalan. Itu bukan tanda server bermasalah, jadi tidak boleh menyalakan rem darurat koneksi.
@@ -45,12 +45,14 @@
             console.error("Gagal inisialisasi Supabase:", error);
         }
 
+        // Logo bawaan UMSA Garment (file logo-umsa.png di samping index.html) — dipakai di layar bila logo di Pengaturan Cetak belum diisi
+        const LOGO_BAWAAN = '/logo-umsa.png';
         const initialEmployees = [];
 
         const initialOrders = [];
 
         const initialTemplates = {
-            companyName: 'SIMPATI KONVEKSI',
+            companyName: 'UMSA GARMENT',
             companyLogo: '',
             signatureImage: '',
             signatureSize: 100,
@@ -1432,6 +1434,11 @@
             [...IMG_RECORD_FIELDS, 'bukti', 'fotoNota'].forEach(f => {
                 if (isInlineImage(out[f]) && imgRefMatchesInline(other[f], out[f])) { if (out === target) out = { ...target }; out[f] = other[f]; }
             });
+            // Bukti DP invoice
+            if (out.invoiceDp && typeof out.invoiceDp === 'object' && isInlineImage(out.invoiceDp.proofImage) && other.invoiceDp && typeof other.invoiceDp === 'object' && imgRefMatchesInline(other.invoiceDp.proofImage, out.invoiceDp.proofImage)) {
+                if (out === target) out = { ...target };
+                out.invoiceDp = { ...out.invoiceDp, proofImage: other.invoiceDp.proofImage };
+            }
             if (Array.isArray(out.payments) && Array.isArray(other.payments) && out.payments.some(p => isInlineImage(p?.proofImage))) {
                 const otherById = new Map(other.payments.filter(p => p && p.id != null).map(p => [String(p.id), p]));
                 let changed = false;
@@ -2930,6 +2937,19 @@
         // getInvoiceCashInflow excludes linkedDpAmount (for laporan keuangan, avoids double-count)
         const getInvoiceCashInflow = (invoice) => getInvoiceDpAmount(invoice) + getInvoicePayments(invoice).reduce((sum, pay) => sum + safeMoney(pay?.amount), 0);
         const getInvoicePcsTotal = (invoice) => getInvoiceItems(invoice).reduce((sum, item) => sum + (item.sizes || []).reduce((s, size) => s + safeMoney(size.qty), 0), 0);
+        // ===== Cek pembayaran invoice oleh Super Admin =====
+        // cek: { status: 'menunggu' | 'setuju' | 'tolak', oleh, at, alasan }. Tanpa `cek` = data lama → dianggap sudah disetujui.
+        // Pembayaran yang ditolak ditandai isDeleted (tidak dihitung lagi); DP yang ditolak dipindah ke inv.dpDitolak.
+        const statusCekBayar = (x) => (x && x.cek && x.cek.status) || 'setuju';
+        const bayarMenungguCek = (x) => statusCekBayar(x) === 'menunggu';
+        const bayarDisetujuiCek = (x) => !!(x && x.cek && x.cek.status === 'setuju');
+        const getInvoicePaymentsDitolak = (invoice) => (Array.isArray(invoice?.payments) ? invoice.payments : []).filter(p => p && p.isDeleted && p.cek && p.cek.status === 'tolak');
+        const getInvoiceDpMenungguCek = (invoice) => getInvoiceDpAmount(invoice) > 0 && bayarMenungguCek(getInvoiceDp(invoice));
+        const jumlahMenungguCekInvoice = (invoice) => getInvoicePayments(invoice).filter(bayarMenungguCek).length + (getInvoiceDpMenungguCek(invoice) ? 1 : 0);
+        // Penolakan dalam 14 hari terakhir (ditampilkan ke kasir di daftar invoice)
+        const jumlahDitolakBaruInvoice = (invoice, sekarang = Date.now()) => [...getInvoicePaymentsDitolak(invoice), ...safeArray(invoice?.dpDitolak)].filter(x => { const t = new Date(x?.cek?.at || 0).getTime(); return Number.isFinite(t) && sekarang - t <= 14 * 86400000; }).length;
+        const labelCaraBayarInvoice = (m) => { const v = String(m || 'Transfer'); return `${v} → ${akunDariMetode(v) === 'tunai' ? '💵 Kas Tunai' : '🏦 Bank BCA'}`; };
+        const PESAN_FOTO_WAJIB = 'Foto bukti wajib diupload. Transfer/QRIS/Debit: foto bukti transfer · Tunai: foto uangnya.';
         const getInvoicePaymentStatus = (invoice) => {
             const total = getInvoiceTotals(invoice).total;
             const paid = getInvoicePaidTotal(invoice);
@@ -4164,19 +4184,10 @@
             };
 
             return (
-                <div className="min-h-screen bg-slate-900 flex flex-col justify-center items-center p-4">
+                <div className="min-h-screen bg-[radial-gradient(circle_at_30%_20%,#6B1A82,#2A0636_70%)] flex flex-col justify-center items-center p-4">
                     <div className="max-w-md w-full bg-white rounded-2xl shadow-2xl p-8 transform transition-all">
                         <div className="text-center mb-8">
-                            {templates && templates.companyLogo ? (
-                                <img src={templates.companyLogo} alt="Logo Perusahaan" className="mx-auto max-h-24 object-contain mb-4 drop-shadow-sm rounded-lg" />
-                            ) : (
-                                <>
-                                    <div className="mx-auto w-16 h-16 bg-red-100 text-red-500 rounded-full flex items-center justify-center mb-4">
-                                        <IconScissors />
-                                    </div>
-                                    <h1 className="text-3xl font-extrabold tracking-wider text-slate-800 mb-1">SIMPATI</h1>
-                                </>
-                            )}
+                            <img data-login-logo src={(templates && templates.companyLogo) || LOGO_BAWAAN} alt="UMSA Garment" className="mx-auto max-h-24 object-contain mb-4 drop-shadow-sm rounded-lg" />
                             <p className="text-gray-500 font-medium">{templates?.companySubtitle || "Sistem Manajemen Produksi Konveksi"}</p>
                         </div>
                         
@@ -4243,7 +4254,7 @@
                                     </button>
                                 </div>
                             </div>
-                            <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3.5 rounded-lg transition-colors shadow-lg shadow-blue-200 mt-4 text-lg">
+                            <button type="submit" className="w-full bg-[linear-gradient(90deg,#6B1A82,#8A2BA6)] hover:brightness-110 text-white font-bold py-3.5 rounded-lg transition shadow-lg shadow-blue-200 mt-4 text-lg">
                                 Masuk
                             </button>
                         </form>
@@ -5784,7 +5795,7 @@
             const list = safeArray(items).filter(Boolean);
             if (!list.length) { if (showToast) showToast('Tidak ada stok untuk dicetak.', 'error'); return false; }
             const esc = escapeHtmlText;
-            const companyName = templates?.companyName || 'SIMPATI KONVEKSI';
+            const companyName = templates?.companyName || 'UMSA GARMENT';
             const companyLogo = templates?.companyLogo || '';
             const companySubtitle = templates?.companySubtitle || '';
             const tgl = (v) => { const d = v ? new Date(String(v).length <= 10 ? `${v}T00:00:00` : v) : null; return d && !isNaN(d.getTime()) ? d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '-'; };
@@ -6869,7 +6880,7 @@
         const belanjaTglTeks = (d, month) => { if (!d) return ''; const x = new Date(d + 'T00:00:00'); return isNaN(x.getTime()) ? '' : x.toLocaleDateString('id-ID', { day: 'numeric', month, year: 'numeric' }); };
         const belanjaKop = (templates) => {
             const safe = escapeHtmlText;
-            const nama = templates?.companyName || 'Simpati Konveksi';
+            const nama = templates?.companyName || 'UMSA Garment';
             const logo = templates?.companyLogo ? `<img src="${templates.companyLogo}" style="max-height:48px;max-width:140px;object-fit:contain;display:block;margin-bottom:4px" alt="logo"/>` : '';
             const sub = `${templates?.companySubtitle ? `<div class="bs">${safe(templates.companySubtitle)}</div>` : ''}${templates?.companyContact ? `<div class="bs">${safe(templates.companyContact)}</div>` : ''}`;
             return { nama, html: `${logo}<div class="bn">${safe(nama)}</div>${sub}` };
@@ -7139,7 +7150,7 @@ ${totalHtml}
             const pesanMemuatTanpa = !!(g && grupTanpa && namaBaru && (!g.vendor || g.vendor === namaBaru));
             const gWA = pesanMemuatTanpa ? (groupsGabung.find(x => x.vendor === namaBaru) || { ...g, vendor: namaBaru }) : g;
             const digabungDengan = g && !g.vendor && namaBaru ? groups.find(x => x.vendor === namaBaru) : null;
-            const namaPerusahaan = templates?.companyName || 'Simpati Konveksi';
+            const namaPerusahaan = templates?.companyName || 'UMSA Garment';
             const teks = gWA ? buatPesanWA(gWA, { namaPerusahaan, butuh, showKode, showOrder, salam, harga: hargaVendor && adaHarga }) : '';
             const totalRows = groups.reduce((s, x) => s + x.rows, 0);
             const adaTanpaVendor = !!grupTanpa;
@@ -9383,7 +9394,7 @@ ${totalHtml}
                                         <h1 className="text-4xl font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-indigo-300">
                                             ANTREAN PRODUKSI
                                         </h1>
-                                        <p className="text-slate-400 mt-2 text-lg">Pabrik Simpati Konveksi &bull; Diurutkan berdasarkan deadline terdekat</p>
+                                        <p className="text-slate-400 mt-2 text-lg">Pabrik UMSA Garment &bull; Diurutkan berdasarkan deadline terdekat</p>
                                     </div>
                                     <div className="flex flex-col items-end gap-4">
                                         <div className="text-2xl font-bold text-slate-300 bg-slate-800 px-4 py-2 rounded-lg">
@@ -9598,7 +9609,7 @@ ${totalHtml}
         };
         // Kop 3 baris: nama perusahaan, judul (pita warna), keterangan periode/unduh
         const xlKop = (ws, nCol, { perusahaan, judul, warna, sub }) => {
-            ws['A1'] = { t: 's', v: perusahaan || 'SIMPATI KONVEKSI', s: { font: { bold: true, sz: 16, color: { rgb: '111827' } } } };
+            ws['A1'] = { t: 's', v: perusahaan || 'UMSA GARMENT', s: { font: { bold: true, sz: 16, color: { rgb: '111827' } } } };
             for (let c = 0; c < nCol; c++) ws[window.XLSX.utils.encode_cell({ r: 1, c })] = { t: 's', v: c === 0 ? judul : '', s: { font: { bold: true, sz: 13, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: warna || '1F2937' } }, alignment: { vertical: 'center', indent: 1 } } };
             ws['A3'] = { t: 's', v: sub || '', s: { font: { italic: true, sz: 9, color: { rgb: '4B5563' } } } };
             ws['!merges'] = [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: Math.max(0, nCol - 1) } }));
@@ -9714,7 +9725,7 @@ ${totalHtml}
                 tr.bagian td{background:#e5e7eb;font-weight:bold}tr.total td{background:#f3f4f6;font-weight:bold;border-top:1px solid #9ca3af}
                 tr.besar td{background:#d1fae5;font-weight:bold;font-size:12px;border-top:2px solid #065f46}tr.tot td{background:#d1fae5;font-weight:bold}
                 td.ind{padding-left:18px}.pisah{page-break-after:always}.kosong td{border:0;height:6px}
-                </style></head><body><div class="kop">${logo ? `<img src="${logo}">` : ''}<h1>${esc(perusahaan || 'SIMPATI KONVEKSI')}</h1><p>${esc(sub || '')}</p></div>${bagian}</body></html>`;
+                </style></head><body><div class="kop">${logo ? `<img src="${logo}">` : ''}<h1>${esc(perusahaan || 'UMSA GARMENT')}</h1><p>${esc(sub || '')}</p></div>${bagian}</body></html>`;
         };
         const xlWaktuUnduh = () => { const d = new Date(); return `${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
         // Tombol "⬇ Excel" + pilihan data (sesuai filter / semua) & isi file (sheet)
@@ -9735,7 +9746,7 @@ ${totalHtml}
                     const X = window.XLSX;
                     if (!X || !X.utils) throw new Error('XLSX tidak tersedia');
                     const label = pakai === 'semua' ? labelSemua : labelFilter;
-                    const kop = { perusahaan: (templates && templates.companyName) || 'SIMPATI KONVEKSI', warna, sub: `${label}  ·  Diunduh: ${xlWaktuUnduh()}  ·  oleh: ${oleh || '-'}  ·  TOTAL ikut filter Excel` };
+                    const kop = { perusahaan: (templates && templates.companyName) || 'UMSA GARMENT', warna, sub: `${label}  ·  Diunduh: ${xlWaktuUnduh()}  ·  oleh: ${oleh || '-'}  ·  TOTAL ikut filter Excel` };
                     const wb = X.utils.book_new();
                     const dipakai = new Set();
                     dipilih.forEach(s => {
@@ -9919,7 +9930,7 @@ ${totalHtml}
                 const safe = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
                 const b = emp.biodata || {};
                 const tmpl = templates || {};
-                const coName = safe(tmpl.companyName || 'SIMPATI KONVEKSI');
+                const coName = safe(tmpl.companyName || 'UMSA GARMENT');
                 const coSub = safe(tmpl.companySubtitle || 'Konveksi & Garment');
                 const coContact = safe(tmpl.companyContact || '');
                 const alamat = [b.alamat?.jalan, b.alamat?.kelurahan, b.alamat?.kecamatan, b.alamat?.kota, b.alamat?.kodePos].filter(Boolean).join(', ');
@@ -11189,7 +11200,7 @@ ${cssCetakDokumen(templates)}
   <div class="brand">
     ${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : ''}
     <div class="brand-text">
-      <div class="co-name">${e(templates?.companyName || 'SIMPATI KONVEKSI')}</div>
+      <div class="co-name">${e(templates?.companyName || 'UMSA GARMENT')}</div>
       ${templates?.companySubtitle ? `<div class="co-sub">${e(templates.companySubtitle)}</div>` : ''}
       ${templates?.companyContact ? `<div class="co-contact">${e(templates.companyContact)}</div>` : ''}
     </div>
@@ -11205,7 +11216,7 @@ ${cssCetakDokumen(templates)}
 <div class="parties">
   <div class="party-box">
     <div class="party-label">Dari / Penjual</div>
-    <div class="party-name">${e(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="party-name">${e(templates?.companyName || 'UMSA Garment')}</div>
     ${templates?.companyContact ? `<div class="party-detail">${e(templates.companyContact)}</div>` : ''}
   </div>
   <div class="party-box">
@@ -11246,7 +11257,7 @@ ${htmlBankCetak(templates, 'Pembayaran Transfer ke:', e)}
   <div class="sign-box">
     <div class="sign-title">Hormat Kami,</div>
     ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div>'}
-    <div class="sign-name">${e(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="sign-name">${e(templates?.companyName || 'UMSA Garment')}</div>
     <div class="sign-sub">Administration</div>
   </div>
 </div>
@@ -11642,7 +11653,7 @@ ${cssCetakDokumen(templates)}
   <div class="brand">
     ${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : ''}
     <div class="brand-text">
-      <div class="co-name">${e(templates?.companyName || 'SIMPATI KONVEKSI')}</div>
+      <div class="co-name">${e(templates?.companyName || 'UMSA GARMENT')}</div>
       ${templates?.companySubtitle ? `<div class="co-sub">${e(templates.companySubtitle)}</div>` : ''}
       ${templates?.companyContact ? `<div class="co-contact">${e(templates.companyContact)}</div>` : ''}
     </div>
@@ -11657,7 +11668,7 @@ ${cssCetakDokumen(templates)}
 <div class="parties">
   <div class="party-box">
     <div class="party-label">Dari / Penjual</div>
-    <div class="party-name">${e(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="party-name">${e(templates?.companyName || 'UMSA Garment')}</div>
     ${templates?.companyContact ? `<div class="party-detail">${e(templates.companyContact)}</div>` : ''}
   </div>
   <div class="party-box">
@@ -11700,7 +11711,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
   <div class="sign-box">
     <div class="sign-title">Hormat Kami,</div>
     ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div>'}
-    <div class="sign-name">${e(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="sign-name">${e(templates?.companyName || 'UMSA Garment')}</div>
     <div class="sign-sub">${tglSetuju ? `Disetujui ${e(tglSetuju)}` : 'Administration'}</div>
   </div>
 </div>
@@ -11774,7 +11785,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
         const soDpBelumMasuk = (so) => !!(so && so.dpDihapus && !so.izinTanpaDp && ['produksi', 'sebagian'].includes(so.status) && soTotalDpDiterima(so) <= 0);
         // Pesan WhatsApp untuk customer
         const soPesanWa = (so, url, templates) => {
-            const usaha = String(templates?.companyName || 'Simpati Konveksi').trim() || 'Simpati Konveksi';
+            const usaha = String(templates?.companyName || 'UMSA Garment').trim() || 'UMSA Garment';
             const sapa = punyaSapaan(so.pemesan) ? so.pemesan : `Bapak/Ibu ${so.pemesan}`;
             const total = soTotal(so);
             const kepala = `Halo ${sapa} 👋\nTerima kasih sudah memesan di *${usaha}*.\nRincian pesanan *${so.nomor}* (${rpWa(total)}) bisa dilihat di link berikut:\n🔗 ${url}`;
@@ -11784,7 +11795,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
         };
         // Pesan WhatsApp tagih DP 2, DP 3, … (DP bertahap)
         const soPesanTagihDp = (so, tahap, url, templates) => {
-            const usaha = String(templates?.companyName || 'Simpati Konveksi').trim() || 'Simpati Konveksi';
+            const usaha = String(templates?.companyName || 'UMSA Garment').trim() || 'UMSA Garment';
             const sapa = punyaSapaan(so.pemesan) ? so.pemesan : `Bapak/Ibu ${so.pemesan}`;
             const sebelum = soStatusTahapDp(so).filter(x => x.no < tahap.no && x.dibayar > 0);
             const kapan = tahap.kapan === 'kirim' ? 'sebelum barang kami kirim' : tahap.kapan === 'tanggal' && tahap.tanggal ? `paling lambat ${fmtTglStruk(tahap.tanggal)}` : '';
@@ -11807,7 +11818,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
         const soBarisKwitansi = (so, k) => { const b = soDaftarBayar(so).find(x => String(x.id) === String(k.id)); return { id: b ? b.kw : (k.dpId || k.id), date: k.tanggal, amount: soAngka(k.nominal), method: k.metode || 'Transfer', note: `${b ? b.sebutan : 'DP'} ${so.nomor}`, orderId: so.nomor }; };
         // Terapkan 1 pembayaran SO ke data: invoice kiriman (FIFO) + sisa ke Saldo DP klien (uang muka) + catatan di SO.
         // Dipakai dari Sales Order (cek bukti / catat bayar) dan dari Invoice (bayar invoice kiriman SO) → tidak pernah tercatat dobel.
-        const soTerapkanBayar = ({ so, invoices, setInvoices, setClients, updateSalesOrders, klienId, nominal, tanggal, metode, catatan = '', oleh = '-', buktiId = '', tahapKe = 0, proofImage = '', sebutan = '', foto = [], tanpaFotoAlasan = '' }) => {
+        const soTerapkanBayar = ({ so, invoices, setInvoices, setClients, updateSalesOrders, klienId, nominal, tanggal, metode, catatan = '', oleh = '-', buktiId = '', tahapKe = 0, proofImage = '', sebutan = '', foto = [], tanpaFotoAlasan = '', cek = null }) => {
             const fotoBayar = safeArray(foto).filter(Boolean);
             const now = new Date().toISOString();
             const bayarId = genId('SOB-');
@@ -11817,7 +11828,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 setInvoices(prev => safeArray(prev).map(i => {
                     const a = perInv.find(x => String(x.invId) === String(i.id));
                     if (!a) return i;
-                    const baru = { ...i, payments: [...safeArray(i.payments), { id: genId('PAY-'), date: tanggal, amount: a.amount, method: metode, note: ket, bayarId, soId: String(so.id), ...(fotoBayar[0] ? { proofImage: fotoBayar[0] } : proofImage ? { proofImage } : {}), ...(fotoBayar.length > 1 ? { buktiLain: fotoBayar.slice(1) } : {}), oleh, at: now, ...(tanpaFotoAlasan ? { tanpaFotoAlasan } : {}), _syncUpdatedAt: now }], _syncUpdatedAt: now };
+                    const baru = { ...i, payments: [...safeArray(i.payments), { id: genId('PAY-'), date: tanggal, amount: a.amount, method: metode, note: ket, bayarId, soId: String(so.id), ...(cek ? { cek, dicatatOleh: oleh, dicatatAt: now, _syncUpdatedAt: now } : {}), ...(fotoBayar[0] ? { proofImage: fotoBayar[0] } : proofImage ? { proofImage } : {}), ...(fotoBayar.length > 1 ? { buktiLain: fotoBayar.slice(1) } : {}), oleh, at: now, ...(tanpaFotoAlasan ? { tanpaFotoAlasan } : {}), _syncUpdatedAt: now }], _syncUpdatedAt: now };
                     return { ...baru, paymentStatus: getInvoicePaymentStatus(baru) };
                 }));
             }
@@ -12148,7 +12159,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
                 : (tagihKirim && menunggu.length) ? ['🔎 BUKTI SEDANG DICEK', 'bg-blue-100 text-blue-900']
                 : st === 'siap' ? ['✅ DP DITERIMA', 'bg-green-100 text-green-800'] : st === 'produksi' ? ['🏭 SEDANG DIPRODUKSI', 'bg-green-100 text-green-800']
                 : st === 'sebagian' ? ['🚚 SEBAGIAN DIKIRIM', 'bg-indigo-100 text-indigo-800'] : ['✔ SELESAI', 'bg-green-100 text-green-800'];
-            const usaha = String(tpl.companyName || 'Simpati Konveksi');
+            const usaha = String(tpl.companyName || 'UMSA Garment');
             const logo = logoAman(tpl.companyLogo);
             const banks = [1, 2].map(n => tpl[`paymentBank${n}`] ? { n, bank: tpl[`paymentBank${n}`], no: tpl[`paymentBank${n}No`] || '', an: tpl[`paymentBank${n}Name`] || '' } : null).filter(Boolean);
             const jam = (v) => v ? new Date(v).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
@@ -12339,7 +12350,7 @@ ${htmlBankCetak(templates, 'Pembayaran DP Transfer ke:', e)}
             const safe = (v) => String(v ?? '-').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
             const amount = safeMoney(dp.amount);
             const receiptNo = dp.id || `DP-${Date.now()}`;
-            return `<!DOCTYPE html><html><head><title>Kwt - ${safe(clientName || receiptNo)}</title><style>@page{size:A5 landscape;margin:8mm}body{font-family:Arial,Helvetica,sans-serif;color:#10264a;margin:0;background:#fff}.sheet{width:100%;box-sizing:border-box;padding:10px 12px 8px}.top{display:flex;justify-content:space-between;align-items:flex-start}.brand img{max-height:70px;max-width:240px;object-fit:contain}.brand-text{line-height:.95}.brand-small{font-size:18px;font-weight:900;color:#111}.brand-main{font-size:38px;font-weight:900;color:#e31b23;font-style:italic;letter-spacing:-1px}.title{text-align:right}.title h1{font-size:32px;letter-spacing:8px;margin:4px 0 10px;color:#10264a}.no-row{font-size:14px}.line{border-bottom:3px solid #10264a;margin:14px 0 18px}.field{display:grid;grid-template-columns:160px 12px 1fr;gap:8px;align-items:end;font-size:14px;margin:10px 0}.dots{border-bottom:1.5px dotted #222;min-height:19px;padding:0 6px;color:#111}.amount-words{margin-left:180px;background:#eef1f5;border-bottom:1.5px dotted #222;min-height:25px;padding:6px 8px;font-size:12px;color:#111}.pay-lines{margin-left:180px}.pay-lines .dots{margin:10px 0}.bottom{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:16px;align-items:start}.rp-box{width:270px;height:42px;border:2px solid #10264a;display:grid;grid-template-columns:70px 1fr;transform:skewX(-10deg);overflow:hidden}.rp-label,.rp-value{display:flex;align-items:center;padding:0 14px;transform:skewX(10deg);font-size:19px;font-weight:900}.rp-label{border-right:2px solid #10264a}.rp-value{background:#d0d8e6;color:#111}.sign{text-align:center;font-size:13px}.date-line{border-bottom:1.5px dotted #10264a;display:inline-block;min-width:200px;text-align:left;color:#111}.receiver{margin-top:16px}.name-line{display:inline-block;min-width:80px;border-bottom:1.5px dotted #10264a;margin-top:42px;color:#111}.sign-box{text-align:center;width:190px;position:relative}.sign-title{font-size:11px;font-weight:700;color:#374151;margin-bottom:0;position:relative;z-index:0}.sign-img{max-height:110px;max-width:160px;object-fit:contain;display:block;margin:-14px auto -22px;position:relative;z-index:2;transform:scale(${(templates?.signatureSize||100)/100});transform-origin:center center}.sign-space{height:65px}.sign-line{border-bottom:1.5px solid #374151;margin-bottom:5px}.sign-name{font-size:12px;font-weight:700;color:#10264a;text-decoration:underline;text-underline-offset:3px;position:relative;z-index:0}.sign-sub{font-size:10px;color:#64748b;margin-top:3px;position:relative;z-index:0}.cut-wrap{border:1.5px dashed #bbb;border-radius:3px;position:relative;margin:4px}.cut-scr{position:absolute;font-size:15px;color:#999;background:#fff;padding:0 3px;line-height:1}.cut-scr-tl{top:-10px;left:2px}.cut-scr-br{bottom:-10px;right:2px;transform:rotate(180deg)}</style></head><body><div class="cut-wrap"><div class="cut-scr cut-scr-tl">✂</div><div class="cut-scr cut-scr-br">✂</div><div class="sheet"><div class="top"><div class="brand">${(templates||{}).companyLogo ? `<img src="${(templates||{}).companyLogo}" />` : `<div class="brand-text"><div class="brand-small">Konveksi</div><div class="brand-main">Simpati</div></div>`}</div><div class="title"><h1>KWITANSI SALDO</h1><div class="no-row">No. &nbsp;: <span class="dots" style="display:inline-block;min-width:160px">${safe(receiptNo)}</span></div></div></div><div class="line"></div><div class="field"><div>Diterima dari</div><div>:</div><div class="dots">${safe(clientName || '-')}</div></div><div class="field"><div>Uang sejumlah</div><div>:</div><div class="dots">${formatRupiah(amount)}</div></div><div class="amount-words">${safe(terbilangRupiah(amount))}</div><div class="field"><div>Untuk pembayaran</div><div>:</div><div class="dots">Titipan Saldo Klien${dp.orderId ? ' / Order ' + safe(dp.orderId) : ''}</div></div><div class="pay-lines"><div class="dots">Metode: ${safe(dp.method || '-')}${dp.note ? ' &nbsp;|&nbsp; ' + safe(dp.note) : ''}</div></div><div class="bottom"><div class="rp-box"><div class="rp-label">Rp.</div><div class="rp-value">${formatRupiah(amount).replace('Rp ', '').replace('Rp ', '')}</div></div><div class="sign"><div><span class="date-line">${safe(dp.date || toLocalDateStr())}</span></div><div class="sign-box" style="margin:12px auto 0"><div class="sign-title">Hormat Kami,</div>${(templates||{}).signatureImage?`<img class="sign-img" src="${(templates||{}).signatureImage}" alt="ttd"/>`:'<div class="sign-space"></div>'}<div class="sign-name" style="margin-top:6px">${safe((templates||{}).companyName||'Simpati Konveksi')}</div><div class="sign-sub">Administration</div></div></div></div></div></div></body></html>`;
+            return `<!DOCTYPE html><html><head><title>Kwt - ${safe(clientName || receiptNo)}</title><style>@page{size:A5 landscape;margin:8mm}body{font-family:Arial,Helvetica,sans-serif;color:#10264a;margin:0;background:#fff}.sheet{width:100%;box-sizing:border-box;padding:10px 12px 8px}.top{display:flex;justify-content:space-between;align-items:flex-start}.brand img{max-height:70px;max-width:240px;object-fit:contain}.brand-text{line-height:.95}.brand-small{font-size:18px;font-weight:900;color:#111}.brand-main{font-size:38px;font-weight:900;color:#e31b23;font-style:italic;letter-spacing:-1px}.title{text-align:right}.title h1{font-size:32px;letter-spacing:8px;margin:4px 0 10px;color:#10264a}.no-row{font-size:14px}.line{border-bottom:3px solid #10264a;margin:14px 0 18px}.field{display:grid;grid-template-columns:160px 12px 1fr;gap:8px;align-items:end;font-size:14px;margin:10px 0}.dots{border-bottom:1.5px dotted #222;min-height:19px;padding:0 6px;color:#111}.amount-words{margin-left:180px;background:#eef1f5;border-bottom:1.5px dotted #222;min-height:25px;padding:6px 8px;font-size:12px;color:#111}.pay-lines{margin-left:180px}.pay-lines .dots{margin:10px 0}.bottom{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:16px;align-items:start}.rp-box{width:270px;height:42px;border:2px solid #10264a;display:grid;grid-template-columns:70px 1fr;transform:skewX(-10deg);overflow:hidden}.rp-label,.rp-value{display:flex;align-items:center;padding:0 14px;transform:skewX(10deg);font-size:19px;font-weight:900}.rp-label{border-right:2px solid #10264a}.rp-value{background:#d0d8e6;color:#111}.sign{text-align:center;font-size:13px}.date-line{border-bottom:1.5px dotted #10264a;display:inline-block;min-width:200px;text-align:left;color:#111}.receiver{margin-top:16px}.name-line{display:inline-block;min-width:80px;border-bottom:1.5px dotted #10264a;margin-top:42px;color:#111}.sign-box{text-align:center;width:190px;position:relative}.sign-title{font-size:11px;font-weight:700;color:#374151;margin-bottom:0;position:relative;z-index:0}.sign-img{max-height:110px;max-width:160px;object-fit:contain;display:block;margin:-14px auto -22px;position:relative;z-index:2;transform:scale(${(templates?.signatureSize||100)/100});transform-origin:center center}.sign-space{height:65px}.sign-line{border-bottom:1.5px solid #374151;margin-bottom:5px}.sign-name{font-size:12px;font-weight:700;color:#10264a;text-decoration:underline;text-underline-offset:3px;position:relative;z-index:0}.sign-sub{font-size:10px;color:#64748b;margin-top:3px;position:relative;z-index:0}.cut-wrap{border:1.5px dashed #bbb;border-radius:3px;position:relative;margin:4px}.cut-scr{position:absolute;font-size:15px;color:#999;background:#fff;padding:0 3px;line-height:1}.cut-scr-tl{top:-10px;left:2px}.cut-scr-br{bottom:-10px;right:2px;transform:rotate(180deg)}</style></head><body><div class="cut-wrap"><div class="cut-scr cut-scr-tl">✂</div><div class="cut-scr cut-scr-br">✂</div><div class="sheet"><div class="top"><div class="brand">${(templates||{}).companyLogo ? `<img src="${(templates||{}).companyLogo}" />` : `<div class="brand-text"><div class="brand-small">Garment</div><div class="brand-main">UMSA</div></div>`}</div><div class="title"><h1>KWITANSI SALDO</h1><div class="no-row">No. &nbsp;: <span class="dots" style="display:inline-block;min-width:160px">${safe(receiptNo)}</span></div></div></div><div class="line"></div><div class="field"><div>Diterima dari</div><div>:</div><div class="dots">${safe(clientName || '-')}</div></div><div class="field"><div>Uang sejumlah</div><div>:</div><div class="dots">${formatRupiah(amount)}</div></div><div class="amount-words">${safe(terbilangRupiah(amount))}</div><div class="field"><div>Untuk pembayaran</div><div>:</div><div class="dots">Titipan Saldo Klien${dp.orderId ? ' / Order ' + safe(dp.orderId) : ''}</div></div><div class="pay-lines"><div class="dots">Metode: ${safe(dp.method || '-')}${dp.note ? ' &nbsp;|&nbsp; ' + safe(dp.note) : ''}</div></div><div class="bottom"><div class="rp-box"><div class="rp-label">Rp.</div><div class="rp-value">${formatRupiah(amount).replace('Rp ', '').replace('Rp ', '')}</div></div><div class="sign"><div><span class="date-line">${safe(dp.date || toLocalDateStr())}</span></div><div class="sign-box" style="margin:12px auto 0"><div class="sign-title">Hormat Kami,</div>${(templates||{}).signatureImage?`<img class="sign-img" src="${(templates||{}).signatureImage}" alt="ttd"/>`:'<div class="sign-space"></div>'}<div class="sign-name" style="margin-top:6px">${safe((templates||{}).companyName||'UMSA Garment')}</div><div class="sign-sub">Administration</div></div></div></div></div></div></body></html>`;
         };
 
         // Kolom ukuran: label ukuran, jumlah, dan (barang satuan) harga per pcs
@@ -14619,7 +14630,7 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
   <div class="brand">
     ${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : ''}
     <div>
-      <div class="co-name">${templates?.companyName || 'SIMPATI KONVEKSI'}</div>
+      <div class="co-name">${templates?.companyName || 'UMSA GARMENT'}</div>
       ${templates?.companySubtitle ? `<div class="co-info">${templates.companySubtitle}</div>` : ''}
       ${templates?.companyContact ? `<div class="co-info">${templates.companyContact}</div>` : ''}
     </div>
@@ -14853,7 +14864,7 @@ window.addEventListener('load',function(){
                     const x = r.x;
                     return `<tr><td class="c"><span class="kotak"></span></td><td class="c">${i + 1}</td><td><b>${esc(r.o.id)}</b><br>${esc(r.o.client || '')} · ${esc(r.o.type || '')}<br><span class="abu">Deadline ${esc(teksTanggalPendek(r.o.deadline))} · order ${x.jumlah} pcs</span></td><td>${ukDi(x).map(u => `${esc(u.sz)} <b>${u.di}</b>`).join(' · ')}<br><b>= ${x.di} pcs</b></td><td>${x.kurang > 0 ? `<b class="wr">⚠ Kurang ${x.kurang}</b><br>masih di ${esc(tempatAsal(x))}:<br>${esc(ukKurang(x))}` : '<b class="ok">✅ Lengkap</b>'}</td><td></td></tr>`;
                 }).join('');
-                const nama = esc((templates && templates.companyName) || 'SIMPATI KONVEKSI');
+                const nama = esc((templates && templates.companyName) || 'UMSA GARMENT');
                 const sekarang = new Date();
                 const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Daftar Kerja Finishing</title><style>
 @page{size:A4;margin:12mm}*{box-sizing:border-box}body{font-family:Arial,sans-serif;color:#111827;font-size:12px;margin:0}
@@ -16299,7 +16310,7 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
   <div class="brand">
     ${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : ''}
     <div class="brand-text">
-      <div class="co-name">${safe(templates?.companyName || 'SIMPATI KONVEKSI')}</div>
+      <div class="co-name">${safe(templates?.companyName || 'UMSA GARMENT')}</div>
       ${templates?.companySubtitle ? `<div class="co-sub">${safe(templates.companySubtitle)}</div>` : ''}
       ${templates?.companyContact ? `<div class="co-contact">${safe(templates.companyContact)}</div>` : ''}
     </div>
@@ -16313,7 +16324,7 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
 <div class="parties">
   <div class="party-box">
     <div class="party-label">Dari / Pengirim</div>
-    <div class="party-name">${safe(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="party-name">${safe(templates?.companyName || 'UMSA Garment')}</div>
     ${templates?.companyContact ? `<div class="party-detail">${safe(templates.companyContact)}</div>` : ''}
   </div>
   <div class="party-box">
@@ -16342,7 +16353,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
   <div class="sign-box">
     <div class="sign-title">${safe(templates?.sjSignatureRight || 'Hormat Kami,')}</div>
     ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div><div class="sign-line"></div>'}
-    <div class="sign-name">${safe(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="sign-name">${safe(templates?.companyName || 'UMSA Garment')}</div>
     <div class="sign-sub">Administration</div>
   </div>
 </div>
@@ -16944,7 +16955,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const now = new Date();
                 const tglCetak = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
                 const jamCetak = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-                const namaPerusahaan = templates?.companyName || 'Simpati Konveksi';
+                const namaPerusahaan = templates?.companyName || 'UMSA Garment';
                 const logoHtml = templates?.companyLogo ? `<img src="${templates.companyLogo}" style="max-height:48px;max-width:140px;object-fit:contain;display:block;margin-bottom:4px" alt="logo"/>` : '';
                 const totalGrand = selected.reduce((s, i) => s + i.totalPcs, 0);
                 const jumlahKlien = Object.keys(byClient).length;
@@ -17092,7 +17103,7 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
   <div class="brand">
     ${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : ''}
     <div class="brand-text">
-      <div class="co-name">${safe(templates?.companyName || 'SIMPATI KONVEKSI')}</div>
+      <div class="co-name">${safe(templates?.companyName || 'UMSA GARMENT')}</div>
       ${templates?.companySubtitle ? `<div class="co-sub">${safe(templates.companySubtitle)}</div>` : ''}
       ${templates?.companyContact ? `<div class="co-contact">${safe(templates.companyContact)}</div>` : ''}
     </div>
@@ -17106,7 +17117,7 @@ body{font-family:'Arial',Helvetica,sans-serif;color:#1e293b;background:#fff;-web
 <div class="parties">
   <div class="party-box">
     <div class="party-label">Dari / Pengirim</div>
-    <div class="party-name">${safe(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="party-name">${safe(templates?.companyName || 'UMSA Garment')}</div>
     ${templates?.companyContact ? `<div class="party-detail">${safe(templates.companyContact)}</div>` : ''}
   </div>
   <div class="party-box">
@@ -17135,7 +17146,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
   <div class="sign-box">
     <div class="sign-title">${safe(templates?.sjSignatureRight || 'Hormat Kami,')}</div>
     ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div><div class="sign-line"></div>'}
-    <div class="sign-name">${safe(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="sign-name">${safe(templates?.companyName || 'UMSA Garment')}</div>
     <div class="sign-sub">Administration</div>
   </div>
 </div>
@@ -17596,12 +17607,12 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 .bhn .isi{display:grid;grid-template-columns:1.35fr 1fr;gap:10px;padding:6px 9px}.bhn table th{background:#fff}
                 .tm{background:#dcfce7;color:#067647;border-radius:4px;padding:0 4px;font-size:9px;font-weight:800;margin-left:3px}
                 .foot{margin-top:12px;border-top:1px solid #ccc;padding-top:4px;font-size:9px;color:#777}</style></head><body>
-                <div class="kop">${templates?.companyLogo ? `<img src="${e(templates.companyLogo)}" alt="logo">` : ''}<div><div class="nm">${e(templates?.companyName || 'SIMPATI KONVEKSI')}</div><div class="ss">${e(judul)}${mode === 'lengkap' ? ' (lengkap)' : ''}</div></div><div class="mt">Dicetak: ${e(tCetak)}${oleh ? `<br>oleh ${e(oleh)}` : ''}</div></div>
+                <div class="kop">${templates?.companyLogo ? `<img src="${e(templates.companyLogo)}" alt="logo">` : ''}<div><div class="nm">${e(templates?.companyName || 'UMSA GARMENT')}</div><div class="ss">${e(judul)}${mode === 'lengkap' ? ' (lengkap)' : ''}</div></div><div class="mt">Dicetak: ${e(tCetak)}${oleh ? `<br>oleh ${e(oleh)}` : ''}</div></div>
                 <h1>${e(String(judul).toUpperCase())}</h1><div class="per">${e(sub)}</div>
                 <div class="box"><div><div class="l">Jumlah ${e(satuanLabel.toLowerCase())}</div><div class="v">${items.length}</div></div><div><div class="l">Harga naik</div><div class="v naik">▲ ${jml('naik')}</div></div><div><div class="l">Harga turun</div><div class="v turun">▼ ${jml('turun')}</div></div><div><div class="l">Tetap</div><div class="v">${jml('tetap')}</div></div></div>
                 ${mode === 'lengkap' ? lengkap : ringkas}
                 <div class="kecil" style="margin-top:8px">Perubahan = harga terakhir dibanding pembelian sebelumnya. Harga per satuan sebelum diskon nota.${mode === 'lengkap' ? ' Riwayat ditampilkan maks. 6 pembelian terakhir.' : ''}</div>
-                <div class="foot">${e(templates?.companyName || 'SIMPATI KONVEKSI')} · ${e(judul)} · ${e(sub)}</div>
+                <div class="foot">${e(templates?.companyName || 'UMSA GARMENT')} · ${e(judul)} · ${e(sub)}</div>
                 <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body></html>`;
         };
         const DaftarHargaPanel = ({ jenis = 'bahan', entri = [], templates, namaPencetak = '', showToast }) => {
@@ -17640,7 +17651,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const cetak = (mode) => { setPilihCetak(false); bukaJendelaCetak(htmlDaftarHarga({ judul, sub, items: tampil, mode, templates, oleh: namaPencetak, satuanLabel }), showToast); };
             const salinWa = async () => {
                 const baris = tampil.map((b, i) => `${i + 1}. ${b.nama}${b.kode ? ` (${b.kode})` : ''} — ${formatRupiah(b.harga)}${b.satuan ? `/${b.satuan}` : ''}${b.status === 'naik' || b.status === 'turun' ? ` ${b.status === 'naik' ? '▲' : '▼'}${Math.round(Math.abs(b.persen || 0))}%` : ''}${b.termurah ? ` · termurah ${b.termurah.vendor} ${formatRupiah(b.termurah.harga)}` : ''}`);
-                const teks = [`*${judul.toUpperCase()}*`, `${templates?.companyName || 'SIMPATI KONVEKSI'} · ${sub}`, '', ...baris].join('\n');
+                const teks = [`*${judul.toUpperCase()}*`, `${templates?.companyName || 'UMSA GARMENT'} · ${sub}`, '', ...baris].join('\n');
                 try { await navigator.clipboard.writeText(teks); showToast && showToast('Daftar harga disalin. Tempel di WhatsApp.', 'success'); }
                 catch (err) { window.prompt('Salin daftar harga:', teks); }
             };
@@ -19706,7 +19717,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 url,
                 ``,
                 `Terima kasih 🙏`,
-                `*Simpati Konveksi*`,
+                `*UMSA Garment*`,
             ].join('\n');
             const bukaFormTransfer = () => { setEditId(null); setForm(emptyTransferForm); setShowForm(true); };
             const tutupFormTransfer = () => { setShowForm(false); setForm(emptyTransferForm); setEditId(null); setEmpDropdownOpen(false); };
@@ -20933,7 +20944,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
 </style></head><body><div class="page">
 <div class="header">
   <div class="brand">${templates?.companyLogo?`<img src="${templates.companyLogo}" alt="logo"/>`:''}
-    <div class="brand-text"><div class="co-name">${safe(templates?.companyName||'SIMPATI KONVEKSI')}</div>${templates?.companySubtitle?`<div class="co-sub">${safe(templates.companySubtitle)}</div>`:''}${templates?.companyContact?`<div class="co-contact">${safe(templates.companyContact)}</div>`:''}</div>
+    <div class="brand-text"><div class="co-name">${safe(templates?.companyName||'UMSA GARMENT')}</div>${templates?.companySubtitle?`<div class="co-sub">${safe(templates.companySubtitle)}</div>`:''}${templates?.companyContact?`<div class="co-contact">${safe(templates.companyContact)}</div>`:''}</div>
   </div>
   <div class="inv-right">
     <div class="inv-label">BUKTI TRANSAKSI</div>
@@ -20944,7 +20955,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
   </div>
 </div>
 <div class="parties">
-  <div class="party-box"><div class="party-label">${isKeluar?'Dibayarkan Oleh':'Diterima Oleh'}</div><div class="party-name">${safe(templates?.companyName||'Simpati Konveksi')}</div>${templates?.companyContact?`<div class="party-detail">${safe(templates.companyContact)}</div>`:''}</div>
+  <div class="party-box"><div class="party-label">${isKeluar?'Dibayarkan Oleh':'Diterima Oleh'}</div><div class="party-name">${safe(templates?.companyName||'UMSA Garment')}</div>${templates?.companyContact?`<div class="party-detail">${safe(templates.companyContact)}</div>`:''}</div>
   <div class="party-box"><div class="party-label">${isKeluar?'Dibayarkan Kepada':'Diterima Dari'}</div><div class="party-name">${safe(item.party||'-')}</div>${item.category?`<div class="party-detail">${safe(item.category)}</div>`:''}</div>
 </div>
 <div class="items-section">
@@ -20973,7 +20984,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
   <div class="sign-box">
     <div class="sign-title">Hormat Kami,</div>
     ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false)?`<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>`:'<div class="sign-space"></div>'}
-    <div class="sign-name">${safe(templates?.companyName||'Simpati Konveksi')}</div>
+    <div class="sign-name">${safe(templates?.companyName||'UMSA Garment')}</div>
     <div class="sign-sub">Administration</div>
   </div>
 </div>
@@ -22011,7 +22022,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const deleteInvoice = (id) => setInvoices(prev => (prev || []).map(inv => String(inv.id) === String(id) ? { ...inv, isDeleted: true, deletedAt: new Date().toISOString(), _syncUpdatedAt: new Date().toISOString() } : inv));
             const printInvoice = (inv) => {
                 const calc = invoiceTotal(inv), paid = paidTotal(inv), remaining = Math.max(0, calc.total - paid);
-                const printContent = `<!DOCTYPE html><html><head><title>INV - ${inv.customer || inv.id}</title><style>@page{size:A4;margin:14mm}body{font-family:Arial;color:#111}.head{display:flex;justify-content:space-between;border-bottom:3px solid #111;padding-bottom:16px}.brand h1{color:#b91c1c;margin:0}.box{background:#f4f6f8;border:1px solid #9ca3af;padding:12px;border-radius:8px}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #9ca3af;padding:10px}th{background:#d1d5db}.right{text-align:right}.total{font-size:20px;font-weight:900}.sign{margin-top:70px;text-align:right}</style></head><body><div class="head"><div class="brand">${templates?.companyLogo ? `<img src="${templates.companyLogo}" style="max-height:70px"/>` : ''}<h1>${templates?.companyName || 'SIMPATI KONVEKSI'}</h1><p>${templates?.companyContact || ''}</p></div><div><h2>INVOICE</h2><b>${inv.id}</b><p>${inv.date || '-'}</p></div></div><div class="box" style="margin-top:18px"><b>Kepada:</b><br/>${inv.customer || '-'}<br/>${inv.address || '-'}</div><table><thead><tr><th>Jenis Produksi</th><th>Size/Qty</th><th class="right">Harga/Pcs</th><th class="right">Subtotal</th></tr></thead><tbody><tr><td>${inv.type || '-'}</td><td>${inv.size || '-'} / ${inv.qty || 0} pcs</td><td class="right">${formatRupiah(inv.price)}</td><td class="right">${formatRupiah(calc.subtotal)}</td></tr></tbody></table><table style="width:45%;margin-left:auto"><tr><td>Subtotal</td><td class="right">${formatRupiah(calc.subtotal)}</td></tr><tr><td>Total Diskon</td><td class="right">${formatRupiah(calc.discount)}</td></tr><tr><td class="total">Total Akhir</td><td class="right total">${formatRupiah(calc.total)}</td></tr><tr><td>Sudah Dibayar</td><td class="right">${formatRupiah(paid)}</td></tr><tr><td>Sisa</td><td class="right">${formatRupiah(remaining)}</td></tr></table><p><b>Catatan:</b> ${inv.note || '-'}</p><div class="sign"><p>Hormat kami,</p><br/><br/><b>${templates?.companyName || 'Simpati Konveksi'}</b></div></body></html>`;
+                const printContent = `<!DOCTYPE html><html><head><title>INV - ${inv.customer || inv.id}</title><style>@page{size:A4;margin:14mm}body{font-family:Arial;color:#111}.head{display:flex;justify-content:space-between;border-bottom:3px solid #111;padding-bottom:16px}.brand h1{color:#b91c1c;margin:0}.box{background:#f4f6f8;border:1px solid #9ca3af;padding:12px;border-radius:8px}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #9ca3af;padding:10px}th{background:#d1d5db}.right{text-align:right}.total{font-size:20px;font-weight:900}.sign{margin-top:70px;text-align:right}</style></head><body><div class="head"><div class="brand">${templates?.companyLogo ? `<img src="${templates.companyLogo}" style="max-height:70px"/>` : ''}<h1>${templates?.companyName || 'UMSA GARMENT'}</h1><p>${templates?.companyContact || ''}</p></div><div><h2>INVOICE</h2><b>${inv.id}</b><p>${inv.date || '-'}</p></div></div><div class="box" style="margin-top:18px"><b>Kepada:</b><br/>${inv.customer || '-'}<br/>${inv.address || '-'}</div><table><thead><tr><th>Jenis Produksi</th><th>Size/Qty</th><th class="right">Harga/Pcs</th><th class="right">Subtotal</th></tr></thead><tbody><tr><td>${inv.type || '-'}</td><td>${inv.size || '-'} / ${inv.qty || 0} pcs</td><td class="right">${formatRupiah(inv.price)}</td><td class="right">${formatRupiah(calc.subtotal)}</td></tr></tbody></table><table style="width:45%;margin-left:auto"><tr><td>Subtotal</td><td class="right">${formatRupiah(calc.subtotal)}</td></tr><tr><td>Total Diskon</td><td class="right">${formatRupiah(calc.discount)}</td></tr><tr><td class="total">Total Akhir</td><td class="right total">${formatRupiah(calc.total)}</td></tr><tr><td>Sudah Dibayar</td><td class="right">${formatRupiah(paid)}</td></tr><tr><td>Sisa</td><td class="right">${formatRupiah(remaining)}</td></tr></table><p><b>Catatan:</b> ${inv.note || '-'}</p><div class="sign"><p>Hormat kami,</p><br/><br/><b>${templates?.companyName || 'UMSA Garment'}</b></div></body></html>`;
                 const w = window.open('', '_blank'); if (!w) return showToast("Gagal mencetak. Harap izinkan Pop-up di browser Anda!", "error"); w.document.open(); w.document.write(printContent); w.document.close(); w.focus(); setTimeout(() => w.print(), 250);
             };
 
@@ -22320,7 +22331,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const e = escapeHtmlText;
             const rp = (v) => formatRupiah(Math.round(v || 0));
             const pays = bayarRekapNota(rows);
-            const nama = templates?.companyName || 'SIMPATI KONVEKSI';
+            const nama = templates?.companyName || 'UMSA GARMENT';
             const ttdImg = templates?.signatureImage && templates?.showSignatureOnPrint !== false ? `<img src="${e(templates.signatureImage)}" alt="ttd" style="max-height:52px;max-width:150px;object-fit:contain">` : '';
             const adaNo = rows.some(r => noVendorTeks(r.n));
             return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${e(namaFileCetak('Rekap Tagihan', vendor, periode))}</title><style>
@@ -22357,7 +22368,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const MAKS = 60;
             const baris = rows.slice(0, MAKS).map((r, i) => `${i + 1}. ${tglRekapNota(r.n.date)}${noVendorTeks(r.n) ? ` · No. ${noVendorTeks(r.n)}` : ''} · ${ringkasBahanNota(r.n)} · ${rp(r.total)} · ${r.lama ? 'sebagian (lama)' : r.sisa < 1 ? 'lunas' : r.dibayar > 0 ? `sisa ${rp(r.sisa)}` : 'belum bayar'}`);
             if (rows.length > MAKS) baris.push(`… dan ${rows.length - MAKS} nota lain (lihat PDF)`);
-            return [`Yth. *${vendor}*,`, `Berikut rekap tagihan pembelian bahan *${perusahaan || 'Simpati Konveksi'}* (${periode}):`, '', ...baris, '',
+            return [`Yth. *${vendor}*,`, `Berikut rekap tagihan pembelian bahan *${perusahaan || 'UMSA Garment'}* (${periode}):`, '', ...baris, '',
                 `Total tagihan : ${rp(sum.total)}`, `Sudah dibayar : ${rp(sum.dibayar)}`, `*Sisa tagihan : ${rp(sum.sisa)}*`,
                 ...(sum.lama.length ? [`(${sum.lama.length} nota lama tanpa rincian bayar belum dihitung)`] : []), '',
                 'Rincian lengkap ada di PDF rekap. Mohon dicek, bila ada yang berbeda (dobel / belum tercatat) mohon dikabari. Terima kasih 🙏'].join('\n');
@@ -22387,7 +22398,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const dobel = useMemo(() => v ? cariDobelNota(v.notes).filter(d => d.ids.some(id => tampilIds.has(id))) : [], [v, tampilIds]);
             const idDobel = useMemo(() => new Set(dobel.flatMap(d => d.ids)), [dobel]);
             const periode = mode === 'belum' ? 'nota belum lunas' : `${fmtTglStruk(dari)} – ${fmtTglStruk(sampai)}`;
-            const perusahaan = templates?.companyName || 'Simpati Konveksi';
+            const perusahaan = templates?.companyName || 'UMSA Garment';
             const rp = (x) => formatRupiah(Math.round(x || 0));
             const tandaiBukanDobel = (d) => {
                 if (!isAdmin) return;
@@ -22917,7 +22928,7 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 const safe = (v) => String(v ?? '-').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
                 const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
                 const linkedInvs = invs.filter(inv => getInvoiceLinkedDpAmount(inv) > 0);
-                const coNm = safe((tmpl||{}).companyName||'Simpati Konveksi');
+                const coNm = safe((tmpl||{}).companyName||'UMSA Garment');
                 const coSub = safe((tmpl||{}).companySubtitle||'');
                 const coContact = safe((tmpl||{}).companyContact||'');
                 const logoHtml = (tmpl||{}).companyLogo
@@ -23402,7 +23413,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                     punyaSapaan(bhp.nama) ? `Kepada` : `Kepada Bapak/Ibu`,
                     `*${bhp.nama},*`,
                     ``,
-                    `Alhamdulillah, kami mengucapkan terima kasih yang sebesar-besarnya karena Bapak/Ibu telah membantu mempromosikan dan merekomendasikan *Simpati Konveksi* kepada orang-orang di sekitar Bapak/Ibu.`,
+                    `Alhamdulillah, kami mengucapkan terima kasih yang sebesar-besarnya karena Bapak/Ibu telah membantu mempromosikan dan merekomendasikan *UMSA Garment* kepada orang-orang di sekitar Bapak/Ibu.`,
                     ``,
                     customerPara,
                     ``,
@@ -23425,9 +23436,9 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                     `👇 Ketuk untuk melihat rincian bagi hasil:`,
                     url,
                     ``,
-                    `Sekali lagi, terima kasih atas kepercayaan dan dukungan Bapak/Ibu kepada *Simpati Konveksi*. Semoga kerja sama kita bisa terus berlanjut dan membawa manfaat bagi kita semua.`,
+                    `Sekali lagi, terima kasih atas kepercayaan dan dukungan Bapak/Ibu kepada *UMSA Garment*. Semoga kerja sama kita bisa terus berlanjut dan membawa manfaat bagi kita semua.`,
                     ``,
-                    `*Simpati Konveksi*`,
+                    `*UMSA Garment*`,
                     `*Wassalamu'alaikum warahmatullahi wabarakatuh*`,
                 ].join('\n');
                 setShareModal({ bhp, url, waText });
@@ -23849,12 +23860,12 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
         const teksPriceListWa = (c, templates) => {
             const rp = (n) => `Rp ${Math.round(n).toLocaleString('id-ID')}`;
             const isi = c.jenis.map(j => `*${j.nama}*\n${j.baris.map(b => `• ${b.label} : ${rp(b.harga)}`).join('\n')}`).join('\n\n');
-            return `*DAFTAR HARGA — ${c.nama}*\nper ${fmtTglStruk(toLocalDateStr())}\n\n${isi}\n\n_${templates?.companyName || 'SIMPATI KONVEKSI'}_`;
+            return `*DAFTAR HARGA — ${c.nama}*\nper ${fmtTglStruk(toLocalDateStr())}\n\n${isi}\n\n_${templates?.companyName || 'UMSA GARMENT'}_`;
         };
         const htmlPriceList = (daftar, templates, { ubah = true } = {}) => {
             const e = escapeHtmlText;
             const n = (v) => Math.round(v).toLocaleString('id-ID');
-            const kop = `<div class="kop">${templates?.companyLogo ? `<img src="${e(templates.companyLogo)}" alt="logo">` : ''}<div><div class="nm">${e(templates?.companyName || 'SIMPATI KONVEKSI')}</div><div class="ss">Price list customer</div></div></div>`;
+            const kop = `<div class="kop">${templates?.companyLogo ? `<img src="${e(templates.companyLogo)}" alt="logo">` : ''}<div><div class="nm">${e(templates?.companyName || 'UMSA GARMENT')}</div><div class="ss">Price list customer</div></div></div>`;
             const halaman = daftar.map(c => `<div class="pg">${kop}<h1>DAFTAR HARGA</h1><div class="per">${e(c.nama)} · per ${e(fmtTglStruk(toLocalDateStr()))}</div>
                 <table><thead><tr><th>Jenis / ukuran</th><th class="r">Harga / pcs</th>${ubah ? '<th>Perubahan</th>' : ''}</tr></thead>
                 ${c.jenis.map(j => `<tbody class="jg"><tr class="j"><td colspan="${ubah ? 3 : 2}">${e(j.nama)} <span class="t">· terakhir dipesan ${e(plBulan(j.terakhir))}</span></td></tr>${j.baris.map(b => `<tr><td class="u">${e(b.label)}</td><td class="r">${n(b.harga)}</td>${ubah ? `<td class="${b.ubah > 0 ? 'up' : b.ubah < 0 ? 'dn' : ''}">${b.lama ? `${b.ubah > 0 ? '▲' : '▼'} dari ${n(b.lama.harga)} <span class="t">(${e(plBulan(b.lama.sampai))})</span>` : (b.variasi && b.variasi.length ? '' : '—')}${b.variasi && b.variasi.length ? ` <span class="t">juga ${b.variasi.map(n).join(' / ')}</span>` : ''}</td>` : ''}</tr>`).join('')}</tbody>`).join('')}
@@ -24025,6 +24036,40 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
             const [mktShareModal, setMktShareModal] = useState(null);
             const [invShareModal, setInvShareModal] = useState(null);
             const [activeInvoiceTab, setActiveInvoiceTab] = useState('invoice');
+            // Cek Pembayaran (khusus Super Admin): filter, pilihan untuk setujui sekaligus, dialog tolak
+            const [cekFilter, setCekFilter] = useState('menunggu');
+            const [cekPilih, setCekPilih] = useState({});
+            const [tolakDialog, setTolakDialog] = useState(null); // { invId, payId ('__dp' untuk DP), label, alasan }
+            const namaPencatat = String(penggunaNama || '').trim() || '-';
+            const badgeCekBayar = (x) => {
+                const st = x && x.cek ? x.cek.status : '';
+                if (st === 'menunggu') return <span data-cek-status="menunggu" className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full font-black whitespace-nowrap">⏳ Menunggu cek</span>;
+                if (st === 'setuju') return <span data-cek-status="setuju" title={`Disetujui ${x.cek.oleh || ''}${x.cek.at ? ' · ' + fmtWaktuRiwayat(x.cek.at) : ''}`} className="text-[10px] bg-green-100 text-green-800 px-1.5 py-0.5 rounded-full font-black whitespace-nowrap">✅ Disetujui</span>;
+                return null;
+            };
+            const daftarCekBayar = React.useMemo(() => {
+                if (!superAdmin) return { menunggu: [], setuju: [], tolak: [] };
+                const menunggu = [], setuju = [], tolak = [];
+                (Array.isArray(invoices) ? invoices : []).filter(isVisibleRecord).forEach(inv => {
+                    const dasar = { invId: String(inv.id), inv };
+                    const dp = getInvoiceDp(inv);
+                    if (safeMoney(dp.amount) > 0 && dp.cek) {
+                        const it = { ...dasar, key: inv.id + '|__dp', payId: '__dp', jenis: 'DP', amount: safeMoney(dp.amount), date: dp.date || inv.date, method: dp.method, proofImage: dp.proofImage, oleh: dp.dicatatOleh, at: dp.diinputAt || dp.dicatatAt, cek: dp.cek };
+                        if (dp.cek.status === 'menunggu') menunggu.push(it); else if (dp.cek.status === 'setuju') setuju.push(it);
+                    }
+                    safeArray(inv.dpDitolak).forEach(d => { if (d && d.cek && d.cek.status === 'tolak') tolak.push({ ...dasar, key: inv.id + '|dpx|' + d.id, payId: '__dp', jenis: 'DP', amount: safeMoney(d.amount), date: d.date || inv.date, method: d.method, proofImage: d.proofImage, oleh: d.dicatatOleh, at: d.diinputAt || d.dicatatAt, cek: d.cek }); });
+                    (Array.isArray(inv.payments) ? inv.payments : []).forEach(p => {
+                        if (!p || !p.cek) return;
+                        const it = { ...dasar, key: inv.id + '|' + p.id, payId: String(p.id), jenis: 'Pembayaran', amount: safeMoney(p.amount), date: p.date, method: p.method, proofImage: p.proofImage, foto: fotoBuktiBayar(p), tanpaFotoAlasan: p.tanpaFotoAlasan || '', bayarId: p.bayarId || '', oleh: p.dicatatOleh || p.oleh, at: p.dicatatAt || p.at, cek: p.cek };
+                        if (p.isDeleted) { if (p.cek.status === 'tolak') tolak.push(it); return; }
+                        if (p.cek.status === 'menunggu') menunggu.push(it); else if (p.cek.status === 'setuju') setuju.push(it);
+                    });
+                });
+                const baru = (a, b) => String(b.cek?.at || b.at || '').localeCompare(String(a.cek?.at || a.at || ''));
+                menunggu.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+                return { menunggu, setuju: setuju.sort(baru).slice(0, 100), tolak: tolak.sort(baru).slice(0, 100) };
+            }, [invoices, superAdmin]);
+            const jmlMenungguCekSemua = daftarCekBayar.menunggu.length;
             // Filter periode (Tahun/Bulan) untuk tab Invoice, Komisi Marketing & Bagi Hasil Promosi. Bawaan: tahun ini, semua bulan.
             const [invTahun, setInvTahun] = useState(() => tahunIniStr());
             const [invBulan, setInvBulan] = useState('');
@@ -24191,8 +24236,10 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 if (form.globalDiscountType === '%' && safeMoney(form.globalDiscountValue) > 100) return showToast('Diskon global invoice maksimal 100%.', 'error');
                 if (cleanedItems.some(item => (item.sizes || []).some(size => size.discountPercent > 100))) return showToast('Diskon per barang maksimal 100%.', 'error');
                 if (cleanedTotal <= 0) return showToast("Total invoice tidak boleh Rp 0. Periksa harga dan jumlah item.", "error");
+                // Data invoice tersimpan terbaru (pembayaran & persetujuan bisa berubah selama form edit terbuka)
+                const invTersimpan = editId ? safeInvoiceRows.find(inv => String(inv.id) === String(editId)) : null;
                 // Uang tunai yang sudah diterima (DP + cicilan) tidak boleh melebihi total baru — jangan sampai DP terpotong diam-diam
-                const sudahDiterima = safeMoney(form.invoiceDp?.amount) + getInvoicePayments(form).reduce((sum, p) => sum + safeMoney(p?.amount), 0);
+                const sudahDiterima = safeMoney(form.invoiceDp?.amount) + getInvoicePayments(invTersimpan || form).reduce((sum, p) => sum + safeMoney(p?.amount), 0);
                 if (sudahDiterima > cleanedTotal + 0.01) return showToast(`Total baru ${formatRupiah(cleanedTotal)} lebih kecil dari yang sudah dibayar ${formatRupiah(sudahDiterima)} (DP + cicilan). Kurangi atau hapus pembayaran/DP dulu (selisih ${formatRupiah(sudahDiterima - cleanedTotal)}), atau periksa kembali isi invoice. Invoice belum disimpan.`, "error");
                 // Auto-calculate commission from employee settings (only for new invoices; editing preserves existing rates)
                 const marketingEmp = safeEmployeeRows.filter(isVisibleRecord).find(emp => normalizeText(emp.name) === normalizeText(form.marketing));
@@ -24203,11 +24250,29 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 // Waktu DP pertama kali dicatat (Posisi Uang: DP baru pada invoice lama tetap masuk saldo rekening/tunai)
                 const dpLamaInv = editId ? getInvoiceDpAmount(safeInvoiceRows.find(inv => String(inv.id) === String(editId))) : 0;
                 const dpDicatatAt = safeDpAmount > 0 ? ((dpLamaInv > 0 && form.invoiceDp?.dicatatAt) || (dpLamaInv > 0 ? '' : now)) : '';
+                // DP: foto bukti wajib & masuk Cek Pembayaran Super Admin bila DP baru / diubah. DP yang sudah disetujui terkunci (kecuali Super Admin).
+                const dpForm = form.invoiceDp || {};
+                const dpSimpan = invTersimpan ? getInvoiceDp(invTersimpan) : {};
+                const dpSama = !!invTersimpan && safeDpAmount === safeMoney(dpSimpan.amount) && String(dpForm.method || 'Transfer') === String(dpSimpan.method || 'Transfer') && String(dpForm.date || '') === String(dpSimpan.date || '') && !dpForm._fotoBaru;
+                if (!dpSama && invTersimpan && !superAdmin && bayarDisetujuiCek(dpSimpan) && safeMoney(dpSimpan.amount) > 0) return showToast('DP invoice ini sudah disetujui Super Admin, jadi tidak bisa diubah. Minta Super Admin bila perlu koreksi.', 'error');
+                if (!dpSama && invTersimpan && dpForm.dpId && !dpForm._fotoBaru && safeArray(invTersimpan.dpDitolak).some(d => String(d?.id) === String(dpForm.dpId))) return showToast('DP ini sudah ditolak Super Admin. Tutup form lalu buka lagi invoicenya, atau upload foto bukti yang baru.', 'error');
+                if (!dpSama && safeDpAmount > 0 && !dpForm.proofImage) return showToast('DP: ' + PESAN_FOTO_WAJIB, 'error');
+                const { _fotoBaru: _fb, ...dpFormBersih } = dpForm;
+                let dpRow;
+                if (dpSama) dpRow = { ...dpFormBersih, ...dpSimpan, amount: safeDpAmount, dicatatAt: dpDicatatAt };
+                else if (safeDpAmount > 0) dpRow = { ...dpFormBersih, amount: safeDpAmount, dicatatAt: dpDicatatAt, dpId: genId('DP-'), dicatatOleh: namaPencatat, diinputAt: now, cek: superAdmin ? { status: 'setuju', oleh: namaPencatat, at: now, otomatis: true } : { status: 'menunggu' } };
+                else dpRow = { date: dpFormBersih.date || '', amount: 0, method: dpFormBersih.method || 'Transfer', note: dpFormBersih.note || '', dicatatAt: '' };
                 const formClient = resolveFormClient(form.customer, editId);
                 // Invoice butuh klien (saldo DP & piutang): nama mirip klien lain harus dijawab dulu agar tidak membuat klien dobel
                 const miripInv = !formClient ? klienMiripBelumDijawab(safeClientRows, form.customer, klienAbaikanInv) : null;
                 if (miripInv) return showToast(`Nama "${form.customer}" mirip klien "${miripInv.name}". Pilih dulu di bawah kolom nama: Pakai "${miripInv.name}" atau Tetap klien baru.`, "error");
-                const row = { ...form, marketingEmpId: marketingEmp?.id || '', clientId: formClient?.id || siapkanKodeKlien(safeClientRows, form.customer, now).clientId || genId('CLI-'), id: editId || genId('INV-'), invoiceItems: cleanedItems, invoiceDp: { ...form.invoiceDp, amount: safeDpAmount, dicatatAt: dpDicatatAt }, commissionType: empCommType, commissionValue: empCommValue, linkedDpAmount: Math.max(0, Math.min(safeMoney(form.linkedDpAmount || 0), availableDpForForm, cleanedTotal - safeDpAmount - getInvoicePayments(form).reduce((s, p) => s + safeMoney(p.amount), 0))), shippingCost: Math.max(0, safeMoney(form.shippingCost)), shippingNote: String(form.shippingNote || ''), _syncUpdatedAt: now };
+                const row = { ...form, marketingEmpId: marketingEmp?.id || '', clientId: formClient?.id || siapkanKodeKlien(safeClientRows, form.customer, now).clientId || genId('CLI-'), id: editId || genId('INV-'), invoiceItems: cleanedItems, invoiceDp: dpRow, commissionType: empCommType, commissionValue: empCommValue, linkedDpAmount: Math.max(0, Math.min(safeMoney(form.linkedDpAmount || 0), availableDpForForm, cleanedTotal - safeDpAmount - getInvoicePayments(form).reduce((s, p) => s + safeMoney(p.amount), 0))), shippingCost: Math.max(0, safeMoney(form.shippingCost)), shippingNote: String(form.shippingNote || ''), _syncUpdatedAt: now };
+                // Pembayaran & DP yang ditolak tidak diubah lewat form: pakai data tersimpan terbaru (persetujuan / hapus tidak tertimpa form lama)
+                if (invTersimpan) {
+                    if (invTersimpan.payments !== undefined) row.payments = invTersimpan.payments; else delete row.payments;
+                    if (invTersimpan.invoicePayments !== undefined) row.invoicePayments = invTersimpan.invoicePayments; else delete row.invoicePayments;
+                    if (invTersimpan.dpDitolak !== undefined) row.dpDitolak = invTersimpan.dpDitolak; else delete row.dpDitolak;
+                }
                 row.paymentStatus = getInvoicePaymentStatus(row);
                 // Riwayat perubahan invoice: siapa, kapan, apa yang berubah & dampaknya ke komisi (maks. 20 catatan)
                 const invLama = editId ? safeInvoiceRows.find(i => String(i.id) === String(editId)) : null;
@@ -24292,7 +24357,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 const amt = soBulat(payForm.amount);
                 const klien = soKlien(so, clients);
                 const klienId = klien ? klien.id : genId('CLI-');
-                const { kep, perInv, sisaUangMuka } = soTerapkanBayar({ so, invoices: safeInvoiceRows, setInvoices, setClients, updateSalesOrders, klienId, nominal: amt, tanggal: payForm.date, metode: payForm.method, catatan: payForm.note || '', oleh: penggunaNama || '-', proofImage: payForm.proofImage || '', foto: fotoRef, tanpaFotoAlasan });
+                const { kep, perInv, sisaUangMuka } = soTerapkanBayar({ so, invoices: safeInvoiceRows, setInvoices, setClients, updateSalesOrders, klienId, nominal: amt, tanggal: payForm.date, metode: payForm.method, catatan: payForm.note || '', oleh: penggunaNama || '-', proofImage: payForm.proofImage || '', foto: fotoRef, tanpaFotoAlasan, cek: superAdmin ? { status: 'setuju', oleh: namaPencatat, at: new Date().toISOString(), otomatis: true } : { status: 'menunggu' } });
                 const now = new Date().toISOString();
                 updateSalesOrders(prev => safeArray(prev).map(x => {
                     if (String(x.id) !== String(so.id)) return x;
@@ -24338,7 +24403,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 catch (e) { showToast('Foto bukti gagal diunggah. Periksa internet lalu coba lagi.', 'error'); return; }
                 finally { setMenyimpanBayarInv(false); }
                 if (lewatSO && bayarInvoiceSO(targetInv, fotoRef, tanpaFotoAlasan)) {
-                    setPayInvId(null);
+                    tutupModalBayar();
                     setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '', proofImage: '', foto: [], tanpaFoto: false, alasanTanpa: '' });
                     return;
                 }
@@ -24346,14 +24411,14 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                 setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => {
                     if (String(inv.id) !== String(payInvId)) return inv;
                     const rawPayments = Array.isArray(inv.payments) ? inv.payments : (Array.isArray(inv.invoicePayments) ? [...inv.invoicePayments] : []);
-                    const newPayments = [...rawPayments, { id: genId('PAY-'), date: payForm.date, amount: amt, method: payForm.method, note: payForm.note, proofImage: fotoRef[0] || '', ...(fotoRef.length > 1 ? { buktiLain: fotoRef.slice(1) } : {}), oleh: penggunaNama || '-', at: now, ...(tanpaFotoAlasan ? { tanpaFotoAlasan } : {}) }];
+                    const newPayments = [...rawPayments, { id: genId('PAY-'), date: payForm.date, amount: amt, method: payForm.method, note: payForm.note, proofImage: fotoRef[0] || '', ...(fotoRef.length > 1 ? { buktiLain: fotoRef.slice(1) } : {}), oleh: penggunaNama || '-', at: now, ...(tanpaFotoAlasan ? { tanpaFotoAlasan } : {}), dicatatOleh: namaPencatat, dicatatAt: now, cek: superAdmin ? { status: 'setuju', oleh: namaPencatat, at: now, otomatis: true } : { status: 'menunggu' }, _syncUpdatedAt: now }];
                     const { invoicePayments: _legacy, ...invClean } = inv;
                     const updated = { ...invClean, payments: newPayments, _syncUpdatedAt: now };
                     updated.paymentStatus = getInvoicePaymentStatus(updated);
                     return updated;
                 }));
-                showToast('Pembayaran berhasil dicatat.', 'success');
-                setPayInvId(null);
+                showToast(superAdmin ? 'Pembayaran berhasil dicatat.' : 'Pembayaran dicatat — ⏳ menunggu cek Super Admin.', 'success');
+                tutupModalBayar();
                 setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '', proofImage: '', foto: [], tanpaFoto: false, alasanTanpa: '' });
             };
             // Pembayaran lama tanpa foto: foto bukti bisa ditambahkan belakangan (ikut ke pembayaran SO bila dari SO)
@@ -24374,6 +24439,66 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                     ...x, dpKeputusan: safeArray(x.dpKeputusan).map(k => k && k.bayarId === payT.bayarId && k.status === 'diterima' ? { ...k, foto: [...safeArray(k.foto), ...ref].slice(0, FOTO_BAYAR_MAKS) } : k), _syncUpdatedAt: now }));
                 showToast('Foto bukti ditambahkan.', 'success');
             };
+            // Tutup jendela Pembayaran Invoice (dari Cek Pembayaran: jendela muncul di atas daftar cek, jadi tertutup = kembali ke daftar)
+            const tutupModalBayar = () => setPayInvId(null);
+            // ===== Cek Pembayaran (Super Admin): setujui / tolak =====
+            // daftar: [{ invId, payId }] — payId '__dp' = DP invoice
+            const setujuiPembayaran = (daftar) => {
+                if (!superAdmin) return showToast('Hanya Super Admin yang bisa menyetujui pembayaran.', 'error');
+                const kunci = new Set(safeArray(daftar).map(d => String(d.invId) + '|' + String(d.payId)));
+                if (!kunci.size) return;
+                const jmlDipilih = kunci.size;
+                // Pembayaran Sales Order dibagi ke beberapa tagihan kiriman (bayarId sama): disetujui bersama
+                const bayarIdPilih = new Set();
+                safeInvoiceRows.forEach(inv => safeArray(inv && inv.payments).forEach(p => { if (p && p.bayarId && kunci.has(String(inv.id) + '|' + String(p.id))) bayarIdPilih.add(String(p.bayarId)); }));
+                if (bayarIdPilih.size) safeInvoiceRows.forEach(inv => safeArray(inv && inv.payments).forEach(p => { if (p && p.bayarId && bayarIdPilih.has(String(p.bayarId)) && bayarMenungguCek(p)) kunci.add(String(inv.id) + '|' + String(p.id)); }));
+                const now = new Date().toISOString();
+                const cekOk = { status: 'setuju', oleh: namaPencatat, at: now };
+                let jml = 0;
+                setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => {
+                    if (!inv || ![...kunci].some(k => k.startsWith(String(inv.id) + '|'))) return inv;
+                    let out = inv;
+                    if (kunci.has(String(inv.id) + '|__dp') && getInvoiceDpMenungguCek(inv)) { out = { ...out, invoiceDp: { ...getInvoiceDp(inv), cek: cekOk }, _syncUpdatedAt: now }; jml++; }
+                    if (Array.isArray(inv.payments) && inv.payments.some(p => p && !p.isDeleted && bayarMenungguCek(p) && kunci.has(String(inv.id) + '|' + String(p.id)))) {
+                        out = { ...out, payments: inv.payments.map(p => { if (!p || p.isDeleted || !bayarMenungguCek(p) || !kunci.has(String(inv.id) + '|' + String(p.id))) return p; jml++; return { ...p, cek: cekOk, _syncUpdatedAt: now }; }), _syncUpdatedAt: now };
+                    }
+                    return out;
+                }));
+                setCekPilih({});
+                showToast(jmlDipilih > 1 ? `${jmlDipilih} pembayaran disetujui.` : 'Pembayaran disetujui.', 'success');
+            };
+            const tolakPembayaran = (invId, payId, alasanMentah) => {
+                if (!superAdmin) return showToast('Hanya Super Admin yang bisa menolak pembayaran.', 'error');
+                const alasan = String(alasanMentah || '').trim().slice(0, 300);
+                if (!alasan) return showToast('Alasan penolakan wajib diisi (terlihat oleh kasir).', 'error');
+                const invT = safeInvoiceRows.find(i => String(i.id) === String(invId));
+                if (!invT) return;
+                const isDp = String(payId) === '__dp';
+                const dpT = getInvoiceDp(invT);
+                const payT = isDp ? null : getInvoicePayments(invT).find(p => String(p.id) === String(payId));
+                if (isDp ? !getInvoiceDpMenungguCek(invT) : !(payT && bayarMenungguCek(payT))) return showToast('Pembayaran ini sudah tidak menunggu cek.', 'error');
+                if (payT && payT.bayarId) return showToast(`Pembayaran ini tercatat di Sales Order ${invT.soNomor || ''}. Untuk menolak: buka Sales Order › tab Bayar › hapus pembayaran (tulis alasannya).`.replace('  ', ' '), 'error');
+                if (tolakTerkunci(showToast, isDp ? (dpT.date || invT.date) : (payT.date || invT.date))) return;
+                const now = new Date().toISOString();
+                const cekTolak = { status: 'tolak', oleh: namaPencatat, at: now, alasan };
+                setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => {
+                    if (!inv || String(inv.id) !== String(invId)) return inv;
+                    let updated;
+                    if (isDp) {
+                        const dp = getInvoiceDp(inv);
+                        if (!getInvoiceDpMenungguCek(inv)) return inv;
+                        updated = { ...inv, invoiceDp: { date: dp.date || '', amount: 0, method: dp.method || 'Transfer', note: '', dicatatAt: '' }, dpDitolak: [...safeArray(inv.dpDitolak), { ...dp, id: dp.dpId || genId('DP-'), cek: cekTolak }].slice(-10), _syncUpdatedAt: now };
+                    } else {
+                        if (!Array.isArray(inv.payments)) return inv;
+                        updated = { ...inv, payments: inv.payments.map(p => (p && String(p.id) === String(payId) && !p.isDeleted && bayarMenungguCek(p)) ? { ...p, isDeleted: true, deletedAt: now, cek: cekTolak, _syncUpdatedAt: now } : p), _syncUpdatedAt: now };
+                    }
+                    updated.paymentStatus = getInvoicePaymentStatus(updated);
+                    return updated;
+                }));
+                setTolakDialog(null);
+                setCekPilih(p => { const n = { ...p }; delete n[String(invId) + '|' + String(payId)]; return n; });
+                showToast('Pembayaran ditolak — sisa tagihan kembali seperti sebelum dicatat.', 'success');
+            };
             const deleteInvoicePayment = (invId, payId) => {
                 {
                     const invD = (invoices || []).find(i => String(i.id) === String(invId));
@@ -24386,6 +24511,7 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                         if (so && kep && updateSalesOrders) { if (soHapusBayar({ so, kepId: kep.id, invoices: safeInvoiceRows, clients, setInvoices, setClients, updateSalesOrders, oleh: penggunaNama || '-', showToast })) showToast(`Pembayaran ${formatRupiah(soAngka(kep.nominal))} dihapus dari ${so.nomor}.`, 'success'); return; }
                     }
                     if (payD && tolakTerkunci(showToast, payD.date || invD.date)) return;
+                    if (payD && bayarDisetujuiCek(payD) && !superAdmin) return showToast('Pembayaran ini sudah disetujui Super Admin, jadi hanya Super Admin yang bisa menghapusnya.', 'error');
                 }
                 const now = new Date().toISOString();
                 setInvoices(prev => (Array.isArray(prev) ? prev : []).map(inv => {
@@ -24398,6 +24524,25 @@ ${linkedInvs.length > 0 ? `<div class="section"><div class="section-title">Invoi
                     return updated;
                 }));
                 showToast('Pembayaran dihapus.', 'success');
+            };
+            const handleDpProofUpload = (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const w = Math.min(img.width, 800), h = (img.height / img.width) * w;
+                        canvas.width = w; canvas.height = h;
+                        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+                        const data = canvas.toDataURL('image/jpeg', 0.65);
+                        setForm(f => ({ ...f, invoiceDp: { ...(f.invoiceDp || {}), proofImage: data, _fotoBaru: true } }));
+                    };
+                    img.src = ev.target.result;
+                };
+                reader.readAsDataURL(file);
+                e.target.value = '';
             };
             const handlePayProofUpload = (e) => {
                 const file = e.target.files[0];
@@ -24501,7 +24646,7 @@ ${cssCetakDokumen(templates)}
   <div class="brand">
     ${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : ''}
     <div class="brand-text">
-      <div class="co-name">${safe(templates?.companyName || 'SIMPATI KONVEKSI')}</div>
+      <div class="co-name">${safe(templates?.companyName || 'UMSA GARMENT')}</div>
       ${templates?.companySubtitle ? `<div class="co-sub">${safe(templates.companySubtitle)}</div>` : ''}
       ${templates?.companyContact ? `<div class="co-contact">${safe(templates.companyContact)}</div>` : ''}
     </div>
@@ -24516,7 +24661,7 @@ ${cssCetakDokumen(templates)}
 <div class="parties">
   <div class="party-box">
     <div class="party-label">Dari / Penjual</div>
-    <div class="party-name">${safe(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="party-name">${safe(templates?.companyName || 'UMSA Garment')}</div>
     ${templates?.companyContact ? `<div class="party-detail">${safe(templates.companyContact)}</div>` : ''}
   </div>
   <div class="party-box">
@@ -24569,7 +24714,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
   <div class="sign-box">
     <div class="sign-title">Hormat Kami,</div>
     ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div>'}
-    <div class="sign-name">${safe(templates?.companyName || 'Simpati Konveksi')}</div>
+    <div class="sign-name">${safe(templates?.companyName || 'UMSA Garment')}</div>
     <div class="sign-sub">Administration</div>
   </div>
 </div>
@@ -24615,7 +24760,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
 .cut-scr-tl{top:-10px;left:2px}.cut-scr-br{bottom:-10px;right:2px;transform:rotate(180deg)}
 </style></head><body><div class="cut-wrap"><div class="cut-scr cut-scr-tl">✂</div><div class="cut-scr cut-scr-br">✂</div>
 <div class="sheet"><div class="top">
-  <div class="brand">${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : `<div class="brand-text"><span class="brand-konveksi">Konveksi</span><span class="brand-main">${safe(templates?.companyName || 'Simpati')}</span></div>`}</div>
+  <div class="brand">${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : `<div class="brand-text"><span class="brand-konveksi">Garment</span><span class="brand-main">${safe(templates?.companyName || 'UMSA')}</span></div>`}</div>
   <div class="title-block"><div class="kw-title">KWITANSI</div><div class="kw-subtitle">PEMBAYARAN INVOICE</div>
   <div class="no-row">No. &nbsp;: <span class="no-val">${safe(payNo)}</span></div></div>
 </div>
@@ -24631,7 +24776,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
   <div class="sign"><div><span class="date-line">${safe(pay?.date || '-')}</span></div>
     <div class="sign-box"><div style="font-size:11px;font-weight:700;color:#374151;margin-bottom:0">Hormat Kami,</div>
       ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div>'}
-      <div class="sign-name">${safe(templates?.companyName || 'Simpati Konveksi')}</div><div class="sign-sub">Administration</div>
+      <div class="sign-name">${safe(templates?.companyName || 'UMSA Garment')}</div><div class="sign-sub">Administration</div>
     </div></div></div>
 </div></div></body></html>`;
                 const w = window.open('', '_blank'); if (!w) return showToast("Gagal mencetak. Harap izinkan Pop-up di browser Anda!", "error"); w.document.open(); w.document.write(printContent); w.document.close(); w.focus(); setTimeout(() => w.print(), 250);
@@ -24676,7 +24821,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
 .cut-scr-tl{top:-10px;left:2px}.cut-scr-br{bottom:-10px;right:2px;transform:rotate(180deg)}
 </style></head><body><div class="cut-wrap"><div class="cut-scr cut-scr-tl">✂</div><div class="cut-scr cut-scr-br">✂</div>
 <div class="sheet"><div class="top">
-  <div class="brand">${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : `<div class="brand-text"><span class="brand-konveksi">Konveksi</span><span class="brand-main">${safe(templates?.companyName || 'Simpati')}</span></div>`}</div>
+  <div class="brand">${templates?.companyLogo ? `<img src="${templates.companyLogo}" alt="logo"/>` : `<div class="brand-text"><span class="brand-konveksi">Garment</span><span class="brand-main">${safe(templates?.companyName || 'UMSA')}</span></div>`}</div>
   <div class="title-block"><div class="kw-title">KWITANSI</div><div class="kw-subtitle">PELUNASAN INVOICE</div>
   <div class="no-row">No. &nbsp;: <span class="no-val">${safe(kwtNo)}</span></div></div>
 </div>
@@ -24692,7 +24837,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
   <div class="sign"><div><span class="date-line">${safe(lastDate)}</span></div>
     <div class="sign-box"><div style="font-size:11px;font-weight:700;color:#374151;margin-bottom:0">Hormat Kami,</div>
       ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sign-img" src="${templates.signatureImage}" alt="ttd"/>` : '<div class="sign-space"></div>'}
-      <div class="sign-name">${safe(templates?.companyName || 'Simpati Konveksi')}</div><div class="sign-sub">Administration</div>
+      <div class="sign-name">${safe(templates?.companyName || 'UMSA Garment')}</div><div class="sign-sub">Administration</div>
     </div></div></div>
 </div></div></body></html>`;
                 const w = window.open('', '_blank'); if (!w) return showToast("Gagal mencetak. Harap izinkan Pop-up di browser Anda!", "error"); w.document.open(); w.document.write(printContent); w.document.close(); w.focus(); setTimeout(() => w.print(), 250);
@@ -24822,12 +24967,13 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     </div>
 
                     {/* Tab Nav */}
-                    <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
+                    <div className="flex gap-1 bg-gray-100 p-1 rounded-xl overflow-x-auto">
                         <button data-inv-tab="invoice" onClick={() => setActiveInvoiceTab('invoice')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'invoice' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Daftar Invoice</button>
                         {(siapDitagih.length > 0 || activeInvoiceTab === 'siap_tagih') && <button data-inv-tab="siap_tagih" onClick={() => setActiveInvoiceTab('siap_tagih')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'siap_tagih' ? 'bg-white text-amber-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>📦 Siap Ditagih{siapDitagih.length > 0 && <span className="ml-1 bg-amber-500 text-white rounded-full px-1.5 text-[11px]">{siapDitagih.length}</span>}</button>}
                         <button data-inv-tab="pricelist" onClick={() => setActiveInvoiceTab('pricelist')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'pricelist' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Price List</button>
                         <button onClick={() => setActiveInvoiceTab('marketing')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'marketing' ? 'bg-white text-blue-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Laporan Marketing</button>
                         <button onClick={() => setActiveInvoiceTab('bagi_hasil')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all ${activeInvoiceTab === 'bagi_hasil' ? 'bg-white text-teal-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>Bagi Hasil Promosi</button>
+                        {superAdmin && <button data-inv-tab="cek_bayar" onClick={() => setActiveInvoiceTab('cek_bayar')} className={`flex-1 py-2 px-3 rounded-lg text-sm font-bold transition-all whitespace-nowrap ${activeInvoiceTab === 'cek_bayar' ? 'bg-white text-amber-700 shadow' : 'text-gray-500 hover:text-gray-700'}`}>✅ Cek Pembayaran{jmlMenungguCekSemua > 0 && <span data-cek-jumlah={jmlMenungguCekSemua} className="ml-1.5 bg-red-600 text-white text-[11px] font-black rounded-full px-1.5 py-px">{jmlMenungguCekSemua}</span>}</button>}
                     </div>
 
                     {activeInvoiceTab === 'siap_tagih' && (
@@ -24972,21 +25118,50 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 )}
 
                                 {/* Pembayaran */}
-                                <div>
-                                    <div className="flex items-center gap-2 mb-3">
+                                {(() => {
+                                    const dpTersimpan = editId ? getInvoiceDp(safeInvoiceRows.find(i => String(i.id) === String(editId))) : {};
+                                    const dpTerkunci = !!editId && !superAdmin && bayarDisetujuiCek(dpTersimpan) && safeMoney(dpTersimpan.amount) > 0;
+                                    const dpIsi = safeMoney(form.invoiceDp?.amount) > 0;
+                                    // Sama dengan aturan simpan: foto wajib hanya untuk DP baru / yang diubah (DP lama tanpa foto tetap boleh)
+                                    const dpBerubah = !editId || safeMoney(form.invoiceDp?.amount) !== safeMoney(dpTersimpan.amount) || String(form.invoiceDp?.method || 'Transfer') !== String(dpTersimpan.method || 'Transfer') || String(form.invoiceDp?.date || '') !== String(dpTersimpan.date || '') || !!form.invoiceDp?._fotoBaru;
+                                    const dpButuhFoto = dpIsi && dpBerubah && !form.invoiceDp?.proofImage;
+                                    const kls = "p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all disabled:opacity-60 disabled:cursor-not-allowed";
+                                    return (
+                                <div data-inv-dp-bagian>
+                                    <div className="flex items-center gap-2 mb-3 flex-wrap">
                                         <div className="w-1 h-5 bg-green-500 rounded-full"></div>
                                         <span className="text-xs font-bold text-gray-500 uppercase tracking-wide">Pembayaran Invoice (Tunai / Transfer Langsung)</span>
+                                        {editId && dpIsi && badgeCekBayar(form.invoiceDp)}
                                     </div>
+                                    {dpTerkunci && <div data-inv-dp-terkunci className="mb-2 text-xs font-bold text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">🔒 DP ini sudah disetujui Super Admin — tidak bisa diubah. Minta Super Admin bila perlu koreksi.</div>}
                                     <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                                        <input type="number" min="0" className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all text-right" placeholder="Nominal Pembayaran" value={form.invoiceDp?.amount || ''} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), amount: e.target.value } })}/>
-                                        <input type="date" className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" value={form.invoiceDp?.date || form.date} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), date: e.target.value } })}/>
-                                        <PilihCaraTerima className="p-2.5 border border-gray-200 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all" value={form.invoiceDp?.method || 'Transfer'} onChange={v => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), method: v } })} dataAttr="data-inv-dp-diterima" />
+                                        <input type="number" min="0" disabled={dpTerkunci} data-inv-dp-nominal className={kls + " text-right"} placeholder="Nominal Pembayaran" value={form.invoiceDp?.amount || ''} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), amount: e.target.value } })}/>
+                                        <input type="date" disabled={dpTerkunci} className={kls} value={form.invoiceDp?.date || form.date} onChange={e => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), date: e.target.value } })}/>
+                                        {dpTerkunci ? <input disabled className={kls} value={labelCaraBayarInvoice(form.invoiceDp?.method)} readOnly /> : <PilihCaraTerima className={kls} value={form.invoiceDp?.method || 'Transfer'} onChange={v => setForm({ ...form, invoiceDp: { ...(form.invoiceDp || {}), method: v } })} dataAttr="data-inv-dp-diterima" />}
                                     </div>
+                                    {(dpIsi || form.invoiceDp?.proofImage) && (
+                                        <div data-inv-dp-bukti className={`mt-3 rounded-xl p-3 border ${dpButuhFoto ? 'border-red-200 bg-red-50' : 'border-gray-200 bg-white'}`}>
+                                            <div className="text-xs font-bold text-gray-700">Bukti Pembayaran DP <span className="text-red-600">* wajib</span> <span className="font-medium text-gray-500">(Transfer/QRIS/Debit: foto bukti transfer · Tunai: foto uangnya)</span></div>
+                                            <div className="flex items-center gap-2 flex-wrap mt-2">
+                                                {!dpTerkunci && <label className="cursor-pointer px-3 py-2 border border-dashed border-gray-300 rounded-xl text-xs text-gray-600 bg-white hover:border-blue-400 hover:text-blue-600 flex items-center gap-1">
+                                                    📷 {form.invoiceDp?.proofImage ? 'Ganti foto' : 'Foto / pilih gambar bukti'}
+                                                    <input type="file" accept="image/*" data-inv-dp-foto className="hidden" onChange={handleDpProofUpload} />
+                                                </label>}
+                                                {form.invoiceDp?.proofImage && <StoredImg src={form.invoiceDp.proofImage} alt="bukti DP" onClick={() => setProofViewImg(form.invoiceDp.proofImage)} className="w-10 h-10 object-cover rounded-lg border cursor-pointer" />}
+                                                {form.invoiceDp?.proofImage && !dpTerkunci && <button type="button" onClick={() => setForm(f => ({ ...f, invoiceDp: { ...(f.invoiceDp || {}), proofImage: '', _fotoBaru: true } }))} className="text-red-500 text-xs font-bold">Hapus</button>}
+                                            </div>
+                                            {dpButuhFoto && <div data-inv-dp-foto-kurang className="text-xs text-red-700 font-bold mt-2">⚠ Nominal DP diisi tapi belum ada foto — invoice belum bisa disimpan.</div>}
+                                            {dpIsi && !dpBerubah && !form.invoiceDp?.proofImage && <div className="text-[11px] text-gray-500 mt-1">DP lama tanpa foto — tetap tersimpan seperti sebelumnya. Bila nominal / cara / tanggal DP diubah, foto wajib.</div>}
+                                            {dpIsi && dpBerubah && !superAdmin && !dpTerkunci && <div className="text-[11px] text-blue-900 mt-1">DP baru / yang diubah masuk daftar ✅ Cek Pembayaran Super Admin dengan tanda ⏳ Menunggu cek.</div>}
+                                        </div>
+                                    )}
                                 </div>
+                                    );
+                                })()}
 
                                 {/* Riwayat Pembayaran (hanya tampil saat edit) */}
                                 {editId && (() => {
-                                    const existingPays = getInvoicePayments(form);
+                                    const existingPays = getInvoicePayments(safeInvoiceRows.find(i => String(i.id) === String(editId)) || form);
                                     const dpAmt = getInvoiceDpAmount(form);
                                     if (existingPays.length === 0 && dpAmt <= 0) return null;
                                     return (
@@ -25004,6 +25179,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                                 <span className="text-xs font-black text-green-700">{formatRupiah(dpAmt)}</span>
                                                                 <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">{form.invoiceDp?.method || 'Transfer'}</span>
                                                                 <span className="text-[10px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded font-bold">DP Awal</span>
+                                                                {badgeCekBayar(form.invoiceDp)}
                                                             </div>
                                                             <div className="text-[10px] text-gray-400 mt-0.5">{form.invoiceDp?.date || form.date || '-'}</div>
                                                         </div>
@@ -25017,10 +25193,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                                 <span className="text-xs font-black text-green-700">{formatRupiah(safeMoney(pay.amount))}</span>
                                                                 <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-bold">{pay.method || 'Transfer'}</span>
                                                                 {pay.note && <span className="text-[10px] text-gray-500 truncate max-w-[120px]">{pay.note}</span>}
+                                                                {badgeCekBayar(pay)}
                                                             </div>
                                                             <div className="text-[10px] text-gray-400 mt-0.5">{pay.date || '-'} · {pay.id}</div>
                                                         </div>
-                                                        <button type="button" onClick={() => { if (window.confirm(`Hapus pembayaran ${formatRupiah(safeMoney(pay.amount))} (${pay.date})?\n\nStatus invoice akan otomatis diperbarui.`)) deleteInvoicePayment(editId, pay.id); }} className="text-red-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-colors flex-shrink-0" title="Hapus pembayaran ini"><IconTrash /></button>
+                                                        {(superAdmin || !bayarDisetujuiCek(pay)) && <button type="button" onClick={() => { if (window.confirm(`Hapus pembayaran ${formatRupiah(safeMoney(pay.amount))} (${pay.date})?\n\nStatus invoice akan otomatis diperbarui.`)) deleteInvoicePayment(editId, pay.id); }} className="text-red-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-colors flex-shrink-0" title="Hapus pembayaran ini"><IconTrash /></button>}
                                                     </div>
                                                 ))}
                                             </div>
@@ -25168,6 +25345,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                             <span className="font-black text-gray-800 text-sm">{inv.customer}</span>
                                                             <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${style.badge}`}>{status}</span>
                                                             {inv.invGrup && <span data-inv-grup={inv.invGrup} className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">📋 {inv.invGrup} · kiriman ke-{inv.kirimanKe}</span>}
+                                                            {(() => { const nT = jumlahMenungguCekInvoice(inv); return nT > 0 ? <span data-inv-menunggu-cek={nT} className="px-2 py-0.5 rounded-full text-[11px] font-black bg-amber-200 text-amber-900">⏳ {nT} menunggu cek</span> : null; })()}
+                                                            {(() => { const nX = jumlahDitolakBaruInvoice(inv); return nX > 0 ? <button type="button" data-inv-ditolak={nX} onClick={() => { setPayInvId(inv.id); setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '', proofImage: '', foto: [], tanpaFoto: false, alasanTanpa: '' }); }} title="Lihat alasan penolakan" className="px-2 py-0.5 rounded-full text-[11px] font-black bg-red-200 text-red-900">❌ {nX} ditolak</button> : null; })()}
                                                         </div>
                                                         <div className="text-xs text-gray-500 mt-0.5 flex gap-1.5 flex-wrap items-center">
                                                             <span>{inv.date}</span>
@@ -25213,12 +25392,86 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     {activeInvoiceTab === 'marketing' &&
                     <Card><h3 className="text-lg font-bold text-gray-800 mb-1">Laporan Marketing</h3><p data-lm-catatan className="text-xs text-gray-500 mb-3">Total Penjualan termasuk ongkir{canViewKomisi ? '; komisi dihitung dari nilai barang (setelah diskon, tanpa ongkir).' : '.'}</p><div className="overflow-x-auto hidden md:block"><table className="w-full text-sm text-left"><thead className="bg-gray-50"><tr><th className="p-3">Nama Marketing</th><th className="p-3 text-right">Jumlah Invoice</th><th className="p-3 text-right">Total Pcs</th><th className="p-3 text-right">Total Penjualan</th>{canViewKomisi && <th className="p-3 text-right">Nilai Barang (dasar komisi)</th>}{canViewKomisi && <th className="p-3 text-right">Total Komisi</th>}<th className="p-3 text-center">Share Link</th></tr></thead><tbody>{commissionRows.map(row => { const emp = safeEmployeeRows.find(e => !e.isDeleted && String(e.name).toLowerCase().trim() === String(row.marketing).toLowerCase().trim()); const hasToken = !!(emp && emp.marketingShareToken); return (<tr key={row.marketing} className="border-t"><td className="p-3 font-bold">{row.marketing}</td><td className="p-3 text-right">{row.invoices}</td><td className="p-3 text-right">{row.pcs}</td><td className="p-3 text-right font-bold">{formatRupiah(row.sales)}</td>{canViewKomisi && <td data-lm-nilai-barang className="p-3 text-right">{formatRupiah(row.barang)}</td>}{canViewKomisi && <td className="p-3 text-right font-bold text-purple-700" data-lm-komisi={row.commission}>{row.marketing === 'Tanpa Marketing' && !row.commission ? <span className="text-gray-400 font-normal" title="Invoice tanpa marketing tidak punya komisi">—</span> : formatRupiah(row.commission)}</td>}<td className="p-3 text-center">{emp && <button data-mk-share={row.marketing} onClick={() => { const tok = getOrCreateMktToken(row.marketing); if (tok) setMktShareModal({ marketing: row.marketing, token: tok }); }} className={`text-xs font-bold px-2.5 py-1 rounded ${hasToken ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>{hasToken ? '🔗 Aktif' : '+ Share'}</button>}</td></tr>); })}</tbody></table></div><div className="md:hidden divide-y divide-gray-100 -mx-4 sm:-mx-6">{commissionRows.map(row => { const emp = safeEmployeeRows.find(e => !e.isDeleted && String(e.name).toLowerCase().trim() === String(row.marketing).toLowerCase().trim()); const hasToken = !!(emp && emp.marketingShareToken); return (<div key={row.marketing} className="px-4 py-3 flex items-start gap-3"><div className="flex-1 min-w-0"><div className="flex items-center gap-2 flex-wrap mb-0.5"><span className="font-bold text-gray-900 text-sm">{row.marketing}</span></div><div className="text-xs text-gray-500 mt-0.5">{row.invoices} invoice · {row.pcs} pcs</div><div className="text-sm font-black text-blue-700 mt-1">{formatRupiah(row.sales)}</div>{canViewKomisi && <div className="text-xs text-purple-600 font-bold mt-0.5">Komisi: {row.marketing === 'Tanpa Marketing' && !row.commission ? '—' : formatRupiah(row.commission)} <span data-lm-nilai-barang className="font-normal text-gray-500">· dasar {formatRupiah(row.barang)}</span></div>}</div>{emp && <button data-mk-share={row.marketing} onClick={() => { const tok = getOrCreateMktToken(row.marketing); if (tok) setMktShareModal({ marketing: row.marketing, token: tok }); }} className={`text-xs font-bold px-2.5 py-1 rounded shrink-0 ${hasToken ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>{hasToken ? '🔗 Aktif' : '+ Share'}</button>}</div>); })}</div></Card>
                     }
+                    {activeInvoiceTab === 'cek_bayar' && superAdmin && (() => {
+                        const daftar = daftarCekBayar[cekFilter] || [];
+                        const dipilih = daftarCekBayar.menunggu.filter(it => cekPilih[it.key]);
+                        const semuaDipilih = daftarCekBayar.menunggu.length > 0 && dipilih.length === daftarCekBayar.menunggu.length;
+                        const pill = (k, label, n) => <button key={k} type="button" data-cek-filter={k} onClick={() => setCekFilter(k)} className={`px-3 py-1.5 rounded-full text-sm font-bold border transition-all ${cekFilter === k ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-50'}`}>{label}{n != null ? ` (${n})` : ''}</button>;
+                        return (
+                        <div data-cek-bayar-halaman className="space-y-3">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <h3 className="text-lg font-black text-gray-800">✅ Cek Pembayaran Invoice</h3>
+                                <span className="text-xs text-gray-500">👑 khusus Super Admin · cek foto bukti & nominal, lalu setujui atau tolak</span>
+                            </div>
+                            <div className="flex gap-2 flex-wrap items-center">
+                                {pill('menunggu', '⏳ Menunggu', daftarCekBayar.menunggu.length)}
+                                {pill('setuju', '✅ Disetujui')}
+                                {pill('tolak', '❌ Ditolak')}
+                                {cekFilter === 'menunggu' && daftarCekBayar.menunggu.length > 1 && <>
+                                    <label className="ml-auto inline-flex items-center gap-1.5 text-sm text-gray-700 cursor-pointer"><input type="checkbox" data-cek-pilih-semua checked={semuaDipilih} onChange={e => setCekPilih(e.target.checked ? Object.fromEntries(daftarCekBayar.menunggu.map(it => [it.key, true])) : {})} /> Pilih semua</label>
+                                    <button type="button" data-cek-setujui-pilihan disabled={!dipilih.length} onClick={() => { if (window.confirm(`Setujui ${dipilih.length} pembayaran yang dipilih (${formatRupiah(dipilih.reduce((t, it) => t + it.amount, 0))})?\n\nPastikan foto bukti & nominal sudah dicek.`)) setujuiPembayaran(dipilih); }} className="px-3 py-1.5 rounded-lg text-sm font-black bg-green-600 text-white disabled:opacity-40">☑ Setujui yang dipilih ({dipilih.length})</button>
+                                </>}
+                            </div>
+                            {daftar.length === 0 && <div data-cek-kosong className="bg-white border border-gray-200 rounded-2xl p-8 text-center text-gray-500">{cekFilter === 'menunggu' ? '🎉 Tidak ada pembayaran yang menunggu cek.' : cekFilter === 'setuju' ? 'Belum ada pembayaran yang disetujui.' : 'Belum ada pembayaran yang ditolak.'}</div>}
+                            {daftar.map(it => {
+                                const tot = getInvoiceTotals(it.inv).total;
+                                const sisaIt = Math.max(0, tot - getInvoicePaidTotal(it.inv));
+                                const st = it.cek?.status;
+                                return (
+                                <div key={it.key} data-cek-kartu={it.key} className={`flex gap-3 rounded-2xl border p-3 ${st === 'tolak' ? 'bg-red-50 border-red-200' : st === 'setuju' ? 'bg-white border-green-200' : 'bg-white border-gray-200'}`}>
+                                    {st === 'menunggu' && <input type="checkbox" data-cek-pilih={it.key} className="mt-1 shrink-0" checked={!!cekPilih[it.key]} onChange={e => setCekPilih(p => ({ ...p, [it.key]: e.target.checked }))} title="Pilih untuk disetujui sekaligus" />}
+                                    {(() => { const fl = safeArray(it.foto).length ? safeArray(it.foto) : (it.proofImage ? [it.proofImage] : []); return fl.length
+                                        ? <button type="button" data-cek-foto={it.key} onClick={() => bukaPenampilGambar({ gambar: fl.map((src, n) => ({ label: `Bukti ${it.inv.id} ${n + 1}`, src })), awal: 0, judul: `Bukti bayar ${it.inv.id}` })} title="Perbesar foto bukti" className="relative w-24 h-32 shrink-0 rounded-xl overflow-hidden border border-gray-200 bg-gray-50"><StoredImg src={fl[0]} alt="bukti" className="w-full h-full object-cover object-top" placeholderClassName="w-full h-full" /><span className="absolute right-1 bottom-1 bg-white rounded-md px-1 text-xs shadow">🔍{fl.length > 1 ? ` ${fl.length}` : ''}</span></button>
+                                        : <div data-cek-tanpa-foto className="w-24 h-32 shrink-0 rounded-xl border border-dashed border-gray-300 bg-gray-50 flex items-center justify-center text-center text-[11px] text-gray-500 p-1">{it.tanpaFotoAlasan ? `Tanpa foto: ${it.tanpaFotoAlasan}` : 'Tanpa foto'}</div>; })()}
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-baseline gap-2 flex-wrap">
+                                            <span className="font-black text-gray-800">{it.inv.id}</span>
+                                            <span className="text-sm text-gray-500 truncate">{it.inv.customer || '-'}</span>
+                                            {it.jenis === 'DP' && <span className="text-[11px] font-black bg-violet-100 text-violet-800 rounded-full px-2 py-px">DP</span>}
+                                        </div>
+                                        <div className={`text-2xl font-black my-0.5 ${st === 'tolak' ? 'text-gray-400 line-through' : 'text-green-700'}`}>{formatRupiah(it.amount)}</div>
+                                        <div className="text-[13px] text-gray-600 leading-relaxed">
+                                            <div>📅 {it.date || '-'} · {labelCaraBayarInvoice(it.method)}</div>
+                                            <div>👤 dicatat <b>{it.oleh || '-'}</b>{it.at ? ` · ${fmtWaktuRiwayat(it.at)}` : ''}</div>
+                                            {st === 'menunggu' && <div>Sisa tagihan sekarang: <b className={sisaIt > 0 ? 'text-red-600' : 'text-green-700'}>{sisaIt > 0 ? formatRupiah(sisaIt) : 'Lunas'}</b> <span className="text-gray-400">(dari {formatRupiah(tot)})</span></div>}
+                                        </div>
+                                        {st === 'tolak' && <div className="mt-1.5 bg-red-100 text-red-900 rounded-lg px-2 py-1 text-[13px] font-bold">❌ Ditolak: {it.cek?.alasan || '-'} <span className="font-normal text-red-700/80">· {it.cek?.oleh || ''} · {it.cek?.at ? fmtWaktuRiwayat(it.cek.at) : ''}</span></div>}
+                                        {st === 'setuju' && <div className="mt-1.5 text-green-800 font-bold text-[13px]">✅ Disetujui · {it.cek?.oleh || ''} · {it.cek?.at ? fmtWaktuRiwayat(it.cek.at) : ''}{it.cek?.otomatis ? ' (diinput Super Admin)' : ''}</div>}
+                                        <div className="flex gap-2 mt-2 flex-wrap items-center">
+                                            {st === 'menunggu' && <>
+                                                <button type="button" data-cek-setujui={it.key} onClick={() => setujuiPembayaran([it])} className="px-3 py-1.5 rounded-lg text-sm font-black bg-green-600 text-white hover:bg-green-700">✅ Setujui</button>
+                                                {it.bayarId ? <span data-cek-tolak-so className="text-[11px] text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1">📋 Dari {it.inv.soNomor || 'Sales Order'} — bila salah, hapus di Sales Order › tab Bayar</span> : <button type="button" data-cek-tolak={it.key} onClick={() => setTolakDialog({ invId: it.invId, payId: it.payId, label: `${it.jenis === 'DP' ? 'DP ' : ''}${it.inv.id} · ${formatRupiah(it.amount)}`, alasan: '' })} className="px-3 py-1.5 rounded-lg text-sm font-black bg-white border border-red-400 text-red-600 hover:bg-red-50">❌ Tolak…</button>}
+                                            </>}
+                                            <button type="button" data-cek-buka-invoice={it.invId} onClick={() => { setPayInvId(it.invId); setPayForm({ amount: '', date: toLocalDateStr(), method: 'Transfer', note: '', proofImage: '', foto: [], tanpaFoto: false, alasanTanpa: '' }); }} className="ml-auto px-3 py-1.5 rounded-lg text-sm font-black bg-blue-50 border border-blue-400 text-blue-700 hover:bg-blue-100">📄 Buka Invoice</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                );
+                            })}
+                        </div>
+                        );
+                    })()}
                     {activeInvoiceTab === 'bagi_hasil' &&
                     <BagiHasilPromosiTab bukaDetail={bukaBhpDana} periodeTahun={invTahun} periodeBulan={invBulan} onSemuaPeriode={() => setInvPeriode('', '')} bagiHasilPromosi={bagiHasilPromosi} updateBagiHasilPromosi={updateBagiHasilPromosi} invoices={safeInvoiceRows} showToast={showToast} employees={employees} danaOperasional={danaOperasional} purchaseNotes={purchaseNotes} expenses={expenses} rekapKinerja={rekapKinerja} />
                     }
                 </div>
+                {tolakDialog && (
+                    <div data-tolak-dialog className="fixed inset-0 bg-black/50 flex items-center justify-center z-[210] p-4" onClick={e => { if (e.target === e.currentTarget) setTolakDialog(null); }}>
+                        <div className="bg-white rounded-2xl shadow-xl p-5 w-full max-w-md">
+                            <h3 className="font-black text-lg text-gray-800">❌ Tolak pembayaran</h3>
+                            <div className="font-bold text-gray-700 mt-1">{tolakDialog.label}</div>
+                            <label className="block text-xs font-bold text-gray-600 mt-3 mb-1">Alasan <span className="text-red-600">* wajib</span> <span className="font-medium text-gray-500">(terlihat oleh kasir)</span></label>
+                            <textarea data-tolak-alasan autoFocus rows={3} maxLength={300} className="w-full p-2.5 border rounded-xl text-sm focus:ring-2 focus:ring-red-300" placeholder="mis. nominal di foto berbeda, foto tidak jelas, transfer belum masuk…" value={tolakDialog.alasan} onChange={e => setTolakDialog(d => d ? { ...d, alasan: e.target.value } : d)} />
+                            <div className="text-xs text-gray-500 mt-1">Ditolak = pembayaran dibatalkan: sisa tagihan & kas kembali seperti sebelum dicatat.</div>
+                            <div className="flex gap-2 mt-4">
+                                <button type="button" onClick={() => setTolakDialog(null)} className="flex-1 py-2.5 bg-gray-100 rounded-xl font-bold text-sm">Batal</button>
+                                <button type="button" data-tolak-kirim disabled={!String(tolakDialog.alasan || '').trim()} onClick={() => tolakPembayaran(tolakDialog.invId, tolakDialog.payId, tolakDialog.alasan)} className="flex-1 py-2.5 bg-red-600 text-white rounded-xl font-bold text-sm disabled:opacity-40">Tolak</button>
+                            </div>
+                        </div>
+                    </div>
+                )}
                 {proofViewImg && (
-                    <div className="fixed inset-0 bg-black/85 flex items-center justify-center z-[200] p-4">
+                    <div className="fixed inset-0 bg-black/85 flex items-center justify-center z-[220] p-4">
                         <div className="relative max-w-2xl w-full">
                             <StoredImg src={proofViewImg} alt="Bukti Transfer" className="w-full max-h-[80vh] object-contain rounded-xl shadow-2xl" placeholderClassName="w-full h-64 rounded-xl" />
                             <button onClick={() => setProofViewImg(null)} className="absolute top-2 right-2 bg-white text-gray-800 rounded-full w-8 h-8 flex items-center justify-center font-bold text-lg shadow">✕</button>
@@ -25231,26 +25484,44 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     const paid = inv ? getInvoicePaidTotal(inv) : 0;
                     const sisa = Math.max(0, totals.total - paid);
                     const existingPayments = inv ? getInvoicePayments(inv) : [];
+                    const dpM = inv ? getInvoiceDp(inv) : {};
+                    const dpAdaM = safeMoney(dpM.amount) > 0;
+                    const ditolakM = inv ? [...getInvoicePaymentsDitolak(inv).map(p => ({ ...p, _jenis: 'Pembayaran' })), ...safeArray(inv.dpDitolak).map(d => ({ ...d, _jenis: 'DP' }))].sort((a, b) => String(b?.cek?.at || '').localeCompare(String(a?.cek?.at || ''))) : [];
+                    const tombolCekSA = (payId, label) => superAdmin ? <>
+                        <button type="button" data-bayar-setujui={payId} onClick={() => setujuiPembayaran([{ invId: inv.id, payId }])} className="text-[11px] font-black text-white bg-green-600 rounded-md px-1.5 py-0.5 shrink-0">✅</button>
+                        <button type="button" data-bayar-tolak={payId} onClick={() => setTolakDialog({ invId: inv.id, payId, label, alasan: '' })} className="text-[11px] font-black text-red-600 border border-red-300 bg-white rounded-md px-1.5 py-0.5 shrink-0">❌</button>
+                    </> : null;
                     return (
                         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4">
                             <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
                                 <div className="flex justify-between items-start mb-4">
                                     <div>
                                         <h3 className="font-black text-lg">Pembayaran Invoice</h3>
-                                        <p className="text-sm text-gray-500">{inv?.customer || '-'} · <span className="font-mono text-blue-600">{inv?.id}</span></p>
+                                        <p className="text-sm text-gray-500">{inv?.customer || '-'} · <span className="font-mono text-blue-600">{inv?.id}</span>{inv && <button type="button" data-bayar-rincian onClick={() => setDetailInvId(inv.id)} className="ml-2 text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-1.5 py-0.5">👁 Rincian</button>}</p>
                                         {inv?.invGrup && <p data-inv-bayar-so className="text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1 mt-1">📋 Dicatat di {inv.soNomor} (1 daftar pembayaran SO). Dipakai untuk tagihan kiriman paling lama dulu; kelebihan jadi uang muka kiriman berikutnya.</p>}
                                     </div>
-                                    <button onClick={() => setPayInvId(null)} className="text-gray-400 hover:text-gray-700 text-xl font-bold">✕</button>
+                                    <button onClick={tutupModalBayar} className="text-gray-400 hover:text-gray-700 text-xl font-bold">✕</button>
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-4">
                                     <div className="bg-gray-50 rounded-lg p-2.5 text-center"><div className="text-xs text-gray-400 mb-0.5">Total</div><div className="font-black text-sm">{formatRupiah(totals.total)}</div></div>
                                     <div className="bg-green-50 rounded-lg p-2.5 text-center"><div className="text-xs text-gray-400 mb-0.5">Dibayar</div><div className="font-black text-sm text-green-700">{formatRupiah(paid)}</div></div>
                                     <div className="bg-red-50 rounded-lg p-2.5 text-center"><div className="text-xs text-gray-400 mb-0.5">Sisa</div><div className="font-black text-sm text-red-600">{formatRupiah(sisa)}</div></div>
                                 </div>
-                                {existingPayments.length > 0 && (
+                                {(existingPayments.length > 0 || dpAdaM) && (
                                     <div className="mb-4">
                                         <div className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-2">Riwayat Pembayaran</div>
                                         <div className="space-y-2">
+                                            {dpAdaM && (
+                                                <div data-bayar-dp className="flex items-center gap-2 bg-gray-50 border border-gray-100 rounded-lg px-3 py-2 text-xs flex-wrap">
+                                                    <span className="text-gray-500 w-20 shrink-0">{dpM.date || inv?.date || '-'}</span>
+                                                    <span className="text-gray-600 shrink-0">{dpM.method || 'Transfer'}</span>
+                                                    <span className="text-[10px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded font-bold shrink-0">DP</span>
+                                                    <span className="font-bold text-green-700 flex-1">{formatRupiah(safeMoney(dpM.amount))}</span>
+                                                    {badgeCekBayar(dpM)}
+                                                    {dpM.proofImage && <StoredImg src={dpM.proofImage} alt="bukti DP" onClick={() => setProofViewImg(dpM.proofImage)} className="w-8 h-8 object-cover rounded cursor-pointer border border-gray-200 shrink-0" />}
+                                                    {bayarMenungguCek(dpM) && tombolCekSA('__dp', `DP ${inv?.id} · ${formatRupiah(safeMoney(dpM.amount))}`)}
+                                                </div>
+                                            )}
                                             {existingPayments.map((pay, pi) => (
                                                 <div key={pay.id} data-inv-bayar-riwayat={pay.id} className="bg-gray-50 border border-gray-100 rounded-lg px-3 py-2 text-xs">
                                                 <div className="flex items-center gap-2">
@@ -25258,10 +25529,32 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                                     <span className="text-gray-600 shrink-0">{pay.method||'-'}</span>
                                                     <span className="font-bold text-green-700 flex-1">{formatRupiah(pay.amount)}</span>
                                                     <span className="text-gray-400 truncate max-w-[80px]">{pay.note||''}</span>
+                                                    {badgeCekBayar(pay)}
+                                                    {bayarMenungguCek(pay) && tombolCekSA(pay.id, `${inv?.id} · ${formatRupiah(safeMoney(pay.amount))}`)}
                                                     <button onClick={() => { const dp = getInvoiceDpAmount(inv); const linked = getInvoiceLinkedDpAmount(inv); const cum = dp + linked + existingPayments.slice(0, pi+1).reduce((s,p) => s + safeMoney(p.amount), 0); printInvoicePayment(inv, pay, `Termin ke-${pi+1}`, cum >= totals.total); }} title="Cetak Kwitansi" className="text-slate-400 hover:text-blue-600 shrink-0 transition-colors"><IconPrinter /></button>
-                                                    <button onClick={() => deleteInvoicePayment(payInvId, pay.id)} className="text-red-400 hover:text-red-600 shrink-0 font-bold ml-1">✕</button>
+                                                    {(superAdmin || !bayarDisetujuiCek(pay)) && <button data-bayar-hapus={pay.id} onClick={() => deleteInvoicePayment(payInvId, pay.id)} className="text-red-400 hover:text-red-600 shrink-0 font-bold ml-1">✕</button>}
                                                 </div>
                                                 <InfoDicatatBayar oleh={pay.oleh} at={pay.at} foto={fotoBuktiBayar(pay)} tanpaFotoAlasan={pay.tanpaFotoAlasan} judulFoto={`Bukti bayar ${inv?.id || ''}`} onTambahFoto={(d) => tambahFotoBayarInvoice(payInvId, pay.id, d)} />
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                                {ditolakM.length > 0 && (
+                                    <div data-bayar-ditolak-daftar className="mb-4">
+                                        <div className="text-xs font-bold text-red-700 uppercase tracking-wide mb-2">❌ Ditolak Super Admin (tidak dihitung)</div>
+                                        <div className="space-y-2">
+                                            {ditolakM.map((d, di) => (
+                                                <div key={String(d.id || di) + d._jenis} data-bayar-ditolak className="bg-red-50 border border-red-200 rounded-lg px-3 py-2 text-xs">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <span className="text-gray-500 shrink-0">{d.date || '-'}</span>
+                                                        <span className="text-gray-600 shrink-0">{d.method || '-'}</span>
+                                                        {d._jenis === 'DP' && <span className="text-[10px] bg-orange-100 text-orange-700 px-1.5 py-0.5 rounded font-bold">DP</span>}
+                                                        <span className="font-bold text-gray-500 line-through flex-1">{formatRupiah(safeMoney(d.amount))}</span>
+                                                        {d.proofImage && <StoredImg src={d.proofImage} alt="bukti" onClick={() => setProofViewImg(d.proofImage)} className="w-8 h-8 object-cover rounded cursor-pointer border border-gray-200 shrink-0" />}
+                                                    </div>
+                                                    <div className="mt-1 font-bold text-red-800">❌ Ditolak: {d.cek?.alasan || '-'}</div>
+                                                    <div className="text-[10px] text-red-700/80 mt-0.5">{d.cek?.oleh || 'Super Admin'} · {d.cek?.at ? fmtWaktuRiwayat(d.cek.at) : '-'}{d.dicatatOleh ? ` · dicatat ${d.dicatatOleh}` : ''}</div>
                                                 </div>
                                             ))}
                                         </div>
@@ -25280,9 +25573,10 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                         <div className="text-[11px] text-gray-500">👤 Dicatat oleh <b>{penggunaNama || '-'}</b> · tanggal & jam tersimpan otomatis</div>
                                     </div>
                                     <div className="flex gap-2 mt-4">
-                                        <button onClick={() => setPayInvId(null)} className="flex-1 py-2.5 bg-gray-100 rounded-xl font-bold text-sm">Batal</button>
+                                        <button onClick={tutupModalBayar} className="flex-1 py-2.5 bg-gray-100 rounded-xl font-bold text-sm">Batal</button>
                                         <button data-inv-bayar-simpan disabled={menyimpanBayarInv} onClick={saveInvoicePayment} className="flex-1 py-2.5 bg-green-600 disabled:opacity-60 text-white rounded-xl font-bold text-sm">{menyimpanBayarInv ? 'Menyimpan…' : 'Simpan'}</button>
                                     </div>
+                                    {!superAdmin && <div className="text-[11px] text-blue-900 bg-blue-50 rounded-lg px-2.5 py-1.5 mt-2">ℹ Setelah disimpan, pembayaran langsung mengurangi sisa tagihan dengan tanda <b>⏳ Menunggu cek</b> sampai disetujui Super Admin.</div>}
                                 </div>
                             </div>
                         </div>
@@ -25569,7 +25863,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 mb-4 break-all text-xs text-gray-600">{shareUrl}</div>
                                 <div className="grid grid-cols-2 gap-2 mb-4">
                                     <button onClick={() => { navigator.clipboard?.writeText(shareUrl); showToast('Link berhasil disalin!', 'success'); }} className="px-3 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-lg font-bold text-sm">Salin Link</button>
-                                    <button onClick={() => window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(`Halo *${mktShareModal.marketing || ''}*,\n\nBerikut link laporan invoice marketing Anda di *Simpati Konveksi* (diperbarui otomatis):\n\n👇 Ketuk untuk melihat daftar invoice & status pembayaran:\n${shareUrl}\n\nTerima kasih atas kerja kerasnya 🙏`)}`, '_blank')} className="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-sm">Kirim WA</button>
+                                    <button onClick={() => window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(`Halo *${mktShareModal.marketing || ''}*,\n\nBerikut link laporan invoice marketing Anda di *UMSA Garment* (diperbarui otomatis):\n\n👇 Ketuk untuk melihat daftar invoice & status pembayaran:\n${shareUrl}\n\nTerima kasih atas kerja kerasnya 🙏`)}`, '_blank')} className="px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-sm">Kirim WA</button>
                                 </div>
                                 <p className="text-xs text-gray-400 mb-4 bg-yellow-50 border border-yellow-200 rounded p-2">⚠️ Siapapun yang punya link ini dapat melihat daftar invoice marketing ini (tanpa komisi).</p>
                                 {isAdmin && <div data-mk-ganti className="mb-3"><TombolGantiLink onGanti={() => { const t = gantiMktToken(mktShareModal.marketing); if (t) { setMktShareModal(m => m ? { ...m, token: t } : m); showToast(PESAN_LINK_DIGANTI, 'success'); } }} /></div>}
@@ -25591,8 +25885,8 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     const rawPhone = sClient?.phone ? String(sClient.phone).replace(/[^0-9]/g, '').replace(/^0/, '62') : '';
                     // Pesan WA: label pendek (tanpa spasi perataan), angka utama di baris sendiri, angka tidak jadi tautan nomor telepon
                     const rincianDiskonWa = sTotals.discount > 0 ? `• Subtotal: ${rpWa(sTotals.subtotal)}\n• Diskon: −${rpWa(sTotals.discount)}\n` : '';
-                    const waTagih = `*Assalamu'alaikum warahmatullahi wabarakatuh*\n\n${punyaSapaan(sInv.customer) ? '*Kepada*' : '*Kepada Bapak/Ibu*'}\n*${sInv.customer},*\n\nKami dari *Simpati Konveksi* ingin mengingatkan terkait tagihan invoice berikut:\n\n🧾 *DETAIL INVOICE*\n${rincianDiskonWa}• Total: ${rpWa(sTotals.total)}\n• Sudah dibayar: ${rpWa(sPaid)}\n\n💳 *Sisa tagihan: ${rpWa(sRemaining)}*\n\nMohon bantuan Bapak/Ibu untuk dapat segera melakukan pembayaran atas tagihan tersebut.\n\n*Pembayaran dari Bapak/Ibu sangat berarti bagi kami*, karena sangat membantu kelancaran operasional perusahaan, kebutuhan produksi, serta *gaji karyawan kami* yang menjadi bagian penting dalam keberlangsungan *Simpati Konveksi*.\n\nKami sangat berharap Bapak/Ibu dapat membantu memproses pembayaran tersebut. Dukungan dari customer sangat membantu kami untuk terus menjaga kelancaran produksi dan memberikan pelayanan terbaik.\n\nTerima kasih banyak atas perhatian, bantuan, dan kepercayaan Bapak/Ibu kepada *Simpati Konveksi*.\n\n👇 Ketuk untuk melihat detail tagihan & cara bayar:\n${shareUrl}\n\n*Simpati Konveksi*\n*Wassalamu'alaikum warahmatullahi wabarakatuh*`;
-                    const waDp = `*Assalamu'alaikum warahmatullahi wabarakatuh*\n\n${punyaSapaan(sInv.customer) ? '*Kepada*' : '*Kepada Bapak/Ibu*'}\n*${sInv.customer},*\n\nAlhamdulillah, terima kasih atas kepercayaan Bapak/Ibu yang telah mempercayakan kebutuhan seragamnya kepada *Simpati Konveksi*.\n\nBerikut kami sampaikan *ringkasan nilai pesanan* Bapak/Ibu:\n\n🧾 *RINGKASAN NILAI PESANAN*\n${rincianDiskonWa || ''}\n💰 *Total nilai pesanan: ${rpWa(sTotals.total)}*\n\nMohon bantuan Bapak/Ibu untuk dapat melakukan pembayaran *uang muka (DP)* guna memulai proses produksi.\n\n*Pembayaran DP sangat kami butuhkan untuk pembelian bahan dan persiapan produksi*, agar proses pengerjaan pesanan dapat segera kami mulai dan berjalan dengan lancar sesuai rencana.\n\nUntuk konfirmasi nominal DP dan informasi pembayaran, silakan menghubungi kami langsung.\n\nTerima kasih atas bantuan, kepercayaan, dan kerja sama Bapak/Ibu kepada *Simpati Konveksi*.\n\n👇 Ketuk untuk melihat detail tagihan & cara bayar:\n${shareUrl}\n\n*Simpati Konveksi*\n*Wassalamu'alaikum warahmatullahi wabarakatuh*`;
+                    const waTagih = `*Assalamu'alaikum warahmatullahi wabarakatuh*\n\n${punyaSapaan(sInv.customer) ? '*Kepada*' : '*Kepada Bapak/Ibu*'}\n*${sInv.customer},*\n\nKami dari *UMSA Garment* ingin mengingatkan terkait tagihan invoice berikut:\n\n🧾 *DETAIL INVOICE*\n${rincianDiskonWa}• Total: ${rpWa(sTotals.total)}\n• Sudah dibayar: ${rpWa(sPaid)}\n\n💳 *Sisa tagihan: ${rpWa(sRemaining)}*\n\nMohon bantuan Bapak/Ibu untuk dapat segera melakukan pembayaran atas tagihan tersebut.\n\n*Pembayaran dari Bapak/Ibu sangat berarti bagi kami*, karena sangat membantu kelancaran operasional perusahaan, kebutuhan produksi, serta *gaji karyawan kami* yang menjadi bagian penting dalam keberlangsungan *UMSA Garment*.\n\nKami sangat berharap Bapak/Ibu dapat membantu memproses pembayaran tersebut. Dukungan dari customer sangat membantu kami untuk terus menjaga kelancaran produksi dan memberikan pelayanan terbaik.\n\nTerima kasih banyak atas perhatian, bantuan, dan kepercayaan Bapak/Ibu kepada *UMSA Garment*.\n\n👇 Ketuk untuk melihat detail tagihan & cara bayar:\n${shareUrl}\n\n*UMSA Garment*\n*Wassalamu'alaikum warahmatullahi wabarakatuh*`;
+                    const waDp = `*Assalamu'alaikum warahmatullahi wabarakatuh*\n\n${punyaSapaan(sInv.customer) ? '*Kepada*' : '*Kepada Bapak/Ibu*'}\n*${sInv.customer},*\n\nAlhamdulillah, terima kasih atas kepercayaan Bapak/Ibu yang telah mempercayakan kebutuhan seragamnya kepada *UMSA Garment*.\n\nBerikut kami sampaikan *ringkasan nilai pesanan* Bapak/Ibu:\n\n🧾 *RINGKASAN NILAI PESANAN*\n${rincianDiskonWa || ''}\n💰 *Total nilai pesanan: ${rpWa(sTotals.total)}*\n\nMohon bantuan Bapak/Ibu untuk dapat melakukan pembayaran *uang muka (DP)* guna memulai proses produksi.\n\n*Pembayaran DP sangat kami butuhkan untuk pembelian bahan dan persiapan produksi*, agar proses pengerjaan pesanan dapat segera kami mulai dan berjalan dengan lancar sesuai rencana.\n\nUntuk konfirmasi nominal DP dan informasi pembayaran, silakan menghubungi kami langsung.\n\nTerima kasih atas bantuan, kepercayaan, dan kerja sama Bapak/Ibu kepada *UMSA Garment*.\n\n👇 Ketuk untuk melihat detail tagihan & cara bayar:\n${shareUrl}\n\n*UMSA Garment*\n*Wassalamu'alaikum warahmatullahi wabarakatuh*`;
                     const mkUrl = (msg) => rawPhone ? `https://api.whatsapp.com/send?phone=${rawPhone}&text=${encodeURIComponent(msg)}` : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
                     return (
                         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[110] p-4">
@@ -25698,7 +25992,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const dpObj = getInvoiceDp(inv);
             const linkedDp = getInvoiceLinkedDpAmount(inv);
             const termins = getInvoicePayments(inv);
-            const namaUsaha = normBahanText(tpl.companyName) || 'Simpati Konveksi';
+            const namaUsaha = normBahanText(tpl.companyName) || 'UMSA Garment';
             const fmtNum = (n) => formatRupiah(n).replace(/^Rp\s*/, '');
             const bigNum = (n) => Math.abs(safeMoney(n)) >= 100000000 ? 'text-[13px] sm:text-[15px]' : '';
             const rekening = [1, 2].map(i => ({ bank: normBahanText(tpl[`paymentBank${i}`]), no: normBahanText(tpl[`paymentBank${i}No`]), nama: normBahanText(tpl[`paymentBank${i}Name`]) })).filter(r => r.bank);
@@ -25909,7 +26203,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     <div style={{ textAlign:'center', background:'#fff', borderRadius:20, padding:40, boxShadow:'0 4px 24px rgba(0,0,0,0.08)', maxWidth:360, width:'100%' }}>
                         <div style={{ width:56, height:56, background:'#FEE2E2', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 16px', fontSize:24, color:'#DC2626' }}>!</div>
                         <p style={{ color:'#374151', fontWeight:700, fontSize:15 }}>{error}</p>
-                        <p style={{ color:'#9CA3AF', fontSize:13, marginTop:8 }}>Silakan hubungi Simpati Konveksi untuk informasi lebih lanjut.</p>
+                        <p style={{ color:'#9CA3AF', fontSize:13, marginTop:8 }}>Silakan hubungi UMSA Garment untuk informasi lebih lanjut.</p>
                     </div>
                 </div>
             );
@@ -25987,7 +26281,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         <div className="hero">
                             <div className="brand">
                                 <div className="brand-dot"></div>
-                                <span className="brand-name">SIMPATI KONVEKSI</span>
+                                <span className="brand-name">UMSA GARMENT</span>
                             </div>
                             <div className="hero-sub">Bagi Hasil Promosi</div>
                             <div className="hero-name">{bhp.nama || '-'}</div>
@@ -26096,7 +26390,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                             </div>
 
                             <div className="footer">
-                                <strong>Simpati Konveksi</strong>
+                                <strong>UMSA Garment</strong>
                                 Dokumen ini diterbitkan secara otomatis oleh sistem kami
                             </div>
                         </div>
@@ -26287,7 +26581,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const printBulkRekap = (rows = employeeRows, sum = totals) => {
                 const period = `${dateFrom || 'Awal'} s/d ${dateTo || 'Sekarang'}`;
                 const rowsHtml = rows.map(row => `<tr><td><b>${safeText(row.emp.name)}</b><br/><span>${safeText(row.emp.division)} / ${getSalaryTypesText(row.emp)}</span></td><td>${formatRupiah(row.summary.production)}</td><td>${formatRupiah(row.summary.commission)}</td><td>${formatRupiah(row.summary.daily)}</td><td>${formatRupiah(row.summary.overtime)}</td><td>${formatRupiah(row.summary.deduction)}</td><td><b>${formatRupiah(row.summary.net)}</b></td></tr>`).join('');
-                const printContent = `<!DOCTYPE html><html><head><title>Rekap Gaji</title><style>@page{size:A4;margin:10mm}body{font-family:Arial;color:#111}.receipt{max-width:780px;margin:auto}.head{text-align:center;border-bottom:2px dashed #111;padding-bottom:10px;margin-bottom:12px}h1{font-size:20px;margin:0}.muted{font-size:12px;color:#555}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border-bottom:1px dashed #bbb;padding:7px;text-align:right;vertical-align:top}th:first-child,td:first-child{text-align:left}.total{margin-top:12px;border-top:2px dashed #111;padding-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px}.total div{display:flex;justify-content:space-between}.strong{font-weight:900}</style></head><body><div class="receipt"><div class="head"><h1>${templates?.companyName || 'SIMPATI KONVEKSI'}</h1><div>REKAP GAJI KARYAWAN</div><div class="muted">Periode: ${period}</div></div><table><thead><tr><th>Karyawan</th><th>Produksi</th><th>Komisi</th><th>Harian</th><th>Lembur</th><th>Potongan</th><th>Bersih</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="7">Belum ada data.</td></tr>'}</tbody></table><div class="total"><div><span>Total Produksi</span><b>${formatRupiah(sum.production)}</b></div><div><span>Total Komisi</span><b>${formatRupiah(sum.commission)}</b></div><div><span>Total Harian</span><b>${formatRupiah(sum.daily)}</b></div><div><span>Total Lembur</span><b>${formatRupiah(sum.overtime)}</b></div>${(sum.bonus||0)>0?`<div><span>Total Bonus Kinerja</span><b>${formatRupiah(sum.bonus)}</b></div>`:''}<div><span>Total Potongan</span><b>${formatRupiah(sum.kasbon)}</b></div><div class="strong"><span>Total Dibayarkan</span><b>${formatRupiah(sum.net)}</b></div></div></div></body></html>`;
+                const printContent = `<!DOCTYPE html><html><head><title>Rekap Gaji</title><style>@page{size:A4;margin:10mm}body{font-family:Arial;color:#111}.receipt{max-width:780px;margin:auto}.head{text-align:center;border-bottom:2px dashed #111;padding-bottom:10px;margin-bottom:12px}h1{font-size:20px;margin:0}.muted{font-size:12px;color:#555}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border-bottom:1px dashed #bbb;padding:7px;text-align:right;vertical-align:top}th:first-child,td:first-child{text-align:left}.total{margin-top:12px;border-top:2px dashed #111;padding-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px}.total div{display:flex;justify-content:space-between}.strong{font-weight:900}</style></head><body><div class="receipt"><div class="head"><h1>${templates?.companyName || 'UMSA GARMENT'}</h1><div>REKAP GAJI KARYAWAN</div><div class="muted">Periode: ${period}</div></div><table><thead><tr><th>Karyawan</th><th>Produksi</th><th>Komisi</th><th>Harian</th><th>Lembur</th><th>Potongan</th><th>Bersih</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="7">Belum ada data.</td></tr>'}</tbody></table><div class="total"><div><span>Total Produksi</span><b>${formatRupiah(sum.production)}</b></div><div><span>Total Komisi</span><b>${formatRupiah(sum.commission)}</b></div><div><span>Total Harian</span><b>${formatRupiah(sum.daily)}</b></div><div><span>Total Lembur</span><b>${formatRupiah(sum.overtime)}</b></div>${(sum.bonus||0)>0?`<div><span>Total Bonus Kinerja</span><b>${formatRupiah(sum.bonus)}</b></div>`:''}<div><span>Total Potongan</span><b>${formatRupiah(sum.kasbon)}</b></div><div class="strong"><span>Total Dibayarkan</span><b>${formatRupiah(sum.net)}</b></div></div></div></body></html>`;
                 const w = window.open('', '_blank'); if (!w) return showToast('Gagal mencetak. Harap izinkan Pop-up di browser Anda!', 'error');
                 w.document.open(); w.document.write(printContent); w.document.close(); w.focus(); setTimeout(() => w.print(), 250);
             };
@@ -26405,7 +26699,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     <div className="max-w-2xl mx-auto space-y-4">
                         <div className="bg-white rounded-2xl shadow-sm border border-indigo-100 p-6">
                             <div className="flex items-center justify-between mb-3">
-                                <div className="text-xs font-bold text-indigo-500 uppercase tracking-wider">Laporan Investasi — Simpati Konveksi</div>
+                                <div className="text-xs font-bold text-indigo-500 uppercase tracking-wider">Laporan Investasi — UMSA Garment</div>
                                 <span className={`px-3 py-1 rounded-full text-xs font-bold ${investor.isLunas ? 'bg-green-100 text-green-800' : 'bg-indigo-100 text-indigo-800'}`}>{investor.isLunas ? 'LUNAS' : 'AKTIF'}</span>
                             </div>
                             <h1 className="text-2xl font-black text-gray-800">{investor.name}</h1>
@@ -26580,7 +26874,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const rpRingkas = (n) => { const v = Math.abs(n); if (v >= 1e9) return `Rp ${(n / 1e9).toLocaleString('id-ID', { maximumFractionDigits: 2 })} M`; if (v >= 1e6) return `Rp ${(n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt`; return fmtRp(n); };
             const pesanTagihCust = (c) => {
                 const sapa = punyaSapaan(c.nama) ? `*${c.nama}*` : `Bapak/Ibu *${c.nama}*`;
-                return [`Assalamu'alaikum, ${sapa}.`, ``, `Berikut rincian tagihan dari Simpati Konveksi:`, ``,
+                return [`Assalamu'alaikum, ${sapa}.`, ``, `Berikut rincian tagihan dari UMSA Garment:`, ``,
                     ...c.list.flatMap((x, i) => [
                         `${c.list.length > 1 ? `${i + 1}. ` : ''}${pesananInv(x.inv)} (${judulInv(x.inv)})`,
                         `Total: ${rpWa(x.total)}`,
@@ -26589,7 +26883,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         ...(linkTagihan(x.inv) ? [`👇 Lihat tagihan:`, linkTagihan(x.inv)] : []),
                         ``]),
                     ...(c.list.length > 1 ? [`Total sisa tagihan: *${rpWa(c.sisa)}*`, ``] : []),
-                    `Terima kasih atas kerja samanya.`, `Hormat kami,`, `*${marketing.name}* — Simpati Konveksi`].join('\n');
+                    `Terima kasih atas kerja samanya.`, `Hormat kami,`, `*${marketing.name}* — UMSA Garment`].join('\n');
             };
             const salinPesan = async (teks) => {
                 try { await navigator.clipboard.writeText(teks); setDisalin(Date.now()); }
@@ -26604,7 +26898,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                 <div className="min-h-screen bg-gradient-to-br from-green-50 to-slate-100 p-4">
                     <div className="max-w-3xl mx-auto space-y-4">
                         <div className="bg-white rounded-2xl shadow-sm border border-green-100 p-6">
-                            <div className="text-xs font-bold text-green-600 uppercase tracking-wider mb-2">Laporan Invoice Marketing — Simpati Konveksi</div>
+                            <div className="text-xs font-bold text-green-600 uppercase tracking-wider mb-2">Laporan Invoice Marketing — UMSA Garment</div>
                             <h1 className="text-2xl font-black text-gray-800">{marketing.name}</h1>
                             <p className="text-sm text-gray-500 mt-1">{marketing.division || 'Marketing'} &bull; {invList.length} invoice{lastUpdate ? <> &bull; data per {lastUpdate.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} {lastUpdate.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</> : null}</p>
                         </div>
@@ -26826,7 +27120,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             </style></head>
             <body><div class="page">
                 <div class="header">
-                    <div><div class="co-name">${templates?.companyName || 'Simpati Konveksi'}</div><div style="font-size:10px;color:#64748b">${templates?.companyAddress || ''}</div></div>
+                    <div><div class="co-name">${templates?.companyName || 'UMSA Garment'}</div><div style="font-size:10px;color:#64748b">${templates?.companyAddress || ''}</div></div>
                     <div><div class="doc-title">LAPORAN INVESTOR</div><div class="doc-sub">${docSub}</div><div class="doc-sub">Dicetak: ${today}</div></div>
                 </div>
                 <div class="info-grid">
@@ -26868,7 +27162,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                         <td></td>
                     </tr></tfoot>
                 </table>
-                <div class="footer">Laporan ini digenerate otomatis oleh sistem ${templates?.companyName || 'Simpati Konveksi'}</div>
+                <div class="footer">Laporan ini digenerate otomatis oleh sistem ${templates?.companyName || 'UMSA Garment'}</div>
             </div></body></html>`;
             const w = window.open('', '_blank');
             if (w) { w.document.open(); w.document.write(content); w.document.close(); w.focus(); setTimeout(() => w.print(), 300); }
@@ -26889,7 +27183,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const logoHtml = (tmpl||{}).companyLogo
                 ? `<img src="${(tmpl||{}).companyLogo}" style="height:40px;max-width:140px;object-fit:contain"/>`
                 : `<div class="banner-icon">SK</div>`;
-            const coNm = safe((tmpl||{}).companyName || 'SIMPATI KONVEKSI');
+            const coNm = safe((tmpl||{}).companyName || 'UMSA GARMENT');
             const coSub = safe((tmpl||{}).companySubtitle || 'Konveksi Profesional');
             const signHtml = ((tmpl||{}).signatureImage && (tmpl||{}).showSignatureOnPrint !== false)
                 ? `<img src="${(tmpl||{}).signatureImage}" style="max-height:55px;max-width:160px;object-fit:contain;display:block;margin:0 auto;transform:scale(${((tmpl||{}).signatureSize||100)/100});transform-origin:center center"/>`
@@ -27600,7 +27894,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                     </div>
                                     <div className="grid grid-cols-2 gap-2 mb-4">
                                         <button onClick={() => { navigator.clipboard?.writeText(shareUrl); showToast('Link berhasil disalin!', 'success'); }} className="px-3 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold text-sm">Salin Link</button>
-                                        <button onClick={() => window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(`*Assalamu'alaikum warahmatullahi wabarakatuh*\n\nYth. ${punyaSapaan(shareModal.investor.name) ? '' : 'Bapak/Ibu '}*${shareModal.investor.name || ''}*,\n\nBerikut link laporan investasi & bagi hasil Bapak/Ibu di *Simpati Konveksi*. Laporan diperbarui otomatis.\n\n👇 Ketuk untuk melihat laporan investasi:\n${shareUrl}\n\nTerima kasih atas kepercayaannya 🙏\n*Wassalamu'alaikum warahmatullahi wabarakatuh*`)}`, '_blank')} className="px-3 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-lg font-bold text-sm">Kirim WhatsApp</button>
+                                        <button onClick={() => window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(`*Assalamu'alaikum warahmatullahi wabarakatuh*\n\nYth. ${punyaSapaan(shareModal.investor.name) ? '' : 'Bapak/Ibu '}*${shareModal.investor.name || ''}*,\n\nBerikut link laporan investasi & bagi hasil Bapak/Ibu di *UMSA Garment*. Laporan diperbarui otomatis.\n\n👇 Ketuk untuk melihat laporan investasi:\n${shareUrl}\n\nTerima kasih atas kepercayaannya 🙏\n*Wassalamu'alaikum warahmatullahi wabarakatuh*`)}`, '_blank')} className="px-3 py-2.5 bg-green-600 hover:bg-green-700 text-white rounded-lg font-bold text-sm">Kirim WhatsApp</button>
                                     </div>
                                     <p className="text-xs text-gray-400 mb-4 bg-yellow-50 border border-yellow-200 rounded p-2">⚠️ Siapapun yang memiliki link ini dapat melihat laporan investasi. Cabut akses jika tidak diperlukan lagi.</p>
                                     <div className="mb-3"><TombolGantiLink onGanti={() => { const t = gantiShareToken(shareModal.investor.id); setShareModal(m => m ? { ...m, token: t } : m); showToast(PESAN_LINK_DIGANTI, 'success'); }} /></div>
@@ -27914,7 +28208,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
         // ===== Panel Aset Tetap (Laporan Keuangan › Aset Tetap). Ubah data hanya Admin. =====
         const cetakLabelAset = (list, templates) => {
             const esc = escapeHtmlText;
-            const isi = safeArray(list).map(a => `<div class="lbl"><div class="pt">${esc(templates?.companyName || 'SIMPATI KONVEKSI')}</div><div class="kd">${esc(a.id)}</div><div class="nm">${esc(a.n || '')}</div><div class="kt">${esc(infoKelompokAset(a.kel).n)} · beli ${esc(fmtTglStruk(a.tgl))}${a.seri ? ' · SN ' + esc(a.seri) : ''}</div></div>`).join('');
+            const isi = safeArray(list).map(a => `<div class="lbl"><div class="pt">${esc(templates?.companyName || 'UMSA GARMENT')}</div><div class="kd">${esc(a.id)}</div><div class="nm">${esc(a.n || '')}</div><div class="kt">${esc(infoKelompokAset(a.kel).n)} · beli ${esc(fmtTglStruk(a.tgl))}${a.seri ? ' · SN ' + esc(a.seri) : ''}</div></div>`).join('');
             const html = `<!DOCTYPE html><html><head><title>Label Aset</title><style>@page{size:A4;margin:8mm}body{font-family:Arial,Helvetica,sans-serif;margin:0}.grid{display:grid;grid-template-columns:repeat(3,62mm);gap:3mm}.lbl{border:1px dashed #999;border-radius:2mm;padding:2.5mm 3mm;height:30mm;box-sizing:border-box;overflow:hidden}.pt{font-size:7pt;color:#555;text-transform:uppercase;letter-spacing:.5px}.kd{font-size:18pt;font-weight:900;margin:1mm 0}.nm{font-size:9pt;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kt{font-size:7pt;color:#444;margin-top:1mm}</style></head><body><div class="grid">${isi}</div></body></html>`;
             const w = window.open('', '_blank');
             if (!w) return false;
@@ -29300,7 +29594,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     kolom: [{ h: 'Kode', t: 'teks', w: 10 }, { h: 'Nama Aset', t: 'teks', w: 30, wrap: true }, { h: 'Kelompok', t: 'teks', w: 20 }, { h: 'Tgl Beli', t: 'tgl', w: 12 }, { h: 'Harga Beli', t: 'uang', w: 16, sum: true }, { h: 'Umur (bln)', t: 'angka', w: 10 }, { h: 'Nilai Sisa', t: 'uang', w: 14 }, { h: 'Susut / bln', t: 'uang', w: 14 }, { h: 'Akum. Susut', t: 'uang', w: 16, sum: true }, { h: 'Nilai Buku', t: 'uang', w: 16, sum: true }, { h: 'Status', t: 'teks', w: 22 }, { h: 'Lokasi · PJ', t: 'teks', w: 22 }], baris };
             };
             const namaPengunduh = authUser?.name || authUser?.username || '-';
-            const kopLaporanKeu = (teksPeriode) => ({ perusahaan: templates?.companyName || 'SIMPATI KONVEKSI', logo: templates?.companyLogo || '', warna: '1E3A5F', sub: `${teksPeriode}  ·  Diunduh: ${xlWaktuUnduh()}  ·  oleh: ${namaPengunduh}` });
+            const kopLaporanKeu = (teksPeriode) => ({ perusahaan: templates?.companyName || 'UMSA GARMENT', logo: templates?.companyLogo || '', warna: '1E3A5F', sub: `${teksPeriode}  ·  Diunduh: ${xlWaktuUnduh()}  ·  oleh: ${namaPengunduh}` });
             const unduhLaporanExcel = async (kunci, buatSpecs, namaFile, teksPeriode) => {
                 if (lapProses) return;
                 setLapProses(kunci);
@@ -29781,7 +30075,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     <body>
                         <div class="header">
                             ${templates?.companyLogo ? `<img src="${templates.companyLogo}" class="header-logo" />` : ''}
-                            <h1>${templates?.companyName || 'SIMPATI KONVEKSI'}</h1>
+                            <h1>${templates?.companyName || 'UMSA GARMENT'}</h1>
                             <p>Laporan Keuangan Produksi</p>
                             <p>Periode: ${periodLabel}</p>
                         </div>
@@ -29847,7 +30141,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     <body>
                         <div class="header">
                             ${templates?.companyLogo ? `<img src="${templates.companyLogo}" class="header-logo" />` : ''}
-                            <h1>${templates?.companyName || 'SIMPATI KONVEKSI'}</h1>
+                            <h1>${templates?.companyName || 'UMSA GARMENT'}</h1>
                             <h2>Laporan Laba Rugi</h2>
                             <p class="periode">Periode: ${periodLabel}</p>
                         </div>
@@ -29918,7 +30212,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                     <body>
                         <div class="header">
                             ${templates?.companyLogo ? `<img src="${templates.companyLogo}" class="header-logo" />` : ''}
-                            <h1>${templates?.companyName || 'SIMPATI KONVEKSI'}</h1>
+                            <h1>${templates?.companyName || 'UMSA GARMENT'}</h1>
                             <h2>Buku Kas</h2>
                             <p class="periode">Periode: ${periodLabel}</p>
                         </div>
@@ -31350,7 +31644,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 <div class="header">
                                     <div class="company-info">
                                         ${templates?.companyLogo ? `<img src="${templates.companyLogo}" class="company-logo"/>` : ''}
-                                        <div><div class="company-name">${safe(templates?.companyName || 'Simpati Konveksi')}</div><div class="company-sub">${safe(templates?.companySubtitle || '')}</div></div>
+                                        <div><div class="company-name">${safe(templates?.companyName || 'UMSA Garment')}</div><div class="company-sub">${safe(templates?.companySubtitle || '')}</div></div>
                                     </div>
                                     <div class="doc-title"><h2>Struk Komisi Marketing</h2><p>Dicetak: ${today}</p></div>
                                 </div>
@@ -31371,11 +31665,11 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
                                 </table>
                                 <div data-struk-catatan style="font-size:10.5px;color:#6b7280;margin:-8px 0 12px">Komisi dihitung dari nilai barang (setelah diskon, tanpa ongkir). Nilai Invoice &amp; Total Penjualan sudah termasuk ongkir.</div>
                                 <div class="thankyou">
-                                    <p>Terima kasih sudah banyak mendukung ${safe(templates?.companyName || 'Simpati Konveksi')}!</p>
+                                    <p>Terima kasih sudah banyak mendukung ${safe(templates?.companyName || 'UMSA Garment')}!</p>
                                     <small>Kontribusi Anda sangat berarti bagi pertumbuhan kami. Semoga kerjasama ini terus berlanjut.</small>
                                 </div>
                                 <div class="footer">
-                                    <div>Struk ini dicetak secara resmi oleh ${safe(templates?.companyName || 'Simpati Konveksi')}</div>
+                                    <div>Struk ini dicetak secara resmi oleh ${safe(templates?.companyName || 'UMSA Garment')}</div>
                                     <div class="sign-box"><div class="sign-line">${safe(row.marketing)}</div></div>
                                 </div>
                             </body></html>`;
@@ -31744,7 +32038,7 @@ ${(templates?.paymentBank1 || templates?.paymentBank2) ? `
             const medali = (i) => i === 0 ? '🥇 ' : i === 1 ? '🥈 ' : i === 2 ? '🥉 ' : '';
             const cetak = () => {
                 const e = escapeHtmlText;
-                const usaha = e((templates && templates.companyName) || 'Simpati Konveksi');
+                const usaha = e((templates && templates.companyName) || 'UMSA Garment');
                 const kepala = `<tr><th class="l">Karyawan</th>${semuaJenis.map(j => `<th>${e(j)}</th>`).join('')}<th>Total</th><th>Hadir</th><th>Rata-rata/hari</th></tr>`;
                 const isi = H.baris.map(b => `<tr><td class="l"><b>${e(b.nama)}</b></td>${semuaJenis.map(j => { const x = b.per[j]; return x ? `<td><b>${kmAngka(x.pcs)}</b>${H.juara[j] && H.juara[j].empId === b.empId ? ' ★' : ''}<br><small>≈ ${x.laju}/hari</small></td>` : '<td class="k">–</td>'; }).join('')}<td><b>${kmAngka(b.total)}</b></td><td>${b.hadir != null ? b.hadir + ' hr' : '–'}</td><td>≈ ${b.rata}</td></tr>`).join('');
                 const jumlah = `<tr class="t"><td class="l">TOTAL</td>${semuaJenis.map(j => `<td>${kmAngka(H.totJenis[j])}</td>`).join('')}<td>${kmAngka(H.total)}</td><td></td><td></td></tr>`;
@@ -36495,7 +36789,7 @@ ${getRekapShareLink(rekap)}
                 h4{margin:12px 0 5px;font-size:12px}table{width:100%;border-collapse:collapse}
                 th,td{border:1px solid #000;padding:4px 6px;text-align:center}th{background:#f3f4f6}.l{text-align:left}
                 .ttd{margin-top:30px;width:240px;text-align:center}.ttd .garis{margin-top:55px;font-weight:bold}`;
-            const kepalaCetak = (judul) => `<div class="header">${templates?.companyLogo ? `<img src="${templates.companyLogo}" class="header-logo"/>` : ''}<h1>${e(templates?.companyName || 'SIMPATI KONVEKSI')}</h1><p>${e(judul)}</p></div>`;
+            const kepalaCetak = (judul) => `<div class="header">${templates?.companyLogo ? `<img src="${templates.companyLogo}" class="header-logo"/>` : ''}<h1>${e(templates?.companyName || 'UMSA GARMENT')}</h1><p>${e(judul)}</p></div>`;
             const ttdCetak = () => `<div class="ttd"><div>${e(templates?.laporanSignatureLeft || 'Mengetahui,')}</div><div class="garis">(...................................)</div></div>`;
             const cetakOrder = () => {
                 if (!sm) return;
@@ -36932,7 +37226,7 @@ ${getRekapShareLink(rekap)}
                     table{width:100%;border-collapse:collapse;margin-bottom:8px}th,td{border:1px solid #999;padding:4px 6px;text-align:right}th{background:#eee}.l{text-align:left}
                     tr.tot td{font-weight:bold;background:#eef2ff}tr.kirim td{background:#f0fdf4}tr.sisa td{background:#fef2f2;font-weight:bold}.sj{font-size:10px;color:#555;margin-top:2px}
                     @media print{body{margin:8mm}}</style></head><body>
-                    <h1>${esc((templates && templates.companyName) || 'Simpati Konveksi')} — Rekap Pesanan</h1>
+                    <h1>${esc((templates && templates.companyName) || 'UMSA Garment')} — Rekap Pesanan</h1>
                     <h2><b>${esc(instNama)}</b> · ${esc(jenisAktifNama || 'Semua jenis')} · ${esc(labelPer)}${labelStatus ? ' · ' + esc(labelStatus) : ''} · dicetak ${esc(tglRekapPesanan(toLocalDateStr()))}</h2>
                     ${ringkas}${perJenis.map(x => `${!jenisAktif ? `<h3>${esc(x.jenis)}</h3>` : ''}${tabelHtml(x)}`).join('')}
                     </body></html>`;
@@ -37335,7 +37629,7 @@ ${getRekapShareLink(rekap)}
                     <div class="header">
                         ${templates?.companyLogo ? `<img src="${templates.companyLogo}" class="header-logo" />` : ''}
                         <div class="header-text">
-                            <h1>${templates?.companyName || 'SIMPATI KONVEKSI'}</h1>
+                            <h1>${templates?.companyName || 'UMSA GARMENT'}</h1>
                             <p>Laporan Tracking Produksi per Instansi</p>
                         </div>
                     </div>
@@ -37718,7 +38012,7 @@ ${getRekapShareLink(rekap)}
                                     <div className="w-12 h-12 rounded bg-red-600 flex items-center justify-center font-black">SK</div>
                                 )}
                                 <div>
-                                    <h1 className="text-xl font-black tracking-wide">{templates?.companyName || 'SIMPATI KONVEKSI'}</h1>
+                                    <h1 className="text-xl font-black tracking-wide">{templates?.companyName || 'UMSA GARMENT'}</h1>
                                     <p className="text-sm text-slate-300">Update Status Produksi</p>
                                 </div>
                             </div>
@@ -38064,7 +38358,7 @@ ${getRekapShareLink(rekap)}
                     <div className="wrapv">
                         <div className="head">
                             <div className="co2">
-                                <span className="lgo" data-slip-logo>{logo ? <img src={logo} alt="logo" /> : <b>{templates?.companyName || 'SIMPATI KONVEKSI'}</b>}</span>
+                                <span className="lgo" data-slip-logo>{logo ? <img src={logo} alt="logo" /> : <b>{templates?.companyName || 'UMSA GARMENT'}</b>}</span>
                                 <span className="jd">SLIP GAJI KARYAWAN</span>
                             </div>
                             <div className="nm" data-slip-nama>{empName}</div>
@@ -38611,12 +38905,12 @@ ${getRekapShareLink(rekap)}
                     if (error) throw error;
                     if (!Array.isArray(data) || data.length === 0) throw new Error('Data kosong');
                     const nowIso = new Date().toISOString();
-                    const payload = { app: 'simpati-konveksi', backupAt: nowIso, rowCount: data.length, rows: data };
+                    const payload = { app: 'umsa-garment', backupAt: nowIso, rowCount: data.length, rows: data };
                     const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
                     a.href = url;
-                    a.download = `backup-simpati-${toLocalDateStr()}.json`;
+                    a.download = `backup-umsa-${toLocalDateStr()}.json`;
                     document.body.appendChild(a); a.click(); a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 5000);
                     try { localStorage.setItem(BACKUP_LAST_KEY, nowIso); } catch (e) {}
@@ -39275,7 +39569,7 @@ ${getRekapShareLink(rekap)}
         const kepalaStruk = (tpl, judul) => `
                 <div class="header">
                     ${tpl?.companyLogo ? `<img src="${tpl.companyLogo}" class="header-logo"/>` : ''}
-                    <h1>${escapeHtmlText(tpl?.companyName || 'SIMPATI KONVEKSI')}</h1>
+                    <h1>${escapeHtmlText(tpl?.companyName || 'UMSA GARMENT')}</h1>
                     <p>${judul}</p>
                     ${tpl?.companySubtitle ? `<p>${escapeHtmlText(tpl.companySubtitle)}</p>` : ''}
                 </div>`;
@@ -39288,7 +39582,7 @@ ${getRekapShareLink(rekap)}
                     <div style="display:flex;flex-direction:column;align-items:center;min-height:70px">
                         <div>Hormat Kami,</div>
                         ${(tpl?.signatureImage && tpl?.showSignatureOnPrint !== false) ? `<img src="${tpl.signatureImage}" style="max-height:48px;max-width:90px;object-fit:contain;display:block;margin:6px auto 0;transform:scale(${(tpl?.signatureSize||100)/100});transform-origin:center center"/>` : ''}
-                        <div style="margin-top:auto;border-top:1px solid #000;padding-top:3px;width:100%">${escapeHtmlText(tpl?.companyName || 'Simpati Konveksi')}</div>
+                        <div style="margin-top:auto;border-top:1px solid #000;padding-top:3px;width:100%">${escapeHtmlText(tpl?.companyName || 'UMSA Garment')}</div>
                     </div>
                 </div>
                 <div class="footer">Dicetak: ${new Date().toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'})}</div>`;
@@ -39433,7 +39727,7 @@ ${getRekapShareLink(rekap)}
                     <div class="receipt">
                         <div class="header">
                             ${templates?.companyLogo ? `<img src="${templates.companyLogo}" class="header-logo" />` : ''}
-                            <h1>${templates?.companyName || 'SIMPATI KONVEKSI'}</h1>
+                            <h1>${templates?.companyName || 'UMSA GARMENT'}</h1>
                             <p>SLIP GAJI KARYAWAN</p>
                         </div>
 
@@ -39488,7 +39782,7 @@ ${getRekapShareLink(rekap)}
                             <div class="sig-box">
                                 <div>Hormat Kami,</div>
                                 ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img class="sig-img" src="${templates.signatureImage}" style="transform:scale(${(templates?.signatureSize||100)/100});transform-origin:center center"/>` : ''}
-                                <div class="signature-line">${(templates?.companyName || 'Simpati Konveksi')}</div>
+                                <div class="signature-line">${(templates?.companyName || 'UMSA Garment')}</div>
                             </div>
                         </div>
                         <div class="footer-note">Simpan struk ini sebagai bukti rekap gaji karyawan.</div>
@@ -39753,7 +40047,7 @@ ${getRekapShareLink(rekap)}
                     <div className="max-w-md mx-auto pb-8">
                         <div className="bg-gradient-to-br from-emerald-800 to-teal-600 text-white text-center px-4 pt-6 pb-14 sm:rounded-b-3xl">
                             {tpl.companyLogo ? <img src={tpl.companyLogo} alt="" className="w-14 h-14 rounded-xl bg-white object-contain mx-auto p-1" /> : <div className="w-14 h-14 rounded-xl bg-white text-emerald-800 font-black text-2xl flex items-center justify-center mx-auto">S</div>}
-                            <div className="mt-2 font-black tracking-wide">{(tpl.companyName || 'SIMPATI KONVEKSI').toUpperCase()}</div>
+                            <div className="mt-2 font-black tracking-wide">{(tpl.companyName || 'UMSA GARMENT').toUpperCase()}</div>
                             <div className="text-xs text-white/85">Bukti Penyerahan Dana Operasional</div>
                         </div>
                         <div className="-mt-10 px-3 space-y-3">
@@ -39804,7 +40098,7 @@ ${getRekapShareLink(rekap)}
             const pays = safeArray(note.payments).filter(p => p && safeMoney(p.amount) > 0);
             const terakhir = pays.length ? [...pays].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))[pays.length - 1] : null;
             const salam = [`Assalamu'alaikum, ${punyaSapaan(vendor) ? '' : 'Bapak/Ibu '}*${vendor}*.`, ``];
-            const tutup = [`Hormat kami,`, `*Simpati Konveksi*`];
+            const tutup = [`Hormat kami,`, `*UMSA Garment*`];
             if (status === 'Lunas') return [...salam,
                 `Dengan ini kami sampaikan bahwa nota tanggal ${tglNotaWa(note.date)} sebesar *${rpWa(total)}* telah *LUNAS* ✅`,
                 ...(terakhir ? [`Pembayaran terakhir: ${rpWa(safeMoney(terakhir.amount))} (${tglNotaWa(terakhir.date)}).`] : []),
@@ -39896,7 +40190,7 @@ ${getRekapShareLink(rekap)}
                     <div data-nv-error className="bg-white rounded-2xl shadow p-8 max-w-sm w-full text-center">
                         <div className="text-3xl mb-2">⚠️</div>
                         <p className="font-bold text-gray-700">{error || 'Link tidak valid.'}</p>
-                        <p className="text-sm text-gray-400 mt-2">Silakan hubungi Simpati Konveksi untuk informasi lebih lanjut.</p>
+                        <p className="text-sm text-gray-400 mt-2">Silakan hubungi UMSA Garment untuk informasi lebih lanjut.</p>
                     </div>
                 </div>
             );
@@ -39929,7 +40223,7 @@ ${getRekapShareLink(rekap)}
                     <div className="max-w-md mx-auto pb-8">
                         <div className={`bg-gradient-to-br ${gaya.grad} text-white text-center px-4 pt-6 pb-14 sm:rounded-b-3xl`}>
                             {tpl.companyLogo ? <img src={tpl.companyLogo} alt="" className="w-14 h-14 rounded-xl bg-white object-contain mx-auto p-1" /> : <div className="w-14 h-14 rounded-xl bg-white text-slate-800 font-black text-2xl flex items-center justify-center mx-auto">S</div>}
-                            <div className="mt-2 font-black tracking-wide">{(tpl.companyName || 'SIMPATI KONVEKSI').toUpperCase()}</div>
+                            <div className="mt-2 font-black tracking-wide">{(tpl.companyName || 'UMSA GARMENT').toUpperCase()}</div>
                             <div className="text-xs text-white/85">Nota Pembelian Bahan · untuk {vendor}</div>
                         </div>
                         <div className="-mt-10 px-3 space-y-3">
@@ -40008,7 +40302,7 @@ ${getRekapShareLink(rekap)}
             const pays = safeArray(x.payments).filter(p => p && safeMoney(p.amount) > 0);
             const terakhir = pays.length ? [...pays].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))[pays.length - 1] : null;
             const salam = [pihak ? `Assalamu'alaikum, ${punyaSapaan(pihak) ? '' : 'Bapak/Ibu '}*${pihak}*.` : `Assalamu'alaikum, Bapak/Ibu.`, ``];
-            const tutup = [`Hormat kami,`, `*Simpati Konveksi*`];
+            const tutup = [`Hormat kami,`, `*UMSA Garment*`];
             if (status === 'Lunas') return [...salam,
                 `Dengan ini kami sampaikan bahwa pembayaran *${judul}* tanggal ${tglNotaWa(x.date)} sebesar *${rpWa(total)}* telah *LUNAS* ✅`,
                 ...(terakhir ? [`Pembayaran terakhir: ${rpWa(safeMoney(terakhir.amount))} (${tglNotaWa(terakhir.date)}).`] : []),
@@ -40123,7 +40417,7 @@ ${getRekapShareLink(rekap)}
                     <div data-by-error className="bg-white rounded-2xl shadow p-8 max-w-sm w-full text-center">
                         <div className="text-3xl mb-2">⚠️</div>
                         <p className="font-bold text-gray-700">{error || 'Link tidak berlaku.'}</p>
-                        <p className="text-sm text-gray-400 mt-2">Silakan hubungi Simpati Konveksi untuk informasi lebih lanjut.</p>
+                        <p className="text-sm text-gray-400 mt-2">Silakan hubungi UMSA Garment untuk informasi lebih lanjut.</p>
                     </div>
                 </div>
             );
@@ -40153,7 +40447,7 @@ ${getRekapShareLink(rekap)}
                     <div className="max-w-md mx-auto pb-8">
                         <div className={`bg-gradient-to-br ${gaya.grad} text-white text-center px-4 pt-6 pb-14 sm:rounded-b-3xl`}>
                             {tpl.companyLogo ? <img src={tpl.companyLogo} alt="" className="w-14 h-14 rounded-xl bg-white object-contain mx-auto p-1" /> : <div className="w-14 h-14 rounded-xl bg-white text-slate-800 font-black text-2xl flex items-center justify-center mx-auto">S</div>}
-                            <div className="mt-2 font-black tracking-wide">{(tpl.companyName || 'SIMPATI KONVEKSI').toUpperCase()}</div>
+                            <div className="mt-2 font-black tracking-wide">{(tpl.companyName || 'UMSA GARMENT').toUpperCase()}</div>
                             <div className="text-xs text-white/85">Bukti Pembayaran{pihak ? ` · untuk ${pihak}` : ''}</div>
                         </div>
                         <div className="-mt-10 px-3 space-y-3">
@@ -40409,7 +40703,7 @@ ${getRekapShareLink(rekap)}
             return 'lain';
         };
         const GM_PESAN = {
-            referer: 'Kode ditolak: alamat website belum diizinkan. Di Google Cloud → Credentials → kode API → Websites, tambahkan https://konveksisimpati.com/* dan https://*.konveksisimpati.com/*',
+            referer: 'Kode ditolak: alamat website belum diizinkan. Di Google Cloud → Credentials → kode API → Websites, tambahkan ' + window.location.origin + '/*',
             'api-mati': 'Layanan belum diaktifkan. Di Google Cloud → APIs & Services → Library, aktifkan Maps JavaScript API dan Places API (New).',
             'routes-mati': 'Routes API belum diaktifkan. Di Google Cloud → APIs & Services → Library, aktifkan Routes API.',
             'kunci-salah': 'Kode API salah / tidak dikenal. Salin ulang kode dari Google Cloud → Credentials.',
@@ -41060,7 +41354,7 @@ ${getRekapShareLink(rekap)}
                         <b className="text-slate-700">✅ Yang perlu diatur di Google Cloud</b>
                         <ol className="list-decimal pl-5 mt-2 space-y-1 text-sm text-gray-700">
                             <li>Aktifkan <b>Maps JavaScript API</b>, <b>Places API (New)</b>, dan <b>Routes API</b>.</li>
-                            <li>Kunci kode: <b>Websites</b> → <code className="text-xs">https://konveksisimpati.com/*</code> dan <code className="text-xs">https://*.konveksisimpati.com/*</code>; <b>API restrictions</b> → hanya 3 layanan di atas.</li>
+                            <li>Kunci kode: <b>Websites</b> → <code className="text-xs">{window.location.origin}/*</code>; <b>API restrictions</b> → hanya 3 layanan di atas.</li>
                             <li>Batas harian ±300 per layanan (Quotas) agar tetap di kuota gratis.</li>
                         </ol>
                         <p className="text-xs text-gray-500 mt-2">Hemat kuota: pencarian jalan setelah 3 huruf & jeda mengetik; titik diambil hanya untuk saran yang dipilih; jarak dihitung saat asal & tujuan sudah ada. "Tes kode" memakai ±3 kuota. Bila Google bermasalah, otomatis kembali ke cara gratis.</p>
@@ -41306,7 +41600,7 @@ ${getRekapShareLink(rekap)}
                 </style></head><body><div class="receipt">
                 <div class="header">
                     ${templates?.companyLogo?`<img src="${templates.companyLogo}" class="header-logo"/>`:''}
-                    <h1>${templates?.companyName||'SIMPATI KONVEKSI'}</h1>
+                    <h1>${templates?.companyName||'UMSA GARMENT'}</h1>
                     <p>STRUK PENGIRIMAN</p>
                     ${templates?.companySubtitle?`<p>${templates.companySubtitle}</p>`:''}
                 </div>
@@ -41337,7 +41631,7 @@ ${getRekapShareLink(rekap)}
                     <div style="display:flex;flex-direction:column;align-items:center;min-height:70px">
                         <div>Hormat Kami,</div>
                         ${(templates?.signatureImage && templates?.showSignatureOnPrint !== false) ? `<img src="${templates.signatureImage}" style="max-height:48px;max-width:90px;object-fit:contain;display:block;margin:6px auto 0;transform:scale(${(templates?.signatureSize||100)/100});transform-origin:center center"/>` : ''}
-                        <div style="margin-top:auto;border-top:1px solid #000;padding-top:3px;width:100%">${(templates?.companyName || 'Simpati Konveksi')}</div>
+                        <div style="margin-top:auto;border-top:1px solid #000;padding-top:3px;width:100%">${(templates?.companyName || 'UMSA Garment')}</div>
                     </div>
                 </div>
                 <div class="footer-note">Dicetak: ${new Date().toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'})}</div>
@@ -42242,7 +42536,7 @@ ${getRekapShareLink(rekap)}
                     th{background:#f3f4f6;font-weight:bold;} tfoot td{font-weight:bold;background:#f9fafb;}
                     .footer{margin-top:16px;text-align:right;font-size:11px;color:#888;}
                 </style></head><body>
-                <h2>${templates?.companyName||'SIMPATI KONVEKSI'}</h2>
+                <h2>${templates?.companyName||'UMSA GARMENT'}</h2>
                 <div class="sub">LAPORAN KEUANGAN EKSPEDISI</div>
                 <div>Periode: ${rLap.label} | Driver: ${lapDriver ? (visibleDrivers.find(d => d.id === lapDriver)?.name || '-') : 'Semua'}</div>
                 <div>Total pengiriman: ${trxLap.length} | Terkirim: ${rows.length} | Gagal: ${trxLap.filter(t => t.status === 'Gagal').length}</div>
@@ -42407,7 +42701,7 @@ ${getRekapShareLink(rekap)}
             return (
                 <div>
                     <div className="mb-2 md:mb-3" data-eks-judul>
-                        <h2 className="text-lg md:text-2xl font-bold text-slate-800 flex items-center gap-2">🛵 SIJEK <span className="text-[11px] md:text-xs font-bold text-orange-700 bg-orange-50 border border-orange-200 rounded-full px-2 py-0.5">Simpati Ojek</span></h2>
+                        <h2 className="text-lg md:text-2xl font-bold text-slate-800 flex items-center gap-2">🛵 SIJEK <span className="text-[11px] md:text-xs font-bold text-orange-700 bg-orange-50 border border-orange-200 rounded-full px-2 py-0.5">UMSA Ojek</span></h2>
                         <p className="hidden md:block text-sm text-gray-500 mt-0.5">Antar-jemput barang oleh driver: pengiriman, gaji &amp; kasbon, laporan, tarif</p>
                     </div>
                     {/* HP: 1 baris ikon; PC: tombol biasa */}
@@ -43643,10 +43937,10 @@ ${getRekapShareLink(rekap)}
                 </div>
             );
 
-            // Kepala link driver: logo usaha (versi kecil) + SIMPATI OJEK
+            // Kepala link driver: logo usaha (versi kecil) + UMSA OJEK
             const namaHeader = (<>
                 {logoUsaha && <img src={logoUsaha} alt="logo" className="mx-auto mb-2 h-14 w-auto min-w-[56px] max-w-[160px] object-contain bg-white rounded-2xl p-1.5 shadow" data-dc-logo />}
-                <span className="font-black tracking-widest" data-dc-merek>SIMPATI OJEK</span>
+                <span className="font-black tracking-widest" data-dc-merek>UMSA OJEK</span>
             </>);
             const dialihkan = !!driverLink && String(trx.driverId || '') !== driverLink;
             if (dialihkan) return (
@@ -44006,7 +44300,7 @@ ${getRekapShareLink(rekap)}
                         <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
                             <div className="bg-slate-700 text-white p-5 text-center">
                                 {logoAman(tpl?.companyLogoMini || tpl?.companyLogo) && <img src={logoAman(tpl?.companyLogoMini || tpl?.companyLogo)} alt="logo" className="mx-auto mb-2 h-14 w-auto min-w-[56px] max-w-[160px] object-contain bg-white rounded-2xl p-1.5 shadow" data-rg-logo />}
-                                <div className="text-sm font-black tracking-widest" data-rg-merek>SIMPATI OJEK</div>
+                                <div className="text-sm font-black tracking-widest" data-rg-merek>UMSA OJEK</div>
                                 <div className="text-2xl font-bold mt-1">Rekap Gaji Driver</div>
                             </div>
                             <div className="p-5 space-y-4">
@@ -44303,7 +44597,7 @@ ${getRekapShareLink(rekap)}
             const e = escapeHtmlText;
             const rp = (v) => `Rp ${Math.round(Number(v) || 0).toLocaleString('id-ID')}`;
             const logo = templates && templates.companyLogo;
-            const nama = (templates && templates.companyName) || 'SIMPATI KONVEKSI';
+            const nama = (templates && templates.companyName) || 'UMSA GARMENT';
             const sub = (templates && templates.companySubtitle) || '';
             const kontak = (templates && templates.companyContact) || '';
             // Ornamen sebagai gambar latar (SVG data URI) — elemen fixed yang memakai url(#id) tidak tergambar ulang di halaman berikutnya
@@ -46488,7 +46782,7 @@ ${getRekapShareLink(rekap)}
                     {/* ── SECTION: BUAT PENAWARAN ───────────────────────────────────── */}
                     {activeSection === 'quotation' && (() => {
                         const tmpl = templates || {};
-                        const coName    = tmpl.companyName    || 'SIMPATI KONVEKSI';
+                        const coName    = tmpl.companyName    || 'UMSA GARMENT';
                         const coSub     = tmpl.companySubtitle|| 'Jasa Konveksi & Sablon';
                         const coContact = tmpl.companyContact || '';
                         const coLogo    = tmpl.companyLogo    || '';
@@ -47047,7 +47341,7 @@ ${getRekapShareLink(rekap)}
                     {/* ── SECTION: PRICE LIST ───────────────────────────────────── */}
                     {activeSection === 'price_list' && (() => {
                         const logo = templates && templates.companyLogo;
-                        const companyName = (templates && templates.companyName) || 'SIMPATI KONVEKSI';
+                        const companyName = (templates && templates.companyName) || 'UMSA GARMENT';
                         const companySubtitle = (templates && templates.companySubtitle) || '';
                         const companyContact = (templates && templates.companyContact) || '';
 
@@ -47978,7 +48272,7 @@ ${getRekapShareLink(rekap)}
                         <div className="bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-center px-6 pt-6 pb-5">
                             <div className="text-5xl">👋</div>
                             <div className="text-xl font-black mt-1">Selamat datang, {nama}!</div>
-                            <div className="text-sm opacity-90">Ini pertama kali Anda membuka panduan Simpati Konveksi{hp ? ' di HP ini' : ''}.</div>
+                            <div className="text-sm opacity-90">Ini pertama kali Anda membuka panduan UMSA Garment{hp ? ' di HP ini' : ''}.</div>
                         </div>
                         <div className="px-6 py-5">
                             <div className="text-[15px] text-slate-700">Mau ikut <b>tur singkat ±1 menit</b>? Kami tunjukkan menu yang penting untuk tugas Anda.</div>
@@ -48022,7 +48316,7 @@ ${getRekapShareLink(rekap)}
                     <span className="text-slate-400">›</span>
                 </button>
             );
-            const waTanya = (teks) => `https://api.whatsapp.com/send?text=${encodeURIComponent(`Halo Admin, saya mau tanya tentang aplikasi Simpati: ${teks}`)}`;
+            const waTanya = (teks) => `https://api.whatsapp.com/send?text=${encodeURIComponent(`Halo Admin, saya mau tanya tentang aplikasi UMSA: ${teks}`)}`;
             const catatBelum = (teks) => simpan(x => ({ belum: [String(teks).slice(0, 160), ...safeArray(x.belum).filter(b => b !== teks)].slice(0, 20) }));
             const tunjukLangkah = jawab ? panduanSaring(jawab.tunjuk, punya) : [];
             let isiTanya;
@@ -51785,6 +52079,10 @@ ${getRekapShareLink(rekap)}
                     safeArray(inv.payments).forEach(p => {
                         if (p && p.id != null && isInlineImage(p.proofImage)) tasks.push({ kind: 'invoice', id: String(inv.id), payId: String(p.id), value: p.proofImage, ref: `${IMG_REF_PREFIX}i:${inv.id}:${p.id}:${hashImageString(p.proofImage)}`, deleted: !!inv.isDeleted });
                     });
+                    // Bukti DP invoice (& DP yang ditolak)
+                    const dpI = inv.invoiceDp && typeof inv.invoiceDp === 'object' ? inv.invoiceDp : null;
+                    if (dpI && isInlineImage(dpI.proofImage)) tasks.push({ kind: 'invoiceDp', id: String(inv.id), value: dpI.proofImage, ref: `${IMG_REF_PREFIX}idp:${inv.id}:${hashImageString(dpI.proofImage)}`, deleted: !!inv.isDeleted });
+                    safeArray(inv.dpDitolak).forEach(d => { if (d && isInlineImage(d.proofImage)) tasks.push({ kind: 'invoiceDp', id: String(inv.id), value: d.proofImage, ref: `${IMG_REF_PREFIX}idp:${inv.id}:${hashImageString(d.proofImage)}`, deleted: true }); });
                 });
                 // Bukti transfer dana operasional
                 safeArray(imgOffloadDataRef.current.danaOperasional).forEach(d => {
@@ -51817,6 +52115,21 @@ ${getRekapShareLink(rekap)}
             const applyImageOffloadResults = (done) => {
                 const ordersDone = done.filter(d => d.kind === 'order');
                 const invDone = done.filter(d => d.kind === 'invoice');
+                const invDpDone = done.filter(d => d.kind === 'invoiceDp');
+                if (invDpDone.length) {
+                    // Hanya diganti bila fotonya masih sama (tidak diganti / dihapus pengguna selama proses)
+                    const byVal = new Map(invDpDone.map(d => [d.id + '|' + d.value, d]));
+                    const hitDp = (inv, x) => (x && isInlineImage(x.proofImage)) ? byVal.get(String(inv?.id) + '|' + x.proofImage) || null : null;
+                    const kenaDp = (inv) => !!inv && (!!hitDp(inv, inv.invoiceDp && typeof inv.invoiceDp === 'object' ? inv.invoiceDp : null) || safeArray(inv.dpDitolak).some(d => hitDp(inv, d)));
+                    if (safeArray(imgOffloadDataRef.current.invoices).some(kenaDp)) updateInvoices(prev => safeArray(prev).map(inv => {
+                        if (!kenaDp(inv)) return inv;
+                        const out = { ...inv };
+                        const dI = hitDp(inv, inv.invoiceDp && typeof inv.invoiceDp === 'object' ? inv.invoiceDp : null);
+                        if (dI) out.invoiceDp = { ...inv.invoiceDp, proofImage: dI.ref };
+                        if (Array.isArray(inv.dpDitolak)) out.dpDitolak = inv.dpDitolak.map(d => { const h = hitDp(inv, d); return h ? { ...d, proofImage: h.ref } : d; });
+                        return out;
+                    }));
+                }
                 const danaDone = done.filter(d => d.kind === 'dana');
                 const notaDone = done.filter(d => d.kind === 'nota' || d.kind === 'notaPay');
                 const biayaDone = done.filter(d => d.kind === 'biaya' || d.kind === 'biayaPay' || d.kind === 'biayaPayLain' || d.kind === 'biayaItem');
@@ -52079,7 +52392,7 @@ ${getRekapShareLink(rekap)}
                             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 max-w-sm w-full text-center space-y-2">
                                 <div className="text-4xl">🔗</div>
                                 <h1 className="text-lg font-black text-gray-900">Link tidak berlaku</h1>
-                                <p className="text-sm text-gray-600">{trackingInfo ? 'Link tracking ini sudah tidak berlaku atau sudah diganti. Silakan minta link terbaru ke Simpati Konveksi.' : 'Data belum bisa dimuat. Periksa koneksi internet lalu muat ulang halaman.'}</p>
+                                <p className="text-sm text-gray-600">{trackingInfo ? 'Link tracking ini sudah tidak berlaku atau sudah diganti. Silakan minta link terbaru ke UMSA Garment.' : 'Data belum bisa dimuat. Periksa koneksi internet lalu muat ulang halaman.'}</p>
                             </div>
                             {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
                         </div>
@@ -52264,26 +52577,20 @@ ${getRekapShareLink(rekap)}
                             <button type="button" aria-label="Tutup" onClick={() => setVersiTutup(versiBaru)} className="shrink-0 text-white/70 hover:text-white text-lg leading-none">×</button>
                         </div>
                     )}
-                    <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-slate-900 text-white flex-col hidden lg:flex shrink-0 print:hidden shadow-xl z-10 transition-all duration-200`}>
-                        <div className={`bg-slate-950 border-b border-slate-800 flex items-center ${sidebarCollapsed ? 'justify-center py-4 px-2' : 'p-4 flex-col text-center'}`}>
+                    <div className={`${sidebarCollapsed ? 'w-16' : 'w-64'} bg-[linear-gradient(180deg,#3B0A4A,#2A0636)] text-white flex-col hidden lg:flex shrink-0 print:hidden shadow-xl z-10 transition-all duration-200`}>
+                        <div data-merek-kepala className={`bg-white border-b-[3px] border-[#C9A04A] flex items-center ${sidebarCollapsed ? 'justify-center py-4 px-2' : 'p-4 flex-col text-center'}`}>
                             {!sidebarCollapsed && (
                                 <>
-                                    {templates?.companyLogo ? (
-                                        <img src={templates.companyLogo} alt="Logo" className="mx-auto max-h-14 object-contain mb-2 bg-white/5 p-1 rounded" />
-                                    ) : (
-                                        <h1 className="text-xl font-bold tracking-wider text-red-500">{templates?.companyName || 'SIMPATI'}</h1>
-                                    )}
-                                    <p className="text-xs text-gray-400 mt-1 uppercase tracking-widest">{templates?.companySubtitle || 'Sistem Konveksi'}</p>
+                                    <img src={templates?.companyLogo || LOGO_BAWAAN} alt="UMSA Garment" className="mx-auto max-h-14 object-contain mb-2" />
+                                    <p className="text-xs text-[#6B1A82] font-bold mt-1 uppercase tracking-widest">{templates?.companySubtitle || 'Sistem Manajemen Produksi'}</p>
                                 </>
                             )}
                             {sidebarCollapsed && (
-                                templates?.companyLogo
-                                    ? <img src={templates.companyLogo} alt="Logo" className="w-8 h-8 object-contain bg-white/5 rounded" />
-                                    : <span className="text-red-500 font-bold text-sm">{(templates?.companyName || 'S')[0]}</span>
+                                <img src="/favicon-32.png" alt="UMSA" className="w-8 h-8 object-contain" />
                             )}
                         </div>
                         <div className={`flex ${sidebarCollapsed ? 'justify-center' : 'justify-end'} px-2 pt-2`}>
-                            <button onClick={() => setSidebarCollapsed(v => !v)} className="text-gray-400 hover:text-white p-1.5 rounded hover:bg-slate-800 transition-colors" title={sidebarCollapsed ? 'Perluas menu' : 'Ciutkan menu'}>
+                            <button onClick={() => setSidebarCollapsed(v => !v)} className="text-purple-200 hover:text-white p-1.5 rounded hover:bg-white/10 transition-colors" title={sidebarCollapsed ? 'Perluas menu' : 'Ciutkan menu'}>
                                 <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                                     {sidebarCollapsed
                                         ? <path strokeLinecap="round" strokeLinejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
@@ -52300,7 +52607,7 @@ ${getRekapShareLink(rekap)}
                                             data-nav={item.id}
                                             onClick={() => setActiveTab(item.id)}
                                             title={sidebarCollapsed ? item.label : ''}
-                                            className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-2 py-3' : 'space-x-3 px-4 py-3'} rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:bg-slate-800 hover:text-white'}`}
+                                            className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-2 py-3' : 'space-x-3 px-4 py-3'} rounded-lg text-sm font-medium transition-colors ${activeTab === item.id ? 'bg-[linear-gradient(90deg,#6B1A82,#8A2BA6)] text-white shadow shadow-[inset_3px_0_0_#C9A04A]' : 'text-purple-100/80 hover:bg-white/10 hover:text-white'}`}
                                         >
                                             <span className="relative">{item.icon}{sidebarCollapsed && item.badge > 0 && <span className="absolute -top-1.5 -right-1.5 w-2.5 h-2.5 rounded-full bg-amber-400" />}</span>
                                             {!sidebarCollapsed && <span>{item.label}</span>}
@@ -52311,40 +52618,36 @@ ${getRekapShareLink(rekap)}
                             </ul>
                         </nav>
                         {!sidebarCollapsed && (
-                            <div className="p-4 border-t border-slate-800 text-xs text-center text-gray-500">
-                                Simpati Konveksi &copy; {new Date().getFullYear()}
-                                {APP_VERSI && <div data-versi-menu className="mt-0.5 font-semibold text-slate-400">{APP_VERSI}</div>}
+                            <div className="p-4 border-t border-white/10 text-xs text-center text-[#C9A04A]">
+                                UMSA Garment &copy; {new Date().getFullYear()}
+                                {APP_VERSI && <div data-versi-menu className="mt-0.5 font-semibold text-purple-200">{APP_VERSI}</div>}
                             </div>
                         )}
                     </div>
 
                     <div className="flex-1 flex flex-col overflow-hidden print:overflow-visible">
-                        <div className="lg:hidden bg-slate-900 text-white px-4 py-3 flex justify-between items-center shadow-md print:hidden">
+                        <div className="lg:hidden bg-[linear-gradient(90deg,#3B0A4A,#4A0E5C)] border-b-2 border-[#C9A04A] text-white px-4 py-3 flex justify-between items-center shadow-md print:hidden">
                             <div className="flex items-center gap-2 min-w-0">
-                                {templates?.companyLogo ? (
-                                    <img src={templates.companyLogo} alt="Logo" className="max-h-8 object-contain bg-white/5 p-0.5 rounded" />
-                                ) : (
-                                    <h1 data-judul-atas className="font-bold text-red-500 text-base tracking-wide min-[380px]:text-lg min-[380px]:tracking-wider truncate">{templates?.companyName || 'SIMPATI'}</h1>
-                                )}
+                                <img data-judul-atas src={templates?.companyLogo || LOGO_BAWAAN} alt="UMSA Garment" className="max-h-9 max-w-[120px] object-contain bg-white px-2 py-1 rounded-lg" />
                                 <span className="text-slate-400 text-xs hidden xs:inline truncate max-w-[120px]">{navItems.find(n => n.id === activeTab)?.label}</span>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                                 {renderSyncBadge(true)}
                                 <TombolPanduan hp />
                                 <div className="flex flex-col items-center gap-0.5">
-                                    <button onClick={handleManualRefresh} disabled={isRefreshing} className="text-blue-400 p-2 bg-slate-800 rounded border border-slate-700 disabled:opacity-50" title={formatSyncAgo(lastSyncTime) ? `Terakhir sync: ${formatSyncAgo(lastSyncTime)}` : 'Refresh data'}>
+                                    <button onClick={handleManualRefresh} disabled={isRefreshing} className="text-[#F2D98B] p-2 bg-white/10 rounded border border-white/20 disabled:opacity-50" title={formatSyncAgo(lastSyncTime) ? `Terakhir sync: ${formatSyncAgo(lastSyncTime)}` : 'Refresh data'}>
                                         <IconRefresh spinning={isRefreshing} />
                                     </button>
                                     {formatSyncAgo(lastSyncTime) && (
                                         <span className="text-[9px] text-slate-400 leading-none">{formatSyncAgo(lastSyncTime)}</span>
                                     )}
                                 </div>
-                                <button onClick={requestLogout} className="text-red-400 p-2 bg-slate-800 rounded border border-slate-700"><IconLogout /></button>
+                                <button onClick={requestLogout} className="text-red-300 p-2 bg-white/10 rounded border border-white/20"><IconLogout /></button>
                             </div>
                         </div>
                         {showMobileNav && (
                             <div className="lg:hidden fixed inset-0 z-[200] bg-black/60 print:hidden" onClick={() => setShowMobileNav(false)}>
-                                <div className="absolute bottom-0 left-0 right-0 bg-slate-900 rounded-t-2xl overflow-hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }} onClick={e => e.stopPropagation()}>
+                                <div className="absolute bottom-0 left-0 right-0 bg-[#2A0636] rounded-t-2xl overflow-hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }} onClick={e => e.stopPropagation()}>
                                     <div className="flex items-center justify-between px-4 py-3 border-b border-slate-700">
                                         <span className="font-bold text-white text-sm">Menu</span>
                                         <button onClick={() => setShowMobileNav(false)} className="text-slate-400 p-1">✕</button>
@@ -52352,14 +52655,14 @@ ${getRekapShareLink(rekap)}
                                     <div className="overflow-y-auto max-h-[60vh] md:grid md:grid-cols-2" style={{ WebkitOverflowScrolling: 'touch' }}>
                                         {navItems.map(item => (
                                             <button key={item.id} onClick={() => { setActiveTab(item.id); setShowMobileNav(false); }}
-                                                className={`w-full text-left flex items-center gap-3 px-5 py-3 text-sm transition-colors ${activeTab === item.id ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}>
+                                                className={`w-full text-left flex items-center gap-3 px-5 py-3 text-sm transition-colors ${activeTab === item.id ? 'bg-[linear-gradient(90deg,#6B1A82,#8A2BA6)] text-white' : 'text-purple-100 hover:bg-white/10'}`}>
                                                 <span className="shrink-0">{item.icon}</span>
                                                 <span>{item.label}</span>
                                                 {item.badge > 0 && <span data-menu-badge-hp={item.id} className="ml-auto min-w-[22px] text-center rounded-full bg-amber-400 text-slate-900 text-xs font-black px-1.5 py-0.5">{item.badge}</span>}
                                             </button>
                                         ))}
                                     </div>
-                                    {APP_VERSI && <div data-versi-menu-hp className="border-t border-slate-700 px-4 py-2 text-center text-[11px] text-slate-500">Simpati Konveksi · {APP_VERSI}</div>}
+                                    {APP_VERSI && <div data-versi-menu-hp className="border-t border-slate-700 px-4 py-2 text-center text-[11px] text-slate-500">UMSA Garment · {APP_VERSI}</div>}
                                 </div>
                             </div>
                         )}
@@ -52372,16 +52675,16 @@ ${getRekapShareLink(rekap)}
                                 { id: 'laporan', label: 'Laporan', icon: <IconKinerja /> },
                             ].filter(t => navItems.some(n => n.id === t.id));
                             return (
-                                <div className="app-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 bg-slate-900 border-t border-slate-700 flex z-[150] print:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+                                <div className="app-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 bg-[#2A0636] border-t-2 border-[#C9A04A] flex z-[150] print:hidden" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
                                     {bottomTabs.map(tab => (
                                         <button key={tab.id} data-nav-bawah={tab.id} onClick={() => { setActiveTab(tab.id); setShowMobileNav(false); }}
-                                            className={`flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-[11px] transition-colors ${activeTab === tab.id ? 'text-blue-400' : 'text-slate-400 active:text-white'}`}>
+                                            className={`flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-[11px] transition-colors ${activeTab === tab.id ? 'text-[#F2D98B] font-bold' : 'text-purple-200/80 active:text-white'}`}>
                                             <span className="text-[18px] leading-none">{tab.icon}</span>
                                             <span className="leading-tight">{tab.label}</span>
                                         </button>
                                     ))}
                                     <button data-nav-menu-hp onClick={() => setShowMobileNav(true)}
-                                        className={`flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-[11px] transition-colors ${!bottomTabs.some(t => t.id === activeTab) ? 'text-blue-400' : 'text-slate-400 active:text-white'}`}>
+                                        className={`flex-1 flex flex-col items-center justify-center py-2 gap-0.5 text-[11px] transition-colors ${!bottomTabs.some(t => t.id === activeTab) ? 'text-[#F2D98B] font-bold' : 'text-purple-200/80 active:text-white'}`}>
                                         <span className="relative text-[18px] leading-none">☰{soBadge > 0 && canOpen('sales_order') && <span data-menu-badge-titik className="absolute -top-1 -right-2 w-2.5 h-2.5 rounded-full bg-amber-400" />}</span>
                                         <span className="leading-tight">Menu</span>
                                     </button>
@@ -52887,7 +53190,7 @@ ${getRekapShareLink(rekap)}
                 const today = new Date().toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' });
                 const [yr, mo] = bulan.split('-');
                 const bulanLabel = new Date(Number(yr), Number(mo)-1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
-                const coNm = safe((tmpl||{}).companyName || 'SIMPATI KONVEKSI');
+                const coNm = safe((tmpl||{}).companyName || 'UMSA GARMENT');
                 const coSub = safe((tmpl||{}).companySubtitle || 'Konveksi Profesional');
                 const logoHtml = (tmpl||{}).companyLogo
                     ? `<img src="${(tmpl||{}).companyLogo}" style="height:44px;max-width:150px;object-fit:contain"/>`
@@ -54454,7 +54757,7 @@ ${getRekapShareLink(rekap)}
             };
 
             const doPrint = (item) => {
-                const companyName = templates?.companyName || 'SIMPATI KONVEKSI';
+                const companyName = templates?.companyName || 'UMSA GARMENT';
                 const companyLogo = templates?.companyLogo || '';
                 const companySubtitle = templates?.companySubtitle || '';
                 const stickerDate = new Date(item.date).toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -55690,7 +55993,7 @@ create policy "katalog unggah foto" on storage.objects
             const f = (c) => Math.max(0, Math.min(255, Math.round(amt > 0 ? c + (255 - c) * amt : c * (1 + amt))));
             return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(f).map(x => x.toString(16).padStart(2, '0')).join('');
         };
-        const namaUsahaKatalog = (t) => String((t && t.companyName) || 'Simpati Konveksi').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
+        const namaUsahaKatalog = (t) => String((t && t.companyName) || 'UMSA Garment').toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
         const normalisasiKatalog = (d) => {
             const x = d && typeof d === 'object' && !Array.isArray(d) ? d : {};
             const kategori = safeArray(x.kategori).filter(k => k && k.id && k.nama);
@@ -55785,7 +56088,7 @@ create policy "katalog unggah foto" on storage.objects
         const unggahFotoKatalog = async (blob, nama) => {
             const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${KATALOG_BUCKET}/${nama}`, {
                 method: 'POST',
-                headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000', 'x-upsert': 'false' },
+                headers: { apikey: SUPABASE_ANON_KEY, ...(/^eyJ/.test(SUPABASE_ANON_KEY) ? { Authorization: `Bearer ${SUPABASE_ANON_KEY}` } : {}), 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000', 'x-upsert': 'false' },
                 body: blob,
             });
             if (!res.ok) {

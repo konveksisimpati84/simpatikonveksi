@@ -90,7 +90,7 @@ const terlihat = (p, sel) => p.evaluate((s) => { const e = document.querySelecto
     cek('B: bar TIDAK ikut tercetak (kertas / PDF)', cetakan.bar === 'none' && cetakan.pad === '0px', JSON.stringify(cetakan));
     await pop.emulateMedia({ media: 'screen' });
     const tutup = pop.waitForEvent('close', { timeout: 5000 }).then(() => true).catch(() => false);
-    await pop.click('[data-cetak-kembali]');
+    await pop.click('[data-cetak-kembali]').catch(() => {}); // jendela bisa sudah tertutup sebelum klik selesai (= berhasil)
     cek('B: "‹ Kembali ke aplikasi" menutup jendela cetak', await tutup);
     // Cetakan yang menulis "Memuat…" dulu lalu isi akhir (jendela disiapkan saat tombol ditekan)
     const [pop2] = await Promise.all([p.context().waitForEvent('page'), p.evaluate(() => {

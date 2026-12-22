@@ -35,7 +35,13 @@ module.exports = async function buka(opts = {}) {
   }
   await p.route('**/*', async r => {
     const u = r.request().url();
-    if (u.startsWith('http://app.local/')) return r.fulfill({ path: APP, contentType: 'text/html', headers: headerNetlify });
+    if (u.startsWith('http://app.local/')) {
+      /* Gambar/ikon di samping index.html (mis. logo-umsa.png, favicon) dilayani apa adanya; jalur lain = index.html */
+      const nama = decodeURIComponent(u.slice('http://app.local/'.length).split(/[?#]/)[0]);
+      const berkas = /^[\w.-]+\.(png|jpg|jpeg|ico)$/i.test(nama) && require('path').join(require('path').dirname(APP), nama);
+      if (berkas && require('fs').existsSync(berkas)) return r.fulfill({ path: berkas, contentType: /\.png$/i.test(nama) ? 'image/png' : /\.ico$/i.test(nama) ? 'image/x-icon' : 'image/jpeg' });
+      return r.fulfill({ path: APP, contentType: 'text/html', headers: headerNetlify });
+    }
     if (u.includes('cdn.jsdelivr.net')) { const k = Object.keys(libs).find(k => u.endsWith(k)); if (k) return r.fulfill({ path: libs[k], contentType: 'application/javascript' }); }
     if (u.includes('supabase.co/storage/v1/object/')) {
       const path = decodeURIComponent(u.split(/\/storage\/v1\/object\/(?:public\/)?katalog\//)[1] || '').split('?')[0];

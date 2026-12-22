@@ -1,6 +1,13 @@
-# Simpati Konveksi — Sistem Manajemen Produksi
+# UMSA Garment — Sistem Manajemen Produksi
 
-Aplikasi web manajemen operasional pabrik konveksi, dibangun sebagai Single-Page Application (SPA) berbasis React 18 + Supabase.
+Aplikasi web manajemen operasional garmen **UMSA Garment**, dibangun sebagai Single-Page Application (SPA) berbasis React 18 + Supabase.
+
+> **[UMSA]** Cabang `claude/umsa-garment` adalah aplikasi UMSA yang **terpisah** dari Simpati Konveksi:
+> database Supabase sendiri (`rwxfupwpbrzzjqutdexx`, dibuat dengan `docs/umsa-database.sql`), situs Netlify sendiri,
+> warna ungu-emas & logo UMSA (`src/merek.cjs`, `logo-umsa.png`, ikon dari `scripts/buat-aset-umsa.py`).
+> Perubahan untuk Simpati tidak otomatis masuk ke sini (dan sebaliknya) — hanya bila pemilik memintanya untuk UMSA.
+> Isi: semua fitur Simpati sampai v2026.12.21-3 + Sales Order + server absensi finger (versi UMSA).
+> Zip deploy: `bash scripts/buat-zip-deploy.sh` → `umsa-deploy-<versi>.zip` (14 file, menolak bila belum tersambung ke database UMSA).
 
 ---
 
@@ -1053,6 +1060,22 @@ Laporan Keuangan) tepat sebelum baris potongan kasbon. Di bawah GAJI DITERIMA ta
 angka tersimpan cocok dengan rinciannya); apresiasi "Sudah termasuk dalam Total Gaji". Tanpa potongan kasbon tampilan tidak berubah.
 Tidak ada data baru. Slip gaji karyawan konveksi tidak diubah. Uji: `scripts/uji/uji-gaji-driver-total.cjs`.
 
+## Pembayaran Invoice: foto bukti wajib + Cek Pembayaran Super Admin (v2026.12.21-3)
+
+- **Foto bukti wajib** untuk setiap pembayaran invoice (Transfer/QRIS/Debit: foto bukti transfer · **Tunai: foto uangnya**) dan untuk
+  **DP** di form invoice (DP baru / yang diubah). Tanpa foto tombol Simpan terkunci. DP lama tanpa foto tetap bisa disimpan bila DP tidak diubah.
+- Pembayaran/DP dari akun selain Super Admin tersimpan dengan `cek: { status: 'menunggu' }` + `dicatatOleh`/`dicatatAt` (DP: `diinputAt`, `dpId`),
+  **langsung mengurangi sisa tagihan** dan bertanda **⏳ Menunggu cek** (daftar invoice & jendela bayar). Data lama tanpa `cek` = dianggap disetujui.
+- **Hanya Super Admin (akun `admin`)**: tab **✅ Cek Pembayaran (N)** di menu Invoice — kartu dengan foto (bisa diperbesar), nominal, cara → akun,
+  pencatat & jam, sisa tagihan; **✅ Setujui**, **❌ Tolak** (alasan wajib), **☑ Setujui yang dipilih**, **📄 Buka Invoice** (jendela Pembayaran
+  Invoice + 👁 Rincian), filter Disetujui / Ditolak. Setujui/tolak juga bisa langsung dari jendela bayar.
+- **Ditolak** = pembayaran dibatalkan (cicilan: `isDeleted` + `cek.status 'tolak'`; DP: nominal jadi 0 dan dipindah ke `inv.dpDitolak`), sisa tagihan & kas
+  kembali; kasir melihat **❌ N ditolak** + alasannya (14 hari terakhir di daftar, selalu di jendela bayar).
+- **Disetujui** = terkunci: kasir tidak bisa menghapus cicilan / mengubah DP (Super Admin tetap bisa). Input Super Admin sendiri langsung disetujui.
+- Simpan form edit invoice memakai daftar pembayaran tersimpan terbaru (persetujuan/hapus tidak tertimpa form yang lama terbuka).
+- Foto DP dipindah ke baris gambar terpisah (`img:idp:…`) seperti bukti bayar lain — data invoice tetap ringan.
+- Uji: `scripts/uji/uji-approval-bayar-invoice.cjs` (44 cek). Gambar: `docs/preview-approval-bayar-invoice.jpg` (usulan), `docs/hasil-approval-bayar-invoice.jpg` (hasil).
+
 ## Rencana yang ditunda
 
 - **Sales Order, Instansi, Input Order & Siap Ditagih** — konsep lengkap di `docs/rencana-sales-order.md` (preview: `docs/rencana-sales-order.html`). Kata kunci untuk melanjutkan: **"lanjutkan rencana Sales Order"**.
@@ -1254,6 +1277,7 @@ Tidak ada data baru. Slip gaji karyawan konveksi tidak diubah. Uji: `scripts/uji
 
 ## Changelog Versi Terbaru
 
+- ✅ Pembayaran Invoice: foto bukti wajib (Tunai: foto uang, DP juga) + tab ✅ Cek Pembayaran khusus Super Admin (Setujui / Tolak dengan alasan / Setujui yang dipilih / Buka Invoice); yang disetujui terkunci untuk kasir (v2026.12.21-3)
 - ✅ Rekap Gaji Driver: link slip, Cetak/PDF & pesan WA menampilkan TOTAL GAJI sebelum potongan kasbon + keterangan "= Total gaji − potongan kasbon" (v2026.12.21-2)
 - ✅ Server Absensi Finger di HP Android (Termux): 1 file pemasang `pasang-absensi.sh`, tombol widget "Ambil Data Absensi" (minta 31 hari, berhenti sendiri setelah terkirim), penanda cloud dikirim saat server berhenti; panduan `docs/panduan-server-hp-android.html` (server-absensi 2026.12.21-2, aplikasi tetap v2026.12.21-1)
 - ✅ Server Absensi Finger (server-absensi 2026.12.21): PC cadangan — data scan digabung dengan cloud, PC yang datanya ketinggalan tidak lagi menimpa scan di cloud; panduan `docs/panduan-pc-cadangan-absensi.html` (aplikasi tetap v2026.12.21-1)

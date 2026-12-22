@@ -392,3 +392,40 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   (baris Total Gaji) dan `kirimSlipWA` (💵 Total gaji). Hanya bila ada potongan; rumus disembunyikan bila angka tersimpan tidak cocok.
 - Uji `uji-gaji-driver-total.cjs` (15 cek; v2026.12.21-1 gagal 8 cek). Regresi lain LULUS. Gambar hasil: `docs/hasil-gaji-driver-total.jpg`.
 
+### 21 Des 2026 — Pembayaran Invoice: foto bukti wajib + Cek Pembayaran Super Admin (v2026.12.21-3, cabang `claude/versi-14-2-berjalan`)
+- Pemilik: approval pembayaran invoice oleh Super Admin/Direktur + wajib foto bukti transfer. Preview `docs/preview-approval-bayar-invoice.jpg`.
+  Keputusan pemilik: **Tunai tetap foto (foto uangnya)**, **DP juga wajib foto**, **hanya Super Admin** yang menyetujui, ada tombol **Buka Invoice**.
+  Lalu: "Sesuai saran, kerjakan dengan hati hati".
+- Dikerjakan (pilihan A): pembayaran langsung dihitung, bertanda ⏳ Menunggu cek sampai disetujui. Fungsi bantu global `statusCekBayar`,
+  `bayarMenungguCek`, `bayarDisetujuiCek`, `getInvoicePaymentsDitolak`, `jumlahMenungguCekInvoice`, `jumlahDitolakBaruInvoice`.
+  Di `EnhancedInvoiceView` (prop baru `superAdmin`): `setujuiPembayaran`, `tolakPembayaran`, `daftarCekBayar`, tab `cek_bayar`, dialog tolak,
+  aturan DP di `saveInvoice` (`dpSama`, kunci DP disetujui, cegah DP yang sudah ditolak tersimpan lagi dari form lama), `handleDpProofUpload`.
+  Pemindahan foto: jenis tugas `invoiceDp` (+ `adoptImageRefs` untuk `invoiceDp.proofImage`).
+- Catatan: pembayaran lama (tanpa `cek`) tidak dikunci — perilakunya sama seperti sebelumnya. Saldo DP klien (Data Master → Klien) tidak termasuk.
+- Uji `uji-approval-bayar-invoice.cjs` (44 cek; v2026.12.21-2 gagal). Regresi lain LULUS. Buka menu Invoice (300 invoice, HP, CPU 4×): 310 → 366 ms.
+
+### 22 Des 2026 — [UMSA] Aplikasi UMSA Garment terpisah (v2026.12.22-2, cabang `claude/umsa-garment`)
+- Pemilik: "kalau saya minta umsa ya cukup umsa, kalau saya bahan simpati ya simpati saja" lalu "umsa dengan fitur terbaru sales order dan
+  mesin absensi kerjakan dengan hati hati ya". UMSA = jalur kode sendiri; perubahan Simpati tidak otomatis masuk ke sini.
+- Isi: cabang Sales Order (`claude/material-purchase-flow-audit-u4155z`) + semua fitur `claude/versi-14-2-berjalan` sampai v2026.12.21-3
+  (digabung 2 tahap). Persetujuan pembayaran disesuaikan dengan pembayaran SO (banyak foto `FotoBayarInput`, `soTerapkanBayar` dipecah ke
+  invoice kirim K1/K2 dengan `bayarId` sama):
+  - bayar SO dari menu Invoice → `cek` menunggu (Super Admin: setuju otomatis); setujui satu bagian = semua bagian `bayarId` itu disetujui;
+  - Tolak tidak tersedia untuk pembayaran SO (`data-cek-tolak-so`) — dihapus lewat Sales Order › tab Bayar; bayar dari Detail SO tanpa `cek`
+    (dicek lewat alur Cek DP SO);
+  - foto di kartu Cek Pembayaran dibuka di penampil `[data-penampil]`.
+- Database: Supabase `rwxfupwpbrzzjqutdexx` (kunci publik `sb_publishable_…`), dibuat pemilik dengan `docs/umsa-database.sql`.
+  Kunci baru bukan JWT → pemuatan awal (template), unggah foto Storage dan server absensi tidak lagi mengirimnya sebagai `Authorization: Bearer`
+  (supabase-js 2.117.3 sendiri tetap mengirim nilai yang sama persis, diterima Supabase).
+- Merek: `src/merek.cjs` (palet `blue` Tailwind → ungu UMSA, dipakai `scripts/build.cjs`), `LOGO_BAWAAN = '/logo-umsa.png'` (dipakai bila
+  logo Pengaturan Cetak kosong), menu samping/atas/bawah ungu-emas, nama "UMSA Garment" di layar, cetakan, WA, manifest, `sw.js` (`umsa-halaman-v1`),
+  og:image `https://umsa-garment.netlify.app/kartu-wa.jpg` (ubah bila nama situs Netlify lain). Ikon dari `scripts/buat-aset-umsa.py`
+  (sumber `src/umsa-logo-sumber.jpg`). File backup `backup-umsa-<tgl>.json`. Kunci localStorage `simpati_*` sengaja tidak diganti (domain beda = data terpisah).
+- Server absensi UMSA (`server-absensi`, versi 2026.12.22-umsa): kirim ke database UMSA; `start_absensi_server_umsa.bat` untuk PC
+  (folder `C:\AbsensiServerUMSA`); pemasang HP `pasang-absensi-umsa.sh` memakai `~/absensi-umsa` + tombol "Ambil Absensi UMSA" (server Simpati di HP
+  yang sama tidak tersentuh). Port tetap 8081 — bila satu PC melayani mesin Simpati & UMSA, UMSA perlu port lain.
+- Zip deploy `umsa-deploy-<versi>.zip` (14 file, + `logo-umsa.png`); skrip menolak bila index.html belum ke database UMSA / masih ke Simpati.
+- Uji baru `uji-umsa-merek.cjs` (29 cek; build Simpati SO gagal 16 cek). `uji-approval-bayar-invoice.cjs` 49 cek (+ blok SO),
+  `uji-so-invoice-bayar.cjs` 37, `uji-server-absensi-hp.cjs` 22 (+ server Simpati tidak tersentuh). Regresi 37 berkas uji LULUS.
+  `app.cjs` kini melayani gambar di samping index.html (logo/ikon). `uji-tombol-kembali.cjs`: klik "Kembali" boleh gagal karena jendela sudah tertutup.
+- Panduan pemilik: `docs/panduan-mulai-umsa.html` (Netlify situs baru, login pertama + ganti password admin, logo cetak, server absensi).

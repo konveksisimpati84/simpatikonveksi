@@ -1,8 +1,8 @@
-// Service worker Simpati Konveksi — syarat agar aplikasi bisa dipasang di HP ("Instal aplikasi" di Chrome).
+// Service worker UMSA Garment — syarat agar aplikasi bisa dipasang di HP ("Instal aplikasi" di Chrome).
 // Aturan: SELALU ambil halaman dari server dulu, jadi versi terbaru langsung terpakai seperti di browser biasa.
 // Hanya bila tidak ada internet, halaman terakhir yang tersimpan dipakai agar aplikasi tetap terbuka
 // (data tetap butuh internet). Data (Supabase), gambar, dan file lain TIDAK disentuh sama sekali.
-const CACHE = 'simpati-halaman-v1';
+const CACHE = 'umsa-halaman-v1';
 
 self.addEventListener('install', () => self.skipWaiting());
 

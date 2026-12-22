@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[UMSA] Panduan Memulai UMSA Garment</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#F7EEF9;color:#1f1029;line-height:1.55}
+  .wrap{max-width:820px;margin:0 auto;padding:24px 16px 48px}
+  .kepala{background:linear-gradient(135deg,#3B0A4A,#6B1A82);color:#fff;border-radius:16px;padding:18px 20px;border-bottom:4px solid #C9A04A;margin-bottom:18px}
+  .kepala h1{margin:0 0 4px;font-size:22px}
+  .kepala p{margin:0;color:#F2D98B}
+  .card{background:#fff;border:1px solid #EEDDF4;border-radius:14px;padding:16px 20px;margin:0 0 14px}
+  .card h2{font-size:17px;margin:0 0 8px;display:flex;align-items:center;gap:10px}
+  .no{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:#6B1A82;color:#fff;font-size:15px;flex:none}
+  ol,ul{margin:6px 0 0;padding-left:22px} li{margin:4px 0}
+  code{font-family:ui-monospace,Consolas,monospace;background:#F7EEF9;border:1px solid #EEDDF4;border-radius:6px;padding:1px 6px;font-size:13px}
+  .awas{background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:10px 12px;margin-top:10px}
+  .ok{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:10px 12px;margin-top:10px}
+  table{border-collapse:collapse;width:100%;font-size:14px;margin-top:8px}
+  th,td{border:1px solid #EEDDF4;padding:7px 9px;text-align:left;vertical-align:top} th{background:#F7EEF9}
+</style>
+</head>
+<body><div class="wrap">
+<div class="kepala"><h1>🟣 Memulai Aplikasi UMSA Garment</h1><p>Aplikasi terpisah dari Simpati: database sendiri, alamat web sendiri, data tidak tercampur.</p></div>
+
+<div class="card"><h2><span class="no">1</span>Database (sudah selesai ✅)</h2>
+<p>Proyek Supabase <b>Umsagarment</b> sudah dibuat dan perintah <code>umsa-database.sql</code> sudah dijalankan. Tidak perlu apa-apa lagi.</p></div>
+
+<div class="card"><h2><span class="no">2</span>Pasang di Netlify (situs BARU, jangan di situs Simpati)</h2>
+<ol>
+<li>Buka <b>app.netlify.com</b> → <b>Add new project</b> → <b>Deploy manually</b>.</li>
+<li>Seret file <code>umsa-deploy-…zip</code> (dari Claude) ke kotak upload.</li>
+<li>Setelah jadi: <b>Project configuration</b> → <b>Change project name</b> → isi <code>umsa-garment</code>.<br>Alamatnya menjadi <b>umsa-garment.netlify.app</b>.</li>
+</ol>
+<div class="awas">⚠️ Jangan seret zip UMSA ke situs Simpati (situs Simpati akan berganti jadi UMSA). Zip UMSA namanya selalu diawali <code>umsa-deploy-</code>.<br>
+Bila nama <code>umsa-garment</code> sudah dipakai orang lain, beri tahu Claude nama yang dipilih — gambar pratinjau link WhatsApp perlu disesuaikan.</div></div>
+
+<div class="card"><h2><span class="no">3</span>Login pertama</h2>
+<ol>
+<li>Buka alamat UMSA → masuk dengan username <code>admin</code> dan password yang Bapak/Ibu isi di perintah SQL.</li>
+<li><b>Segera ganti password</b>: menu <b>Master Akun</b> → akun admin → ganti password (password lama sempat terlihat di screenshot).</li>
+<li>Buat akun karyawan UMSA di Master Akun (akun Simpati tidak ikut — memang terpisah).</li>
+</ol></div>
+
+<div class="card"><h2><span class="no">4</span>Logo di hasil cetak</h2>
+<p>Layar aplikasi sudah memakai logo UMSA. Agar logo juga muncul di <b>invoice, kwitansi, surat jalan</b>: menu <b>Pengaturan Cetak</b> → unggah logo UMSA → isi nama perusahaan, alamat, tanda tangan → Simpan.</p></div>
+
+<div class="card"><h2><span class="no">5</span>Server absensi finger UMSA</h2>
+<p>Pakai file server <b>versi UMSA</b> (scan dikirim ke database UMSA). Cara pasangnya sama dengan panduan Simpati, dengan beda berikut:</p>
+<table>
+<tr><th></th><th>Simpati</th><th>UMSA</th></tr>
+<tr><td>Folder di PC</td><td><code>C:\AbsensiServer</code></td><td><code>C:\AbsensiServerUMSA</code></td></tr>
+<tr><td>Pemasang HP</td><td><code>pasang-absensi.sh</code></td><td><code>pasang-absensi-umsa.sh</code></td></tr>
+<tr><td>Tombol widget HP</td><td>Ambil Data Absensi</td><td>Ambil Absensi UMSA</td></tr>
+<tr><td>Port di mesin finger</td><td>8081</td><td>8081</td></tr>
+</table>
+<div class="awas">⚠️ Jangan salin file server UMSA ke folder Simpati (atau sebaliknya): scan bisa masuk ke database yang salah.<br>
+Bila <b>satu PC</b> dipakai untuk mesin Simpati <b>dan</b> mesin UMSA sekaligus, beri tahu Claude dulu — UMSA perlu port lain (mis. 8082).</div>
+<div class="ok">✅ Isi <b>PIN Finger</b> tiap karyawan di aplikasi UMSA (Data Master → Karyawan) sama dengan nomor karyawan di mesin finger UMSA.</div></div>
+
+<div class="card"><h2><span class="no">6</span>Setelah setiap pembaruan</h2>
+<p>Muat ulang (refresh) aplikasi UMSA di <b>semua perangkat</b> (PC, HP, tablet).</p></div>
+</div></body></html>

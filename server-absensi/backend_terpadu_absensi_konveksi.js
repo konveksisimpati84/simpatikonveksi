@@ -1,5 +1,6 @@
 /**
- * SERVER TERPADU — ABSENSI FINGER (AT-620 ADMS) + SIMPATI KONVEKSI
+ * SERVER TERPADU — ABSENSI FINGER (AT-620 ADMS) + UMSA GARMENT
+ *   (versi UMSA: data dikirim ke database UMSA Garment, terpisah dari Simpati)
  *
  * Cara menjalankan (di folder ini):
  *   npm install          (sekali saja / setelah package.json berubah)
@@ -58,13 +59,14 @@ const MODE_SESEKALI = process.argv.includes('--sesekali');
 
 // ── Sinkronisasi ke Supabase (agar data terlihat dari device manapun) ───────
 
-const SUPABASE_URL      = process.env.SUPABASE_URL_UJI || 'https://rnmbsjntfdamuhkejpxx.supabase.co'; // SUPABASE_URL_UJI hanya untuk uji
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJubWJzam50ZmRhbXVoa2VqcHh4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwMzM0NjIsImV4cCI6MjA5NTYwOTQ2Mn0.v_NjP9ukuufVk9XkOfPkJ1BWmd5lItHo8K0c6ckGYQ4';
+const SUPABASE_URL      = process.env.SUPABASE_URL_UJI || 'https://rwxfupwpbrzzjqutdexx.supabase.co'; // SUPABASE_URL_UJI hanya untuk uji
+const SUPABASE_ANON_KEY = 'sb_publishable__nBcMFrsHtHx0fgAjM-kbA_SmzIrW37'; // kunci publik (sama dengan di aplikasi)
 
+// Kunci baru (sb_publishable_…) bukan JWT: hanya dikirim di header apikey (bukan Authorization: Bearer)
 const SUPABASE_HEADERS = {
     'Content-Type': 'application/json',
     'apikey': SUPABASE_ANON_KEY,
-    'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+    ...(/^eyJ/.test(SUPABASE_ANON_KEY) ? { 'Authorization': `Bearer ${SUPABASE_ANON_KEY}` } : {})
 };
 
 // Beri tahu aplikasi bahwa data scan berubah: perbarui _timestamps.absensiRawLogs di cloud.
@@ -703,7 +705,7 @@ const server = app.listen(PORT, '0.0.0.0', () => {
 
     console.log('');
     console.log('═══════════════════════════════════════════════════');
-    console.log('  🚀  SERVER TERPADU ABSENSI + KONVEKSI AKTIF  🚀  ');
+    console.log('  🚀  SERVER ABSENSI UMSA GARMENT AKTIF  🚀  ');
     console.log('═══════════════════════════════════════════════════');
     console.log(`  Port        : ${PORT}`);
     ips.forEach(ip => {

@@ -77,6 +77,7 @@ const bukaSO = async (p) => { await keMenu(p, 'Sales Order'); await p.waitForTim
     const bayar = (id) => (inv2.find(i => i.id === id) || {}).payments || [];
     cek('Pembayaran 250.000 dibagi: K1 100.000 (lunas) + K2 150.000', bayar(`${INV}-K1`).reduce((t, x) => t + x.amount, 0) === 100000 && bayar(`${INV}-K2`).reduce((t, x) => t + x.amount, 0) === 150000
       && bayar(`${INV}-K1`)[0].bayarId && bayar(`${INV}-K1`)[0].bayarId === bayar(`${INV}-K2`)[0].bayarId, JSON.stringify(inv2.map(i => [i.id, i.payments])));
+    cek('Dicatat Super Admin dari menu Invoice: kedua bagian langsung ✅ disetujui (cek otomatis)', [...bayar(`${INV}-K1`), ...bayar(`${INV}-K2`)].every(x => x.cek && x.cek.status === 'setuju' && x.cek.otomatis === true), JSON.stringify(bayar(`${INV}-K1`).map(x => x.cek)));
     const s1 = ((await ls(p, 'simpati_sales_orders_sync')) || []).find(x => x.id === 'SO-i1');
     const kep = s1 && s1.dpKeputusan.find(k => k.id !== 'SOK-1');
     cek('Tercatat di SO (1 daftar): pembayaran ke-2 + alokasi K1/K2', kep && kep.status === 'diterima' && kep.nominal === 250000 && kep.alokasi.length === 2 && s1.dpDiterima === 550000, JSON.stringify(s1 && s1.dpKeputusan));

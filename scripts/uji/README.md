@@ -15,6 +15,12 @@ node scripts/uji/cek-dasar.cjs
 ```
 Membuka menu utama satu per satu, gagal bila ada error halaman / menu hilang / data contoh tidak tampil.
 
+## [UMSA]
+```
+node scripts/uji/uji-umsa-merek.cjs     # nama, logo, warna ungu-emas, ikon, database UMSA (bukan Simpati), server absensi UMSA
+node scripts/uji/screenshot-umsa.cjs 2  # gambar login, dashboard, Sales Order, Invoice, Cek Pembayaran, HP -> scripts/uji/hasil/umsa/
+```
+
 ## Preview bergambar
 ```
 node scripts/uji/preview-so-paket.cjs          # 6 gambar alur Sales Order + Paket  -> scripts/uji/hasil/preview-so-paket/
@@ -86,6 +92,7 @@ Lokasi lain: `UJI_APP=/path/index.html` dan `UJI_LIBS=/path/node_modules`.
 - `preview-katalog-lemot.cjs` (20 Des): audit katalog customer di HP — "Zoom & Periksa" terpotong bila ≥5 foto, dan katalog lambat (rem darurat koneksi terpicu saat pindah halaman) → `hasil/preview-katalog-lemot/`. Kode aplikasi tidak diubah. `app.cjs` kini bisa memperlambat prosesor (`cpu: 6`).
 - `uji-katalog-cepat.cjs` (21 Des): katalog HP — zoom pas layar dengan 6 foto (390 & 360 px), komputer 2 kolom, rem darurat tidak menyala saat halaman ditinggalkan tapi tetap menyala untuk putus biasa & 503, katalog tampil duluan saat logo/nama lambat. Gagal di v2026.12.20-5. `app.cjs`: opsi `tunda: [{pola, ms, putus}]`, `server503: pola`.
 - `uji-gaji-driver-total.cjs` (21 Des): link Rekap Gaji Driver — baris TOTAL GAJI sebelum potongan (urutan, angka), keterangan rumus di GAJI DITERIMA, apresiasi "Total Gaji", tanpa potongan = tidak berubah, rekap lama, angka tidak cocok = rumus disembunyikan, nota Cetak/PDF (isi srcdoc ditangkap, pustaka PDF tiruan) dan pesan WA dari menu SIJEK (window.open ditangkap). Gagal 8 cek di v2026.12.21-1. Gambar: `preview-gaji-driver-total.cjs` (usulan), `preview-gaji-driver-total-hasil.cjs` (hasil).
+- `uji-approval-bayar-invoice.cjs` (21 Des): pembayaran invoice — foto wajib (Simpan terkunci tanpa foto, DP di form edit), kasir: tanda ⏳ menunggu cek / ❌ ditolak + alasan, pembayaran & DP yang disetujui terkunci, DP lama tanpa foto tetap bisa disimpan, form edit tidak menimpa cicilan; Super Admin: tab Cek Pembayaran (angka, kartu, foto), Setujui, Tolak (alasan wajib, DP batal → `dpDitolak`), Buka Invoice + Rincian, Setujui yang dipilih, filter, input Super Admin langsung disetujui; foto DP dipindah ke `img:idp:`. Data dibaca dari cache IndexedDB. Gagal di v2026.12.21-2. Gambar: `preview-approval-bayar-invoice.cjs` (usulan), `preview-approval-bayar-invoice-hasil.cjs` (hasil).
 - `uji-server-absensi-cadangan.cjs` (21 Des): server absensi dengan 2 "PC" + cloud tiruan lokal (3 port, berbagi data) — PC 2 ketinggalan tidak menimpa cloud, mesin pindah PC tanpa scan hilang, cek kecil tanda `_kirim`, scan sama tidak dobel, scan dihapus tetap terhapus, internet mati tidak mengirim, Ctrl+C mengirim sisa. Berjalan ±2,5 menit (`timeout 500 node ...`). `UJI_SERVER=path` untuk menguji file lain; uji menolak (keluar kode 2) file server tanpa `SUPABASE_URL_UJI`/`PORT_ABSENSI` agar tidak pernah mengirim ke Supabase asli. Gagal 12 cek di server lama. Perlu `express` & `cors` (pasang bersama paket build).
 - `uji-server-absensi-hp.cjs` (21 Des): server di HP Android — `--sesekali` minta 31 hari & berhenti sendiri (SELESAI), penanda `_timestamps` sesudah kiriman terakhir, IP tak terbaca (preload `os.networkInterfaces` gagal), internet mati / mesin tidak terhubung → peringatan di batas waktu, mesin menolak batas tanggal, mode PC tidak berubah + Ctrl+C mengirim penanda, dan pemasang `pasang-absensi.sh` (HOME sementara, `pkg` tiruan, npm install sungguhan, pasang ulang aman, tombol widget). Mesin AT-620 tiruan. ±1,5 menit. Gagal 13 cek di server sebelumnya. Pengaman SUPABASE_URL_UJI sama.
 - `preview-katalog-cepat-hasil.cjs` (21 Des): gambar hasil katalog HP 6 foto → `hasil/preview-katalog-cepat-hasil/`.

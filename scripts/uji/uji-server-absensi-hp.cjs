@@ -142,21 +142,26 @@ const dalam31 = scansMesin.filter((s, h) => h <= 30);
     cek('E. Ctrl+C: penanda _timestamps yang masih menunggu dikirim dulu sebelum berhenti', cE.kirimRaw.length >= 2 && cE.kirimTs.length === tsSebelum + 1 && cE.kirimTs[cE.kirimTs.length - 1] >= cE.kirimRaw[cE.kirimRaw.length - 1], JSON.stringify({ raw: cE.kirimRaw.length, tsSebelum, ts: cE.kirimTs.length }));
     [cA, cB, cC, cD, cE].forEach(c => c.srv.close());
 
-    // ===== F. Pemasang pasang-absensi.sh (seperti di Termux, dengan HOME sementara) =====
+    // ===== F. [UMSA] Pemasang pasang-absensi-umsa.sh (seperti di Termux, dengan HOME sementara) =====
+    // HP yang sudah ada server Simpati (~/absensi + tombol "Ambil Data Absensi") tidak boleh tersentuh
     const folderPaket = path.join(tmp, 'paket'); const home = path.join(tmp, 'home'); const stub = path.join(tmp, 'stub');
     fs.mkdirSync(home); fs.mkdirSync(stub);
+    const dirSimpati = path.join(home, 'absensi'); fs.mkdirSync(dirSimpati); fs.mkdirSync(path.join(home, '.shortcuts'));
+    const isiSimpati = '// server Simpati (contoh)\n'; fs.writeFileSync(path.join(dirSimpati, 'backend_terpadu_absensi_konveksi.js'), isiSimpati);
+    fs.writeFileSync(path.join(home, '.shortcuts', 'Ambil Data Absensi'), '#!/bin/sh\ncd "$HOME/absensi"\n', { mode: 0o700 });
     fs.writeFileSync(path.join(stub, 'pkg'), '#!/bin/sh\necho "pkg $*" >> "$HOME/pkg-dipanggil.txt"\n', { mode: 0o755 });
     execFileSync(process.execPath, [path.join(AKAR, 'scripts', 'buat-paket-android.cjs'), folderPaket]);
-    const sh = path.join(folderPaket, 'pasang-absensi.sh');
+    const sh = path.join(folderPaket, 'pasang-absensi-umsa.sh');
     const envPasang = { ...process.env, HOME: home, PATH: `${stub}:${process.env.PATH}` };
     const pasang = () => { try { return { kode: 0, out: execFileSync('bash', [sh], { env: envPasang, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 240000 }) }; } catch (e) { return { kode: e.status, out: String(e.stdout || '') + String(e.stderr || '') }; } };
-    const r1 = pasang(); const dirHp = path.join(home, 'absensi'); const tombol = path.join(home, '.shortcuts', 'Ambil Data Absensi');
-    cek('F. pasang-absensi.sh selesai dengan "✅ Pemasangan selesai"', r1.kode === 0 && /✅ Pemasangan selesai/.test(r1.out), r1.out.slice(-600));
+    const r1 = pasang(); const dirHp = path.join(home, 'absensi-umsa'); const tombol = path.join(home, '.shortcuts', 'Ambil Absensi UMSA');
+    cek('F. pasang-absensi-umsa.sh selesai dengan "✅ Pemasangan selesai"', r1.kode === 0 && /✅ Pemasangan selesai/.test(r1.out), r1.out.slice(-600));
     cek('F. Program server di HP sama persis dengan server terbaru', fs.existsSync(path.join(dirHp, 'backend_terpadu_absensi_konveksi.js')) && fs.readFileSync(path.join(dirHp, 'backend_terpadu_absensi_konveksi.js'), 'utf8') === fs.readFileSync(path.join(AKAR, 'server-absensi', 'backend_terpadu_absensi_konveksi.js'), 'utf8'));
     cek('F. npm install berhasil (express & cors terpasang di HP)', fs.existsSync(path.join(dirHp, 'node_modules', 'express', 'package.json')) && fs.existsSync(path.join(dirHp, 'node_modules', 'cors', 'package.json')));
     cek('F. Node.js sudah ada → pkg tidak dipanggil ulang', !fs.existsSync(path.join(home, 'pkg-dipanggil.txt')));
     const modeTombol = fs.existsSync(tombol) ? (fs.statSync(tombol).mode & 0o777) : 0;
-    cek('F. Tombol widget "Ambil Data Absensi" dibuat, bisa dijalankan, memakai --sesekali', modeTombol === 0o700 && /--sesekali/.test(fs.readFileSync(tombol, 'utf8')), modeTombol.toString(8));
+    cek('F. Tombol widget "Ambil Absensi UMSA" dibuat, bisa dijalankan, memakai --sesekali di ~/absensi-umsa', modeTombol === 0o700 && /--sesekali/.test(fs.readFileSync(tombol, 'utf8')) && /absensi-umsa/.test(fs.readFileSync(tombol, 'utf8')), modeTombol.toString(8));
+    cek('F. [UMSA] Server & tombol Simpati di HP yang sama tidak tersentuh', fs.readFileSync(path.join(dirSimpati, 'backend_terpadu_absensi_konveksi.js'), 'utf8') === isiSimpati && !fs.existsSync(path.join(dirSimpati, 'backend_terpadu_absensi_konveksi.lama.js')) && /cd "\$HOME\/absensi"\n$/.test(fs.readFileSync(path.join(home, '.shortcuts', 'Ambil Data Absensi'), 'utf8')));
     // Pasang ulang (memperbarui): absensi_logs.json tidak disentuh, server lama dicadangkan
     const isiLog = JSON.stringify([logCloud('hp-1', 5, tgl(1), '08:00')]);
     fs.writeFileSync(path.join(dirHp, 'absensi_logs.json'), isiLog);

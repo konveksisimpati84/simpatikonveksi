@@ -49,7 +49,9 @@ const buildTailwindCss = async () => {
     require.cache[expPath] = patched;
     const postcss = require('postcss');
     const tailwindcss = require('tailwindcss');
-    const result = await postcss([tailwindcss({ content: [{ raw: source, extension: 'jsx' }, { raw: template, extension: 'html' }] })])
+    // Merek usaha (warna dsb.) bila ada src/merek.cjs — mis. UMSA Garment: biru → ungu
+    let merek = null; try { merek = require(path.join(__dirname, '..', 'src', 'merek.cjs')); } catch (e) { if (e.code !== 'MODULE_NOT_FOUND') throw e; }
+    const result = await postcss([tailwindcss({ content: [{ raw: source, extension: 'jsx' }, { raw: template, extension: 'html' }], ...(merek && merek.tailwindExtend ? { theme: { extend: merek.tailwindExtend } } : {}) })])
         .process('@tailwind base;\n@tailwind components;\n@tailwind utilities;\n', { from: undefined });
     // Ringkas tanpa mengubah isi aturan: buang komentar & baris baru
     return result.css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\n\s*/g, '').replace(/\s*\{\s*/g, '{').replace(/;\s*\}/g, '}');

@@ -5,18 +5,18 @@
     <meta charset="UTF-8">
     <meta name="app-versi" content="__APP_VERSI__">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Simpati Konveksi - Manajemen Produksi</title>
-    <!-- Ikon tab browser & layar utama HP: logo Simpati Konveksi. File favicon.ico, favicon-32.png & apple-touch-icon.png
+    <title>UMSA Garment - Manajemen Produksi</title>
+    <!-- Ikon tab browser & layar utama HP: logo UMSA Garment (dibuat scripts/buat-aset-umsa.py). File favicon.ico, favicon-32.png & apple-touch-icon.png
          ada di samping index.html (WAJIB ikut di-upload saat deploy) — cara yang dikenali semua browser termasuk Safari/Chrome
          di iPhone & iPad. Ikon 16 px juga disematkan (src/ikon-16.png) sebagai cadangan. -->
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="__IKON_16__">
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-    <meta name="apple-mobile-web-app-title" content="Simpati">
+    <meta name="apple-mobile-web-app-title" content="UMSA">
     <!-- Bisa dipasang di HP seperti aplikasi ("Instal aplikasi" di Chrome): manifest.webmanifest, sw.js & icon-*.png
          ada di samping index.html (WAJIB ikut di-upload saat deploy). Link share (#rekap-gaji=, #invoice-share=, dll.)
          untuk customer / karyawan tidak ditawari pasang aplikasi & tidak memasang service worker. -->
-    <meta name="theme-color" content="#0f172a">
+    <meta name="theme-color" content="#3B0A4A">
     <script>
     (function () {
         try {
@@ -28,25 +28,25 @@
         } catch (e) { /* abaikan */ }
     })();
     </script>
-    <meta name="description" content="Sistem Manajemen Produksi Simpati Konveksi" />
+    <meta name="description" content="Sistem Manajemen Produksi UMSA Garment" />
     <!-- Kartu link saat alamat aplikasi / share link dikirim lewat WhatsApp (gambar besar "Ketuk untuk membuka").
          Gambar dibuat oleh scripts/buat-kartu-wa.cjs; alamat gambar harus lengkap (https://…) agar dibaca WhatsApp. -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Simpati Konveksi" />
-    <meta property="og:title" content="Simpati Konveksi" />
+    <meta property="og:site_name" content="UMSA Garment" />
+    <meta property="og:title" content="UMSA Garment" />
     <meta property="og:description" content="Ketuk untuk membuka rincian" />
-    <meta property="og:image" content="https://konveksisimpati.com/kartu-wa.jpg?v=3" />
-    <meta property="og:image:secure_url" content="https://konveksisimpati.com/kartu-wa.jpg?v=3" />
+    <meta property="og:image" content="https://umsa-garment.netlify.app/kartu-wa.jpg?v=1" />
+    <meta property="og:image:secure_url" content="https://umsa-garment.netlify.app/kartu-wa.jpg?v=1" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Logo Konveksi Simpati" />
+    <meta property="og:image:alt" content="Logo UMSA Garment" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="robots" content="noindex, nofollow" />
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />
     <!-- Sambungan ke server dibuka lebih awal (sambil halaman diunduh) -->
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-    <link rel="preconnect" href="https://rnmbsjntfdamuhkejpxx.supabase.co" crossorigin>
+    <link rel="preconnect" href="https://rwxfupwpbrzzjqutdexx.supabase.co" crossorigin>
     <!-- Link slip gaji (karyawan & driver): data rekap & pengaturan mulai diunduh sejak awal, bersamaan dengan aplikasi,
          agar halaman lebih cepat tampil di HP. Aplikasi memakai hasil ini bila cocok; bila gagal, aplikasi mengunduh sendiri seperti biasa.
          Alamat & kunci publik Supabase diisi otomatis saat build dari src/app.jsx. -->
@@ -57,7 +57,7 @@
             // Halaman katalog customer (/katalog, /katalog/<marketing>): isi katalog + nama/logo usaha diunduh sejak awal
             if (/^\/katalog(\/|$)/i.test(location.pathname || '')) {
                 if (!window.fetch || !window.Promise) return;
-                var hk = { apikey: K, Authorization: 'Bearer ' + K };
+                var hk = { apikey: K }; if (/^eyJ/.test(K)) hk.Authorization = 'Bearer ' + K; // kunci baru sb_publishable_… bukan JWT: hanya di apikey
                 var kolK = ['companyLogoMini', 'companyName', 'companyContact', 'companyAddress'];
                 var nol = function () { return null; };
                 window.__shareAwal = {
@@ -85,7 +85,7 @@
             if (!koleksi || !window.fetch || !window.Promise) return;
             id = decodeURIComponent(id);
             if (!id) return;
-            var hd = { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' };
+            var hd = { apikey: K, 'Content-Type': 'application/json' }; if (/^eyJ/.test(K)) hd.Authorization = 'Bearer ' + K;
             var json = function (r) { return r.ok ? r.json() : null; };
             // Fungsi share belum dipasang di Supabase: beri tahu aplikasi agar langsung memakai cara lama (tanpa mencoba lagi)
             var jsonRpc = function (r) { return r.ok ? r.json() : (r.status === 404 ? 'RPC_TIDAK_ADA' : null); };
