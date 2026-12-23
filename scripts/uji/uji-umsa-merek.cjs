@@ -17,7 +17,7 @@ const ukuran = (f) => { const b = fs.readFileSync(path.join(AKAR, f)); return b.
 (async () => {
   // ===== File hasil build & file deploy =====
   cek('index.html tersambung ke database UMSA', html.includes(URL_UMSA) && html.includes(KUNCI_UMSA));
-  cek('index.html tidak memuat alamat/kunci database Simpati', !html.includes(URL_SIMPATI));
+  cek('index.html: alamat Simpati hanya 1x (sumber baca fitur Salin dari Simpati), aplikasi tersambung ke UMSA', html.split(URL_SIMPATI).length - 1 <= 1 && /createClient\([^)]*rwxfupwpbrzzjqutdexx|rwxfupwpbrzzjqutdexx/.test(html));
   cek('Judul tab "UMSA Garment - Manajemen Produksi" & nama di HP "UMSA"', /<title>UMSA Garment - Manajemen Produksi<\/title>/.test(html) && /apple-mobile-web-app-title" content="UMSA"/.test(html));
   cek('Tidak ada tulisan "Simpati Konveksi" / "SIMPATI KONVEKSI" (cetak, WA, layar)', !/simpati konveksi/i.test(html));
   cek('Pemuatan awal & unggah foto: kunci baru tidak dikirim sebagai "Authorization: Bearer"', !/Authorization: 'Bearer ' \+ K[,}]/.test(html) && !/Authorization:\s*`Bearer \$\{[A-Za-z_]+\}`,\s*'Content-Type': 'image\/jpeg'/.test(html));

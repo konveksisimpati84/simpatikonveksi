@@ -429,3 +429,20 @@ GitHub adalah tempat simpan bersama. **Hanya satu akun yang bekerja dalam satu w
   `uji-so-invoice-bayar.cjs` 37, `uji-server-absensi-hp.cjs` 22 (+ server Simpati tidak tersentuh). Regresi 37 berkas uji LULUS.
   `app.cjs` kini melayani gambar di samping index.html (logo/ikon). `uji-tombol-kembali.cjs`: klik "Kembali" boleh gagal karena jendela sudah tertutup.
 - Panduan pemilik: `docs/panduan-mulai-umsa.html` (Netlify situs baru, login pertama + ganti password admin, logo cetak, server absensi).
+
+### 23 Des 2026 — [UMSA] Data Master › 📥 Salin dari Simpati (v2026.12.23-1, cabang `claude/umsa-garment`)
+- Pemilik: data karyawan, bahan, klien dll. dari Simpati dipakai juga di UMSA. Preview `docs/preview-salin-dari-simpati.jpg`
+  (`scripts/uji/preview-salin-dari-simpati.cjs`); pemilik: jenis gaji & tarif ikut, Database Bahan ikut, lalu "kerjakan dengan hati hati ya".
+- Dikerjakan (`src/app.jsx`): `SALIN_SIMPATI_SUMBER` (alamat + kunci publik Simpati), `ambilDataSimpati` (1x GET
+  `app_data?id=in.(employees,clients,masterBahan,purchaseNotes)` — tidak pernah menulis ke Simpati), `siapkanSalinSimpati`,
+  `buatSalinanSimpati`, komponen `SalinDariSimpati` (tombol di kepala `DataMasterView`, prop baru `salinSimpati`, hanya bila `isSuperAdmin`).
+  - Karyawan/Marketing: kolom `SALIN_KOLOM_KARYAWAN` saja (nama, divisi, jenis gaji & tarif, HP, status, PIN); kasbon, gaji harian,
+    produksi manual, biodata/foto, link share TIDAK ikut. PIN Finger dikosongkan (bawaan, bisa dimatikan).
+  - Klien: `SALIN_KOLOM_KLIEN` (nama, alamat, HP, PIC, catatan, jenis, nama lain), saldo DP kosong.
+  - Database Bahan: dihitung dari nota + bahan manual Simpati (`buildDatabaseBahan`), disimpan sebagai bahan manual UMSA
+    (nama, kode, warna, satuan, vendor; tanpa harga/stok; catatan "Disalin dari Simpati").
+  - Semua salinan: id baru, `asalSimpatiId`, `disalinDariSimpatiAt`, `disalinOleh`. Nama yang sudah ada di UMSA dilewati
+    (dicek lagi saat menyimpan, jadi tidak dobel walau ditekan 2x). Karyawan nonaktif tidak dicentang otomatis.
+- `buat-zip-deploy.sh` & `uji-umsa-merek.cjs`: alamat Simpati boleh ada 1x (sumber baca ini). `app.cjs`: opsi `simpati` (database Simpati tiruan,
+  tulisan dicatat di `rek.simpatiTulis`) & `simpatiGagal`.
+- Uji `uji-umsa-salin-simpati.cjs` (42 cek; build sebelumnya gagal). Gambar hasil `docs/hasil-salin-dari-simpati.jpg` (`screenshot-salin-simpati.cjs`).

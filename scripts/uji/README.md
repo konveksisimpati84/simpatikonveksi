@@ -19,6 +19,8 @@ Membuka menu utama satu per satu, gagal bila ada error halaman / menu hilang / d
 ```
 node scripts/uji/uji-umsa-merek.cjs     # nama, logo, warna ungu-emas, ikon, database UMSA (bukan Simpati), server absensi UMSA
 node scripts/uji/screenshot-umsa.cjs 2  # gambar login, dashboard, Sales Order, Invoice, Cek Pembayaran, HP -> scripts/uji/hasil/umsa/
+node scripts/uji/uji-umsa-salin-simpati.cjs   # Data Master › Salin dari Simpati (Simpati TIRUAN: opsi app.cjs `simpati`, `simpatiGagal`)
+node scripts/uji/screenshot-salin-simpati.cjs # gambar hasil -> docs/hasil-salin-dari-simpati.jpg
 ```
 
 ## Preview bergambar

@@ -7,6 +7,7 @@ Aplikasi web manajemen operasional garmen **UMSA Garment**, dibangun sebagai Sin
 > warna ungu-emas & logo UMSA (`src/merek.cjs`, `logo-umsa.png`, ikon dari `scripts/buat-aset-umsa.py`).
 > Perubahan untuk Simpati tidak otomatis masuk ke sini (dan sebaliknya) — hanya bila pemilik memintanya untuk UMSA.
 > Isi: semua fitur Simpati sampai v2026.12.21-3 + Sales Order + server absensi finger (versi UMSA).
+> Data Master › **📥 Salin dari Simpati** (Super Admin): salin karyawan, marketing, klien, Database Bahan dari Simpati (Simpati hanya dibaca).
 > Zip deploy: `bash scripts/buat-zip-deploy.sh` → `umsa-deploy-<versi>.zip` (14 file, menolak bila belum tersambung ke database UMSA).
 
 ---

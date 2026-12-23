@@ -10,7 +10,8 @@ for f in "${FILES[@]}"; do [ -s "$f" ] || { echo "GAGAL: file $f tidak ada / kos
 VERSI=$(grep -o 'v20[0-9][0-9]\.[0-9][0-9]\.[0-9][0-9]-[0-9]*' index.html | head -1)
 [ -n "$VERSI" ] || { echo "GAGAL: versi tidak ditemukan di index.html"; exit 1; }
 grep -q "rwxfupwpbrzzjqutdexx.supabase.co" index.html || { echo "GAGAL: index.html tidak tersambung ke database UMSA"; exit 1; }
-! grep -q "rnmbsjntfdamuhkejpxx" index.html || { echo "GAGAL: index.html masih memuat alamat database Simpati"; exit 1; }
+# Alamat Simpati hanya boleh ada 1x: sumber baca (GET) fitur "Salin dari Simpati". Lebih dari itu = salah sambung.
+[ "$(grep -o "rnmbsjntfdamuhkejpxx" index.html | wc -l)" -le 1 ] || { echo "GAGAL: index.html memuat alamat database Simpati lebih dari 1x"; exit 1; }
 ZIP="umsa-deploy-$VERSI.zip"
 rm -f "$ZIP"
 zip -q -X "$ZIP" "${FILES[@]}"

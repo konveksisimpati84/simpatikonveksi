@@ -22757,7 +22757,241 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
                 </div>
             );
         };
-        const DataMasterView = ({ izin = [], karyawanProps, klienProps, marketingProps = null, purchaseNotes, onLihatNotaVendor, isAdmin = false, templates = null, setTemplates = null, showToast = null }) => {
+        // ===== [UMSA] Salin Data dari Simpati (Data Master, khusus Super Admin) =====
+        // Data Simpati HANYA DIBACA (satu permintaan GET ke database Simpati, kunci publik Simpati). Tidak pernah menulis ke Simpati.
+        // Yang disalin menjadi data UMSA sendiri (id baru + asalSimpatiId). Nama yang sudah ada di UMSA dilewati (tidak dobel, tidak ditimpa).
+        // Tidak ikut: akun login, order, SO, invoice, pembayaran, gaji/kasbon (riwayat di data karyawan), absensi, biaya, biodata/foto, link share.
+        const SALIN_SIMPATI_SUMBER = { url: 'https://rnmbsjntfdamuhkejpxx.supabase.co', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJubWJzam50ZmRhbXVoa2VqcHh4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAwMzM0NjIsImV4cCI6MjA5NTYwOTQ2Mn0.v_NjP9ukuufVk9XkOfPkJ1BWmd5lItHo8K0c6ckGYQ4' };
+        const SALIN_SIMPATI_JENIS = [
+            { id: 'karyawan', label: 'Karyawan', icon: '👷', ket: 'nama, divisi, jenis gaji & tarif, no HP, status · tanpa kasbon / riwayat gaji' },
+            { id: 'marketing', label: 'Marketing', icon: '📣', ket: 'nama, no HP, komisi · tanpa riwayat komisi' },
+            { id: 'klien', label: 'Klien & Instansi', labelPendek: 'Klien', icon: '🏫', ket: 'nama, alamat, no HP, PIC, catatan · tanpa saldo DP / invoice' },
+            { id: 'bahan', label: 'Database Bahan', labelPendek: 'Bahan', icon: '🧵', ket: 'nama bahan, kode, warna, satuan, vendor · tanpa stok & nota' },
+        ];
+        // Kolom karyawan yang ikut disalin (selain ini — kasbon, gaji harian, produksi manual, biodata/foto, link share — tidak ikut)
+        const SALIN_KOLOM_KARYAWAN = ['name', 'division', 'divisions', 'salaryType', 'salaryTypes', 'dailySalary', 'overtimeRate', 'rateLebih', 'rateKurang',
+            'commissionType', 'commissionValue', 'bagiHasilTipe', 'bagiHasilNilai', 'phone', 'status', 'isActive', 'fingerPin'];
+        const SALIN_KOLOM_KLIEN = ['name', 'address', 'phone', 'pic', 'note', 'jenis', 'namaLain'];
+        // Baca data Simpati: GET saja (tidak ada simpan/hapus). Batas waktu 45 detik.
+        const ambilDataSimpati = async () => {
+            const S = SALIN_SIMPATI_SUMBER;
+            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const t = ctrl ? setTimeout(() => ctrl.abort(), 45000) : null;
+            try {
+                const res = await fetch(`${S.url}/rest/v1/app_data?select=id,data&id=in.(employees,clients,masterBahan,purchaseNotes)`, {
+                    method: 'GET', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined,
+                    headers: { apikey: S.key, ...(/^eyJ/.test(S.key) ? { Authorization: `Bearer ${S.key}` } : {}), Accept: 'application/json' },
+                });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const rows = await res.json();
+                const out = { employees: [], clients: [], masterBahan: [], purchaseNotes: [] };
+                safeArray(rows).forEach(r => { if (r && Object.prototype.hasOwnProperty.call(out, r.id)) out[r.id] = safeArray(r.data); });
+                return out;
+            } finally { if (t) clearTimeout(t); }
+        };
+        // Daftar calon salinan per jenis: { kunci, nama, ket, ada (sudah di UMSA), nonaktif, sumber }
+        const siapkanSalinSimpati = (sumber, umsa) => {
+            const S = sumber || {}, U = umsa || {};
+            const namaEmpUmsa = new Set(), asalEmpUmsa = new Set();
+            safeArray(U.employees).filter(isVisibleRecord).forEach(e => { namaKaryawanSemua(e).forEach(n => namaEmpUmsa.add(normalizeText(n))); if (e.asalSimpatiId) asalEmpUmsa.add(String(e.asalSimpatiId)); });
+            const empDilihat = new Set();
+            const daftarEmp = (cocok) => safeArray(S.employees).filter(isVisibleRecord).filter(e => e && String(e.name || '').trim() && cocok(e)).map(e => {
+                const n = normalizeText(e.name);
+                const kembar = empDilihat.has(n); empDilihat.add(n);
+                const ket = [getEmployeeDivisions(e).join(', '), getEmployeeSalaryTypes(e).join(', ')].filter(Boolean).join(' · ');
+                return { kunci: 'emp:' + e.id, nama: String(e.name).trim(), ket, ada: kembar || namaEmpUmsa.has(n) || asalEmpUmsa.has(String(e.id)), nonaktif: !karyawanAktif(e), sumber: e };
+            });
+            const marketing = daftarEmp(isKaryawanMarketing);
+            const karyawan = daftarEmp(e => !isKaryawanMarketing(e));
+            const namaKlienUmsa = new Set();
+            safeArray(U.clients).filter(isVisibleRecord).forEach(c => [c.name, ...safeArray(c.namaLain)].forEach(n => { if (String(n || '').trim()) namaKlienUmsa.add(klienNorm(n)); }));
+            const klienDilihat = new Set();
+            const klien = safeArray(S.clients).filter(isVisibleRecord).filter(c => c && String(c.name || '').trim()).map(c => {
+                const n = klienNorm(c.name); const kembar = klienDilihat.has(n); klienDilihat.add(n);
+                return { kunci: 'kl:' + c.id, nama: String(c.name).trim(), ket: [c.address, c.pic].map(normBahanText).filter(Boolean).join(' · '), ada: kembar || namaKlienUmsa.has(n), nonaktif: false, sumber: c };
+            });
+            const kunciBahanUmsa = new Set(buildDatabaseBahan(U.purchaseNotes, U.orders, U.masterBahan).map(b => b.key));
+            const bahan = buildDatabaseBahan(S.purchaseNotes, [], S.masterBahan).filter(b => b && b.name).map(b => {
+                const warna = [...b.colors].filter(Boolean);
+                const vendor = b.lastVendor || [...b.vendors][0] || '';
+                return { kunci: 'bh:' + b.key, nama: [b.name, b.code].filter(Boolean).join(' · '), ket: [warna.join(', '), b.lastUnit, vendor].filter(Boolean).join(' · '), ada: kunciBahanUmsa.has(b.key), nonaktif: false,
+                    sumber: { name: b.name, code: b.code, color: warna.join(', '), vendor, unit: b.lastUnit || '' } };
+            });
+            return { karyawan, marketing, klien, bahan };
+        };
+        // Data UMSA baru dari satu calon salinan
+        const buatSalinanSimpati = (jenis, x, { kosongPin = true, oleh = '', now = new Date().toISOString() } = {}) => {
+            const tanda = { asalSimpatiId: String(x.sumber && x.sumber.id || ''), disalinDariSimpatiAt: now, disalinOleh: oleh, _syncUpdatedAt: now, isDeleted: false };
+            if (jenis === 'karyawan' || jenis === 'marketing') {
+                const e = {}; SALIN_KOLOM_KARYAWAN.forEach(k => { if (x.sumber[k] !== undefined) e[k] = x.sumber[k]; });
+                if (kosongPin) e.fingerPin = '';
+                return { ...e, id: genId('EMP-'), dailySalaryLogs: [], cashAdvances: [], manualProductionLogs: [], ...tanda };
+            }
+            if (jenis === 'klien') {
+                const c = {}; SALIN_KOLOM_KLIEN.forEach(k => { if (x.sumber[k] !== undefined) c[k] = x.sumber[k]; });
+                return { ...c, id: genId('CLI-'), clientDpPayments: [], ...tanda };
+            }
+            const b = x.sumber;
+            return { id: genId('MB-'), name: normBahanText(b.name), code: normBahanText(b.code), color: normBahanText(b.color), vendor: normBahanText(b.vendor), unit: normBahanUnit(b.unit), note: 'Disalin dari Simpati', ...tanda, asalSimpatiId: '' };
+        };
+        const SalinDariSimpati = ({ employees = [], clients = [], masterBahan = [], purchaseNotes = [], orders = [], setEmployees, setClients, setMasterBahan, showToast, oleh = '' }) => {
+            const [buka, setBuka] = useState(false);
+            const [langkah, setLangkah] = useState(1);
+            const [memuat, setMemuat] = useState(false);
+            const [galat, setGalat] = useState('');
+            const [sumber, setSumber] = useState(null);
+            const [jenisDipilih, setJenisDipilih] = useState(() => new Set(['karyawan', 'marketing', 'klien', 'bahan']));
+            const [centang, setCentang] = useState(() => new Set());
+            const [tabAktif, setTabAktif] = useState('karyawan');
+            const [cari, setCari] = useState('');
+            const [kosongPin, setKosongPin] = useState(true);
+            const [hasil, setHasil] = useState(null);
+            const [menyalin, setMenyalin] = useState(false);
+            const calon = useMemo(() => sumber ? siapkanSalinSimpati(sumber, { employees, clients, masterBahan, purchaseNotes, orders }) : null, [sumber, employees, clients, masterBahan, purchaseNotes, orders]);
+            const muat = async () => {
+                setMemuat(true); setGalat('');
+                try {
+                    const s = await ambilDataSimpati();
+                    const c = siapkanSalinSimpati(s, { employees, clients, masterBahan, purchaseNotes, orders });
+                    const awal = new Set();
+                    Object.values(c).forEach(list => list.forEach(x => { if (!x.ada && !x.nonaktif) awal.add(x.kunci); }));
+                    setCentang(awal); setSumber(s);
+                } catch (e) { setGalat('Data Simpati belum bisa dibaca. Periksa internet, lalu coba lagi.'); }
+                setMemuat(false);
+            };
+            const bukaJendela = () => { setBuka(true); setLangkah(1); setHasil(null); setCari(''); if (!sumber) muat(); };
+            const tutup = () => { if (menyalin) return; setBuka(false); };
+            const jenisAktif = SALIN_SIMPATI_JENIS.filter(j => jenisDipilih.has(j.id));
+            const terpilih = (id) => calon ? calon[id].filter(x => centang.has(x.kunci) && !x.ada) : [];
+            const jumlahSalin = jenisAktif.reduce((t, j) => t + terpilih(j.id).length, 0);
+            const ubahCentang = (kunci, on) => setCentang(prev => { const n = new Set(prev); if (on) n.add(kunci); else n.delete(kunci); return n; });
+            const tabSekarang = jenisAktif.some(j => j.id === tabAktif) ? tabAktif : (jenisAktif[0] ? jenisAktif[0].id : '');
+            const q = normalizeText(cari);
+            const daftarTab = calon && tabSekarang ? calon[tabSekarang].filter(x => !q || normalizeText(x.nama + ' ' + x.ket).includes(q)) : [];
+            const pilihSemua = (on) => setCentang(prev => { const n = new Set(prev); daftarTab.forEach(x => { if (x.ada) return; if (on) n.add(x.kunci); else n.delete(x.kunci); }); return n; });
+            const salin = () => {
+                if (!calon || menyalin || jumlahSalin === 0) return;
+                setMenyalin(true);
+                const now = new Date().toISOString();
+                const opsi = { kosongPin, oleh, now };
+                const ringkas = {};
+                const pakaiNama = (list) => new Set(safeArray(list).filter(isVisibleRecord).flatMap(e => namaKaryawanSemua(e).map(normalizeText)));
+                // Karyawan & marketing: dicek ulang terhadap data UMSA terbaru (tidak dobel walau tombol ditekan 2x)
+                const emp = [...(jenisDipilih.has('karyawan') ? terpilih('karyawan').map(x => ['karyawan', x]) : []), ...(jenisDipilih.has('marketing') ? terpilih('marketing').map(x => ['marketing', x]) : [])];
+                if (emp.length && setEmployees) setEmployees(prev => {
+                    const ada = pakaiNama(prev); const baru = [];
+                    emp.forEach(([j, x]) => { const n = normalizeText(x.nama); if (ada.has(n)) return; ada.add(n); baru.push(buatSalinanSimpati(j, x, opsi)); });
+                    return baru.length ? [...safeArray(prev), ...baru] : prev;
+                });
+                ['karyawan', 'marketing'].forEach(j => { if (jenisDipilih.has(j)) ringkas[j] = { salin: terpilih(j).length, lewat: calon[j].filter(x => x.ada).length }; });
+                if (jenisDipilih.has('klien') && setClients) {
+                    const kl = terpilih('klien');
+                    if (kl.length) setClients(prev => {
+                        const ada = new Set(); safeArray(prev).filter(isVisibleRecord).forEach(c => [c.name, ...safeArray(c.namaLain)].forEach(n => { if (String(n || '').trim()) ada.add(klienNorm(n)); }));
+                        const baru = []; kl.forEach(x => { const n = klienNorm(x.nama); if (ada.has(n)) return; ada.add(n); baru.push(buatSalinanSimpati('klien', x, opsi)); });
+                        return baru.length ? [...baru, ...safeArray(prev)] : prev;
+                    });
+                    ringkas.klien = { salin: kl.length, lewat: calon.klien.filter(x => x.ada).length };
+                }
+                if (jenisDipilih.has('bahan') && setMasterBahan) {
+                    const bh = terpilih('bahan');
+                    if (bh.length) setMasterBahan(prev => {
+                        const ada = new Set(safeArray(prev).filter(m => m && !m.isDeleted && !m.jenis).map(m => normBahanKey(m.name, m.code)));
+                        const baru = []; bh.forEach(x => { const k = normBahanKey(x.sumber.name, x.sumber.code); if (ada.has(k)) return; ada.add(k); baru.push(buatSalinanSimpati('bahan', x, opsi)); });
+                        return baru.length ? [...safeArray(prev), ...baru] : prev;
+                    });
+                    ringkas.bahan = { salin: bh.length, lewat: calon.bahan.filter(x => x.ada).length };
+                }
+                setHasil({ ringkas, at: now }); setLangkah(3); setMenyalin(false);
+                showToast && showToast(`${jumlahSalin} data disalin dari Simpati.`, 'success');
+            };
+            const Cb = ({ on, mati }) => <span className={`w-5 h-5 rounded-md border-2 flex items-center justify-center text-[12px] font-black text-white flex-none ${on ? 'bg-blue-600 border-blue-600' : (mati ? 'border-gray-200 bg-gray-50' : 'border-blue-400 bg-white')}`}>{on ? '✓' : ''}</span>;
+            const jamTeks = (iso) => { try { return new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return iso; } };
+            return (
+                <>
+                    <button type="button" data-salin-simpati-buka onClick={bukaJendela}
+                        className="shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-extrabold text-white bg-gradient-to-br from-blue-600 to-blue-500 shadow hover:from-blue-700">
+                        <span>📥</span><span>Salin dari Simpati</span><span className="hidden sm:inline text-[11px] font-bold text-[#F2D98B]">(Super Admin)</span>
+                    </button>
+                    {buka && (
+                        <div data-salin-simpati className="fixed inset-0 z-[240] bg-black/50 flex items-start justify-center p-3 sm:p-8 overflow-y-auto" onClick={(e) => { if (e.target === e.currentTarget) tutup(); }}>
+                            <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden my-auto">
+                                <div className="px-5 py-4 text-white border-b-[3px] border-[#C9A04A]" style={{ background: 'linear-gradient(135deg,#3B0A4A,#6B1A82)' }}>
+                                    <div className="flex items-start gap-3"><div className="flex-1"><div className="text-lg font-extrabold">📥 Salin Data dari Simpati</div>
+                                        <div className="text-[13px] text-[#F2D98B]">Data Simpati hanya dibaca — tidak diubah, tidak dihapus</div></div>
+                                        <button type="button" data-salin-simpati-tutup onClick={tutup} className="text-white/80 hover:text-white text-xl leading-none px-1">×</button></div>
+                                </div>
+                                <div className="p-4 sm:p-5 text-sm text-gray-800">
+                                    <div className="flex gap-1.5 mb-4">{['1. Pilih data', '2. Pilih isinya', '3. Selesai'].map((t, i) => <div key={t} data-salin-langkah={i + 1} className={`flex-1 text-center text-xs font-bold py-1.5 rounded-lg ${langkah === i + 1 ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-500'}`}>{t}</div>)}</div>
+                                    {memuat && <div data-salin-memuat className="py-10 text-center text-gray-500"><div className="text-3xl mb-2 animate-pulse">📥</div>Membaca data Simpati…</div>}
+                                    {!memuat && galat && <div data-salin-galat className="py-6 text-center"><div className="text-red-700 font-semibold mb-3">⚠️ {galat}</div><button type="button" data-salin-coba-lagi onClick={muat} className="px-4 py-2 rounded-lg bg-blue-600 text-white font-bold">Coba lagi</button></div>}
+                                    {!memuat && !galat && calon && langkah === 1 && (
+                                        <div>
+                                            <div className="font-bold mb-2">Data apa yang mau disalin ke UMSA?</div>
+                                            {SALIN_SIMPATI_JENIS.map(j => { const on = jenisDipilih.has(j.id); return (
+                                                <button type="button" key={j.id} data-salin-jenis={j.id} onClick={() => setJenisDipilih(prev => { const n = new Set(prev); if (on) n.delete(j.id); else n.add(j.id); return n; })}
+                                                    className={`w-full text-left flex items-center gap-3 border-[1.5px] rounded-xl px-3.5 py-2.5 mb-2 ${on ? 'border-blue-500 bg-blue-50/50' : 'border-blue-100 bg-white'}`}>
+                                                    <Cb on={on} /><span className="flex-1 min-w-0"><b className="block">{j.icon} {j.label}</b><small className="text-gray-500 text-xs">{j.ket}</small></span>
+                                                    <span data-salin-jumlah={j.id} className="font-extrabold text-blue-700 bg-blue-100 rounded-full px-2.5 py-0.5 text-xs whitespace-nowrap">{calon[j.id].length} di Simpati</span>
+                                                </button>); })}
+                                            <div className="bg-orange-50 border border-orange-200 text-orange-900 rounded-lg px-3 py-2 text-xs mt-2">🚫 <b>Tidak ikut disalin:</b> akun login, order, Sales Order, invoice, pembayaran, gaji, kasbon, absensi, biaya, biodata/foto karyawan.</div>
+                                            <div className="bg-green-50 border border-green-200 text-green-900 rounded-lg px-3 py-2 text-xs mt-2">✅ Yang namanya <b>sudah ada di UMSA dilewati</b> (tidak dobel, data UMSA tidak ditimpa).</div>
+                                        </div>
+                                    )}
+                                    {!memuat && !galat && calon && langkah === 2 && (
+                                        <div>
+                                            <div className="flex gap-1 mb-2.5 flex-wrap">{jenisAktif.map(j => <button type="button" key={j.id} data-salin-tab={j.id} onClick={() => { setTabAktif(j.id); setCari(''); }} className={`text-xs font-bold px-2.5 py-1.5 rounded-lg ${tabSekarang === j.id ? 'bg-blue-600 text-white' : 'bg-blue-50 text-blue-700'}`}>{j.icon} {j.labelPendek || j.label} <span data-salin-tab-jumlah={j.id}>{terpilih(j.id).length}/{calon[j.id].length}</span></button>)}</div>
+                                            <div className="flex gap-2 items-center mb-2">
+                                                <input type="search" data-salin-cari value={cari} onChange={e => setCari(e.target.value)} placeholder="🔍 Cari nama…" className="flex-1 min-w-0 border-[1.5px] border-blue-100 rounded-lg px-3 py-2 text-sm" />
+                                                <button type="button" data-salin-pilih-semua onClick={() => pilihSemua(true)} className="px-2.5 py-2 rounded-lg border-[1.5px] border-blue-200 text-blue-700 font-bold text-xs whitespace-nowrap">☑ Pilih semua</button>
+                                                <button type="button" data-salin-kosongkan onClick={() => pilihSemua(false)} className="px-2.5 py-2 rounded-lg border-[1.5px] border-blue-200 text-blue-700 font-bold text-xs whitespace-nowrap">☐ Kosongkan</button>
+                                            </div>
+                                            <div className="border-[1.5px] border-blue-100 rounded-xl overflow-y-auto" style={{ maxHeight: '46vh' }}>
+                                                {daftarTab.length === 0 && <div className="p-4 text-center text-gray-500 text-xs">{calon[tabSekarang] && calon[tabSekarang].length ? 'Tidak ada yang cocok.' : 'Tidak ada data di Simpati.'}</div>}
+                                                {daftarTab.map(x => { const on = !x.ada && centang.has(x.kunci); return (
+                                                    <button type="button" key={x.kunci} data-salin-baris={x.kunci} disabled={x.ada} onClick={() => ubahCentang(x.kunci, !on)}
+                                                        className={`w-full text-left flex items-center gap-2.5 px-3 py-2 border-b border-blue-50 ${x.ada ? 'opacity-55 cursor-not-allowed' : 'hover:bg-blue-50/40'}`}>
+                                                        <Cb on={on} mati={x.ada} /><span className="flex-1 min-w-0"><span className="block truncate">{x.nama}</span>{x.ket && <small className="block text-gray-500 text-[11.5px] truncate">{x.ket}</small>}</span>
+                                                        {x.ada && <span data-salin-sudah-ada className="text-[11px] font-extrabold rounded-full px-2 py-0.5 bg-slate-100 text-slate-500 whitespace-nowrap">sudah ada di UMSA</span>}
+                                                        {!x.ada && x.nonaktif && <span data-salin-nonaktif className="text-[11px] font-extrabold rounded-full px-2 py-0.5 bg-red-50 text-red-700 whitespace-nowrap">nonaktif di Simpati</span>}
+                                                    </button>); })}
+                                            </div>
+                                            {(jenisDipilih.has('karyawan') || jenisDipilih.has('marketing')) && (
+                                                <button type="button" data-salin-kosong-pin onClick={() => setKosongPin(v => !v)} className="w-full text-left flex items-center gap-2.5 mt-2.5 text-[13px]">
+                                                    <Cb on={kosongPin} /><span><b>Kosongkan PIN Finger</b> — mesin finger UMSA berbeda, PIN diisi ulang di UMSA</span>
+                                                </button>
+                                            )}
+                                            {tabSekarang === 'karyawan' && <div className="bg-orange-50 border border-orange-200 text-orange-900 rounded-lg px-3 py-2 text-xs mt-2">Karyawan nonaktif di Simpati tidak dicentang otomatis (bisa dicentang bila perlu).</div>}
+                                        </div>
+                                    )}
+                                    {langkah === 3 && hasil && (
+                                        <div data-salin-hasil>
+                                            <div className="text-center text-4xl my-1">✅</div>
+                                            <div className="text-center font-extrabold text-base mb-3">Data berhasil disalin ke UMSA</div>
+                                            <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-sm">
+                                                {SALIN_SIMPATI_JENIS.filter(j => hasil.ringkas[j.id]).map(j => <React.Fragment key={j.id}><span>{j.icon} {j.label}</span><b data-salin-hasil-jenis={j.id} className="text-green-700">{hasil.ringkas[j.id].salin} disalin{hasil.ringkas[j.id].lewat ? ` · ${hasil.ringkas[j.id].lewat} dilewati (sudah ada)` : ''}</b></React.Fragment>)}
+                                            </div>
+                                            <div className="bg-green-50 border border-green-200 text-green-900 rounded-lg px-3 py-2 text-xs mt-3">Data ini sekarang <b>milik UMSA</b>: diubah / dihapus di UMSA tidak mengubah Simpati, dan sebaliknya.</div>
+                                            {(hasil.ringkas.karyawan || hasil.ringkas.marketing) && <div className="bg-orange-50 border border-orange-200 text-orange-900 rounded-lg px-3 py-2 text-xs mt-2">Langkah berikut: isi <b>PIN Finger</b> karyawan UMSA (Data Master → Karyawan) dan buat akun login di Master Akun.</div>}
+                                        </div>
+                                    )}
+                                </div>
+                                <div className="flex justify-between items-center gap-2.5 px-5 py-3 border-t border-blue-100 bg-blue-50/40">
+                                    {langkah === 1 && <><button type="button" onClick={tutup} className="px-4 py-2 rounded-lg bg-white border-[1.5px] border-blue-200 text-blue-700 font-bold">Batal</button>
+                                        <button type="button" data-salin-lanjut disabled={!calon || memuat || !!galat || jenisAktif.length === 0} onClick={() => { setLangkah(2); setTabAktif(jenisAktif[0] ? jenisAktif[0].id : 'karyawan'); }} className="px-4 py-2 rounded-lg bg-blue-600 text-white font-extrabold disabled:opacity-40">Lanjut: pilih isinya ›</button></>}
+                                    {langkah === 2 && <><button type="button" data-salin-kembali onClick={() => setLangkah(1)} className="px-4 py-2 rounded-lg bg-white border-[1.5px] border-blue-200 text-blue-700 font-bold">‹ Kembali</button>
+                                        <button type="button" data-salin-simpan disabled={jumlahSalin === 0 || menyalin} onClick={salin} className="px-4 py-2 rounded-lg bg-blue-600 text-white font-extrabold disabled:opacity-40">📥 Salin {jumlahSalin} data ke UMSA</button></>}
+                                    {langkah === 3 && <><span className="text-xs text-gray-500">Disalin oleh {oleh || '-'} · {hasil ? jamTeks(hasil.at) : ''}</span>
+                                        <button type="button" data-salin-selesai onClick={() => { setBuka(false); setSumber(null); }} className="px-4 py-2 rounded-lg bg-blue-600 text-white font-extrabold">Selesai</button></>}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </>
+            );
+        };
+
+        const DataMasterView = ({ izin = [], karyawanProps, klienProps, marketingProps = null, purchaseNotes, onLihatNotaVendor, isAdmin = false, templates = null, setTemplates = null, showToast = null, salinSimpati = null }) => {
             const tabs = [...DATA_MASTER_TABS.filter(t => izin.includes(t.izin)), ...(isAdmin && setTemplates ? [{ id: 'divisi', label: 'Divisi', icon: '🏷️' }] : [])];
             const [tab, setTab] = useState(() => { try { return localStorage.getItem(DATA_MASTER_TAB_KEY) || ''; } catch (e) { return ''; } });
             const reqKasbon = karyawanProps && karyawanProps.bukaKasbonReq;
@@ -22769,9 +23003,12 @@ ${note ? `<div class="note-box" style="margin-top:3mm"><div class="note-label">C
             const tampil = (id) => tabs.some(t => t.id === id) && (aktif === id || dimuat.has(id));
             return (
                 <div data-data-master className="space-y-5">
-                    <div>
-                        <h2 className="text-2xl font-bold text-gray-800">Data Master</h2>
-                        <p className="text-sm text-gray-500 mt-1">Data karyawan, marketing, klien &amp; instansi, dan vendor di satu tempat.</p>
+                    <div className="flex items-start gap-3">
+                        <div className="flex-1 min-w-0">
+                            <h2 className="text-2xl font-bold text-gray-800">Data Master</h2>
+                            <p className="text-sm text-gray-500 mt-1">Data karyawan, marketing, klien &amp; instansi, dan vendor di satu tempat.</p>
+                        </div>
+                        {salinSimpati && <SalinDariSimpati {...salinSimpati} />}
                     </div>
                     {tabs.length > 1 && (
                         <div className="flex gap-1 bg-gray-100 p-1 rounded-xl">
@@ -52752,7 +52989,8 @@ ${getRekapShareLink(rekap)}
                                     karyawanProps={{ employees, setEmployees: updateEmployees, showToast, templates, gajiSensitif, danaOperasional, purchaseNotes, expenses: expensesSamar, rekapKinerja, bagiHasilPromosi, bukaKasbonReq: danaBukaReq && danaBukaReq.jenis === 'kasbon' ? danaBukaReq : null }}
                                     klienProps={{ clients, setClients: updateClients, invoices, setInvoices: updateInvoices, showToast, templates, orders: ordersTampil, salesOrders, setSalesOrders: updateSalesOrders }}
                                     marketingProps={{ employees, setEmployees: updateEmployees, orders, setOrders: updateOrders, invoices, setInvoices: updateInvoices, salesOrders, setSalesOrders: updateSalesOrders, showToast, bolehUbah: gajiSensitif ? !!gajiSensitif.edit : authUser?.role === 'Admin' }}
-                                    onLihatNotaVendor={canOpen('pembelian_bahan') ? (vendor) => { setNotaVendorReq({ vendor, t: Date.now() }); setActiveTab('pembelian_bahan'); } : null} /></div>}
+                                    onLihatNotaVendor={canOpen('pembelian_bahan') ? (vendor) => { setNotaVendorReq({ vendor, t: Date.now() }); setActiveTab('pembelian_bahan'); } : null}
+                                    salinSimpati={isSuperAdmin(authUser) ? { employees, clients, masterBahan, purchaseNotes, orders, setEmployees: updateEmployees, setClients: updateClients, setMasterBahan: updateMasterBahan, showToast, oleh: authUser?.name || authUser?.username || '' } : null} /></div>}
                                 {tabMounted('laporan_keuangan', canOpen('laporan_keuangan')) && <div hidden={!tabVisible('laporan_keuangan')}><MenuBeku aktif={tabVisible('laporan_keuangan')}><LaporanKeuanganView salesOrders={salesOrders} orders={ordersTampil} employees={employees} rekapKinerja={rekapKinerja} driverRekapGaji={driverRekapGaji} driverKasbon={driverKasbon} expenses={expensesSamar} invoices={invoices} clients={clients} templates={templates} setTemplates={updateTemplates} showToast={showToast} purchaseNotes={purchaseNotes} bagiHasilPromosi={bagiHasilPromosi} authUser={authUser} gajiSensitif={gajiSensitif} danaOperasional={danaOperasional} setExpenses={setExpensesAman} setDriverRekapGaji={updateDriverRekapGaji} investors={investors} investorBagiHasil={investorBagiHasil} absensiRawLogs={absensiRawLogs} absensiEdits={absensiEdits} driverTransactions={driverTransactions} drivers={drivers} /></MenuBeku></div>}
                                 {tabMounted('laporan_order', canOpen('laporan_order')) && <div hidden={!tabVisible('laporan_order')}><MenuBeku aktif={tabVisible('laporan_order')}><LaporanOrderView orders={ordersTampil} employees={employees} templates={templates} showToast={showToast} /></MenuBeku></div>}
                                 {tabMounted('investor', canOpen('investor')) && <div hidden={!tabVisible('investor')}><InvestorView investors={investors} setInvestors={updateInvestors} investorBagiHasil={investorBagiHasil} setInvestorBagiHasil={updateInvestorBagiHasil} invoices={invoices} showToast={showToast} templates={templates} /></div>}

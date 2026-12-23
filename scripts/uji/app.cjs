@@ -51,6 +51,17 @@ module.exports = async function buka(opts = {}) {
         return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ Key: 'katalog/' + path }) }); }
       return storage[path] ? r.fulfill({ status: 200, contentType: path.endsWith('.png') ? 'image/png' : 'image/jpeg', body: storage[path] }) : r.fulfill({ status: 404, body: '' });
     }
+    if (u.includes('rnmbsjntfdamuhkejpxx.supabase.co')) {
+      /* [UMSA] Database Simpati TIRUAN (fitur Salin dari Simpati): opts.simpati = { employees, clients, masterBahan, purchaseNotes } data contoh.
+         Semua permintaan dicatat di rek.simpati; selain GET dicatat juga di rek.simpatiTulis (seharusnya tidak pernah ada). opts.simpatiGagal: jawab 503. */
+      const q = r.request(); rek.simpati = rek.simpati || []; rek.simpatiTulis = rek.simpatiTulis || [];
+      rek.simpati.push({ method: q.method(), url: decodeURIComponent(u), headers: q.headers() });
+      if (q.method() !== 'GET') { rek.simpatiTulis.push({ method: q.method(), url: u }); return r.fulfill({ status: 403, contentType: 'application/json', body: '{"message":"uji: tulis ke Simpati dilarang"}' }); }
+      if (opts.simpatiGagal) return r.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"Service Unavailable"}' });
+      const dk = decodeURIComponent(u); const m = dk.match(/[?&]id=in\.\(([^)]*)\)/); const ids = m ? m[1].split(',') : [];
+      const S = opts.simpati || {};
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ids.filter(id => S[id] !== undefined).map(id => ({ id, data: S[id] }))) });
+    }
     if (u.includes('supabase.co') && u.includes('/rest/v1/')) {
       // opts.tunda: [{ pola, ms, putus }] jawaban data yang cocok ditahan dulu (putus: lalu sambungannya diputus) · opts.server503: pola → jawab 503 (server bermasalah)
       const dk = decodeURIComponent(u);
